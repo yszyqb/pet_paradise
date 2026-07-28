@@ -21,7 +21,7 @@ local methodMap = {
 
 function AttributeHelper.new(owner)
     if not owner then
-        ugcprint("AttributeHelper.new - Attribute owner cannot be nil")
+        --[[ output log disabled ]]
         return nil
     end
     
@@ -46,7 +46,7 @@ end
 
 function AttributeHelper.getValue(owner, attributeType)
     if not owner or not attributeType then
-        ugcprint("AttributeHelper.getValue - Invalid parameters")
+        --[[ output log disabled ]]
         return 0
     end
     
@@ -64,7 +64,7 @@ end
 
 function AttributeHelper.setValue(owner, attributeType, value)
     if not owner or not attributeType or value == nil then
-        ugcprint("AttributeHelper.setValue - Invalid parameters")
+        --[[ output log disabled ]]
         return false
     end
     
@@ -82,7 +82,7 @@ end
 
 function AttributeHelper.getMaxValue(owner, attributeType)
     if not owner or not attributeType then
-        ugcprint("AttributeHelper.getMaxValue - Invalid parameters")
+        --[[ output log disabled ]]
         return 0
     end
     
@@ -100,7 +100,7 @@ end
 
 function AttributeHelper.getMinValue(owner, attributeType)
     if not owner or not attributeType then
-        ugcprint("AttributeHelper.getMinValue - Invalid parameters")
+        --[[ output log disabled ]]
         return 0
     end
     
@@ -118,7 +118,7 @@ end
 
 function AttributeHelper.addValue(owner, attributeType, value)
     if not owner or not attributeType or value == nil then
-        ugcprint("AttributeHelper.addValue - Invalid parameters")
+        --[[ output log disabled ]]
         return false
     end
     
@@ -136,12 +136,12 @@ end
 
 function AttributeHelper.operate(owner, attributeType, operation, value)
     if not owner or not attributeType or not operation or value == nil then
-        ugcprint("AttributeHelper.operate - Invalid parameters")
+        --[[ output log disabled ]]
         return ""
     end
     
     if not EAttrOperator then
-        ugcprint("AttributeHelper.operate - EAttrOperator enum is not defined")
+        --[[ output log disabled ]]
         return ""
     end
     
@@ -154,7 +154,7 @@ function AttributeHelper.operate(owner, attributeType, operation, value)
     
     local operateType = operateTypeMap[operation]
     if not operateType then
-        ugcprint("AttributeHelper.operate - Invalid operation type: " .. operation)
+        --[[ output log disabled ]]
         return ""
     end
     
@@ -172,7 +172,7 @@ end
 
 function AttributeHelper.removeOperation(owner, operationId)
     if not owner or not operationId then
-        ugcprint("AttributeHelper.removeOperation - Invalid parameters")
+        --[[ output log disabled ]]
         return false
     end
     
@@ -190,7 +190,7 @@ end
 
 function AttributeHelper.onChange(owner, attributeType, callback)
     if not owner or not attributeType or not callback then
-        ugcprint("AttributeHelper.onChange - Invalid parameters")
+        --[[ output log disabled ]]
         return nil
     end
     
@@ -208,7 +208,7 @@ end
 
 function AttributeHelper.offChange(owner, attributeType, delegate)
     if not owner or not attributeType or not delegate then
-        ugcprint("AttributeHelper.offChange - Invalid parameters")
+        --[[ output log disabled ]]
         return false
     end
     
@@ -226,7 +226,7 @@ end
 
 function AttributeHelper.batchSet(owner, attributes)
     if not owner or not attributes then
-        ugcprint("AttributeHelper.batchSet - Invalid parameters")
+        --[[ output log disabled ]]
         return false
     end
     
@@ -243,7 +243,7 @@ end
 
 function AttributeHelper.batchGet(owner, attributeTypes)
     if not owner or not attributeTypes then
-        ugcprint("AttributeHelper.batchGet - Invalid parameters")
+        --[[ output log disabled ]]
         return {}
     end
     
@@ -256,7 +256,7 @@ end
 
 function AttributeHelper.applySkillEffects(owner, effects)
     if not owner or not effects then
-        ugcprint("AttributeHelper.applySkillEffects - Invalid parameters")
+        --[[ output log disabled ]]
         return {}
     end
     
@@ -274,7 +274,7 @@ end
 
 function AttributeHelper.removeSkillEffects(owner, operationIds)
     if not owner or not operationIds then
-        ugcprint("AttributeHelper.removeSkillEffects - Invalid parameters")
+        --[[ output log disabled ]]
         return false
     end
     
@@ -291,7 +291,7 @@ end
 
 function AttributeHelper.getAttributeName(attributeType)
     if not attributeType then
-        ugcprint("AttributeHelper.getAttributeName - Invalid parameter")
+        --[[ output log disabled ]]
         return ""
     end
     

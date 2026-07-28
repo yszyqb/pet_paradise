@@ -214,8 +214,8 @@ function Clean:OnUseV2()
             return UGCBackpackSystemV2.GetItemCountV2(playerController, itemId)
         end)
         local serverInventoryCount = countReadOk and math.max(0, math.floor(tonumber(countResult) or 0)) or 0 -- 打开UI时的服务端库存
-        ugcprint("【Clean.lua+OnUseV2】数据: self=" .. tostring(self) .. ", PlayerController=" .. tostring(playerController) .. ", ItemID=" .. tostring(itemId) .. ", ServerInventoryCount=" .. tostring(serverInventoryCount) .. ", CountReadOk=" .. tostring(countReadOk))
-        ugcprint("【Clean.lua+OnUseV2】分支: 服务端打开柔顺喷雾批量使用UI")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         if playerController then
             UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientOpenUseItem", "柔顺喷雾", serverInventoryCount)
         else
@@ -223,7 +223,7 @@ function Clean:OnUseV2()
         end
         return
     end
-    ugcprint("【Clean.lua+OnUseV2】分支: 当前为客户端，不执行服务端打开UI逻辑")
+    --[[ output log disabled ]]
 end
 
 return Clean

@@ -26,7 +26,7 @@ local AREA_UI_OFFSET = { X = 0, Y = 0, Z = 500 }
 --- 确保 Actor 本体可见（ObjectPositionUI 依赖目标 Actor 不整体 Hidden）
 --- @param self WSQY_C
 local function EnsureActorVisibleForUI(self)
-	ugcprint("【WSQY+EnsureActorVisibleForUI】=== 开始[确保Actor可见] ===")
+	--[[ output log disabled ]]
 	local ok, err = pcall(function()
 		self:SetActorHiddenInGame(false)
 		if self.Sphere and self.Sphere.SetHiddenInGame then
@@ -37,18 +37,18 @@ local function EnsureActorVisibleForUI(self)
 		ugcprint("【WSQY+EnsureActorVisibleForUI】错误: " .. tostring(err))
 		return false
 	end
-	ugcprint("【WSQY+EnsureActorVisibleForUI】=== [确保Actor可见]完毕：成功 ===")
+	--[[ output log disabled ]]
 	return true
 end
 
 --- 初始化喂食区碰撞监听并挂载 3DUI。
 ---@return nil 无返回值
 function WorkingArea:ReceiveBeginPlay()
-	ugcprint("【WSQY+ReceiveBeginPlay】=== 开始[初始化喂食区域] ===")
-	ugcprint("【WSQY+ReceiveBeginPlay】数据: self=" .. tostring(self)
-		.. ", HasAuthority=" .. tostring(self:HasAuthority())
-		.. ", Box=" .. tostring(self.Box)
-		.. ", WorkingLevel=" .. tostring(self.WorkingLevel))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+
+
 
 	local bOk, ErrorMessage = pcall(function()
 		-- 先挂 3DUI：常驻 + Z=500，不修改 UI 文本
@@ -58,21 +58,21 @@ function WorkingArea:ReceiveBeginPlay()
 		self.Box.OnComponentBeginOverlap:Add(self.Box_OnComponentBeginOverlap, self)
 		self.Box.OnComponentEndOverlap:Add(self.Box_OnComponentEndOverlap, self)
 		PlayerState = UGCGameSystem.GetLocalPlayerState()
-		ugcprint("【WSQY+ReceiveBeginPlay】数据: PlayerState=" .. tostring(PlayerState))
+		--[[ output log disabled ]]
 
 		if self:HasAuthority() == true then
-			ugcprint("【WSQY+ReceiveBeginPlay】分支: 服务端初始化 WorkingLevel 字段与属性")
+			--[[ output log disabled ]]
 			self.WorkingLevel = self.WorkingLevel or 1
 			UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", self.WorkingLevel)
 			-- 禁止 SetActorHiddenInGame(true)：整 Actor 隐藏会导致 3DUI 不可见
 			EnsureActorVisibleForUI(self)
-			ugcprint("【WSQY+ReceiveBeginPlay】数据: WorkingLevel=" .. tostring(self.WorkingLevel))
+			--[[ output log disabled ]]
 		else
-			ugcprint("【WSQY+ReceiveBeginPlay】分支: 客户端缓存本地玩家控制器和Pawn")
+			--[[ output log disabled ]]
 			PlayerController = UGCGameSystem.GetLocalPlayerController()
 			PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
-			ugcprint("【WSQY+ReceiveBeginPlay】数据: PlayerController=" .. tostring(PlayerController)
-				.. ", PlayerPawn=" .. tostring(PlayerPawn))
+			--[[ output log disabled ]]
+
 			-- 客户端补挂（BeginPlay 时 PC 未就绪时）
 			if not self.WorkDistrictUIMounted then
 				WorkingAreaDisplayMount.Register(self, AREA_ID, AREA_GROUP_ID, AREA_UI_PATH, AREA_UI_OFFSET, true)
@@ -82,11 +82,11 @@ function WorkingArea:ReceiveBeginPlay()
 
 	ugcprint("【WSQY+ReceiveBeginPlay】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
 	if bOk then
-		ugcprint("【WSQY+ReceiveBeginPlay】分支: 初始化喂食区域成功")
+		--[[ output log disabled ]]
 	else
 		ugcprint("【WSQY+ReceiveBeginPlay】错误: " .. tostring(ErrorMessage))
 	end
-	ugcprint("【WSQY+ReceiveBeginPlay】=== [初始化喂食区域]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 
@@ -110,27 +110,27 @@ end
 ---@param SweepResult FHitResult Sweep检测结果
 ---@return nil 无返回值
 function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep, SweepResult)
-	ugcprint("【WSQY+Box_OnComponentBeginOverlap】=== 开始[玩家进入喂食区域] ===")
-	ugcprint("【WSQY+Box_OnComponentBeginOverlap】数据: self=" .. tostring(self)
-		.. ", HasAuthority=" .. tostring(self:HasAuthority())
-		.. ", OtherActor=" .. tostring(OtherActor)
-		.. ", PlayerPawn=" .. tostring(PlayerPawn)
-		.. ", OtherActorIsPlayerPawn=" .. tostring(PlayerPawn == OtherActor))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+
+
+
 	local bOk, ErrorMessage = pcall(function()
 		if self:HasAuthority() == true then
-			ugcprint("【WSQY+Box_OnComponentBeginOverlap】分支: 服务端收到碰撞事件，不创建客户端UI")
+			--[[ output log disabled ]]
 		else
-			ugcprint("【WSQY+Box_OnComponentBeginOverlap】分支: 客户端处理碰撞UI")
+			--[[ output log disabled ]]
 			if PlayerPawn == OtherActor then
-				ugcprint("【WSQY+Box_OnComponentBeginOverlap】分支: 碰撞Actor是本地玩家，开始创建喂食按钮UI")
+				--[[ output log disabled ]]
 				local Path = UGCGameSystem.GetUGCResourcesFullPath(WorkingUIPath)
-				ugcprint("【WSQY+Box_OnComponentBeginOverlap】数据: WorkingUIPath=" .. tostring(WorkingUIPath) .. ", FullPath=" .. tostring(Path))
+				--[[ output log disabled ]]
 				local Class = UGCObjectUtility.LoadClass(Path)
-				ugcprint("【WSQY+Box_OnComponentBeginOverlap】数据: Class=" .. tostring(Class))
+				--[[ output log disabled ]]
 				if Class then
-					ugcprint("【WSQY+Box_OnComponentBeginOverlap】分支: UI类加载成功，开始创建Widget")
+					--[[ output log disabled ]]
 					WorkingBtn = UserWidget.NewWidgetObjectBP(PlayerController, Class)
-					ugcprint("【WSQY+Box_OnComponentBeginOverlap】数据: WorkingBtn=" .. tostring(WorkingBtn))
+					--[[ output log disabled ]]
 					if WorkingBtn then
 						WorkingBtn.AreaCareType = AreaCareType
 						WorkingBtn.AreaRideType = AreaRideType
@@ -138,7 +138,7 @@ function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
 						PlayerController:SetWorkArea(self)
 						PlayerController.AreaCareType = AreaCareType
 						PlayerController.AreaRideType = AreaRideType
-						ugcprint("【WSQY+Box_OnComponentBeginOverlap】分支: 喂食按钮UI创建成功并已写入区域上下文")
+						--[[ output log disabled ]]
 					else
 						ugcprint("【WSQY+Box_OnComponentBeginOverlap】错误: WorkingBtn创建失败")
 					end
@@ -146,17 +146,17 @@ function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
 					ugcprint("【WSQY+Box_OnComponentBeginOverlap】错误: 无法加载UI类: " .. tostring(Path))
 				end
 			else
-				ugcprint("【WSQY+Box_OnComponentBeginOverlap】分支: 碰撞Actor不是本地玩家，不创建UI")
+				--[[ output log disabled ]]
 			end
 		end
 	end)
 	ugcprint("【WSQY+Box_OnComponentBeginOverlap】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
 	if bOk then
-		ugcprint("【WSQY+Box_OnComponentBeginOverlap】分支: 玩家进入喂食区域处理成功")
+		--[[ output log disabled ]]
 	else
 		ugcprint("【WSQY+Box_OnComponentBeginOverlap】错误: " .. tostring(ErrorMessage))
 	end
-	ugcprint("【WSQY+Box_OnComponentBeginOverlap】=== [玩家进入喂食区域]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 
@@ -167,40 +167,40 @@ end
 ---@param OtherBodyIndex int32 碰撞体索引
 ---@return nil 无返回值
 function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-	ugcprint("【WSQY+Box_OnComponentEndOverlap】=== 开始[玩家离开喂食区域] ===")
-	ugcprint("【WSQY+Box_OnComponentEndOverlap】数据: self=" .. tostring(self)
-		.. ", HasAuthority=" .. tostring(self:HasAuthority())
-		.. ", OtherActor=" .. tostring(OtherActor)
-		.. ", PlayerPawn=" .. tostring(PlayerPawn)
-		.. ", OtherActorIsPlayerPawn=" .. tostring(PlayerPawn == OtherActor)
-		.. ", WorkingBtn=" .. tostring(WorkingBtn))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+
+
+
+
 	local bOk, ErrorMessage = pcall(function()
 		if self:HasAuthority() == true then
-			ugcprint("【WSQY+Box_OnComponentEndOverlap】分支: 服务端收到离开事件，不处理客户端UI")
+			--[[ output log disabled ]]
 		else
-			ugcprint("【WSQY+Box_OnComponentEndOverlap】分支: 客户端处理离开区域UI清理")
+			--[[ output log disabled ]]
 			if PlayerPawn == OtherActor then
-				ugcprint("【WSQY+Box_OnComponentEndOverlap】分支: 本地玩家离开，开始清理喂食按钮UI")
+				--[[ output log disabled ]]
 				if WorkingBtn then
 					UGCWidgetManagerSystem.HideWidget(WorkingBtn)
 					UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)
 					WorkingBtn = nil
-					ugcprint("【WSQY+Box_OnComponentEndOverlap】分支: 喂食按钮UI已销毁")
+					--[[ output log disabled ]]
 				else
-					ugcprint("【WSQY+Box_OnComponentEndOverlap】分支: WorkingBtn为空，无需销毁")
+					--[[ output log disabled ]]
 				end
 			else
-				ugcprint("【WSQY+Box_OnComponentEndOverlap】分支: 离开Actor不是本地玩家，不清理UI")
+				--[[ output log disabled ]]
 			end
 		end
 	end)
 	ugcprint("【WSQY+Box_OnComponentEndOverlap】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
 	if bOk then
-		ugcprint("【WSQY+Box_OnComponentEndOverlap】分支: 玩家离开喂食区域处理成功")
+		--[[ output log disabled ]]
 	else
 		ugcprint("【WSQY+Box_OnComponentEndOverlap】错误: " .. tostring(ErrorMessage))
 	end
-	ugcprint("【WSQY+Box_OnComponentEndOverlap】=== [玩家离开喂食区域]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 

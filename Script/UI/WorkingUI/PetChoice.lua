@@ -315,9 +315,9 @@ function PetChoice:GetPlayerPetMaxValue(maxAttributeName)
 	local funcName = "GetPlayerPetMaxValue" -- 当前函数名，用于统一日志前缀
 	local fallbackMaxValue = 100 -- 宠物Actor或属性读取失败时使用的安全上限
 	local hasAuthority = self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权威状态
-	ugcprint(string.format("【PetChoice+%s】=== 开始[读取当前宠物状态上限] ===", funcName))
-	ugcprint(string.format("【PetChoice+%s】数据层: self=%s, HasAuthority=%s, PlayerControllers=%s, maxAttributeName=%s",
-		funcName, tostring(self), tostring(hasAuthority), tostring(PlayerControllers), tostring(maxAttributeName)))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
 
 	local petStateUI = PlayerControllers and PlayerControllers.PetStateUI -- 当前宠物状态UI数据
 	local petActor = petStateUI and petStateUI.PetActor -- 当前选中的宠物Actor
@@ -330,8 +330,8 @@ function PetChoice:GetPlayerPetMaxValue(maxAttributeName)
 		if attrOk then
 			local maxValue = tonumber(attributeValueOrError) -- 转换后的宠物状态上限
 			if maxValue and maxValue > 0 then
-				ugcprint(string.format("【PetChoice+%s】数据层: PetActor=%s, maxAttributeName=%s, maxValue=%s", funcName, tostring(petActor), tostring(maxAttributeName), tostring(maxValue)))
-				ugcprint(string.format("【PetChoice+%s】=== [读取当前宠物状态上限]完毕：成功 ===", funcName))
+				--[[ output log disabled ]]
+				--[[ output log disabled ]]
 				return maxValue
 			else
 				ugcprint(string.format("【PetChoice+%s】分支: 宠物Actor上限为空或非正数，使用默认上限，attributeValue=%s", funcName, tostring(attributeValueOrError)))
@@ -341,8 +341,8 @@ function PetChoice:GetPlayerPetMaxValue(maxAttributeName)
 		end
 	end
 
-	ugcprint(string.format("【PetChoice+%s】数据层: fallbackMaxValue=%s", funcName, tostring(fallbackMaxValue)))
-	ugcprint(string.format("【PetChoice+%s】=== [读取当前宠物状态上限]完毕：使用默认值 ===", funcName))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return fallbackMaxValue
 end
 
@@ -357,10 +357,10 @@ function PetChoice:BuildPetStatusText(currentValue, maxAttributeName, statusName
 	local safeCurrentValue = tonumber(currentValue) or 0 -- 转换后的宠物当前状态值
 	local maxValue = self:GetPlayerPetMaxValue(maxAttributeName) -- 当前状态对应的玩家天赋上限
 	local displayText = tostring(safeCurrentValue) .. "/" .. tostring(math.floor(maxValue)) -- 当前状态最终显示文本
-	ugcprint(string.format("【PetChoice+%s】=== 开始[生成宠物状态文本] ===", funcName))
-	ugcprint(string.format("【PetChoice+%s】数据层: statusName=%s, currentValue=%s, maxAttributeName=%s, maxValue=%s, displayText=%s",
-		funcName, tostring(statusName), tostring(safeCurrentValue), tostring(maxAttributeName), tostring(maxValue), tostring(displayText)))
-	ugcprint(string.format("【PetChoice+%s】=== [生成宠物状态文本]完毕：成功 ===", funcName))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+	--[[ output log disabled ]]
 	return displayText
 end
 
@@ -375,17 +375,17 @@ function PetChoice:BuildPetStatusPercent(currentValue, maxAttributeName, statusN
 	local safeCurrentValue = tonumber(currentValue) or 0 -- 转换后的宠物当前状态值
 	local maxValue = self:GetPlayerPetMaxValue(maxAttributeName) -- 当前状态对应的玩家天赋上限
 	local percentValue = 0 -- 当前状态最终进度条比例
-	ugcprint(string.format("【PetChoice+%s】=== 开始[计算宠物状态进度] ===", funcName))
-	ugcprint(string.format("【PetChoice+%s】数据层: statusName=%s, currentValue=%s, maxAttributeName=%s, maxValue=%s",
-		funcName, tostring(statusName), tostring(safeCurrentValue), tostring(maxAttributeName), tostring(maxValue)))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
 	if maxValue > 0 then
-		ugcprint(string.format("【PetChoice+%s】分支: 动态上限有效，计算并裁剪进度比例", funcName))
+		--[[ output log disabled ]]
 		percentValue = math.max(0, math.min(safeCurrentValue / maxValue, 1))
 	else
-		ugcprint(string.format("【PetChoice+%s】分支: 动态上限无效，进度比例保持0", funcName))
+		--[[ output log disabled ]]
 	end
-	ugcprint(string.format("【PetChoice+%s】数据层: percentValue=%s", funcName, tostring(percentValue)))
-	ugcprint(string.format("【PetChoice+%s】=== [计算宠物状态进度]完毕：成功 ===", funcName))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return percentValue
 end
 
@@ -394,11 +394,11 @@ end
 --- @param ReturnValue any 绑定回调占位参数
 --- @return string 健康值与动态上限文本
 function PetChoice:HP_Text(ReturnValue)
-	ugcprint("【PetChoice+HP_Text】=== 开始[获取健康值文本] ===")
+	--[[ output log disabled ]]
 	local currentValue = PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.HP or 0 -- 当前选中宠物健康值
 	local displayText = self:BuildPetStatusText(currentValue, "PetHealthMaxAdd", "健康值") -- 健康值最终显示文本
-	ugcprint("【PetChoice+HP_Text】数据层: ReturnValue=" .. tostring(ReturnValue) .. ", currentValue=" .. tostring(currentValue) .. ", displayText=" .. tostring(displayText))
-	ugcprint("【PetChoice+HP_Text】=== [获取健康值文本]完毕：成功 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return displayText
 end
 
@@ -407,11 +407,11 @@ end
 --- @param ReturnValue any 绑定回调占位参数
 --- @return number 健康值进度比例
 function PetChoice:HPTi_Percent(ReturnValue)
-	ugcprint("【PetChoice+HPTi_Percent】=== 开始[获取健康值进度] ===")
+	--[[ output log disabled ]]
 	local currentValue = PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.HP or 0 -- 当前选中宠物健康值
 	local percentValue = self:BuildPetStatusPercent(currentValue, "PetHealthMaxAdd", "健康值") -- 健康值最终进度比例
-	ugcprint("【PetChoice+HPTi_Percent】数据层: ReturnValue=" .. tostring(ReturnValue) .. ", currentValue=" .. tostring(currentValue) .. ", percentValue=" .. tostring(percentValue))
-	ugcprint("【PetChoice+HPTi_Percent】=== [获取健康值进度]完毕：成功 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return percentValue
 end
 
@@ -420,11 +420,11 @@ end
 --- @param ReturnValue any 绑定回调占位参数
 --- @return string 心情值与动态上限文本
 function PetChoice:Mood_Text(ReturnValue)
-	ugcprint("【PetChoice+Mood_Text】=== 开始[获取心情值文本] ===")
+	--[[ output log disabled ]]
 	local currentValue = PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.Mood or 0 -- 当前选中宠物心情值
 	local displayText = self:BuildPetStatusText(currentValue, "PetMoodMaxAdd", "心情值") -- 心情值最终显示文本
-	ugcprint("【PetChoice+Mood_Text】数据层: ReturnValue=" .. tostring(ReturnValue) .. ", currentValue=" .. tostring(currentValue) .. ", displayText=" .. tostring(displayText))
-	ugcprint("【PetChoice+Mood_Text】=== [获取心情值文本]完毕：成功 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return displayText
 end
 
@@ -433,11 +433,11 @@ end
 --- @param ReturnValue any 绑定回调占位参数
 --- @return number 心情值进度比例
 function PetChoice:MoodTi_Percent(ReturnValue)
-	ugcprint("【PetChoice+MoodTi_Percent】=== 开始[获取心情值进度] ===")
+	--[[ output log disabled ]]
 	local currentValue = PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.Mood or 0 -- 当前选中宠物心情值
 	local percentValue = self:BuildPetStatusPercent(currentValue, "PetMoodMaxAdd", "心情值") -- 心情值最终进度比例
-	ugcprint("【PetChoice+MoodTi_Percent】数据层: ReturnValue=" .. tostring(ReturnValue) .. ", currentValue=" .. tostring(currentValue) .. ", percentValue=" .. tostring(percentValue))
-	ugcprint("【PetChoice+MoodTi_Percent】=== [获取心情值进度]完毕：成功 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return percentValue
 end
 
@@ -446,11 +446,11 @@ end
 --- @param ReturnValue any 绑定回调占位参数
 --- @return string 饥饿值与动态上限文本
 function PetChoice:Hunger_Text(ReturnValue)
-	ugcprint("【PetChoice+Hunger_Text】=== 开始[获取饥饿值文本] ===")
+	--[[ output log disabled ]]
 	local currentValue = PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.Hunger or 0 -- 当前选中宠物饥饿值
 	local displayText = self:BuildPetStatusText(currentValue, "PetHungerMaxAdd", "饥饿值") -- 饥饿值最终显示文本
-	ugcprint("【PetChoice+Hunger_Text】数据层: ReturnValue=" .. tostring(ReturnValue) .. ", currentValue=" .. tostring(currentValue) .. ", displayText=" .. tostring(displayText))
-	ugcprint("【PetChoice+Hunger_Text】=== [获取饥饿值文本]完毕：成功 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return displayText
 end
 
@@ -459,11 +459,11 @@ end
 --- @param ReturnValue any 绑定回调占位参数
 --- @return number 饥饿值进度比例
 function PetChoice:HungerTi_Percent(ReturnValue)
-	ugcprint("【PetChoice+HungerTi_Percent】=== 开始[获取饥饿值进度] ===")
+	--[[ output log disabled ]]
 	local currentValue = PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.Hunger or 0 -- 当前选中宠物饥饿值
 	local percentValue = self:BuildPetStatusPercent(currentValue, "PetHungerMaxAdd", "饥饿值") -- 饥饿值最终进度比例
-	ugcprint("【PetChoice+HungerTi_Percent】数据层: ReturnValue=" .. tostring(ReturnValue) .. ", currentValue=" .. tostring(currentValue) .. ", percentValue=" .. tostring(percentValue))
-	ugcprint("【PetChoice+HungerTi_Percent】=== [获取饥饿值进度]完毕：成功 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return percentValue
 end
 
@@ -472,11 +472,11 @@ end
 --- @param ReturnValue any 绑定回调占位参数
 --- @return string 清洁值与动态上限文本
 function PetChoice:Clean_Text(ReturnValue)
-	ugcprint("【PetChoice+Clean_Text】=== 开始[获取清洁值文本] ===")
+	--[[ output log disabled ]]
 	local currentValue = PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.Clean or 0 -- 当前选中宠物清洁值
 	local displayText = self:BuildPetStatusText(currentValue, "PetCleanMaxAdd", "清洁值") -- 清洁值最终显示文本
-	ugcprint("【PetChoice+Clean_Text】数据层: ReturnValue=" .. tostring(ReturnValue) .. ", currentValue=" .. tostring(currentValue) .. ", displayText=" .. tostring(displayText))
-	ugcprint("【PetChoice+Clean_Text】=== [获取清洁值文本]完毕：成功 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return displayText
 end
 
@@ -485,11 +485,11 @@ end
 --- @param ReturnValue any 绑定回调占位参数
 --- @return number 清洁值进度比例
 function PetChoice:CleanTi_Percent(ReturnValue)
-	ugcprint("【PetChoice+CleanTi_Percent】=== 开始[获取清洁值进度] ===")
+	--[[ output log disabled ]]
 	local currentValue = PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.Clean or 0 -- 当前选中宠物清洁值
 	local percentValue = self:BuildPetStatusPercent(currentValue, "PetCleanMaxAdd", "清洁值") -- 清洁值最终进度比例
-	ugcprint("【PetChoice+CleanTi_Percent】数据层: ReturnValue=" .. tostring(ReturnValue) .. ", currentValue=" .. tostring(currentValue) .. ", percentValue=" .. tostring(percentValue))
-	ugcprint("【PetChoice+CleanTi_Percent】=== [获取清洁值进度]完毕：成功 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return percentValue
 end
 

@@ -53,7 +53,7 @@ local function GetTutorialTeleportOffset(self)
     local centerIndex = math.floor(TUTORIAL_TELEPORT_GRID_SIZE / 2) -- 偏移网格中心索引
     local offsetX = (column - centerIndex) * TUTORIAL_TELEPORT_SPACING -- X轴多人分散偏移
     local offsetY = (row - centerIndex) * TUTORIAL_TELEPORT_SPACING -- Y轴多人分散偏移
-    ugcprint("【CF_KHDRPC+GetTutorialTeleportOffset】数据: self=" .. tostring(self) .. ", playerId=" .. tostring(playerId) .. ", slotIndex=" .. tostring(slotIndex) .. ", offsetX=" .. tostring(offsetX) .. ", offsetY=" .. tostring(offsetY))
+    --[[ output log disabled ]]
     return offsetX, offsetY, playerId, slotIndex
 end
 
@@ -179,16 +179,16 @@ end
 --- @return string attributeName 宠物属性名
 local function GetAreaCareAttributeName(AreaCareType)
     if AreaCareType == "Feed" then
-        ugcprint("【CF_KHDRPC+GetAreaCareAttributeName】分支: 喂食区恢复Hunger")
+        --[[ output log disabled ]]
         return "Hunger"
     elseif AreaCareType == "Clean" then
-        ugcprint("【CF_KHDRPC+GetAreaCareAttributeName】分支: 清洗区恢复Cleanliness")
+        --[[ output log disabled ]]
         return "Cleanliness"
     elseif AreaCareType == "Play" then
-        ugcprint("【CF_KHDRPC+GetAreaCareAttributeName】分支: 娱乐区恢复Mood")
+        --[[ output log disabled ]]
         return "Mood"
     else
-        ugcprint("【CF_KHDRPC+GetAreaCareAttributeName】分支: 未知区域类型按Hunger处理, AreaCareType=" .. tostring(AreaCareType))
+        --[[ output log disabled ]]
         return "Hunger"
     end
 end
@@ -198,16 +198,16 @@ end
 --- @return string maxAttributeName 最大属性加成字段名
 local function GetAreaCareMaxAttributeName(AreaCareType)
     if AreaCareType == "Feed" then
-        ugcprint("【CF_KHDRPC+GetAreaCareMaxAttributeName】分支: 喂食区读取PetHungerMaxAdd")
+        --[[ output log disabled ]]
         return "PetHungerMaxAdd"
     elseif AreaCareType == "Clean" then
-        ugcprint("【CF_KHDRPC+GetAreaCareMaxAttributeName】分支: 清洗区读取PetCleanMaxAdd")
+        --[[ output log disabled ]]
         return "PetCleanMaxAdd"
     elseif AreaCareType == "Play" then
-        ugcprint("【CF_KHDRPC+GetAreaCareMaxAttributeName】分支: 娱乐区读取PetMoodMaxAdd")
+        --[[ output log disabled ]]
         return "PetMoodMaxAdd"
     else
-        ugcprint("【CF_KHDRPC+GetAreaCareMaxAttributeName】分支: 未知区域类型按PetHungerMaxAdd处理, AreaCareType=" .. tostring(AreaCareType))
+        --[[ output log disabled ]]
         return "PetHungerMaxAdd"
     end
 end
@@ -217,16 +217,16 @@ end
 --- @return string|nil rpcName 启动RPC函数名，无需启动时返回nil
 local function GetAreaRideStartRPC(AreaRideType)
     if AreaRideType == "FerrisWheel" then
-        ugcprint("【CF_KHDRPC+GetAreaRideStartRPC】分支: 摩天轮启动RPC")
+        --[[ output log disabled ]]
         return "ServerRPC_StartMotianlun"
     elseif AreaRideType == "Muma" then
-        ugcprint("【CF_KHDRPC+GetAreaRideStartRPC】分支: 旋转木马启动RPC")
+        --[[ output log disabled ]]
         return "ServerRPC_StartMuma"
     elseif AreaRideType == "Tiaolouji" then
-        ugcprint("【CF_KHDRPC+GetAreaRideStartRPC】分支: 跳楼机启动RPC")
+        --[[ output log disabled ]]
         return "ServerRPC_StartTiaolouji"
     else
-        ugcprint("【CF_KHDRPC+GetAreaRideStartRPC】分支: 无需启动游乐设施, AreaRideType=" .. tostring(AreaRideType))
+        --[[ output log disabled ]]
         return nil
     end
 end
@@ -236,16 +236,16 @@ end
 --- @return string|nil rpcName 停止RPC函数名，无需停止时返回nil
 local function GetAreaRideStopRPC(AreaRideType)
     if AreaRideType == "FerrisWheel" then
-        ugcprint("【CF_KHDRPC+GetAreaRideStopRPC】分支: 摩天轮停止RPC")
+        --[[ output log disabled ]]
         return "ServerRPC_StopMotianlun"
     elseif AreaRideType == "Muma" then
-        ugcprint("【CF_KHDRPC+GetAreaRideStopRPC】分支: 旋转木马停止RPC")
+        --[[ output log disabled ]]
         return "ServerRPC_StopMuma"
     elseif AreaRideType == "Tiaolouji" then
-        ugcprint("【CF_KHDRPC+GetAreaRideStopRPC】分支: 跳楼机停止RPC")
+        --[[ output log disabled ]]
         return "ServerRPC_StopTiaolouji"
     else
-        ugcprint("【CF_KHDRPC+GetAreaRideStopRPC】分支: 无需停止游乐设施, AreaRideType=" .. tostring(AreaRideType))
+        --[[ output log disabled ]]
         return nil
     end
 end
@@ -257,30 +257,30 @@ end
 ---@param AreaCareType string 区域护理类型，Feed表示喂食，Clean表示清洗
 ---@return boolean bSuccess 是否完成传送或无需传送
 local function TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, AreaCareType)
-    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】=== 开始[传送护理宠物到玩家身边] ===")
-    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self and self:HasAuthority()) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", ResolvedPetActor=" .. tostring(ResolvedPetActor) .. ", AreaCareType=" .. tostring(AreaCareType))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bSuccess = false -- 本次传送是否成功或无需执行的结果标记
     if self and self:HasAuthority() == true then
-        ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】分支: 服务端允许执行Actor传送")
+        --[[ output log disabled ]]
         if AreaCareType == "Feed" or AreaCareType == "Clean" then
-            ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】分支: 当前是喂食/清洗，需要传送宠物")
+            --[[ output log disabled ]]
             if PlayerPawn and ResolvedPetActor then
-                ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】分支: PlayerPawn与ResolvedPetActor均有效，开始读取玩家位置")
+                --[[ output log disabled ]]
                 local bLocationOk, PlayerLocation = pcall(function()
                     local CurrentPlayerLocation = PlayerPawn:K2_GetActorLocation() -- 玩家当前世界坐标，用于计算宠物传送目标点
                     return CurrentPlayerLocation
                 end)
-                ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】数据: bLocationOk=" .. tostring(bLocationOk) .. ", PlayerLocation=" .. tostring(PlayerLocation))
+                --[[ output log disabled ]]
                 if bLocationOk and PlayerLocation then
-                    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】分支: 玩家位置读取成功，计算玩家身边目标点")
+                    --[[ output log disabled ]]
                     local TargetLocation = { X = (PlayerLocation.X or 0) + 120, Y = PlayerLocation.Y or 0, Z = PlayerLocation.Z or 0 } -- 宠物传送目标点，默认放在玩家X轴前方约120单位
-                    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】数据: TargetLocation.X=" .. tostring(TargetLocation.X) .. ", TargetLocation.Y=" .. tostring(TargetLocation.Y) .. ", TargetLocation.Z=" .. tostring(TargetLocation.Z))
+                    --[[ output log disabled ]]
                     local bTeleportOk, TeleportErrorMessage = pcall(function()
                         ResolvedPetActor:K2_SetActorLocation(TargetLocation, false, nil, true)
                     end)
                     ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】数据: bTeleportOk=" .. tostring(bTeleportOk) .. ", TeleportErrorMessage=" .. tostring(TeleportErrorMessage))
                     if bTeleportOk then
-                        ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】分支: 宠物传送到玩家身边成功")
+                        --[[ output log disabled ]]
                         bSuccess = true
                     else
                         ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】错误: " .. tostring(TeleportErrorMessage))
@@ -295,11 +295,11 @@ local function TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, A
                 bSuccess = false
             end
         else
-            ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】分支: 非喂食/清洗区域，无需传送宠物, AreaCareType=" .. tostring(AreaCareType))
+            --[[ output log disabled ]]
             bSuccess = true
         end
     else
-        ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】分支: 客户端或self为空，不执行服务端传送逻辑")
+        --[[ output log disabled ]]
         bSuccess = false
     end
     ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】=== [传送护理宠物到玩家身边]完毕：" .. tostring(bSuccess and "成功" or "失败") .. " ===")
@@ -320,29 +320,29 @@ local PET_STATUS_DISPLAY_NAME_MAP = { -- 宠物四项属性对应的提示文本
 ---@param restoreAmount number|nil 实际恢复数值，旧调用不传时保持兼容文本
 ---@return boolean bSent 是否成功发出提示RPC
 local function NotifyPetStatusRestored(self, petActor, attributeName, restoreAmount)
-    ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】=== 开始[发送宠物属性恢复提示] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() == true -- 当前控制器是否具有服务端权限
     local displayAttributeName = PET_STATUS_DISPLAY_NAME_MAP[attributeName] -- 当前属性对应的中文显示名称
     local petName = petActor and tostring(petActor.Name or "") or "" -- 宠物Actor的权威显示名称
     local numericRestoreAmount = tonumber(restoreAmount) -- 实际恢复数值
-    ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", petActor=" .. tostring(petActor) .. ", petName=" .. tostring(petName) .. ", AttributeName=" .. tostring(attributeName) .. ", DisplayAttributeName=" .. tostring(displayAttributeName) .. ", RestoreAmount=" .. tostring(numericRestoreAmount))
+    --[[ output log disabled ]]
     if not hasAuthority then
         ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】错误: 当前不是服务端，拒绝发送服务端到客户端提示RPC")
-        ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】=== [发送宠物属性恢复提示]完毕：非服务端 ===")
+        --[[ output log disabled ]]
         return false
     end
     if not displayAttributeName then
         ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】错误: 未知宠物属性，拒绝发送提示, AttributeName=" .. tostring(attributeName))
-        ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】=== [发送宠物属性恢复提示]完毕：属性未知 ===")
+        --[[ output log disabled ]]
         return false
     end
     if petName == "" and self.PetStateUI then
         petName = tostring(self.PetStateUI.Name or "") -- 宠物Actor名称为空时使用当前选择宠物名称兜底
-        ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】分支: 宠物Actor名称为空，使用PetStateUI.Name兜底, petName=" .. tostring(petName))
+        --[[ output log disabled ]]
     end
     if petName == "" then
         petName = "宠物" -- 所有名称来源为空时使用可读兜底名称
-        ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】分支: 宠物名称仍为空，使用默认名称宠物")
+        --[[ output log disabled ]]
     end
     local tipText = petName .. "的" .. displayAttributeName .. "已恢复" -- TiShiUI最终显示文本，旧调用的兼容兜底
     if numericRestoreAmount and numericRestoreAmount > 0 then
@@ -352,8 +352,8 @@ local function NotifyPetStatusRestored(self, petActor, attributeName, restoreAmo
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", tipText)
     end) -- 保护服务端到客户端提示RPC调用
     if callOk then
-        ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】分支: TiShi提示RPC发送成功, TipText=" .. tostring(tipText))
-        ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】=== [发送宠物属性恢复提示]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return true
     end
     ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】错误: TiShi提示RPC发送失败, TipText=" .. tostring(tipText) .. ", Error=" .. tostring(callError))
@@ -380,8 +380,8 @@ local PET_STATUS_MAX_ATTRIBUTE_MAP = { -- 宠物四项当前属性到宠物Actor
 local function ClearAreaCareTimer(self, reason)
     local timerHandle = self and self._AreaCareTimer or nil -- 当前区域护理定时器句柄
     local clearReason = tostring(reason or "未说明") -- 当前定时器清理原因
-    ugcprint("【CF_KHDRPC+ClearAreaCareTimer】=== 开始[清理区域护理定时器] ===")
-    ugcprint("【CF_KHDRPC+ClearAreaCareTimer】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self and self:HasAuthority()) .. ", TimerHandle=" .. tostring(timerHandle) .. ", Reason=" .. clearReason)
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not self then
         ugcprint("【CF_KHDRPC+ClearAreaCareTimer】错误: self为空，无法清理区域护理定时器")
         return false
@@ -390,7 +390,7 @@ local function ClearAreaCareTimer(self, reason)
     self._AreaCareTimer = nil
     self._AreaCareTimerToken = (tonumber(self._AreaCareTimerToken) or 0) + 1
     if not timerHandle then
-        ugcprint("【CF_KHDRPC+ClearAreaCareTimer】分支: 当前没有有效定时器，仅推进定时器序号")
+        --[[ output log disabled ]]
         return true
     end
 
@@ -401,7 +401,7 @@ local function ClearAreaCareTimer(self, reason)
     if not clearOk then
         ugcprint("【CF_KHDRPC+ClearAreaCareTimer】错误: 清理区域护理定时器失败, Error=" .. tostring(clearError))
     end
-    ugcprint("【CF_KHDRPC+ClearAreaCareTimer】=== [清理区域护理定时器]完毕 ===")
+    --[[ output log disabled ]]
     return clearOk
 end
 
@@ -410,8 +410,8 @@ end
 ---@param petActor AActor 发生属性变化的宠物Actor
 ---@return nil 无返回值
 local function SyncAreaCarePetStateUI(self, petActor)
-    ugcprint("【CF_KHDRPC+SyncAreaCarePetStateUI】=== 开始[同步区域护理宠物状态缓存] ===")
-    ugcprint("【CF_KHDRPC+SyncAreaCarePetStateUI】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self and self:HasAuthority()) .. ", PetActor=" .. tostring(petActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not self or not petActor then
         ugcprint("【CF_KHDRPC+SyncAreaCarePetStateUI】错误: self或petActor为空，跳过状态缓存同步")
         return
@@ -422,11 +422,11 @@ local function SyncAreaCarePetStateUI(self, petActor)
         petStateUI.Clean = UGCAttributeSystem.GetGameAttributeValue(petActor, "Cleanliness") or 0 -- 同步清洁值
         petStateUI.Mood = UGCAttributeSystem.GetGameAttributeValue(petActor, "Mood") or 0 -- 同步心情值
         petStateUI.HP = UGCAttributeSystem.GetGameAttributeValue(petActor, "HP") or 0 -- 同步健康值
-        ugcprint("【CF_KHDRPC+SyncAreaCarePetStateUI】分支: PetStateUI已同步 Hunger=" .. tostring(petStateUI.Hunger) .. ", Clean=" .. tostring(petStateUI.Clean) .. ", Mood=" .. tostring(petStateUI.Mood) .. ", HP=" .. tostring(petStateUI.HP))
+        --[[ output log disabled ]]
     else
-        ugcprint("【CF_KHDRPC+SyncAreaCarePetStateUI】分支: PetStateUI不匹配当前宠物，不更新缓存")
+        --[[ output log disabled ]]
     end
-    ugcprint("【CF_KHDRPC+SyncAreaCarePetStateUI】=== [同步区域护理宠物状态缓存]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 按增量修改宠物指定状态，属性写入仅允许在服务端执行。
@@ -440,8 +440,8 @@ local function ApplyAreaCareStatusDelta(self, petActor, attributeName, delta, so
     local hasAuthority = self and self:HasAuthority() == true -- 当前控制器是否具有服务端权限
     local numericDelta = tonumber(delta) -- 规范化后的属性增量
     local changeSource = tostring(source or "区域护理") -- 本次属性变化来源
-    ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】=== 开始[执行区域护理属性增量] ===")
-    ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", PetActor=" .. tostring(petActor) .. ", AttributeName=" .. tostring(attributeName) .. ", Delta=" .. tostring(delta) .. ", Source=" .. changeSource)
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not hasAuthority then
         ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】错误: 当前不是服务端，拒绝修改宠物属性")
         return false
@@ -477,16 +477,16 @@ local function ApplyAreaCareStatusDelta(self, petActor, attributeName, delta, so
             self._moodFullTipSent = true -- 本次娱乐行为已发送满心情提示
             ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】分支: 娱乐区心情已回满, TipOk=" .. tostring(tipOk) .. ", TipError=" .. tostring(tipError) .. ", Mood=" .. tostring(newValue) .. ", MoodMax=" .. tostring(maxValue))
         else
-            ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】分支: 娱乐区心情已回满，已发送过提示，跳过重复提示")
+            --[[ output log disabled ]]
         end
     elseif appliedDelta > 0 then
         local tipSent = NotifyPetStatusRestored(self, petActor, attributeName, appliedDelta) -- 只为实际增加的属性发送带数值提示
-        ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】分支: 属性恢复提示已发送, TipSent=" .. tostring(tipSent) .. ", AppliedDelta=" .. tostring(appliedDelta))
+        --[[ output log disabled ]]
     else
-        ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】分支: 实际属性增量为0，跳过恢复提示, AppliedDelta=" .. tostring(appliedDelta))
+        --[[ output log disabled ]]
     end
-    ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】数据: OldValue=" .. tostring(oldValue) .. ", NewValue=" .. tostring(newValue) .. ", RequestedDelta=" .. tostring(numericDelta) .. ", AppliedDelta=" .. tostring(appliedDelta) .. ", Source=" .. changeSource)
-    ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】=== [执行区域护理属性增量]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return true
 end
 
@@ -499,8 +499,8 @@ end
 local function StartAreaCareTimer(self, areaCareType, areaRideType, petActor)
     local hasAuthority = self and self:HasAuthority() == true -- 当前控制器是否具有服务端权限
     local careAttribute = GetAreaCareAttributeName(areaCareType) -- 当前护理类型对应的宠物属性名
-    ugcprint("【CF_KHDRPC+StartAreaCareTimer】=== 开始[启动区域护理定时器] ===")
-    ugcprint("【CF_KHDRPC+StartAreaCareTimer】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", AreaCareType=" .. tostring(areaCareType) .. ", AreaRideType=" .. tostring(areaRideType) .. ", PetActor=" .. tostring(petActor) .. ", AttributeName=" .. tostring(careAttribute))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not hasAuthority then
         ugcprint("【CF_KHDRPC+StartAreaCareTimer】错误: 当前不是服务端，拒绝创建区域护理定时器")
         return false
@@ -522,7 +522,7 @@ local function StartAreaCareTimer(self, areaCareType, areaRideType, petActor)
         local activeCareMatches = self and self.CurrentAreaCareType == areaCareType -- 当前护理类型是否仍匹配
         local activePetMatches = self and self._AreaCarePetActor == petActor -- 当前护理宠物是否仍匹配
         local tokenMatches = self and self._AreaCareTimerToken == timerToken -- 当前定时器序号是否仍匹配
-        ugcprint("【CF_KHDRPC+StartAreaCareTimer.Callback】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(callbackHasAuthority) .. ", AreaCareType=" .. tostring(areaCareType) .. ", ActiveCareMatches=" .. tostring(activeCareMatches) .. ", ActivePetMatches=" .. tostring(activePetMatches) .. ", TokenMatches=" .. tostring(tokenMatches) .. ", PetActor=" .. tostring(petActor))
+        --[[ output log disabled ]]
         if not callbackHasAuthority or not activeCareMatches or not activePetMatches or not tokenMatches then
             ugcprint("【CF_KHDRPC+StartAreaCareTimer.Callback】分支: 护理状态已失效或端侧异常，不执行属性恢复")
             return
@@ -531,11 +531,11 @@ local function StartAreaCareTimer(self, areaCareType, areaRideType, petActor)
         if isAutoCompleteCare then
             self._AreaCareTimer = nil
             local restoreOk = ApplyAreaCareStatusDelta(self, petActor, careAttribute, AREA_CARE_STATUS_DELTA, areaCareType .. " 3秒完成") -- 喂食/清洁完成时恢复20点
-            ugcprint("【CF_KHDRPC+StartAreaCareTimer.Callback】分支: " .. tostring(areaCareType) .. " 3秒计时结束, RestoreOk=" .. tostring(restoreOk) .. ", Delta=" .. tostring(AREA_CARE_STATUS_DELTA))
+            --[[ output log disabled ]]
             CF_KHDRPC.ServerRPC_StopAreaCare(self, areaCareType, areaRideType)
         else
             local restoreOk = ApplyAreaCareStatusDelta(self, petActor, careAttribute, 1, "Play 1秒心情恢复") -- 娱乐区每秒恢复1点心情
-            ugcprint("【CF_KHDRPC+StartAreaCareTimer.Callback】分支: 娱乐区1秒心情恢复完成, RestoreOk=" .. tostring(restoreOk))
+            --[[ output log disabled ]]
             if not restoreOk then
                 ClearAreaCareTimer(self, "娱乐区属性恢复失败")
                 CF_KHDRPC.ServerRPC_StopAreaCare(self, areaCareType, areaRideType)
@@ -552,8 +552,8 @@ local function StartAreaCareTimer(self, areaCareType, areaRideType, petActor)
         return false
     end
     self._AreaCareTimer = timerResult
-    ugcprint("【CF_KHDRPC+StartAreaCareTimer】数据: TimerHandle=" .. tostring(timerResult) .. ", Interval=" .. tostring(timerInterval) .. ", IsLooping=" .. tostring(isLooping) .. ", TimerToken=" .. tostring(timerToken))
-    ugcprint("【CF_KHDRPC+StartAreaCareTimer】=== [启动区域护理定时器]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return true
 end
 
@@ -569,20 +569,20 @@ end
 --- @param AreaRideType string 游乐设施类型（仅Play时使用）："FerrisWheel"摩天轮 / "Muma"木马 / "Tiaolouji"跳楼机
 --- @param PetActor AActor 待护理的宠物Actor
 function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, PetActor)
-    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】=== 开始[执行区域宠物护理] ===")
-    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", AreaCareType=" .. tostring(AreaCareType) .. ", AreaRideType=" .. tostring(AreaRideType) .. ", PetActor=" .. tostring(PetActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if self:HasAuthority() == true then
-            ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 服务端执行护理逻辑")
+            --[[ output log disabled ]]
             ClearAreaCareTimer(self, "开始新的区域护理行为")
             self._AreaCarePetActor = nil -- 清理旧护理宠物缓存，避免旧回调误命中新行为
             self.CurrentAreaCareType = AreaCareType
             self.CurrentAreaRideType = AreaRideType
             local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
             local ResolvedPetActor = ResolveOwnedPetActor(self, PetActor)
-            ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】数据: PlayerPawn=" .. tostring(PlayerPawn) .. ", ResolvedPetActor=" .. tostring(ResolvedPetActor))
+            --[[ output log disabled ]]
             if ResolvedPetActor then
-                ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 宠物归属校验通过")
+                --[[ output log disabled ]]
                 if AreaCareType == "Feed" and self.WorkArea and (tonumber(self.WorkArea.UsedNum) or 0) >= 2 then
                     ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: 用餐区已满，护理未启动，不创建3秒定时器")
                     self.CurrentAreaCareType = nil
@@ -591,34 +591,34 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                 end
                 -- 检查宠物是否正在打工（Behavior==3），如果是则先停止打工再执行护理
                 local BehaviorValue = UGCAttributeSystem.GetGameAttributeValue(ResolvedPetActor, "Behavior") or 0
-                ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】数据: ResolvedPetActor当前Behavior=" .. tostring(BehaviorValue))
+                --[[ output log disabled ]]
                 if BehaviorValue == 3 or ResolvedPetActor.IsWorking == true then
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 宠物正在打工，先停止打工再执行护理")
+                    --[[ output log disabled ]]
                     UGCAttributeSystem.SetGameAttributeValue(ResolvedPetActor, "Behavior", 2)
                     UGCAttributeSystem.SetGameAttributeValue(ResolvedPetActor, "WorkCount", 0)
                     UGCAttributeSystem.SetGameAttributeValue(ResolvedPetActor, "WorkYou", 0)
                     if ResolvedPetActor.EndWork then
                         ResolvedPetActor:EndWork()
-                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 已调用EndWork()停止打工")
+                        --[[ output log disabled ]]
                     else
-                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: ResolvedPetActor无EndWork方法，跳过")
+                        --[[ output log disabled ]]
                     end
                     self:ClearCurrentWorkingPet(ResolvedPetActor)
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 宠物打工已停止")
+                    --[[ output log disabled ]]
                 else
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 宠物未在打工（Behavior=" .. tostring(BehaviorValue) .. "），无需停止")
+                    --[[ output log disabled ]]
                 end
                 local bTeleportCarePetSuccess = TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, AreaCareType) -- 喂食/清洗开始时宠物传送结果，用于日志追踪
-                ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】数据: bTeleportCarePetSuccess=" .. tostring(bTeleportCarePetSuccess))
+                --[[ output log disabled ]]
                 local AttributeName = GetAreaCareAttributeName(AreaCareType) -- 当前区域护理对应的宠物属性名
                 self._AreaCarePetActor = ResolvedPetActor -- 绑定当前区域护理定时器的宠物Actor
-                ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 已记录护理宠物，属性恢复改为定时增量, AttributeName=" .. tostring(AttributeName) .. ", FeedCleanDelta=" .. tostring(AREA_CARE_STATUS_DELTA))
+                --[[ output log disabled ]]
                 -- 喂食区：分配椅子位置、传送玩家到椅子、递增使用人数
                 if AreaCareType == "Feed" then
                     local WorkArea = self.WorkArea
                     if WorkArea then
                         local UsedNum = WorkArea.UsedNum or 0
-                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】喂食区UsedNum=" .. tostring(UsedNum))
+                        --[[ output log disabled ]]
                         if UsedNum >= 2 then
                             ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: 用餐区已满，拒绝护理")
                             return
@@ -629,7 +629,7 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                         if ChairComp and PlayerPawn then
                             TargetLocation = ChairComp:GetComponentLocation()
                             PlayerPawn:SetActorLocation(TargetLocation, false)
-                            ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】玩家已传送到椅子位置, ChairSlot=" .. tostring(UsedNum + 1))
+                            --[[ output log disabled ]]
                         end
                         -- 面向用餐区中心
                         if WorkArea and PlayerPawn then
@@ -637,82 +637,82 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                             local PlayerLoc = TargetLocation or PlayerPawn:GetActorLocation()
                             local LookAtRot = UKismetMathLibrary.FindLookAtRotation(PlayerLoc, CenterLocation)
                             PlayerPawn:K2_SetActorRotation(LookAtRot, true)
-                            ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】玩家已面向用餐区中心, Yaw=" .. tostring(LookAtRot.Yaw))
+                            --[[ output log disabled ]]
                         end
                         -- 递增使用人数
                         WorkArea.UsedNum = UsedNum + 1
-                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】用餐区UsedNum已递增至: " .. tostring(WorkArea.UsedNum))
+                        --[[ output log disabled ]]
                     else
                         ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】警告: self.WorkArea为空，无法分配用餐区椅子")
                     end
                 end
                 if PlayerPawn then
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 禁止玩家移动")
+                    --[[ output log disabled ]]
                     self:SetIgnoreMoveInput(true)
                     if PlayerPawn.CharacterMovement then
                         PlayerPawn.CharacterMovement:SetMovementMode(0)
-                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 已设置MovementMode=0")
+                        --[[ output log disabled ]]
                     else
-                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: CharacterMovement为空，仅使用SetIgnoreMoveInput")
+                        --[[ output log disabled ]]
                     end
                 else
                     ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: PlayerPawn为空，无法禁止玩家移动")
                 end
                 if AreaCareType == "Play" then
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 娱乐区，准备启动对应游乐设施")
+                    --[[ output log disabled ]]
                     local StartRPC = GetAreaRideStartRPC(AreaRideType)
                     if StartRPC and CF_KHDRPC[StartRPC] then
-                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 找到启动RPC，开始调用 " .. tostring(StartRPC))
+                        --[[ output log disabled ]]
                         CF_KHDRPC[StartRPC](self)
                     else
-                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 未找到启动RPC或不需要启动, StartRPC=" .. tostring(StartRPC))
+                        --[[ output log disabled ]]
                     end
                 else
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 非娱乐区，仅完成属性恢复和移动限制")
+                    --[[ output log disabled ]]
                 end
                 -- 记录区域护理/娱乐行为状态，供传送清理和状态恢复使用
                 local careBehavior = AREA_CARE_BEHAVIOR_MAP[AreaCareType]
                 if careBehavior then
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 设置宠物Behavior=" .. tostring(careBehavior) .. "（" .. tostring(AreaCareType) .. "）")
+                    --[[ output log disabled ]]
                     UGCAttributeSystem.SetGameAttributeValue(ResolvedPetActor, "Behavior", careBehavior)
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 宠物Behavior已设置")
+                    --[[ output log disabled ]]
                 end
                 if ResolvedPetActor.CheckResetSize then
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 调用宠物CheckResetSize")
+                    --[[ output log disabled ]]
                     ResolvedPetActor:CheckResetSize()
                 else
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 宠物无CheckResetSize方法")
+                    --[[ output log disabled ]]
                 end
                 -- 喂食护理成功后，通知客户端播放喂食动画
                 if AreaCareType == "Feed" then
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 喂食护理成功，通知客户端播放喂食动画和宠物打工动画")
+                    --[[ output log disabled ]]
                     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayFeedAnimation", ResolvedPetActor)
                     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayPetWorkAnimation", ResolvedPetActor)
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 喂食动画和宠物打工动画RPC已发送")
+                    --[[ output log disabled ]]
                 else
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 非喂食护理，不触发喂食动画")
+                    --[[ output log disabled ]]
                 end
                 local timerStarted = StartAreaCareTimer(self, AreaCareType, AreaRideType, ResolvedPetActor) -- 创建区域护理属性恢复定时器
                 if not timerStarted then
                     ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: 区域护理定时器创建失败，立即清理当前护理状态")
                     CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
                 else
-                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 区域护理定时器启动成功, AreaCareType=" .. tostring(AreaCareType))
+                    --[[ output log disabled ]]
                 end
             else
                 ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: 宠物归属校验失败，拒绝执行护理")
             end
         else
-            ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 客户端收到RPC函数调用，不执行服务端逻辑")
+            --[[ output log disabled ]]
         end
     end)
     ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】分支: 区域宠物护理执行成功")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】=== [执行区域宠物护理]完毕 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -722,57 +722,57 @@ end
 --- @param AreaCareType string 护理类型
 --- @param AreaRideType string 游乐设施类型
 function CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
-    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】=== 开始[停止区域护理行为] ===")
-    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", AreaCareType=" .. tostring(AreaCareType) .. ", AreaRideType=" .. tostring(AreaRideType))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if self:HasAuthority() == true then
-            ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 服务端恢复玩家移动并停止当前行为")
+            --[[ output log disabled ]]
             ClearAreaCareTimer(self, "手动或自动停止区域护理行为")
             local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
-            ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】数据: PlayerPawn=" .. tostring(PlayerPawn))
+            --[[ output log disabled ]]
             self:SetIgnoreMoveInput(false)
             if PlayerPawn then
-                ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: PlayerPawn有效，尝试恢复MovementMode")
+                --[[ output log disabled ]]
                 if PlayerPawn.CharacterMovement then
                     PlayerPawn.CharacterMovement:SetMovementMode(1)
-                    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 已设置MovementMode=1恢复移动")
+                    --[[ output log disabled ]]
                 else
-                    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: CharacterMovement为空，仅恢复IgnoreMoveInput")
+                    --[[ output log disabled ]]
                 end
             else
                 ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】错误: PlayerPawn为空，仅恢复IgnoreMoveInput")
             end
             if AreaCareType == "Play" then
-                ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 娱乐行为，准备停止对应游乐设施")
+                --[[ output log disabled ]]
                 local StopRPC = GetAreaRideStopRPC(AreaRideType)
                 if StopRPC and CF_KHDRPC[StopRPC] then
-                    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 找到停止RPC，开始调用 " .. tostring(StopRPC))
+                    --[[ output log disabled ]]
                     CF_KHDRPC[StopRPC](self)
                 else
-                    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 未找到停止RPC或不需要停止, StopRPC=" .. tostring(StopRPC))
+                    --[[ output log disabled ]]
                 end
             else
-                ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 非娱乐行为，不调用游乐设施停止RPC")
+                --[[ output log disabled ]]
             end
             -- 停止喂食行为时，通知客户端停止喂食动画
             if AreaCareType == "Feed" then
-                ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 停止喂食，通知客户端停止喂食动画")
+                --[[ output log disabled ]]
                 local CurrentPetActor = self._AreaCarePetActor or self._currentPetActor -- 优先使用本次护理绑定的宠物Actor
                 if CurrentPetActor then
                     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientStopFeedAnimation", CurrentPetActor)
-                    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 停止喂食动画RPC已发送, CurrentPetActor=" .. tostring(CurrentPetActor))
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】错误: self._currentPetActor为空，无法停止喂食动画")
                 end
             else
-                ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 非喂食行为，不停止喂食动画")
+                --[[ output log disabled ]]
             end
             -- 喂食区：递减用餐区使用人数
             if AreaCareType == "Feed" then
                 local WorkArea = self.WorkArea
                 if WorkArea and WorkArea.UsedNum and WorkArea.UsedNum > 0 then
                     WorkArea.UsedNum = WorkArea.UsedNum - 1
-                    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】用餐区UsedNum已递减至: " .. tostring(WorkArea.UsedNum))
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】警告: WorkArea无效或UsedNum<=0，无需递减")
                 end
@@ -783,11 +783,11 @@ function CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
                 if CurrentPetActor then
                     local currentBehavior = tonumber(UGCAttributeSystem.GetGameAttributeValue(CurrentPetActor, "Behavior")) or 0
                     if currentBehavior == 3 or CurrentPetActor.IsWorking == true then
-                        ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 宠物正在打工，跳过Behavior=1恢复，保留打工状态")
+                        --[[ output log disabled ]]
                     else
-                        ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 设置宠物Behavior=1（恢复跟随）")
+                        --[[ output log disabled ]]
                         UGCAttributeSystem.SetGameAttributeValue(CurrentPetActor, "Behavior", 1)
-                        ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 宠物Behavior已清理")
+                        --[[ output log disabled ]]
                     end
                 else
                     ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】错误: self._currentPetActor为空，无法清理宠物Behavior")
@@ -796,12 +796,12 @@ function CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
             -- 服务端停止后通知客户端恢复入口UI并销毁残留的停止按钮
             if AreaCareType == "Feed" or AreaCareType == "Clean" or AreaCareType == "Play" then
                 UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientAreaCareStopped", AreaCareType)
-                ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 已通知客户端清理区域护理UI, AreaCareType=" .. tostring(AreaCareType))
+                --[[ output log disabled ]]
             end
             -- 只有玩家点击停止行为或自动计时完成后，才推进新手引导并传送到下一区域
             if AreaCareType == "Feed" or AreaCareType == "Clean" or AreaCareType == "Play" then
                 UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTutorialCareCompleted", AreaCareType)
-                ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 停止行为完成后同步新手引导护理完成，AreaCareType=" .. tostring(AreaCareType))
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】警告: 非新手引导护理类型，不同步新手引导，AreaCareType=" .. tostring(AreaCareType))
             end
@@ -809,16 +809,16 @@ function CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
             self.CurrentAreaCareType = nil
             self.CurrentAreaRideType = nil
         else
-            ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 客户端收到RPC函数调用，不执行服务端逻辑")
+            --[[ output log disabled ]]
         end
     end)
     ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】分支: 停止区域护理行为执行成功")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】=== [停止区域护理行为]完毕 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -831,7 +831,7 @@ end
 ---@param attributeName string 当前状态属性名
 ---@return boolean success 是否恢复成功
 local function RestorePetStatusToMax(petActor, attributeName)
-    ugcprint("【CF_KHDRPC+RestorePetStatusToMax】=== 开始[完整恢复宠物状态] === petActor=" .. tostring(petActor) .. ", Attribute=" .. tostring(attributeName) .. ", HasAuthority=" .. tostring(petActor and petActor:HasAuthority()))
+    --[[ output log disabled ]]
     local maxAttributeName = PET_STATUS_MAX_ATTRIBUTE_MAP[attributeName] -- 当前状态对应的宠物上限属性名
     if not maxAttributeName then
         ugcprint("【CF_KHDRPC+RestorePetStatusToMax】错误: 未知宠物状态属性，拒绝恢复 Attribute=" .. tostring(attributeName))
@@ -842,7 +842,7 @@ local function RestorePetStatusToMax(petActor, attributeName)
         return false
     end
     if not petActor:HasAuthority() then
-        ugcprint("【CF_KHDRPC+RestorePetStatusToMax】分支: 当前为客户端，拒绝调用服务端属性恢复 API")
+        --[[ output log disabled ]]
         return false
     end
     if not petActor.StatusChange then
@@ -864,10 +864,10 @@ local function RestorePetStatusToMax(petActor, attributeName)
     local maxValue = tonumber(readResult.maxValue) or 100 -- 宠物状态上限
     if maxValue <= 0 then
         maxValue = 100
-        ugcprint("【CF_KHDRPC+RestorePetStatusToMax】分支: 宠物上限无效，回退100，Attribute=" .. tostring(attributeName) .. ", MaxAttribute=" .. tostring(maxAttributeName))
+        --[[ output log disabled ]]
     end
     local restoreDelta = maxValue - currentValue -- 恢复到宠物上限所需的增量
-    ugcprint("【CF_KHDRPC+RestorePetStatusToMax】数据: Attribute=" .. tostring(attributeName) .. ", CurrentValue=" .. tostring(currentValue) .. ", MaxValue=" .. tostring(maxValue) .. ", RestoreDelta=" .. tostring(restoreDelta))
+    --[[ output log disabled ]]
 
     local changeOk, changeResult = pcall(function()
         return petActor:StatusChange(restoreDelta, attributeName)
@@ -886,7 +886,7 @@ local function RestorePetStatusToMax(petActor, attributeName)
     end
     local restoredValue = tonumber(verifyResult) or 0 -- 恢复后的宠物状态值
     local success = restoredValue >= maxValue and restoredValue <= maxValue
-    ugcprint("【CF_KHDRPC+RestorePetStatusToMax】出口: Attribute=" .. tostring(attributeName) .. ", RestoredValue=" .. tostring(restoredValue) .. ", MaxValue=" .. tostring(maxValue) .. ", Success=" .. tostring(success))
+    --[[ output log disabled ]]
     return success
 end
 
@@ -896,12 +896,12 @@ end
 ---@param attributeName string 当前状态属性名
 ---@return boolean bSuccess 是否恢复成功
 local function RestorePetStatusAndNotify(self, petActor, attributeName)
-    ugcprint("【CF_KHDRPC+RestorePetStatusAndNotify】=== 开始[恢复属性并发送提示] ===")
-    ugcprint("【CF_KHDRPC+RestorePetStatusAndNotify】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self and self:HasAuthority()) .. ", petActor=" .. tostring(petActor) .. ", AttributeName=" .. tostring(attributeName))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local restoreSuccess = RestorePetStatusToMax(petActor, attributeName) -- 通过宠物StatusChange恢复到宠物自身上限
     if restoreSuccess then
         local tipSent = NotifyPetStatusRestored(self, petActor, attributeName) -- 属性恢复成功后发送客户端TiShi提示
-        ugcprint("【CF_KHDRPC+RestorePetStatusAndNotify】分支: 属性恢复成功, TipSent=" .. tostring(tipSent) .. ", AttributeName=" .. tostring(attributeName))
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_KHDRPC+RestorePetStatusAndNotify】错误: 属性恢复失败，不发送TiShi提示, AttributeName=" .. tostring(attributeName))
     end
@@ -914,9 +914,9 @@ end
 ---@param petActor AActor 待校验的目标宠物Actor
 ---@return boolean isOwnedPet 目标宠物是否属于当前玩家
 local function IsOwnedPetActor(playerController, petActor)
-    ugcprint("【CF_KHDRPC+IsOwnedPetActor】=== 开始[校验宠物归属] ===")
+    --[[ output log disabled ]]
     local hasAuthority = playerController and playerController:HasAuthority() == true -- 当前控制器是否具有服务端权限
-    ugcprint("【CF_KHDRPC+IsOwnedPetActor】数据: PlayerController=" .. tostring(playerController) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", PetActor=" .. tostring(petActor))
+    --[[ output log disabled ]]
     if not hasAuthority or not petActor then
         ugcprint("【CF_KHDRPC+IsOwnedPetActor】错误: 控制器端侧或宠物Actor无效")
         ugcprint("【CF_KHDRPC+IsOwnedPetActor】=== [校验宠物归属]完毕：失败 ===")
@@ -926,34 +926,34 @@ local function IsOwnedPetActor(playerController, petActor)
     local petDataArr = playerController.PetDataArr -- 当前玩家控制器维护的宠物Actor追踪数组
     if petDataArr then
         local petCount = #petDataArr -- 宠物Actor追踪数组数量
-        ugcprint("【CF_KHDRPC+IsOwnedPetActor】分支: 检查PetDataArr, PetCount=" .. tostring(petCount))
+        --[[ output log disabled ]]
         for petIndex = 1, petCount do -- petIndex为当前校验的宠物Actor追踪数组下标
             local ownedPetActor = petDataArr[petIndex] -- 当前遍历到的玩家宠物Actor
             if ownedPetActor == petActor then
-                ugcprint("【CF_KHDRPC+IsOwnedPetActor】数据: PetDataArr命中, PetIndex=" .. tostring(petIndex) .. ", OwnedPetActor=" .. tostring(ownedPetActor))
-                ugcprint("【CF_KHDRPC+IsOwnedPetActor】=== [校验宠物归属]完毕：成功 ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
                 return true
             end
         end
     else
-        ugcprint("【CF_KHDRPC+IsOwnedPetActor】分支: PetDataArr为空，继续检查WarehouseData")
+        --[[ output log disabled ]]
     end
 
     local warehouseData = playerController.WarehouseData -- 当前玩家控制器维护的宠物仓库数据
     if warehouseData then
         local warehouseCount = #warehouseData -- 宠物仓库数据数量
-        ugcprint("【CF_KHDRPC+IsOwnedPetActor】分支: 检查WarehouseData, WarehouseCount=" .. tostring(warehouseCount))
+        --[[ output log disabled ]]
         for warehouseIndex = 1, warehouseCount do -- warehouseIndex为当前校验的宠物仓库数据下标
             local warehouseEntry = warehouseData[warehouseIndex] -- 当前遍历到的宠物仓库记录
             local ownedPetActor = warehouseEntry and warehouseEntry.PetActor or nil -- 当前仓库记录引用的玩家宠物Actor
             if ownedPetActor == petActor then
-                ugcprint("【CF_KHDRPC+IsOwnedPetActor】数据: WarehouseData命中, WarehouseIndex=" .. tostring(warehouseIndex) .. ", OwnedPetActor=" .. tostring(ownedPetActor))
-                ugcprint("【CF_KHDRPC+IsOwnedPetActor】=== [校验宠物归属]完毕：成功 ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
                 return true
             end
         end
     else
-        ugcprint("【CF_KHDRPC+IsOwnedPetActor】分支: WarehouseData为空")
+        --[[ output log disabled ]]
     end
 
     ugcprint("【CF_KHDRPC+IsOwnedPetActor】错误: 目标宠物不属于当前玩家，拒绝结算")
@@ -969,11 +969,11 @@ end
 --- @return nil 无返回值
 function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
     local hasAuthority = self and self:HasAuthority() == true -- 当前控制器是否具有服务端权限
-    ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== 开始[服务端批量使用道具] ===")
-    ugcprint("【CF_KHDRPC+ServerReceiveUseItem】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", Type=" .. tostring(Type) .. ", Actor=" .. tostring(Actor) .. ", RequestedCount=" .. tostring(RequestedCount))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not hasAuthority then
         ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 当前不是服务端，拒绝执行道具效果与扣除道具")
-        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== [服务端批量使用道具]完毕：客户端跳过 ===")
+        --[[ output log disabled ]]
         return nil
     end
     local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前玩家Pawn，用于扣除已使用道具
@@ -981,26 +981,26 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
     if not PlayerPawn then
         ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 玩家Pawn为空，拒绝结算")
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "玩家数据未就绪")
-        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== [服务端批量使用道具]完毕：玩家无效 ===")
+        --[[ output log disabled ]]
         return nil
     end
     if not Actor then
         ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 目标宠物Actor为空，拒绝结算")
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "请选择有效宠物")
-        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== [服务端批量使用道具]完毕：宠物无效 ===")
+        --[[ output log disabled ]]
         return nil
     end
     local isOwnedPetActor = IsOwnedPetActor(self, Actor) -- 目标宠物是否属于当前玩家
     if not isOwnedPetActor then
         ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 目标宠物归属校验失败，拒绝扣除与结算")
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "只能对自己的宠物使用道具")
-        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== [服务端批量使用道具]完毕：宠物归属无效 ===")
+        --[[ output log disabled ]]
         return nil
     end
     if not itemConfig then
         ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 不支持的道具类型, Type=" .. tostring(Type))
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "该道具暂不支持使用")
-        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== [服务端批量使用道具]完毕：配置缺失 ===")
+        --[[ output log disabled ]]
         return nil
     end
 
@@ -1009,7 +1009,7 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
     end)
     local inventoryCount = inventoryCallOk and math.max(0, math.floor(tonumber(inventoryResult) or 0)) or 0 -- 服务端实时库存数量
     local actualUseCount = BatchUseItemConfig.ClampUseCount(Type, RequestedCount, inventoryCount) -- 服务端最终允许使用数量
-    ugcprint("【CF_KHDRPC+ServerReceiveUseItem】数据: ItemID=" .. tostring(itemConfig.ItemID) .. ", InventoryCallOk=" .. tostring(inventoryCallOk) .. ", InventoryCount=" .. tostring(inventoryCount) .. ", ActualUseCount=" .. tostring(actualUseCount) .. ", AllowBatch=" .. tostring(itemConfig.AllowBatch))
+    --[[ output log disabled ]]
     if not inventoryCallOk then
         ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 查询服务端实时库存异常, Error=" .. tostring(inventoryResult))
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "库存查询失败，请重试")
@@ -1019,7 +1019,7 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
     if actualUseCount <= 0 then
         ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 服务端实时库存不足，不执行效果与扣除")
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "道具数量不足")
-        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== [服务端批量使用道具]完毕：库存不足 ===")
+        --[[ output log disabled ]]
         return nil
     end
 
@@ -1027,7 +1027,7 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
     if itemConfig.PerfectWorkSecondsPerItem then
         local buffPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/Buffs/PWc.PWc_C') -- 完美打工卡Buff资源完整路径
         preparedBuffClass = UGCObjectUtility.LoadClass(buffPath)
-        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】数据: BuffPath=" .. tostring(buffPath) .. ", PreparedBuffClass=" .. tostring(preparedBuffClass))
+        --[[ output log disabled ]]
         if not preparedBuffClass then
             ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 完美打工卡BuffClass预加载失败，不扣除库存")
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "道具资源未就绪，请重试")
@@ -1037,9 +1037,9 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
     end
     if itemConfig.WorkRewardMultiplier then
         local behavior = UGCAttributeSystem.GetGameAttributeValue(Actor, "Behavior") -- 当前宠物行为状态
-        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】数据: WorkItemBehavior=" .. tostring(behavior))
+        --[[ output log disabled ]]
         if behavior ~= 3 then
-            ugcprint("【CF_KHDRPC+ServerReceiveUseItem】分支: 宠物未在打工，不扣除十倍打工卡")
+            --[[ output log disabled ]]
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "该宠物未在打工")
             ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== [服务端批量使用道具]完毕：前置条件失败 ===")
             return nil
@@ -1063,11 +1063,11 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
     local afterInventoryCount = afterCountCallOk and math.max(0, math.floor(tonumber(afterCountResult) or 0)) or inventoryCount -- 扣除后的服务端实时库存
     local removedCount = afterCountCallOk and math.max(0, inventoryCount - afterInventoryCount) or 0 -- 服务端实际扣除数量
     local effectUseCount = math.min(actualUseCount, removedCount) -- 本次允许结算效果的实际扣除数量
-    ugcprint("【CF_KHDRPC+ServerReceiveUseItem】数据: AfterCountCallOk=" .. tostring(afterCountCallOk) .. ", AfterCountResult=" .. tostring(afterCountResult) .. ", AfterInventoryCount=" .. tostring(afterInventoryCount) .. ", RemovedCount=" .. tostring(removedCount) .. ", EffectUseCount=" .. tostring(effectUseCount))
+    --[[ output log disabled ]]
     if not afterCountCallOk or effectUseCount <= 0 then
         ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 无法确认服务端实际扣除数量，不执行道具效果")
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "道具扣除未确认，请检查背包")
-        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== [服务端批量使用道具]完毕：扣除未确认 ===")
+        --[[ output log disabled ]]
         return nil
     end
 
@@ -1076,7 +1076,7 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
         if itemConfig.ExpPerItem then
             local totalExp = itemConfig.ExpPerItem * effectUseCount -- 本次批量增加的宠物经验
             UGCGameSystem.SendModeCustomEvent("ExpLevelUp", Actor, totalExp)
-            ugcprint("【CF_KHDRPC+ServerReceiveUseItem】分支: 批量经验卡结算, TotalExp=" .. tostring(totalExp))
+            --[[ output log disabled ]]
             effectSuccess = true
         elseif itemConfig.RestoreAttributes then
             local allRestoreSuccess = true -- 所有宠物状态恢复是否成功
@@ -1087,7 +1087,7 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
                 end
             end
             effectSuccess = allRestoreSuccess
-            ugcprint("【CF_KHDRPC+ServerReceiveUseItem】分支: 宠物状态恢复结算, AllRestoreSuccess=" .. tostring(allRestoreSuccess))
+            --[[ output log disabled ]]
         elseif itemConfig.PerfectWorkSecondsPerItem then
             local timeStamp = TimeUtils.GetCurrentTimeSec() -- 当前服务端时间戳
             local currentExpireTime = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "WorkPerfectCard")) or 0 -- 当前完美打工卡到期时间
@@ -1097,7 +1097,7 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "WorkPerfectCard", newExpireTime)
             UGCPersistEffectSystem.AddBuffByClass(Actor, preparedBuffClass)
             effectSuccess = true
-            ugcprint("【CF_KHDRPC+ServerReceiveUseItem】分支: 完美打工卡批量续期成功, AddedSeconds=" .. tostring(addedSeconds) .. ", NewExpireTime=" .. tostring(newExpireTime))
+            --[[ output log disabled ]]
         elseif itemConfig.WorkRewardMultiplier then
             local baseGold = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "BaseWorkGold")) or 0 -- 宠物基础打工金币
             local baseExp = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "BaseWorkExp")) or 0 -- 宠物基础打工经验
@@ -1126,7 +1126,7 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
             local totalCharm = itemConfig.CharmPerItem * effectUseCount -- 本次批量增加的魅力值
             Actor:StatusChange(totalCharm, "CharmValue")
             effectSuccess = true
-            ugcprint("【CF_KHDRPC+ServerReceiveUseItem】分支: 鲜花批量结算, TotalCharm=" .. tostring(totalCharm))
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 道具配置没有可执行效果, Type=" .. tostring(Type))
         end
@@ -1139,7 +1139,7 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
         return nil
     end
     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "成功使用" .. tostring(effectUseCount) .. "个" .. tostring(Type))
-    ugcprint("【CF_KHDRPC+ServerReceiveUseItem】=== [服务端批量使用道具]完毕：成功 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -1152,12 +1152,12 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerDropByProduceID(self)
     if not self:HasAuthority() then
-        ugcprint("[ServerDropByProduceID] 非服务端调用，拒绝执行")
+        --[[ output log disabled ]]
         return
     end
     local PlayerCharacter = UGCPlayerControllerSystem.GetPlayerCharacter(self)
     if not PlayerCharacter then
-        ugcprint("[ServerDropByProduceID] 找不到玩家角色")
+        --[[ output log disabled ]]
         return
     end
     local ProduceID = 1016
@@ -1182,34 +1182,34 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 --- @return nil 无返回值
 function CF_KHDRPC.Server_SendLoad(self)
-    ugcprint("【CF_KHDRPC+Server_SendLoad】=== 开始[处理玩家加载完成] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
-    ugcprint("【CF_KHDRPC+Server_SendLoad】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【CF_KHDRPC+Server_SendLoad】分支: 服务端执行加载完成初始化")
+        --[[ output log disabled ]]
         local selfPlayerKey = UGCGameSystem.GetPlayerKeyByPlayerController(self) -- 当前玩家 PlayerKey
         local playerUID = UGCGameSystem.GetUIDByPlayerController(self) -- 加载完成阶段已就绪的玩家 UID
         local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前玩家 Pawn
         local resetOk = ControllerExitGame.ResetPlayerArchiveSaveState(playerUID, "CF_KHDRPC.Server_SendLoad") -- UID 就绪后的本轮存档状态重置结果
-        ugcprint("【CF_KHDRPC+Server_SendLoad】数据: selfPlayerKey=" .. tostring(selfPlayerKey) .. ", playerUID=" .. tostring(playerUID) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", resetOk=" .. tostring(resetOk))
+        --[[ output log disabled ]]
         UGCGameSystem.SendModeCustomEvent("PlayerMSEvent", selfPlayerKey)
         UGCGameSystem.SendModeCustomEvent("PlayerComeBack", selfPlayerKey)
         UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyPet, self)
         if PlayerPawn then
             UGCPlayerPawnSystem.SetIsInvincible(PlayerPawn, true)
-            ugcprint("【CF_KHDRPC+Server_SendLoad】分支: 玩家Pawn有效，已设置无敌")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_KHDRPC+Server_SendLoad】分支: 玩家Pawn未就绪，跳过设置无敌并保留日志")
+            --[[ output log disabled ]]
         end
         if resetOk then
-            ugcprint("【CF_KHDRPC+Server_SendLoad】分支: 真实UID的本轮最终存档状态已重置")
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_KHDRPC+Server_SendLoad】分支: UID仍未就绪，未创建0键；后续保存失败日志将暴露该问题")
         end
-        ugcprint("【CF_KHDRPC+Server_SendLoad】=== [处理玩家加载完成]完毕：成功 ===")
+        --[[ output log disabled ]]
     else
-        ugcprint("【CF_KHDRPC+Server_SendLoad】分支: 客户端不执行服务端加载完成逻辑")
-        ugcprint("【CF_KHDRPC+Server_SendLoad】=== [处理玩家加载完成]完毕：非服务端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     end
 end
 
@@ -1254,7 +1254,7 @@ local function BuildOwnedPetKeys(Controller)
             end
         end
     end
-    ugcprint("【CF_KHDRPC+BuildOwnedPetKeys】数据: Controller=" .. tostring(Controller) .. ", OwnedPetKeyCount=" .. tostring(#ownedPetIds) .. ")")
+    --[[ output log disabled ]]
     return ownedPetKeys
 end
 
@@ -1263,13 +1263,13 @@ end
 ---@param RowName string 请求的宠物蛋类型。
 ---@return nil 无返回值。
 function CF_KHDRPC.ServerRPC_BuyPetFromPool(self, RowName)
-    ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】入口: self=" .. tostring(self) .. ", RowName=" .. tostring(RowName))
+    --[[ output log disabled ]]
     if not self then
         ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】错误: self为空，拒绝购买")
         return
     end
     local hasAuthority = self:HasAuthority() -- 当前RPC是否在服务端执行。
-    ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】端侧: HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if not hasAuthority then
         ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】错误: 客户端调用服务端RPC，拒绝执行")
         return
@@ -1289,7 +1289,7 @@ function CF_KHDRPC.ServerRPC_BuyPetFromPool(self, RowName)
     local priceReadOk, coinShopRowData = pcall(function()
         return UGCGameSystem.GetTableDataByRowName(coinShopPath, RowName)
     end)
-    ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】价格读取: ok=" .. tostring(priceReadOk) .. ", rowData=" .. tostring(coinShopRowData))
+    --[[ output log disabled ]]
     if not priceReadOk or not coinShopRowData then
         ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】错误: CoinShop行读取失败，拒绝购买, RowName=" .. tostring(RowName))
         return
@@ -1299,14 +1299,14 @@ function CF_KHDRPC.ServerRPC_BuyPetFromPool(self, RowName)
         ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】错误: CoinShop价格无效，拒绝购买, Price=" .. tostring(coinShopRowData.Price))
         return
     end
-    ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】价格校验通过: ServerPrice=" .. tostring(serverPrice))
+    --[[ output log disabled ]]
 
     -- 限购检查（DJCWD / ZJCWD）
     if RowName == "DJCWD" or RowName == "ZJCWD" then
         local purchaseFlags = self.CoinShop and self.CoinShop.DJJYK or 0
         local targetFlag = (RowName == "DJCWD") and 1 or 2
         if purchaseFlags % (targetFlag * 2) >= targetFlag then
-            ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】" .. tostring(RowName) .. " 已购买过，拒绝重复购买")
+            --[[ output log disabled ]]
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "该商品已售罄")
             return
         end
@@ -1314,13 +1314,13 @@ function CF_KHDRPC.ServerRPC_BuyPetFromPool(self, RowName)
 
     local currentGold = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "Gold") or 0
     if currentGold < serverPrice then
-        ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】分支: 金币不足, CurrentGold=" .. tostring(currentGold) .. ", ServerPrice=" .. tostring(serverPrice))
+        --[[ output log disabled ]]
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "金币不足")
         return
     end
 
     local petPoolTableName = (RowName == "CSCWD") and "CSCWD" or "GJCWD" -- 低级、中级和高级金币蛋统一使用高级池，仓鼠蛋保留独立宠物池。
-    ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】数据: RequestedPool=" .. tostring(RowName) .. ", SelectionPool=" .. tostring(petPoolTableName))
+    --[[ output log disabled ]]
     local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Data/Table/Customized/PetPool/' .. petPoolTableName .. '.' .. petPoolTableName)
     local rowCount = UGCGameSystem.GetTableCount(petPoolTablePath) or 0
     if rowCount <= 0 then
@@ -1338,9 +1338,9 @@ function CF_KHDRPC.ServerRPC_BuyPetFromPool(self, RowName)
             local owned = (petPathKey and ownedPetKeys[petPathKey]) or ownedPetKeys[petIdKey] -- 路径优先、ID兼容的已拥有判断。
             if not owned then
                 table.insert(availablePets, rowData)
-                ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】分支: 宠物可抽取, Id=" .. tostring(rowData.Id) .. ", PetPath=" .. tostring(rowData.PetPath))
+                --[[ output log disabled ]]
             else
-                ugcprint("【CF_KHDRPC+ServerRPC_BuyPetFromPool】分支: 宠物已拥有，跳过, Id=" .. tostring(rowData.Id) .. ", PetPath=" .. tostring(rowData.PetPath))
+                --[[ output log disabled ]]
             end
         end
     end
@@ -1403,7 +1403,7 @@ local function RestoreMovementBeforeTutorialTeleport(self)
         return
     end
 
-    ugcprint("【CF_KHDRPC+RestoreMovementBeforeTutorialTeleport】恢复传送前玩家移动状态")
+    --[[ output log disabled ]]
     pcall(function() self:SetIgnoreLookInput(false) end)
     self:SetIgnoreMoveInput(false)
     local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
@@ -1411,11 +1411,11 @@ local function RestoreMovementBeforeTutorialTeleport(self)
         PlayerPawn.CharacterMovement:SetMovementMode(1)
         PlayerPawn.CharacterMovement.GravityScale = 1
         PlayerPawn.CharacterMovement.bOrientRotationToMovement = true
-        ugcprint("【CF_KHDRPC+RestoreMovementBeforeTutorialTeleport】已恢复MovementMode=1和移动组件")
+        --[[ output log disabled ]]
     elseif PlayerPawn then
-        ugcprint("【CF_KHDRPC+RestoreMovementBeforeTutorialTeleport】CharacterMovement为空，仅恢复输入")
+        --[[ output log disabled ]]
     else
-        ugcprint("【CF_KHDRPC+RestoreMovementBeforeTutorialTeleport】PlayerPawn为空，仅恢复输入")
+        --[[ output log disabled ]]
     end
 end
 
@@ -1438,9 +1438,9 @@ local function ResetPetsAndCareStateForMapTeleport(self)
         local usedNum = workArea and tonumber(workArea.UsedNum) or 0 -- 传送前用餐区已占用座位数
         if workArea and usedNum > 0 then
             workArea.UsedNum = usedNum - 1
-            ugcprint("【CF_KHDRPC+ResetPetsAndCareStateForMapTeleport】分支: 传送中断喂食，已释放用餐区座位, UsedNum=" .. tostring(workArea.UsedNum))
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_KHDRPC+ResetPetsAndCareStateForMapTeleport】分支: 传送中断喂食时无可释放座位, WorkArea=" .. tostring(workArea) .. ", UsedNum=" .. tostring(usedNum))
+            --[[ output log disabled ]]
         end
     end
     self.CurrentAreaCareType = nil
@@ -1470,7 +1470,7 @@ local function ResetPetsAndCareStateForMapTeleport(self)
                         -- Behavior=1 跟随，Behavior=2 仓库，Behavior=3 打工。
             -- 仓库和打工宠物都不参与传送清理；打工宠物即使出现在选中宠物或护理缓存中，也不能被带走。
             if behavior == 2 then
-                ugcprint("【CF_KHDRPC+ResetPetsAndCareStateForMapTeleport】分支: 跳过仓库宠物，不触发传送清理, Behavior=2, Pet=" .. tostring(petActor))
+                --[[ output log disabled ]]
                 return
             end
             local isWorkingPet = petActor.IsWorking == true or behavior == 3
@@ -1509,7 +1509,7 @@ local function ResetPetsAndCareStateForMapTeleport(self)
     if self.ClearCurrentWorkingPet and not keptWorkingPet then
         self:ClearCurrentWorkingPet()
         elseif keptWorkingPet then
-        ugcprint("【CF_KHDRPC+ResetPetsAndCareStateForMapTeleport】分支: 保留当前打工宠物引用，不随玩家传送")
+        --[[ output log disabled ]]
     end
 end
 
@@ -1518,8 +1518,8 @@ end
 --- @param areaName string 目标区域名称，支持Feed、Clean、Play、Work
 --- @return boolean teleported 是否完成传送调用
 function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
-    ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】=== 开始[新手引导区域传送] ===")
-    ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】数据: self=" .. tostring(self) .. ", areaName=" .. tostring(areaName))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not self then
         ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】错误: self为空，无法执行传送")
         return false
@@ -1528,12 +1528,12 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
     local authorityOk, hasAuthority = pcall(function() -- 读取当前RPC端侧权限
         return self:HasAuthority()
     end)
-    ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】数据: authorityOk=" .. tostring(authorityOk) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if not authorityOk then
         ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】错误: HasAuthority读取失败，拒绝传送")
         return false
     elseif hasAuthority then
-        ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】分支: 服务端执行传送逻辑")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】分支: 异常客户端端侧，禁止执行服务端传送API")
         return false
@@ -1563,7 +1563,7 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientRestoreMovementAfterTutorialTeleport")
     end)
     ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】客户端移动状态恢复RPC: ok=" .. tostring(clientRestoreOk) .. ", error=" .. tostring(clientRestoreError))
-    ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】=== [新手引导区域传送]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -1571,13 +1571,13 @@ end
 --- 客户端点击FirstAdoptPet的Button_39时调用 → 免费抽宠 → 设置FirstAdoptPet=false → 立即存档 → 通知客户端打开抽取UI
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
-    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】=== 开始[首次领养宠物] === self:", self, "HasAuthority:", self:HasAuthority())
+    --[[ output log disabled ]]
     if not self:HasAuthority() then
-        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】非服务端调用，跳过执行")
-        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】=== [首次领养宠物]完毕(非服务端) ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     end
-    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】服务端开始处理首次领养")
+    --[[ output log disabled ]]
 
     -- 使用DJCWD（低级宠物蛋）宠物池
     local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Data/Table/Customized/PetPool/DJCWD.DJCWD')
@@ -1601,20 +1601,20 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
             for _, ownedId in ipairs(self._ownedPetIds) do
                 if ownedId == rowData.Id then
                     owned = true
-                    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】Id=" .. tostring(rowData.Id) .. " 已拥有，跳过")
+                    --[[ output log disabled ]]
                     break
                 end
             end
             if not owned then
                 table.insert(availablePets, rowData)
-                ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】Id=" .. tostring(rowData.Id) .. " 可用")
+                --[[ output log disabled ]]
             end
         end
     end
     if #availablePets <= 0 then
-        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】所有宠物已拥有")
+        --[[ output log disabled ]]
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "所有宠物已拥有")
-        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】=== [首次领养宠物]完毕(无可领养宠物) ===")
+        --[[ output log disabled ]]
         return
     end
 
@@ -1622,7 +1622,7 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
     math.randomseed(UGCGameSystem.GetServerTimeSec())
     local randomIndex = math.random(1, #availablePets)
     local selectedPet = availablePets[randomIndex]
-    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】选中宠物: Id=" .. tostring(selectedPet.Id) .. ", Name=" .. tostring(selectedPet.Name))
+    --[[ output log disabled ]]
 
     local petPath = selectedPet.PetPath or ""
     local iconTexture = selectedPet.Texture or ""
@@ -1638,11 +1638,11 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
         return
     end
     PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 }, petName, iconTexture, charmValue, modelName)
-    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】宠物已生成: Path=" .. tostring(petPath) .. ", Name=" .. tostring(petName))
+    --[[ output log disabled ]]
 
     -- 将Id加入已拥有列表
     table.insert(self._ownedPetIds, selectedPet.Id)
-    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】已拥有宠物数=" .. tostring(#self._ownedPetIds))
+    --[[ output log disabled ]]
 
     -- 设置FirstAdoptPet=false并立即存档
     self.FirstAdoptPet = false
@@ -1652,18 +1652,18 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
         if PlayerData then
             PlayerData["FirstAdoptPet"] = false
             local bSave = UGCPlayerStateSystem.SavePlayerArchiveData(playerUID, PlayerData)
-            ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】FirstAdoptPet存档结果=" .. tostring(bSave))
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】警告: 存档数据为空，跳过立即存档")
         end
     end
-    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】FirstAdoptPet已设为false")
+    --[[ output log disabled ]]
 
     -- 通知客户端打开抽取UI
     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName)
-    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】已通知客户端打开抽取UI, modelName=" .. tostring(modelName) .. ", petName=" .. tostring(petName))
+    --[[ output log disabled ]]
 
-    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】=== [首次领养宠物]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 --- 服务端RPC：从金币商城购买物品
@@ -1673,7 +1673,7 @@ end
 --- @param Count number 购买数量
 --- @param TotalPrice number 总价
 function CF_KHDRPC.ServerRPC_BuyItemFromCoinShop(self, ItemID, Count, TotalPrice)
-    ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】ItemID=" .. tostring(ItemID) .. ", Count=" .. tostring(Count) .. ", TotalPrice=" .. tostring(TotalPrice))
+    --[[ output log disabled ]]
     if not self:HasAuthority() then
         return
     end
@@ -1706,12 +1706,12 @@ function CF_KHDRPC.ServerRPC_ApplyAdvancedCare(self, careType, targetActor)
     end
     local config = PaidCareSkillHelper.GetAdvancedCareConfig(careType)
     if not config then
-        ugcprint("[ServerRPC_ApplyAdvancedCare] invalid care type: " .. tostring(careType))
+        --[[ output log disabled ]]
         return false
     end
     local playerPawn = GetCareZonePlayerPawn(self)
     if not playerPawn then
-        ugcprint("[ServerRPC_ApplyAdvancedCare] missing player pawn")
+        --[[ output log disabled ]]
         return false
     end
     return PaidCareSkillHelper.TryApplyPaidRecoveryForTarget(playerPawn, targetActor, config)
@@ -1728,7 +1728,7 @@ function CF_KHDRPC.ServerRPC_ApplyBasicCare(self, careType, targetActor)
     end
     local config = PaidCareSkillHelper.GetBasicCareConfig(careType)
     if not config then
-        ugcprint("[ServerRPC_ApplyBasicCare] invalid care type: " .. tostring(careType))
+        --[[ output log disabled ]]
         return false
     end
     return PaidCareSkillHelper.TryApplyBasicCareForTarget(targetActor, config)
@@ -1802,15 +1802,15 @@ function CF_KHDRPC.ServerRPC_ResetDailyWorkCount(self)
     local currentTimestamp = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳。
     local elapsedSeconds = currentTimestamp - lastResetTimestamp -- 距离上次每日任务刷新的服务器时间差。
     local shouldReset = lastResetTimestamp <= 0 or elapsedSeconds >= 86400 -- 首次进入或满24小时才允许刷新。
-    ugcprint("【CF_KHDRPC+ServerRPC_ResetDailyWorkCount】数据: LastResetTimestamp=" .. tostring(lastResetTimestamp) .. ", CurrentTimestamp=" .. tostring(currentTimestamp) .. ", ElapsedSeconds=" .. tostring(elapsedSeconds) .. ", ShouldReset=" .. tostring(shouldReset))
+    --[[ output log disabled ]]
     if not shouldReset then
-        ugcprint("【CF_KHDRPC+ServerRPC_ResetDailyWorkCount】分支: 距离上次刷新未满24小时，拒绝重复刷新")
+        --[[ output log disabled ]]
         return
     end
     UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "DaylityWorkCount", 0)
     UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "DaylityPerfectWorkCount", 0)
     UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "DaylityResetDate", currentTimestamp)
-    ugcprint("【CF_KHDRPC+ServerRPC_ResetDailyWorkCount】分支: 每日任务已重置并写入服务器时间戳=" .. tostring(currentTimestamp))
+    --[[ output log disabled ]]
 end
 
 ----------------------------------------------------------------------
@@ -1862,7 +1862,7 @@ function CF_KHDRPC.OnGoldChanged(self, DeltaGold)
     end
     local GlobalActor = GetGlobalActor()
     if not GlobalActor then
-        ugcprint("[OnGoldChanged] 排行榜管理器未加载，跳过同步")
+        --[[ output log disabled ]]
         return
     end
     local UID = UGCGameSystem.GetUIDByPlayerController(self)
@@ -1939,25 +1939,25 @@ end
 --- @param behavior number 1=收入仓库 / 2=放出 / 3=终止打工
 --- @param actor AActor 目标宠物Actor
 function CF_KHDRPC.Warehouse(self, behavior, actor)
-    ugcprint("【CF_KHDRPC+Warehouse】=== 开始管理宠物仓库行为 ===")
-    ugcprint("【CF_KHDRPC+Warehouse】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", behavior=" .. tostring(behavior) .. ", actor=" .. tostring(actor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
         if not actor then
             ugcprint("【CF_KHDRPC+Warehouse】错误: actor为空，无法处理仓库行为")
         elseif behavior == 1 then
-            ugcprint("【CF_KHDRPC+Warehouse】分支: 收入仓库")
+            --[[ output log disabled ]]
             UGCAttributeSystem.SetGameAttributeValue(actor, "Behavior", 2)
             local TeleportLocation = { X = 22058.283203, Y = 34191.171875, Z = -812.594116 }
             actor:K2_SetActorLocation(TeleportLocation, false, false, false)
         elseif behavior == 2 then
-            ugcprint("【CF_KHDRPC+Warehouse】分支: 放出宠物")
+            --[[ output log disabled ]]
             UGCAttributeSystem.SetGameAttributeValue(actor, "Behavior", 1)
             local PlayerCharacter = UGCPlayerControllerSystem.GetPlayerCharacter(self)
             local TeleportLocation = nil
             if PlayerCharacter then
                 TeleportLocation = PlayerCharacter:K2_GetActorLocation()
                 actor:K2_SetActorLocation(TeleportLocation)
-                ugcprint("【CF_KHDRPC+Warehouse】数据: 宠物放出位置=" .. tostring(TeleportLocation))
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_KHDRPC+Warehouse】错误: PlayerCharacter为空，无法放出宠物")
             end
@@ -1973,7 +1973,7 @@ function CF_KHDRPC.Warehouse(self, behavior, actor)
                 end
                 local bIsWorking = (UGCAttributeSystem.GetGameAttributeValue(actor, "Behavior") or 1) == 3
                 local allPCs = UGCGameSystem.GetAllPlayerController()
-                ugcprint("【CF_KHDRPC+Warehouse】数据: petName=" .. tostring(petName) .. ", bIsWorking=" .. tostring(bIsWorking) .. ", allPCs=" .. tostring(allPCs))
+                --[[ output log disabled ]]
                 if allPCs then
                     for _, pc in ipairs(allPCs) do
                         if pc and pc ~= self then
@@ -1982,12 +1982,12 @@ function CF_KHDRPC.Warehouse(self, behavior, actor)
                                 local playerLoc = pawn:K2_GetActorLocation()
                                 local diff = { X = playerLoc.X - TeleportLocation.X, Y = playerLoc.Y - TeleportLocation.Y, Z = playerLoc.Z - TeleportLocation.Z }
                                 local dist = math.sqrt(diff.X * diff.X + diff.Y * diff.Y + diff.Z * diff.Z)
-                                ugcprint("【CF_KHDRPC+Warehouse】数据: 放出距离检测 pc=" .. tostring(pc) .. ", dist=" .. tostring(dist))
+                                --[[ output log disabled ]]
                                 if dist <= 1667 then
                                     UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", "ClientShowAllPetUIs", actor, bIsWorking, petName)
-                                    ugcprint("【CF_KHDRPC+Warehouse】分支: 已通知附近非拥有者显示宠物UI")
+                                    --[[ output log disabled ]]
                                 else
-                                    ugcprint("【CF_KHDRPC+Warehouse】分支: 非拥有者不在UI范围内")
+                                    --[[ output log disabled ]]
                                 end
                             else
                                 ugcprint("【CF_KHDRPC+Warehouse】错误: 未找到非拥有者Pawn, pc=" .. tostring(pc))
@@ -1998,10 +1998,10 @@ function CF_KHDRPC.Warehouse(self, behavior, actor)
                     ugcprint("【CF_KHDRPC+Warehouse】错误: 获取所有玩家控制器失败")
                 end
             else
-                ugcprint("【CF_KHDRPC+Warehouse】分支: 未获得放出位置，跳过附近玩家UI通知")
+                --[[ output log disabled ]]
             end
         elseif behavior == 3 then
-            ugcprint("【CF_KHDRPC+Warehouse】分支: 手动终止打工")
+            --[[ output log disabled ]]
             UGCAttributeSystem.SetGameAttributeValue(actor, "Behavior", 2)
             UGCAttributeSystem.SetGameAttributeValue(actor, "WorkCount", 0)
             UGCAttributeSystem.SetGameAttributeValue(actor, "WorkYou", 0)
@@ -2014,18 +2014,18 @@ function CF_KHDRPC.Warehouse(self, behavior, actor)
                 ugcprint("【CF_KHDRPC+Warehouse】错误: " .. tostring(ErrorMessage))
             end
         else
-            ugcprint("【CF_KHDRPC+Warehouse】分支: 未知behavior，不执行处理")
+            --[[ output log disabled ]]
         end
         if actor and self.PetStateUI then
             self.PetStateUI.Behavior = UGCAttributeSystem.GetGameAttributeValue(actor, "Behavior")
-            ugcprint("【CF_KHDRPC+Warehouse】数据: 已更新PetStateUI.Behavior=" .. tostring(self.PetStateUI.Behavior))
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_KHDRPC+Warehouse】分支: PetStateUI或actor为空，跳过UI缓存同步")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【CF_KHDRPC+Warehouse】分支: 客户端不执行服务端仓库逻辑")
+        --[[ output log disabled ]]
     end
-    ugcprint("【CF_KHDRPC+Warehouse】=== 管理宠物仓库行为完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 --- 服务端：开始打工（发送宠物到指定工作区域）
@@ -2035,41 +2035,41 @@ end
 --- @param PetActor AActor 要打工的宠物Actor
 --- @return boolean 是否成功开始打工
 function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
-    ugcprint("【CF_KHDRPC+StartWork】=== 开始[服务端提交宠物打工] ===")
-    ugcprint("【CF_KHDRPC+StartWork】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self and self:HasAuthority()) .. ", WorkArea=" .. tostring(WorkArea) .. ", WorkCount=" .. tostring(WorkCount) .. ", PetActor=" .. tostring(PetActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self and self:HasAuthority() then
         local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前控制器所属玩家Pawn
         local resolvedPetActor = ResolveOwnedPetActor(self, PetActor) -- 归属校验后的宠物Actor
         local requestedWorkCount = tonumber(WorkCount) -- 客户端请求的打工次数
         local workMaxCount = playerPawn and tonumber(UGCAttributeSystem.GetGameAttributeValue(playerPawn, "WorkMaxCount")) or 0 -- 玩家权威打工次数上限
-        ugcprint("【CF_KHDRPC+StartWork】数据: playerPawn=" .. tostring(playerPawn) .. ", resolvedPetActor=" .. tostring(resolvedPetActor) .. ", requestedWorkCount=" .. tostring(requestedWorkCount) .. ", workMaxCount=" .. tostring(workMaxCount))
+        --[[ output log disabled ]]
         if not playerPawn then
-            ugcprint("【CF_KHDRPC+StartWork】分支: 玩家Pawn为空，拒绝开始打工")
+            --[[ output log disabled ]]
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "玩家数据无效。")
-            ugcprint("【CF_KHDRPC+StartWork】=== [服务端提交宠物打工]完毕：玩家无效 ===")
+            --[[ output log disabled ]]
             return false
         elseif not WorkArea then
-            ugcprint("【CF_KHDRPC+StartWork】分支: WorkArea为空，拒绝开始打工")
+            --[[ output log disabled ]]
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "当前打工区域无效。")
-            ugcprint("【CF_KHDRPC+StartWork】=== [服务端提交宠物打工]完毕：区域无效 ===")
+            --[[ output log disabled ]]
             return false
         elseif not resolvedPetActor then
             ugcprint("【CF_KHDRPC+StartWork】分支: 宠物归属校验失败，拒绝开始打工")
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物数据无效。")
-            ugcprint("【CF_KHDRPC+StartWork】=== [服务端提交宠物打工]完毕：宠物无效 ===")
+            --[[ output log disabled ]]
             return false
         elseif not requestedWorkCount or requestedWorkCount <= 0 or requestedWorkCount ~= math.floor(requestedWorkCount) or requestedWorkCount > workMaxCount then
-            ugcprint("【CF_KHDRPC+StartWork】分支: 打工次数未通过权威校验，requestedWorkCount=" .. tostring(requestedWorkCount) .. ", workMaxCount=" .. tostring(workMaxCount))
+            --[[ output log disabled ]]
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "目前打工次数可设置为1~" .. tostring(workMaxCount))
-            ugcprint("【CF_KHDRPC+StartWork】=== [服务端提交宠物打工]完毕：次数无效 ===")
+            --[[ output log disabled ]]
             return false
         elseif resolvedPetActor.IsWorking == true and resolvedPetActor.WorkArea == WorkArea then
-            ugcprint("【CF_KHDRPC+StartWork】分支: 宠物已在当前WorkArea打工，拒绝重复开始")
+            --[[ output log disabled ]]
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物已在当前区域打工。")
-            ugcprint("【CF_KHDRPC+StartWork】=== [服务端提交宠物打工]完毕：宠物已在当前区域 ===")
+            --[[ output log disabled ]]
             return false
         elseif resolvedPetActor.IsWorking == true then
-            ugcprint("【CF_KHDRPC+StartWork】分支: 宠物正在其他WorkArea打工，先结束当前打工")
+            --[[ output log disabled ]]
             local endWorkOk, endWorkError = pcall(function()
                 resolvedPetActor:EndWork()
             end)
@@ -2079,12 +2079,12 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
                 ugcprint("【CF_KHDRPC+StartWork】=== [服务端提交宠物打工]完毕：结束旧打工失败 ===")
                 return false
             end
-            ugcprint("【CF_KHDRPC+StartWork】分支: 宠物已结束其他WorkArea打工，继续开始当前区域打工")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_KHDRPC+StartWork】分支: 宠物未在打工，直接开始当前区域打工")
+            --[[ output log disabled ]]
         end
         resolvedPetActor.Player = playerPawn
-        ugcprint("【CF_KHDRPC+StartWork】数据: BaseWorkGold=" .. tostring(self.BaseWorkGold) .. ", BaseWorkExp=" .. tostring(self.BaseWorkExp))
+        --[[ output log disabled ]]
         local startWorkOk, startWorkError = pcall(function()
             resolvedPetActor:StartWork(WorkArea, requestedWorkCount, self.BaseWorkGold, self.BaseWorkExp)
         end) -- 宠物开始打工调用结果及错误信息
@@ -2094,15 +2094,15 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
             ugcprint("【CF_KHDRPC+StartWork】=== [服务端提交宠物打工]完毕：开始打工失败 ===")
             return false
         end
-        ugcprint("【CF_KHDRPC+StartWork】分支: 宠物开始当前区域打工成功，记录当前打工状态")
+        --[[ output log disabled ]]
         self:SetCurrentWorkingPet(WorkArea, requestedWorkCount, resolvedPetActor)
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTutorialWorkStarted")
-        ugcprint("【CF_KHDRPC+StartWork】分支: 已通过FWDRPC_Call同步新手引导打工开始")
-        ugcprint("【CF_KHDRPC+StartWork】=== [服务端提交宠物打工]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return true
     else
-        ugcprint("【CF_KHDRPC+StartWork】分支: 当前不是服务端，不执行权威打工逻辑")
-        ugcprint("【CF_KHDRPC+StartWork】=== [服务端提交宠物打工]完毕：非服务端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return false
     end
 end
@@ -2208,18 +2208,18 @@ local RIDE_CLASS_PATHS = {
 local function FindRideActor(self, rideType)
     local classPath = RIDE_CLASS_PATHS[rideType]
     if not classPath then
-        ugcprint(string.format("[CF_KHDRPC] FindRideActor: 未知设施类型 %s", tostring(rideType)))
+        --[[ output log disabled ]]
         return nil
     end
     local fullPath = UGCMapInfoLib.GetRootLongPackagePath() .. classPath
     local Class = UGCObjectUtility.LoadClass(fullPath)
     if not Class then
-        ugcprint(string.format("[CF_KHDRPC] FindRideActor: 无法加载类 %s", fullPath))
+        --[[ output log disabled ]]
         return nil
     end
     local Actors = UGCActorComponentUtility.GetAllActorsOfClass(self, Class)
     if not Actors or #Actors == 0 then
-        ugcprint(string.format("[CF_KHDRPC] FindRideActor: 未找到 %s Actor", rideType))
+        --[[ output log disabled ]]
         return nil
     end
     return Actors[1]
@@ -2233,7 +2233,7 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_StartMotianlun(self)
     if self:HasAuthority() == true then
-        ugcprint("[CF_KHDRPC] ServerRPC_StartMotianlun")
+        --[[ output log disabled ]]
         local actor = FindRideActor(self, "Motianlun")
         if actor and actor.StartAllTimers then
             actor:StartAllTimers(self)
@@ -2241,7 +2241,7 @@ function CF_KHDRPC.ServerRPC_StartMotianlun(self)
             ugcprint("[CF_KHDRPC] 错误: 未找到摩天轮Actor或缺少StartAllTimers方法")
         end
     else
-        ugcprint("【CF_KHDRPC+ServerRPC_StartMotianlun】分支: 客户端不执行服务端摩天轮启动逻辑")
+        --[[ output log disabled ]]
     end
 end
 
@@ -2249,7 +2249,7 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_StopMotianlun(self)
     if self:HasAuthority() == true then
-        ugcprint("[CF_KHDRPC] ServerRPC_StopMotianlun")
+        --[[ output log disabled ]]
         local actor = FindRideActor(self, "Motianlun")
         if actor and actor.LeavePlayer then
             actor:LeavePlayer(self)
@@ -2257,7 +2257,7 @@ function CF_KHDRPC.ServerRPC_StopMotianlun(self)
             ugcprint("[CF_KHDRPC] 错误: 未找到摩天轮Actor或缺少LeavePlayer方法")
         end
     else
-        ugcprint("【CF_KHDRPC+ServerRPC_StopMotianlun】分支: 客户端不执行服务端摩天轮停止逻辑")
+        --[[ output log disabled ]]
     end
 end
 
@@ -2267,7 +2267,7 @@ function CF_KHDRPC.ServerRPC_StartMotion12(self)
     if not self:HasAuthority() then
         return
     end
-    ugcprint("[CF_KHDRPC] ServerRPC_StartMotion12")
+    --[[ output log disabled ]]
     local actor = FindRideActor(self, "Motianlun")
     if actor and actor.StartMotion12 then
         actor:StartMotion12()
@@ -2282,7 +2282,7 @@ function CF_KHDRPC.ServerRPC_StopMotion12(self)
     if not self:HasAuthority() then
         return
     end
-    ugcprint("[CF_KHDRPC] ServerRPC_StopMotion12")
+    --[[ output log disabled ]]
     local actor = FindRideActor(self, "Motianlun")
     if actor and actor.StopMotion12 then
         actor:StopMotion12()
@@ -2295,7 +2295,7 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_StartMuma(self)
     if self:HasAuthority() == true then
-        ugcprint("[CF_KHDRPC] ServerRPC_StartMuma")
+        --[[ output log disabled ]]
         local actor = FindRideActor(self, "Muma")
         if actor and actor.StartAllTimers then
             actor:StartAllTimers(self)
@@ -2303,7 +2303,7 @@ function CF_KHDRPC.ServerRPC_StartMuma(self)
             ugcprint("[CF_KHDRPC] 错误: 未找到木马Actor或缺少StartAllTimers方法")
         end
     else
-        ugcprint("【CF_KHDRPC+ServerRPC_StartMuma】分支: 客户端不执行服务端木马启动逻辑")
+        --[[ output log disabled ]]
     end
 end
 
@@ -2311,7 +2311,7 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_StopMuma(self)
     if self:HasAuthority() == true then
-        ugcprint("[CF_KHDRPC] ServerRPC_StopMuma")
+        --[[ output log disabled ]]
         local actor = FindRideActor(self, "Muma")
         if actor and actor.LeavePlayer then
             actor:LeavePlayer(self)
@@ -2319,45 +2319,45 @@ function CF_KHDRPC.ServerRPC_StopMuma(self)
             ugcprint("[CF_KHDRPC] 错误: 未找到木马Actor或缺少LeavePlayer方法")
         end
     else
-        ugcprint("【CF_KHDRPC+ServerRPC_StopMuma】分支: 客户端不执行服务端木马停止逻辑")
+        --[[ output log disabled ]]
     end
 end
 
 --- 启动跳楼机
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_StartTiaolouji(self)
-    ugcprint("【CF_KHDRPC+ServerRPC_StartTiaolouji】=== 收到启动跳楼机请求 ===")
+    --[[ output log disabled ]]
     if self:HasAuthority() == true then
-        ugcprint("【CF_KHDRPC+ServerRPC_StartTiaolouji】分支: 服务端处理 HasAuthority=true")
+        --[[ output log disabled ]]
         local actor = FindRideActor(self, "Tiaolouji")
         if actor and actor.StartAllTimers then
-            ugcprint(string.format("【CF_KHDRPC+ServerRPC_StartTiaolouji】找到跳楼机Actor，调用StartAllTimers PC=%s", tostring(self)))
+            --[[ output log disabled ]]
             actor:StartAllTimers(self)
-            ugcprint("【CF_KHDRPC+ServerRPC_StartTiaolouji】=== StartAllTimers 调用完毕 ===")
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_KHDRPC+ServerRPC_StartTiaolouji】错误: 未找到跳楼机Actor或缺少StartAllTimers方法")
         end
     else
-        ugcprint("【CF_KHDRPC+ServerRPC_StartTiaolouji】分支: 客户端不执行服务端跳楼机启动逻辑")
+        --[[ output log disabled ]]
     end
 end
 
 --- 停止跳楼机（单玩家离开，参照摩天轮模式）
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_StopTiaolouji(self)
-    ugcprint("【CF_KHDRPC+ServerRPC_StopTiaolouji】=== 收到停止跳楼机请求 ===")
+    --[[ output log disabled ]]
     if self:HasAuthority() == true then
-        ugcprint("【CF_KHDRPC+ServerRPC_StopTiaolouji】分支: 服务端处理 HasAuthority=true")
+        --[[ output log disabled ]]
         local actor = FindRideActor(self, "Tiaolouji")
         if actor and actor.LeavePlayer then
-            ugcprint(string.format("【CF_KHDRPC+ServerRPC_StopTiaolouji】找到跳楼机Actor，调用LeavePlayer PC=%s", tostring(self)))
+            --[[ output log disabled ]]
             actor:LeavePlayer(self)
-            ugcprint("【CF_KHDRPC+ServerRPC_StopTiaolouji】=== LeavePlayer 调用完毕 ===")
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_KHDRPC+ServerRPC_StopTiaolouji】错误: 未找到跳楼机Actor或缺少LeavePlayer方法")
         end
     else
-        ugcprint("【CF_KHDRPC+ServerRPC_StopTiaolouji】分支: 客户端不执行服务端跳楼机停止逻辑")
+        --[[ output log disabled ]]
     end
 end
 
@@ -2379,40 +2379,40 @@ local function RestoreAllPetCurrentAttributes(self, maxAttributeName, currentAtt
 	local successCount = 0 -- 成功安排恢复的宠物数量
 	local failureCount = 0 -- 处理失败的宠物数量
 	local skipCount = 0 -- 因Actor为空而跳过的宠物数量
-	ugcprint(string.format("【CF_KHDRPC+%s】=== 开始[同步宠物上限并恢复当前属性] ===", funcName))
-	ugcprint(string.format("【CF_KHDRPC+%s】数据层: self=%s, HasAuthority=%s, maxAttributeName=%s, currentAttributeName=%s, increment=%s, newMaxValue=%s, PetDataArr=%s",
-		funcName, tostring(self), tostring(hasAuthority), tostring(maxAttributeName), tostring(currentAttributeName),
-		tostring(increment), tostring(newMaxValue), tostring(self and self.PetDataArr)))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+
 
 	if hasAuthority then
-		ugcprint(string.format("【CF_KHDRPC+%s】分支: 当前为服务端，允许修改宠物属性", funcName))
+		--[[ output log disabled ]]
 		if self.PetDataArr then
 			local petCount = #self.PetDataArr -- 当前玩家已拥有的宠物数量
-			ugcprint(string.format("【CF_KHDRPC+%s】分支: PetDataArr有效，petCount=%s", funcName, tostring(petCount)))
+			--[[ output log disabled ]]
 			for petIndex = 1, petCount do -- petIndex为当前处理的宠物数组下标
 				local petActor = self.PetDataArr[petIndex] -- 当前需要同步上限并恢复状态的宠物Actor
 				if petActor then
-					ugcprint(string.format("【CF_KHDRPC+%s】分支: 宠物Actor有效，petIndex=%s, petActor=%s", funcName, tostring(petIndex), tostring(petActor)))
+					--[[ output log disabled ]]
 					local petOk, petError = pcall(function() -- 单只宠物上限同步和定时器创建结果与错误信息
 						local scheduledPetActor = petActor -- 当前延迟恢复回调固定引用的宠物Actor
 						local scheduledPetIndex = petIndex -- 当前延迟恢复回调固定引用的宠物数组下标
 						local oldMaxValue = UGCAttributeSystem.GetGameAttributeValue(petActor, maxAttributeName) -- 宠物升级前的状态上限，仅用于日志
 						local oldCurrentValue = UGCAttributeSystem.GetGameAttributeValue(petActor, currentAttributeName) -- 宠物恢复前的当前状态值，仅用于日志
-						ugcprint(string.format("【CF_KHDRPC+%s】数据层: petIndex=%s, oldMaxValue=%s, oldCurrentValue=%s",
-							funcName, tostring(petIndex), tostring(oldMaxValue), tostring(oldCurrentValue)))
+						--[[ output log disabled ]]
+
 						UGCAttributeSystem.SetGameAttributeValue(petActor, maxAttributeName, newMaxValue)
 						local timerOk, timerError = pcall(function() -- 等待上限生效后恢复当前属性的定时器创建结果与错误信息
 							UGCGameSystem.SetTimer(scheduledPetActor, function()
-								ugcprint(string.format("【CF_KHDRPC+%s】=== 开始[执行延迟宠物当前属性恢复] ===", funcName))
+								--[[ output log disabled ]]
 								local restoreOk, restoreError = pcall(function() -- 延迟恢复宠物当前属性的执行结果与错误信息
 									if scheduledPetActor.StatusChange then
-										ugcprint(string.format("【CF_KHDRPC+%s】分支: StatusChange有效，petIndex=%s", funcName, tostring(scheduledPetIndex)))
+										--[[ output log disabled ]]
 										local statusChangeResult = scheduledPetActor:StatusChange(increment, currentAttributeName) -- 项目宠物状态变化函数执行结果
 										if statusChangeResult == false then
-											ugcprint(string.format("【CF_KHDRPC+%s】分支: StatusChange返回false，petIndex=%s", funcName, tostring(scheduledPetIndex)))
+											--[[ output log disabled ]]
 											error("StatusChange恢复失败")
 										else
-											ugcprint(string.format("【CF_KHDRPC+%s】分支: StatusChange执行完成，petIndex=%s, result=%s", funcName, tostring(scheduledPetIndex), tostring(statusChangeResult)))
+											--[[ output log disabled ]]
 										end
 									else
 										ugcprint(string.format("【CF_KHDRPC+%s】错误: StatusChange不存在，拒绝直接写入四项宠物属性，petIndex=%s, currentAttributeName=%s", funcName, tostring(scheduledPetIndex), tostring(currentAttributeName)))
@@ -2421,9 +2421,9 @@ local function RestoreAllPetCurrentAttributes(self, maxAttributeName, currentAtt
 								end)
 								if restoreOk then
 									local observedCurrentValue = UGCAttributeSystem.GetGameAttributeValue(scheduledPetActor, currentAttributeName) -- 延迟恢复后的当前属性观察值
-									ugcprint(string.format("【CF_KHDRPC+%s】数据层: petIndex=%s, currentAttributeName=%s, observedCurrentValue=%s",
-										funcName, tostring(scheduledPetIndex), tostring(currentAttributeName), tostring(observedCurrentValue)))
-									ugcprint(string.format("【CF_KHDRPC+%s】=== [执行延迟宠物当前属性恢复]完毕：成功 ===", funcName))
+									--[[ output log disabled ]]
+
+									--[[ output log disabled ]]
 								else
 									ugcprint(string.format("【CF_KHDRPC+%s】错误: 延迟恢复失败，petIndex=%s, Error=%s", funcName, tostring(scheduledPetIndex), tostring(restoreError)))
 									ugcprint(string.format("【CF_KHDRPC+%s】=== [执行延迟宠物当前属性恢复]完毕：失败 ===", funcName))
@@ -2431,7 +2431,7 @@ local function RestoreAllPetCurrentAttributes(self, maxAttributeName, currentAtt
 							end, 0.1, false)
 						end)
 						if timerOk then
-							ugcprint(string.format("【CF_KHDRPC+%s】分支: 延迟恢复定时器创建成功，petIndex=%s", funcName, tostring(petIndex)))
+							--[[ output log disabled ]]
 						else
 							ugcprint(string.format("【CF_KHDRPC+%s】错误: 定时器创建失败，改为通过StatusChange即时恢复，petIndex=%s, Error=%s", funcName, tostring(petIndex), tostring(timerError)))
 							local fallbackOk, fallbackResult = pcall(function()
@@ -2444,13 +2444,13 @@ local function RestoreAllPetCurrentAttributes(self, maxAttributeName, currentAtt
 							if not fallbackOk or fallbackResult == false then
 								ugcprint(string.format("【CF_KHDRPC+%s】错误: StatusChange即时恢复失败，petIndex=%s, Result=%s", funcName, tostring(petIndex), tostring(fallbackResult)))
 							else
-								ugcprint(string.format("【CF_KHDRPC+%s】分支: StatusChange即时恢复成功，petIndex=%s, Result=%s", funcName, tostring(petIndex), tostring(fallbackResult)))
+								--[[ output log disabled ]]
 							end
 						end
 					end)
 					if petOk then
 						successCount = successCount + 1
-						ugcprint(string.format("【CF_KHDRPC+%s】分支: 单只宠物处理成功，petIndex=%s", funcName, tostring(petIndex)))
+						--[[ output log disabled ]]
 					else
 						allSucceeded = false
 						failureCount = failureCount + 1
@@ -2459,16 +2459,16 @@ local function RestoreAllPetCurrentAttributes(self, maxAttributeName, currentAtt
 				else
 					allSucceeded = false
 					skipCount = skipCount + 1
-					ugcprint(string.format("【CF_KHDRPC+%s】分支: 宠物Actor为空，跳过处理，petIndex=%s", funcName, tostring(petIndex)))
+					--[[ output log disabled ]]
 				end
 			end
 		else
 			allSucceeded = false
-			ugcprint(string.format("【CF_KHDRPC+%s】分支: PetDataArr为空，无法恢复宠物当前属性", funcName))
+			--[[ output log disabled ]]
 		end
 	else
 		allSucceeded = false
-		ugcprint(string.format("【CF_KHDRPC+%s】分支: 当前非服务端，不执行宠物属性写入", funcName))
+		--[[ output log disabled ]]
 	end
 
 	ugcprint(string.format("【CF_KHDRPC+%s】数据层: successCount=%s, failureCount=%s, skipCount=%s, allSucceeded=%s",
@@ -2486,16 +2486,16 @@ end
 function CF_KHDRPC.ServerRPC_UpgradeTalent(self, attrName)
     local funcName = "ServerRPC_UpgradeTalent" -- 当前RPC函数名，用于统一日志前缀
     local hasAuthority = self and self:HasAuthority() -- 当前调用是否运行在服务端权威端
-    ugcprint(string.format("【CF_KHDRPC+%s】=== 开始[升级天赋] ===", funcName))
-    ugcprint(string.format("【CF_KHDRPC+%s】数据层: self=%s, HasAuthority=%s, attrName=%s",
-        funcName, tostring(self), tostring(hasAuthority), tostring(attrName)))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
 
     if hasAuthority then
-        ugcprint(string.format("【CF_KHDRPC+%s】分支: 当前为服务端，开始校验天赋升级请求", funcName))
+        --[[ output log disabled ]]
         local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 发起升级请求的玩家Pawn
-        ugcprint(string.format("【CF_KHDRPC+%s】数据层: PlayerPawn=%s", funcName, tostring(PlayerPawn)))
+        --[[ output log disabled ]]
         if PlayerPawn then
-            ugcprint(string.format("【CF_KHDRPC+%s】分支: PlayerPawn有效，读取天赋配置", funcName))
+            --[[ output log disabled ]]
             local talentConfig = { -- 服务端天赋升级配置，负责校验增量、初始值、上限和独立基础价格
                 PetSizeAddRate          = { increment = 0.01, initialValue = 0,   maxLimit = nil },
                 PetWorkIncomeRateAdd    = { increment = 0.05, initialValue = 0,   maxLimit = nil },
@@ -2507,59 +2507,59 @@ function CF_KHDRPC.ServerRPC_UpgradeTalent(self, attrName)
                 PlayerDamageRateAdd     = { increment = 0.01, initialValue = 0,   maxLimit = nil },
             }
             local config = talentConfig[attrName] -- 当前请求属性对应的服务端天赋配置
-            ugcprint(string.format("【CF_KHDRPC+%s】数据层: config=%s", funcName, tostring(config)))
+            --[[ output log disabled ]]
             if config then
-                ugcprint(string.format("【CF_KHDRPC+%s】分支: 找到天赋配置，开始计算等级与价格", funcName))
+                --[[ output log disabled ]]
                 local currentValue = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, attrName) or config.initialValue -- 升级前天赋属性值
                 local newValue = currentValue + config.increment -- 本次升级后的目标天赋属性值
                 local level = math.floor((currentValue - config.initialValue) / config.increment + 0.5) -- 当前天赋等级
                 local basePrice = config.basePrice or 10000 -- 当前天赋基础升级价格，缩短打工时间天赋单独从1000000金币起步
                 local price = math.floor(basePrice * (1.1 ^ level)) -- 当前等级本次升级所需金币
                 local currentGold = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "Gold") or 0 -- 玩家升级前持有金币
-                ugcprint(string.format("【CF_KHDRPC+%s】数据层: currentValue=%s, newValue=%s, increment=%s, maxLimit=%s, level=%s, basePrice=%s, price=%s, currentGold=%s",
-                    funcName, tostring(currentValue), tostring(newValue), tostring(config.increment), tostring(config.maxLimit),
-                    tostring(level), tostring(basePrice), tostring(price), tostring(currentGold)))
+                --[[ output log disabled ]]
+
+
 
                 if config.maxLimit and newValue > config.maxLimit then
-                    ugcprint(string.format("【CF_KHDRPC+%s】分支: 天赋已达上限，attrName=%s, newValue=%s, maxLimit=%s",
-                        funcName, tostring(attrName), tostring(newValue), tostring(config.maxLimit)))
+                    --[[ output log disabled ]]
+
                     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", attrName .. "已达上限")
                     ugcprint(string.format("【CF_KHDRPC+%s】=== [升级天赋]完毕：失败原因=已达上限 ===", funcName))
                 elseif currentGold < price then
-                    ugcprint(string.format("【CF_KHDRPC+%s】分支: 金币不足，currentGold=%s, price=%s",
-                        funcName, tostring(currentGold), tostring(price)))
+                    --[[ output log disabled ]]
+
                     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "金币不足")
                     ugcprint(string.format("【CF_KHDRPC+%s】=== [升级天赋]完毕：失败原因=金币不足 ===", funcName))
 				else
-					ugcprint(string.format("【CF_KHDRPC+%s】分支: 校验通过，开始扣除金币并更新天赋属性", funcName))
+					--[[ output log disabled ]]
 					local ok, err = pcall(function() -- 属性写入保护结果与失败错误信息
 						UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "Gold", currentGold - price)
 						UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, attrName, newValue)
 						if config.currentAttribute then
-							ugcprint(string.format("【CF_KHDRPC+%s】分支: 当前为宠物状态天赋，开始同步上限并恢复当前属性，currentAttribute=%s",
-								funcName, tostring(config.currentAttribute)))
+							--[[ output log disabled ]]
+
 							local petRestoreSucceeded = RestoreAllPetCurrentAttributes(self, attrName, config.currentAttribute, config.increment, newValue) -- 全部宠物状态上限同步和当前属性恢复安排结果
 							if petRestoreSucceeded then
-								ugcprint(string.format("【CF_KHDRPC+%s】分支: 全部宠物上限同步与当前属性恢复已安排", funcName))
+								--[[ output log disabled ]]
 							else
 								ugcprint(string.format("【CF_KHDRPC+%s】分支: 部分宠物恢复安排失败，保留玩家天赋升级并根据错误日志排查", funcName))
 							end
 						else
-							ugcprint(string.format("【CF_KHDRPC+%s】分支: 当前天赋不对应宠物状态，无需恢复宠物当前属性", funcName))
+							--[[ output log disabled ]]
 						end
 					end)
 					if ok then
-						ugcprint(string.format("【CF_KHDRPC+%s】分支: 升级成功，attrName=%s, value=%s->%s, Gold=%s->%s",
-							funcName, tostring(attrName), tostring(currentValue), tostring(newValue),
-							tostring(currentGold), tostring(currentGold - price)))
-						ugcprint(string.format("【CF_KHDRPC+%s】=== [升级天赋]完毕：成功 ===", funcName))
+						--[[ output log disabled ]]
+
+
+						--[[ output log disabled ]]
 					else
 						ugcprint(string.format("【CF_KHDRPC+%s】错误: %s", funcName, tostring(err)))
 						ugcprint(string.format("【CF_KHDRPC+%s】=== [升级天赋]完毕：失败原因=属性写入异常 ===", funcName))
 					end
                 end
             else
-                ugcprint(string.format("【CF_KHDRPC+%s】分支: 未找到天赋配置，attrName=%s", funcName, tostring(attrName)))
+                --[[ output log disabled ]]
                 ugcprint(string.format("【CF_KHDRPC+%s】=== [升级天赋]完毕：失败原因=未知天赋属性 ===", funcName))
             end
         else
@@ -2567,7 +2567,7 @@ function CF_KHDRPC.ServerRPC_UpgradeTalent(self, attrName)
             ugcprint(string.format("【CF_KHDRPC+%s】=== [升级天赋]完毕：失败原因=PlayerPawn为空 ===", funcName))
         end
     else
-        ugcprint(string.format("【CF_KHDRPC+%s】分支: 当前非服务端，不执行服务端天赋升级逻辑", funcName))
+        --[[ output log disabled ]]
         ugcprint(string.format("【CF_KHDRPC+%s】=== [升级天赋]完毕：失败原因=非服务端调用 ===", funcName))
     end
 end
@@ -2582,27 +2582,27 @@ function CF_KHDRPC.ServerRPC_JoinMotianlun(self)
     local funcName = "ServerRPC_JoinMotianlun" -- 当前RPC函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前调用是否运行在服务端权威端
     local actionSuccess = false -- 玩家加入摩天轮是否成功
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】=== 开始[玩家加入摩天轮] ===")
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 服务端开始查找摩天轮Actor")
+        --[[ output log disabled ]]
         local actor = FindRideActor(self, "Motianlun") -- 当前摩天轮Actor
         if actor and actor.JoinPlayer then
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 摩天轮Actor和JoinPlayer有效")
+            --[[ output log disabled ]]
             local actionOk, actionError = pcall(function() -- 加入摩天轮调用的保护执行结果与错误信息
                 actor:JoinPlayer(self)
             end)
             if actionOk then
                 actionSuccess = true
-                ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: JoinPlayer调用成功")
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_KHDRPC+" .. funcName .. "】错误: JoinPlayer调用失败，Error=" .. tostring(actionError))
             end
         else
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 未找到摩天轮Actor或缺少JoinPlayer方法")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 当前为客户端，不执行服务端加入摩天轮逻辑")
+        --[[ output log disabled ]]
     end
     ugcprint("【CF_KHDRPC+" .. funcName .. "】=== [玩家加入摩天轮]完毕：" .. (actionSuccess and "成功" or "失败") .. " ===")
 end
@@ -2613,27 +2613,27 @@ function CF_KHDRPC.ServerRPC_LeaveMotianlun(self)
     local funcName = "ServerRPC_LeaveMotianlun" -- 当前RPC函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前调用是否运行在服务端权威端
     local actionSuccess = false -- 玩家离开摩天轮是否成功
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】=== 开始[玩家离开摩天轮] ===")
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 服务端开始查找摩天轮Actor")
+        --[[ output log disabled ]]
         local actor = FindRideActor(self, "Motianlun") -- 当前摩天轮Actor
         if actor and actor.LeavePlayer then
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 摩天轮Actor和LeavePlayer有效")
+            --[[ output log disabled ]]
             local actionOk, actionError = pcall(function() -- 离开摩天轮调用的保护执行结果与错误信息
                 actor:LeavePlayer(self)
             end)
             if actionOk then
                 actionSuccess = true
-                ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: LeavePlayer调用成功")
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_KHDRPC+" .. funcName .. "】错误: LeavePlayer调用失败，Error=" .. tostring(actionError))
             end
         else
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 未找到摩天轮Actor或缺少LeavePlayer方法")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 当前为客户端，不执行服务端离开摩天轮逻辑")
+        --[[ output log disabled ]]
     end
     ugcprint("【CF_KHDRPC+" .. funcName .. "】=== [玩家离开摩天轮]完毕：" .. (actionSuccess and "成功" or "失败") .. " ===")
 end
@@ -2644,26 +2644,26 @@ function CF_KHDRPC.ServerRPC_JoinMuma(self)
     local funcName = "ServerRPC_JoinMuma" -- 当前RPC函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前调用是否运行在服务端权威端
     local actionSuccess = false -- 玩家加入旋转木马是否成功
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】=== 开始[玩家加入旋转木马] ===")
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if hasAuthority then
         local actor = FindRideActor(self, "Muma") -- 当前旋转木马Actor
         if actor and actor.JoinPlayer then
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 旋转木马Actor和JoinPlayer有效")
+            --[[ output log disabled ]]
             local actionOk, actionError = pcall(function() -- 加入旋转木马调用的保护执行结果与错误信息
                 actor:JoinPlayer(self)
             end)
             if actionOk then
                 actionSuccess = true
-                ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: JoinPlayer调用成功")
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_KHDRPC+" .. funcName .. "】错误: JoinPlayer调用失败，Error=" .. tostring(actionError))
             end
         else
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 未找到旋转木马Actor或缺少JoinPlayer方法")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 当前为客户端，不执行服务端加入旋转木马逻辑")
+        --[[ output log disabled ]]
     end
     ugcprint("【CF_KHDRPC+" .. funcName .. "】=== [玩家加入旋转木马]完毕：" .. (actionSuccess and "成功" or "失败") .. " ===")
 end
@@ -2674,26 +2674,26 @@ function CF_KHDRPC.ServerRPC_LeaveMuma(self)
     local funcName = "ServerRPC_LeaveMuma" -- 当前RPC函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前调用是否运行在服务端权威端
     local actionSuccess = false -- 玩家离开旋转木马是否成功
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】=== 开始[玩家离开旋转木马] ===")
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if hasAuthority then
         local actor = FindRideActor(self, "Muma") -- 当前旋转木马Actor
         if actor and actor.LeavePlayer then
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 旋转木马Actor和LeavePlayer有效")
+            --[[ output log disabled ]]
             local actionOk, actionError = pcall(function() -- 离开旋转木马调用的保护执行结果与错误信息
                 actor:LeavePlayer(self)
             end)
             if actionOk then
                 actionSuccess = true
-                ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: LeavePlayer调用成功")
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_KHDRPC+" .. funcName .. "】错误: LeavePlayer调用失败，Error=" .. tostring(actionError))
             end
         else
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 未找到旋转木马Actor或缺少LeavePlayer方法")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 当前为客户端，不执行服务端离开旋转木马逻辑")
+        --[[ output log disabled ]]
     end
     ugcprint("【CF_KHDRPC+" .. funcName .. "】=== [玩家离开旋转木马]完毕：" .. (actionSuccess and "成功" or "失败") .. " ===")
 end
@@ -2704,26 +2704,26 @@ function CF_KHDRPC.ServerRPC_JoinTiaolouji(self)
     local funcName = "ServerRPC_JoinTiaolouji" -- 当前RPC函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前调用是否运行在服务端权威端
     local actionSuccess = false -- 玩家加入跳楼机是否成功
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】=== 开始[玩家加入跳楼机] ===")
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if hasAuthority then
         local actor = FindRideActor(self, "Tiaolouji") -- 当前跳楼机Actor
         if actor and actor.JoinPlayer then
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 跳楼机Actor和JoinPlayer有效")
+            --[[ output log disabled ]]
             local actionOk, actionError = pcall(function() -- 加入跳楼机调用的保护执行结果与错误信息
                 actor:JoinPlayer(self)
             end)
             if actionOk then
                 actionSuccess = true
-                ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: JoinPlayer调用成功")
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_KHDRPC+" .. funcName .. "】错误: JoinPlayer调用失败，Error=" .. tostring(actionError))
             end
         else
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 未找到跳楼机Actor或缺少JoinPlayer方法")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 当前为客户端，不执行服务端加入跳楼机逻辑")
+        --[[ output log disabled ]]
     end
     ugcprint("【CF_KHDRPC+" .. funcName .. "】=== [玩家加入跳楼机]完毕：" .. (actionSuccess and "成功" or "失败") .. " ===")
 end
@@ -2734,26 +2734,26 @@ function CF_KHDRPC.ServerRPC_LeaveTiaolouji(self)
     local funcName = "ServerRPC_LeaveTiaolouji" -- 当前RPC函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前调用是否运行在服务端权威端
     local actionSuccess = false -- 玩家离开跳楼机是否成功
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】=== 开始[玩家离开跳楼机] ===")
-    ugcprint("【CF_KHDRPC+" .. funcName .. "】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if hasAuthority then
         local actor = FindRideActor(self, "Tiaolouji") -- 当前跳楼机Actor
         if actor and actor.LeavePlayer then
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 跳楼机Actor和LeavePlayer有效")
+            --[[ output log disabled ]]
             local actionOk, actionError = pcall(function() -- 离开跳楼机调用的保护执行结果与错误信息
                 actor:LeavePlayer(self)
             end)
             if actionOk then
                 actionSuccess = true
-                ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: LeavePlayer调用成功")
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_KHDRPC+" .. funcName .. "】错误: LeavePlayer调用失败，Error=" .. tostring(actionError))
             end
         else
-            ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 未找到跳楼机Actor或缺少LeavePlayer方法")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【CF_KHDRPC+" .. funcName .. "】分支: 当前为客户端，不执行服务端离开跳楼机逻辑")
+        --[[ output log disabled ]]
     end
     ugcprint("【CF_KHDRPC+" .. funcName .. "】=== [玩家离开跳楼机]完毕：" .. (actionSuccess and "成功" or "失败") .. " ===")
 end
@@ -2770,11 +2770,11 @@ function CF_KHDRPC.ServerRPC_BoostPet(self, PetActor)
         return
     end
     if not PetActor then
-        ugcprint("[ServerRPC_BoostPet] 参数为空")
+        --[[ output log disabled ]]
         return
     end
     if PetActor.IsWorking ~= true then
-        ugcprint("[ServerRPC_BoostPet] 当前宠物未打工，拒绝助力")
+        --[[ output log disabled ]]
         return
     end
     local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
@@ -2794,7 +2794,7 @@ function CF_KHDRPC.ServerRPC_BoostPet(self, PetActor)
     -- 给助力玩家发金币奖励：宠物GoldRate × 区域基础金币 × 50%
     local goldRate = UGCAttributeSystem.GetGameAttributeValue(PetActor, "GoldRate") or 1.0
     local baseGold = UGCAttributeSystem.GetGameAttributeValue(PetActor, "BaseWorkGold") or 0
-    ugcprint(string.format("[ServerRPC_BoostPet] 助力宠物 %s, goldRate=%s, baseGold=%s", tostring(PetActor), tostring(goldRate), tostring(baseGold)))
+    --[[ output log disabled ]]
     local boosterGold = math.floor(goldRate * baseGold * 0.5)
     if boosterGold > 0 then
         local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
@@ -2802,7 +2802,7 @@ function CF_KHDRPC.ServerRPC_BoostPet(self, PetActor)
             UGCAttributeSystem.AddGameAttributeValue(playerPawn, "Gold", boosterGold) -- 增加助力金币奖励
         end
     end
-    ugcprint(string.format("[ServerRPC_BoostPet] 助力成功: pet=%s, boosterGold=%s", tostring(PetActor), tostring(boosterGold)))
+    --[[ output log disabled ]]
     -- 通知客户端标记已助力状态（刷新头顶显示）
     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientMarkPetBoosted", PetActor)
     -- 通知对应宠物更新头顶显示
@@ -2832,7 +2832,7 @@ setmetatable(CF_KHDRPC, {
         if fn then
             fn(...)
         else
-            ugcprint("[CF_KHDRPC] 未知函数: " .. tostring(funcName))
+            --[[ output log disabled ]]
         end
     end
 })

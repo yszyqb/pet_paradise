@@ -41,7 +41,7 @@ local function ShouldMountOnThisSide(actor)
     -- 纯服务器无本地玩家，不挂载
     local localPC = UGCGameSystem.GetLocalPlayerController()
     if not localPC then
-        ugcprint("【WorkingAreaDisplayMount+ShouldMountOnThisSide】分支: 无本地PlayerController，跳过挂载")
+        --[[ output log disabled ]]
         return false
     end
 
@@ -56,13 +56,13 @@ end
 --- @param offset table|nil 可选偏移
 --- @param forceRemount boolean|nil 为 true 时先卸载再强制重挂（专治个别打工区挂载失败）
 function WorkingAreaDisplayMount.Register(actor, workId, groupId, uiPath, offset, forceRemount)
-    ugcprint("【WorkingAreaDisplayMount+Register】=== 开始[注册打工区3DUI] ===")
-    ugcprint("【WorkingAreaDisplayMount+Register】数据: actor=" .. tostring(actor)
-        .. ", workId=" .. tostring(workId)
-        .. ", groupId=" .. tostring(groupId)
-        .. ", uiPath=" .. tostring(uiPath)
-        .. ", forceRemount=" .. tostring(forceRemount)
-        .. ", HasAuthority=" .. tostring(actor and actor.HasAuthority and actor:HasAuthority()))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
+
+
 
     if not actor or workId == nil then
         ugcprint("【WorkingAreaDisplayMount+Register】错误: actor 或 workId 为空")
@@ -71,8 +71,8 @@ function WorkingAreaDisplayMount.Register(actor, workId, groupId, uiPath, offset
     end
 
     if not ShouldMountOnThisSide(actor) then
-        ugcprint("【WorkingAreaDisplayMount+Register】分支: 当前端不挂载，跳过")
-        ugcprint("【WorkingAreaDisplayMount+Register】=== [注册打工区3DUI]完毕：跳过 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return false
     end
 
@@ -80,8 +80,8 @@ function WorkingAreaDisplayMount.Register(actor, workId, groupId, uiPath, offset
 
     -- 强制重挂：先清旧实例，避免 InstanceIndex 残留导致 ShowEntry 直接跳过
     if forceRemount == true then
-        ugcprint("【WorkingAreaDisplayMount+Register】分支: forceRemount，先 Unregister 旧项 entryKey="
-            .. tostring(entryKey))
+        --[[ output log disabled ]]
+
         pcall(function()
             WorkDistrictDisplayRegistry.Unregister(entryKey, actor)
         end)
@@ -100,16 +100,16 @@ function WorkingAreaDisplayMount.Register(actor, workId, groupId, uiPath, offset
                 return UGCWidgetManagerSystem.GetObjectPositionUI(actor, oldIndex)
             end)
             stillValid = okGet and widget ~= nil
-            ugcprint("【WorkingAreaDisplayMount+Register】数据: 旧实例校验 oldIndex="
-                .. tostring(oldIndex) .. ", stillValid=" .. tostring(stillValid))
+            --[[ output log disabled ]]
+
         end
         if stillValid then
-            ugcprint("【WorkingAreaDisplayMount+Register】分支: Actor 已挂载且实例有效，跳过 entryKey="
-                .. tostring(actor.WorkDistrictUIEntryKey))
-            ugcprint("【WorkingAreaDisplayMount+Register】=== [注册打工区3DUI]完毕：跳过重复 ===")
+            --[[ output log disabled ]]
+
+            --[[ output log disabled ]]
             return true
         end
-        ugcprint("【WorkingAreaDisplayMount+Register】分支: 标记已挂载但实例无效，改为重挂")
+        --[[ output log disabled ]]
         pcall(function()
             WorkDistrictDisplayRegistry.Unregister(entryKey, actor)
         end)
@@ -131,10 +131,10 @@ function WorkingAreaDisplayMount.Register(actor, workId, groupId, uiPath, offset
         end
     end)
 
-    ugcprint("【WorkingAreaDisplayMount+Register】数据: entryKey=" .. tostring(entryKey)
-        .. ", resolvedOffset.Z=" .. tostring(resolvedOffset.Z)
-        .. ", alwaysVisible=" .. tostring(ALWAYS_VISIBLE)
-        .. ", actorLoc=(" .. tostring(locX) .. "," .. tostring(locY) .. "," .. tostring(locZ) .. ")")
+    --[[ output log disabled ]]
+
+
+
 
     local ok, err = pcall(function()
         WorkDistrictDisplayRegistry.Register(
@@ -153,13 +153,13 @@ function WorkingAreaDisplayMount.Register(actor, workId, groupId, uiPath, offset
         -- 回读 InstanceIndex 便于后续校验
         local entry = WorkDistrictDisplayRegistry.Entries[entryKey]
         actor.WorkDistrictUIInstanceIndex = entry and entry.InstanceIndex or nil
-        ugcprint("【WorkingAreaDisplayMount+Register】分支: 注册成功 entryKey=" .. tostring(entryKey)
-            .. ", groupId=" .. tostring(resolvedGroupId)
-            .. ", uiPath=" .. tostring(resolvedUiPath)
-            .. ", offsetZ=" .. tostring(resolvedOffset.Z)
-            .. ", InstanceIndex=" .. tostring(actor.WorkDistrictUIInstanceIndex)
-            .. ", alwaysVisible=" .. tostring(ALWAYS_VISIBLE))
-        ugcprint("【WorkingAreaDisplayMount+Register】=== [注册打工区3DUI]完毕：成功 ===")
+        --[[ output log disabled ]]
+
+
+
+
+
+        --[[ output log disabled ]]
         return true
     end
 
@@ -172,8 +172,8 @@ end
 --- @param actor AActor 打工区 Actor
 --- @param workId number|string 打工区唯一 ID
 function WorkingAreaDisplayMount.Unregister(actor, workId)
-    ugcprint("【WorkingAreaDisplayMount+Unregister】=== 开始[卸载打工区3DUI] ===")
-    ugcprint("【WorkingAreaDisplayMount+Unregister】数据: actor=" .. tostring(actor) .. ", workId=" .. tostring(workId))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 
     if workId == nil then
         ugcprint("【WorkingAreaDisplayMount+Unregister】错误: workId 为空")
@@ -192,8 +192,8 @@ function WorkingAreaDisplayMount.Unregister(actor, workId)
     end
 
     if ok then
-        ugcprint("【WorkingAreaDisplayMount+Unregister】分支: 卸载成功 entryKey=" .. tostring(entryKey))
-        ugcprint("【WorkingAreaDisplayMount+Unregister】=== [卸载打工区3DUI]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return true
     end
 

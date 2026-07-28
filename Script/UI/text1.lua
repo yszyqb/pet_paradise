@@ -96,7 +96,7 @@ function text1:Construct()
     local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态，用于确认触摸配置运行端
     local ConfiguredButtonCount = 0 -- 成功设置为PreciseTap的宠物按钮数量
     local FailedButtonCount = 0 -- 设置PreciseTap失败或控件缺失的宠物按钮数量
-    ugcprint("【text1+Construct】数据: 开始配置滚动列表触摸模式, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", ButtonCount=" .. tostring(PetScrollButtonCount) .. ", TouchMethod=" .. tostring(PreciseTapTouchMethod))
+    --[[ output log disabled ]]
     for ButtonIndex = 1, PetScrollButtonCount do
         local ScrollButton = self["Button_" .. tostring(ButtonIndex)] -- 当前需要配置触摸模式的宠物按钮
         if ScrollButton and ScrollButton.SetTouchMethod then
@@ -126,7 +126,7 @@ function text1:Construct()
     -- 预填充PetStateUI数据，确保BindingProperty首次求值时有正确数据
     if PlayerControllers and PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[1] then
         local firstData = PlayerControllers.WarehouseData[1]
-        ugcprint("[text1+Construct] 预填充PetStateUI数据，Name=" .. tostring(firstData.Name) .. " TexturePath=" .. tostring(firstData.TexturePath))
+        --[[ output log disabled ]]
         PlayerControllers.PetStateUI.TexturePath = firstData.TexturePath or ""
         PlayerControllers.PetStateUI.Name = firstData.Name or ""
         PlayerControllers.PetStateUI.PetActor = firstData.PetActor
@@ -137,17 +137,17 @@ function text1:Construct()
     self.NameBtn:SetVisibility(ESlateVisibility.Visible)
     UGCEventSystem:AddListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
     for i = 1, #PlayerControllers.WarehouseData do
-        ugcprint("[text1] 获取仓库数据，索引=" .. tostring(i))
-        ugcprint("[text1] 仓库数据: " ..
-            tostring(PlayerControllers.WarehouseData[i].PetActor ~= nil) ..
-            " " ..
-            tostring(PlayerControllers.WarehouseData[i].Name) ..
-            " " .. tostring(PlayerControllers.WarehouseData[i].TexturePath))
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
+
+
+
+
         local itemagenuber = i + 945
         local button = self["Button_" .. i]
         local itemage = self["Image_" .. itemagenuber]
         -- 获取纹理路径
-        ugcprint("[text1] 获取纹理路径，索引=" .. tostring(itemagenuber))
+        --[[ output log disabled ]]
         if not PlayerControllers.WarehouseData or not PlayerControllers.WarehouseData[i] then
             ugcprint("[text1] 错误: WarehouseData或WarehouseData[" .. tostring(i) .. "]不存在")
             return
@@ -209,11 +209,11 @@ function text1:Construct()
     -- 设置显示层级为0（底层），确保UseItemForPet(层级1)在上面
     pcall(function()
         UGCWidgetManagerSystem.AddToSlot(self, "UI.UISlot.MainUISlot_Low", 0)
-        ugcprint("[text1+Construct] 显示层级已设置为0")
+        --[[ output log disabled ]]
     end)
 end
 function text1:OnItemSelected(Index)
-    ugcprint("[text1+OnItemSelected] 开始执行，Index=" .. tostring(Index))
+    --[[ output log disabled ]]
     if not PlayerControllers then
         ugcprint("[text1+OnItemSelected] 错误: PlayerControllers为nil")
         return
@@ -221,7 +221,7 @@ function text1:OnItemSelected(Index)
     -- 1. 先从本地WarehouseData同步PetStateUI，保证界面立即刷新
     if PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[Index] then
         local selectedData = PlayerControllers.WarehouseData[Index]
-        ugcprint("[text1+OnItemSelected] 本地同步数据，Name=" .. tostring(selectedData.Name) .. " TexturePath=" .. tostring(selectedData.TexturePath))
+        --[[ output log disabled ]]
         PlayerControllers.PetStateUI.TexturePath = selectedData.TexturePath or ""
         PlayerControllers.PetStateUI.Name = selectedData.Name or ""
         PlayerControllers.PetStateUI.PetActor = selectedData.PetActor
@@ -230,30 +230,30 @@ function text1:OnItemSelected(Index)
             local localExpRate = UGCAttributeSystem.GetGameAttributeValue(selectedData.PetActor, "ExpRate") or 1.0
             PlayerControllers.PetStateUI.GoldRate = localGoldRate
             PlayerControllers.PetStateUI.ExpRate = localExpRate
-            ugcprint("[text1+OnItemSelected] 本地读取GoldRate=" .. localGoldRate .. ", ExpRate=" .. localExpRate)
+            --[[ output log disabled ]]
         end
     else
         ugcprint("[text1+OnItemSelected] 警告: WarehouseData[" .. tostring(Index) .. "]不存在")
     end
     -- 2. 调用RPC同步到服务端
-    ugcprint("[text1+OnItemSelected] 调用OnItemSelected RPC")
+    --[[ output log disabled ]]
     UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", Index)
-    ugcprint("[text1+OnItemSelected] RPC调用完成")
+    --[[ output log disabled ]]
 end
 -- function text1:Tick(MyGeometry, InDeltaTime)
 -- end
 function text1:Destruct()
-    ugcprint("【text1+Destruct】=== 开始[销毁仓库UI] ===")
+    --[[ output log disabled ]]
     -- 销毁3D展示预览模型
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
     if PlayerController then
         CF_FWDRPC.ClientDestroyPreviewModel(PlayerController)
-        ugcprint("【text1+Destruct】已通过CF_FWDRPC销毁客户端本地3D展示模型")
+        --[[ output log disabled ]]
     end
     UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
     -- 清除UIUtils缓存
     UIUtils.LoadedUIWidgets["text1"] = nil
-    ugcprint("【text1+Destruct】=== [销毁仓库UI]完毕 ===")
+    --[[ output log disabled ]]
 end
 -- [Editor Generated Lua] function define Begin:
 function text1:LuaInit()
@@ -335,7 +335,7 @@ function text1:Close_OnClicked()
         -- end
         -- 通过UIUtils正常关闭
         UIUtils:RemoveUI("UseItemForPet")
-        ugcprint("[text1+Close_OnClicked] UseItemForPet已通过RemoveUI关闭")
+        --[[ output log disabled ]]
     end)
     -- 2. 扫描挂点销毁全部残留UseItemForPet（防止RemoveUI未覆盖的孤儿实例）
     pcall(function()
@@ -350,12 +350,12 @@ function text1:Close_OnClicked()
                         pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(w) end)
                         pcall(function() w:RemoveFromViewport() end)
                         pcall(function() UGCWidgetManagerSystem.DestroyWidget(w) end)
-                        ugcprint("[text1+Close_OnClicked] 清理残留UseItemForPet: " .. tostring(w))
+                        --[[ output log disabled ]]
                     end
                 end
             end
         else
-            ugcprint("[text1+Close_OnClicked] 未能加载UseItemForPet类，跳过扫描")
+            --[[ output log disabled ]]
         end
     end)
     UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
@@ -364,7 +364,7 @@ function text1:Close_OnClicked()
     if pc then
         -- 销毁当前客户端本地预览模型
         CF_FWDRPC.ClientDestroyPreviewModel(pc)
-        ugcprint("[text1+Close_OnClicked] 已销毁客户端本地3D展示模型")
+        --[[ output log disabled ]]
     end
     UGCGameSystem.SetMouseCursorShowState(false)
     UGCWidgetManagerSystem.HideWidget(self)
@@ -582,11 +582,11 @@ function text1:Image_1018_Brush(ReturnValue)
             IconPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH4.WH4')
         elseif PetData == 3 then
             -- 努力打工：使用默认占位图
-            LimitedLog.Print(self, "Image_1018_Brush_Default", "[text1+Image_1018_Brush] Behavior=3，使用默认占位图")
+            --[[ output log disabled ]]
             IconPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
         else
             -- 没有宠物或未知行为：使用默认占位图
-            LimitedLog.Print(self, "Image_1018_Brush_InvalidBehavior", "[text1+Image_1018_Brush] Behavior无效(nil/0/其他)，使用默认占位图")
+            --[[ output log disabled ]]
             IconPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
         end
         if not IconPath then
@@ -621,32 +621,32 @@ function text1:Image_1018_Brush(ReturnValue)
     return result
 end
 function text1:Button_80_OnClicked()
-    ugcprint("[text1+Button_80_OnClicked] 打开仓库主界面")
+    --[[ output log disabled ]]
     UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Warehouse", PlayerControllers.PetStateUI.Behavior,
     PlayerControllers.PetStateUI.PetActor)
 	return nil;
 end
 function text1:Button_100_OnClicked()
-    ugcprint("[text1+Button_100_OnClicked] 打开战斗主界面和玩家背包")
+    --[[ output log disabled ]]
     
     local openOk, openErr = pcall(function()
         UGCBackpackSystemV2.OpenBackpackPanel(4)
     end)
     if openOk then
-        ugcprint("[text1+Button_100_OnClicked] 玩家背包已打开(Mode=4)")
+        --[[ output log disabled ]]
     else
         ugcprint("[text1+Button_100_OnClicked] 打开背包失败: " .. tostring(openErr))
     end
-    ugcprint("[text1+Button_100_OnClicked] 打开完成")
+    --[[ output log disabled ]]
 	return nil;
 end
 
 --- 打开确认购买UI并加载商品数据（作为DJLZB的子UI）
 ---@param RowName string 商品行名
 local function OpenQueRenUI(self, RowName)
-	ugcprint("【ShanDian_DJLZB+OpenQueRenUI】=== 开始[打开确认购买UI] ===, RowName=" .. tostring(RowName))
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	ugcprint("【ShanDian_DJLZB+OpenQueRenUI】PlayerController=" .. tostring(PlayerController))
+	--[[ output log disabled ]]
 	if not PlayerController then
 		ugcprint("【ShanDian_DJLZB+OpenQueRenUI】错误: PlayerController为空")
 		return
@@ -669,36 +669,36 @@ local function OpenQueRenUI(self, RowName)
 	-- 传入商品行名并加载数据
 	QueRenUI:LoadProductData(RowName)
 	
-	ugcprint("【ShanDian_DJLZB+OpenQueRenUI】确认购买UI已打开, RowName=" .. tostring(RowName))
-	ugcprint("【ShanDian_DJLZB+OpenQueRenUI】=== [打开确认购买UI]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 function text1:OnCanChangeNameUpdated(CanChangeName)
-    ugcprint("[text1+OnCanChangeNameUpdated] CanChangeName=" .. tostring(CanChangeName))
+    --[[ output log disabled ]]
     self._canChangeName = CanChangeName  -- 存储改名权限状态，供NameBtn_OnClicked判断
     if CanChangeName then
-        ugcprint("[text1+OnCanChangeNameUpdated] 有改名权限")
+        --[[ output log disabled ]]
     else
-        ugcprint("[text1+OnCanChangeNameUpdated] 无权改名，打开购买UI")
+        --[[ output log disabled ]]
         
     end
 end
 function text1:NameBtn_OnClicked()
-    ugcprint("[text1+NameBtn_OnClicked] 改名按钮点击")
+    --[[ output log disabled ]]
     -- 检查改名权限，无权改名时不加载改名UI
     if not self._canChangeName then
         OpenQueRenUI(self, "GMK")
-        ugcprint("[text1+NameBtn_OnClicked] 无权改名，跳过加载改名UI")
+        --[[ output log disabled ]]
         return nil;
     end
     local Path = UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/NameUI/NameUIInput.NameUIInput_C")
-    ugcprint("[text1+NameBtn_OnClicked] 改名UI路径: " .. tostring(Path))
+    --[[ output log disabled ]]
     local Class = UGCObjectUtility.LoadClass(Path)
     if not Class then
         ugcprint("[text1+NameBtn_OnClicked] 错误: 无法加载UI类: " .. tostring(Path))
         return nil;
     end
     WorkingBtn = UserWidget.NewWidgetObjectBP(PlayerControllers, Class)
-    ugcprint("[text1+NameBtn_OnClicked] 改名UI已创建")
+    --[[ output log disabled ]]
     WorkingBtn:AddToViewport(2000)
     -- 将改名UI添加到高优先级插槽，确保显示在仓库(text1)之上
     pcall(function()

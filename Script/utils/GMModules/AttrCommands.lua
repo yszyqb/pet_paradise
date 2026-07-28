@@ -28,9 +28,9 @@ local PlayerAttrNames = {
 --- @param param string 格式: AttrName,Value（如 Gold,1000）
 --- @param PC userdata 玩家控制器
 function AttrCommands.S_AttrSetValue(self, param, PC)
-    ugcprint("【AttrCommands+S_AttrSetValue】=== 开始[设置属性值] ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【AttrCommands+S_AttrSetValue】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
 
@@ -49,14 +49,14 @@ function AttrCommands.S_AttrSetValue(self, param, PC)
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     if not PlayerCharacter then
-        ugcprint(string.format("【AttrCommands+S_AttrSetValue】找不到玩家角色 PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
 
     local OldValue = AttributeHelper.getValue(PlayerCharacter, AttrName) or 0
     local bOK = AttributeHelper.setValue(PlayerCharacter, AttrName, Value)
-    ugcprint(string.format("【AttrCommands+S_AttrSetValue】%s: %s → %s, 结果=%s", AttrName, tostring(OldValue), tostring(Value), tostring(bOK)))
-    ugcprint("【AttrCommands+S_AttrSetValue】=== [设置属性值]完毕 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 end
 
 --- 服务端：增减玩家属性值
@@ -64,9 +64,9 @@ end
 --- @param param string 格式: AttrName,Delta（如 Gold,500 或 Gold,-200）
 --- @param PC userdata 玩家控制器
 function AttrCommands.S_AttrAddValue(self, param, PC)
-    ugcprint("【AttrCommands+S_AttrAddValue】=== 开始[增减属性值] ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【AttrCommands+S_AttrAddValue】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
 
@@ -83,13 +83,13 @@ function AttrCommands.S_AttrAddValue(self, param, PC)
         return
     end
     if Delta == 0 then
-        ugcprint("【AttrCommands+S_AttrAddValue】Delta=0，跳过")
+        --[[ output log disabled ]]
         return
     end
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     if not PlayerCharacter then
-        ugcprint(string.format("【AttrCommands+S_AttrAddValue】找不到玩家角色 PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
 
@@ -97,8 +97,8 @@ function AttrCommands.S_AttrAddValue(self, param, PC)
     local bOK = AttributeHelper.addValue(PlayerCharacter, AttrName, Delta)
     local NewValue = AttributeHelper.getValue(PlayerCharacter, AttrName) or 0
     local DeltaStr2 = Delta > 0 and string.format("+%s", Delta) or tostring(Delta)
-    ugcprint(string.format("【AttrCommands+S_AttrAddValue】%s: %s %s → %s, 结果=%s", AttrName, tostring(OldValue), DeltaStr2, tostring(NewValue), tostring(bOK)))
-    ugcprint("【AttrCommands+S_AttrAddValue】=== [增减属性值]完毕 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 end
 
 --- 服务端：查询指定玩家属性值
@@ -106,9 +106,9 @@ end
 --- @param param string 属性名（如 Gold）
 --- @param PC userdata 玩家控制器
 function AttrCommands.S_AttrViewValue(self, param, PC)
-    ugcprint("【AttrCommands+S_AttrViewValue】=== 开始[查询属性值] ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【AttrCommands+S_AttrViewValue】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
 
@@ -120,13 +120,13 @@ function AttrCommands.S_AttrViewValue(self, param, PC)
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     if not PlayerCharacter then
-        ugcprint(string.format("【AttrCommands+S_AttrViewValue】找不到玩家角色 PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
 
     local Value = AttributeHelper.getValue(PlayerCharacter, AttrName) or 0
-    ugcprint(string.format("【AttrCommands+S_AttrViewValue】%s = %s", AttrName, tostring(Value)))
-    ugcprint("【AttrCommands+S_AttrViewValue】=== [查询属性值]完毕 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 end
 
 --- 服务端：查看所有常用属性
@@ -134,25 +134,25 @@ end
 --- @param param string|nil 参数（当前未使用）
 --- @param PC userdata 玩家控制器
 function AttrCommands.S_AttrViewAll(self, param, PC)
-    ugcprint("【AttrCommands+S_AttrViewAll】=== 开始[查看所有属性] ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【AttrCommands+S_AttrViewAll】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     if not PlayerCharacter then
-        ugcprint(string.format("【AttrCommands+S_AttrViewAll】找不到玩家角色 PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
 
-    ugcprint("【AttrCommands+S_AttrViewAll】====== 玩家属性列表 ======")
+    --[[ output log disabled ]]
     for _, attrName in ipairs(PlayerAttrNames) do
         local Value = AttributeHelper.getValue(PlayerCharacter, attrName) or 0
-        ugcprint("【AttrCommands+S_AttrViewAll】" .. string.format("  %-25s = %s", attrName, tostring(Value)))
+        --[[ output log disabled ]]
     end
-    ugcprint("【AttrCommands+S_AttrViewAll】====== 属性列表结束 ======")
-    ugcprint("【AttrCommands+S_AttrViewAll】=== [查看所有属性]完毕 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 end
 
 ----------------------------------------------------------------------
@@ -165,15 +165,15 @@ end
 --- @param param string|nil 参数（未使用）
 --- @param PC userdata 玩家控制器
 function AttrCommands.S_TalentMaxAll(self, param, PC)
-    ugcprint("【AttrCommands+S_TalentMaxAll】=== 开始[天赋全部升到满级] ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【AttrCommands+S_TalentMaxAll】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     if not PlayerCharacter then
-        ugcprint(string.format("【AttrCommands+S_TalentMaxAll】找不到玩家角色 PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
 
@@ -204,7 +204,7 @@ function AttrCommands.S_TalentMaxAll(self, param, PC)
         end)
         local newValue = UGCAttributeSystem.GetGameAttributeValue(PlayerCharacter, attrName) or 0
         if bOK then
-            ugcprint(string.format("【AttrCommands+S_TalentMaxAll】%s: %s → %s ✅", attrName, tostring(oldValue), tostring(newValue)))
+            --[[ output log disabled ]]
             -- 同步给所有仓库宠物的对应属性
             local petAttrName = talentToPetAttr[attrName]
             if petAttrName and PC.WarehouseData then
@@ -222,7 +222,7 @@ function AttrCommands.S_TalentMaxAll(self, param, PC)
         end
     end
 
-    ugcprint("【AttrCommands+S_TalentMaxAll】=== [天赋全部升到满级]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 return AttrCommands

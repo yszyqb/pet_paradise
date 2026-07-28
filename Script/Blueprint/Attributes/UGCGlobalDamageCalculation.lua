@@ -6,7 +6,7 @@ function UGCGlobalDamageCalculation:GetCalculationResult(Context, ExtraResult)
     local Causer = UGCAttributeSystem.GetCauserFromContext(Context)             --枪等武器或者人(空手情况)
     local InstigatorController = UGCAttributeSystem.GetInstigatorFromContext(Context)  --攻击者的Controller
     local CauserActor = UGCGameSystem.GetPlayerPawnByPlayerController(InstigatorController)  --攻击者角色
-    ugcprint("[UGCGlobalDamageCalculation] Context CauserActor=" .. tostring(CauserActor) .. ", VictimActor=" .. tostring(VictimActor))
+    --[[ output log disabled ]]
 
     -- 获取原始伤害数值
     local SkillAttack = UGCAttributeSystem.GetSourceMagnitudeFromContext(Context)
@@ -18,19 +18,19 @@ function UGCGlobalDamageCalculation:GetCalculationResult(Context, ExtraResult)
     if CauserActor then
         combatPower = UGCAttributeSystem.GetGameAttributeValue(CauserActor, "CP") or 0
         playerDamageRateAdd = tonumber(UGCAttributeSystem.GetGameAttributeValue(CauserActor, "PlayerDamageRateAdd")) or 0
-        ugcprint(string.format("[UGCGlobalDamageCalculation] CauserActor=%s, CP=%d, PlayerDamageRateAdd=%.4f", tostring(CauserActor), combatPower, playerDamageRateAdd))
+        --[[ output log disabled ]]
     end
     if combatPower > 0 then
         SkillAttack = combatPower 
-        ugcprint(string.format("[UGCGlobalDamageCalculation] 使用CP伤害: CP=%d, damage=%.1f", combatPower, SkillAttack))
+        --[[ output log disabled ]]
     else
-        ugcprint(string.format("[UGCGlobalDamageCalculation] 无CP属性(CauserActor=%s), 使用武器原始伤害: %.1f", tostring(CauserActor), SkillAttack))
+        --[[ output log disabled ]]
     end
 
     -- 玩家伤害加成乘区：伤害 = 基础战力/伤害 * (1 + PlayerDamageRateAdd / 100)。
     local playerDamageMultiplier = 1 + playerDamageRateAdd
     SkillAttack = SkillAttack * playerDamageMultiplier
-    ugcprint(string.format("[UGCGlobalDamageCalculation] 玩家伤害乘区: PlayerDamageRateAdd=%.4f, multiplier=%.4f, damage=%.1f", playerDamageRateAdd, playerDamageMultiplier, SkillAttack))
+    --[[ output log disabled ]]
 
     -- 信号值倍率调整
     local CurrentSignalHP = tonumber(UGCAttributeSystem.GetGameAttributeValue(VictimActor, "SignalHP")) or 0
@@ -39,9 +39,9 @@ function UGCGlobalDamageCalculation:GetCalculationResult(Context, ExtraResult)
     if MaxSignalHP > 0 then
         SignalHPPercent = (CurrentSignalHP / MaxSignalHP) * 100
     else
-        ugcprint(string.format("[UGCGlobalDamageCalculation] SignalHP最大值无效，跳过信号倍率: 当前=%s, 最大=%s", tostring(CurrentSignalHP), tostring(MaxSignalHP)))
+        --[[ output log disabled ]]
     end
-    ugcprint(string.format("[UGCGlobalDamageCalculation] 信号值=%.1f%%, 当前/最大=%.0f/%.0f", SignalHPPercent, CurrentSignalHP, MaxSignalHP))
+    --[[ output log disabled ]]
 
     if SignalHPPercent > 0 and SignalHPPercent <= 25 then
         SkillAttack = SkillAttack * 1.8
@@ -56,12 +56,12 @@ function UGCGlobalDamageCalculation:GetCalculationResult(Context, ExtraResult)
         local IsPlayer, PlayerIdOrError = pcall(UGCGameSystem.GetPlayerIdByPawn, UGCGameSystem, VictimActor)
         if IsPlayer and PlayerIdOrError then
             SkillAttack = 0
-            ugcprint("[UGCGlobalDamageCalculation] GM_PlayerInvincible -- 玩家无敌，伤害置0")
+            --[[ output log disabled ]]
             return SkillAttack, ExtraResult
         end
     end
 
-    ugcprint(string.format("[UGCGlobalDamageCalculation] 最终伤害=%.1f", SkillAttack))
+    --[[ output log disabled ]]
     return SkillAttack, ExtraResult
 end
 

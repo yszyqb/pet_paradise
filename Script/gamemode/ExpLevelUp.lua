@@ -50,20 +50,20 @@ EXPTable = {
 
 function ExpLevelUp:Execute(...)
     local pet = self.Pet
-    ugcprint("[ExpLevelUp+Execute] pet = " .. tostring(pet))
+    --[[ output log disabled ]]
     local Exp = UGCAttributeSystem.GetGameAttributeValue(pet, "Experience") + self.Number
-    ugcprint("[ExpLevelUp+Execute] 当前经验+增加数 = " .. tostring(Exp))
+    --[[ output log disabled ]]
     local Level = UGCAttributeSystem.GetGameAttributeValue(pet, "Level")
     local oldLevel = Level
-    ugcprint("[ExpLevelUp+Execute] 当前等级 = " .. tostring(Level))
+    --[[ output log disabled ]]
     local MaxExp = UGCAttributeSystem.GetGameAttributeValue(pet, "EXPMax")
-    ugcprint("[ExpLevelUp+Execute] 当前等级所需最大经验 = " .. tostring(MaxExp))
+    --[[ output log disabled ]]
     -- 多级升级循环（无上限，100级后每级固定100000经验）
     while Exp >= MaxExp do
-        ugcprint("[ExpLevelUp+Execute] 升级中, 当前经验 = " .. tostring(Exp) .. ", 最大经验 = " .. tostring(MaxExp) .. ", 等级 = " .. tostring(Level))
+        --[[ output log disabled ]]
         Exp = Exp - MaxExp
         Level = Level + 1
-        ugcprint("[ExpLevelUp+Execute] 升级后, 剩余经验 = " .. tostring(Exp) .. ", 新等级 = " .. tostring(Level))
+        --[[ output log disabled ]]
         -- 计算下一级所需经验，100级后每级固定100000
         if Level <= #EXPTable then
             MaxExp = EXPTable[Level]
@@ -71,20 +71,20 @@ function ExpLevelUp:Execute(...)
             MaxExp = 100000
         end
         UGCAttributeSystem.SetGameAttributeValue(pet, "EXPMax", MaxExp)
-        ugcprint("[ExpLevelUp+Execute] 新等级所需最大经验已设置为 " .. tostring(MaxExp))
+        --[[ output log disabled ]]
     end
     
     UGCAttributeSystem.SetGameAttributeValue(pet, "Experience", Exp)
-    ugcprint("[ExpLevelUp+Execute] 升级完成, 经验 = " .. tostring(Exp))
+    --[[ output log disabled ]]
     UGCAttributeSystem.SetGameAttributeValue(pet, "Level", Level)
-    ugcprint("[ExpLevelUp+Execute] 升级完成, 等级 = " .. tostring(Level))
+    --[[ output log disabled ]]
     local workingLevel = UGCAttributeSystem.GetGameAttributeValue(pet, "WorkingLevel")
-    ugcprint("[ExpLevelUp+Execute] 工作等级 = " .. tostring(workingLevel))
+    --[[ output log disabled ]]
     local newWorkingLevel = (math.floor((Level - 1) / 20) + 1) / 1.0
-    ugcprint("[ExpLevelUp+Execute] 新工作等级 = " .. tostring(newWorkingLevel))
+    --[[ output log disabled ]]
     if workingLevel < Level then
         UGCAttributeSystem.SetGameAttributeValue(pet, "WorkingLevel", newWorkingLevel)
-        ugcprint("[ExpLevelUp+Execute] 工作等级已设置为 " .. tostring(newWorkingLevel))
+        --[[ output log disabled ]]
     end
 
     if Level > oldLevel and pet and pet.BroadcastPetParticleEffect then
@@ -92,24 +92,24 @@ function ExpLevelUp:Execute(...)
     end
 
     local hunger = UGCAttributeSystem.GetGameAttributeValue(pet, "Hunger")
-    ugcprint("[ExpLevelUp+Execute] 饥饿值 = " .. tostring(hunger))
+    --[[ output log disabled ]]
     local cleanliness = UGCAttributeSystem.GetGameAttributeValue(pet, "Cleanliness")
-    ugcprint("[ExpLevelUp+Execute] 清洁度 = " .. tostring(cleanliness))
+    --[[ output log disabled ]]
     local health = UGCAttributeSystem.GetGameAttributeValue(pet, "HP")
-    ugcprint("[ExpLevelUp+Execute] 健康值 = " .. tostring(health))
+    --[[ output log disabled ]]
     local mood = UGCAttributeSystem.GetGameAttributeValue(pet, "Mood")
-    ugcprint("[ExpLevelUp+Execute] 心情值 = " .. tostring(mood))
+    --[[ output log disabled ]]
 
     local newSize = (math.floor((Level - 1) / 20) + 1) / 1.0
     UGCAttributeSystem.SetGameAttributeValue(pet, "Size", newSize)
-    ugcprint("[ExpLevelUp+Execute] 新体型大小 = " .. tostring(newSize))
+    --[[ output log disabled ]]
 
     -- 统一调用宠物体型流程，包含根组件缩放、显示网格处理和底部锚点校正
     local scaleOk, scaleError = pcall(function() -- 统一宠物缩放调用与异常保护
         pet:ApplyPetScale(newSize)
     end)
     if scaleOk then
-        ugcprint("[ExpLevelUp+Execute] 统一宠物体型缩放已完成, newSize=" .. tostring(newSize))
+        --[[ output log disabled ]]
     else
         ugcprint("[ExpLevelUp+Execute] 错误: 统一宠物体型缩放失败, error=" .. tostring(scaleError))
     end

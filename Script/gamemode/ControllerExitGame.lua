@@ -12,17 +12,17 @@ local ConnectedControllers = {} -- 服务端当前有效玩家控制器列表，
 --- @param reason string 重置原因
 --- @return boolean 是否完成重置
 function ControllerExitGame.ResetPlayerArchiveSaveState(playerUID, reason)
-    ugcprint("【ControllerExitGame+ResetPlayerArchiveSaveState】=== 开始[重置最终存档状态] ===")
+    --[[ output log disabled ]]
     local resetReason = tostring(reason or "Unknown") -- 本次重置最终存档状态的原因
     local uidNumber = tonumber(playerUID) -- 可转换为数值的玩家 UID，用于排除尚未就绪的 0
     local uidKey = playerUID and tostring(playerUID) or nil -- 状态表使用的统一 UID 字符串键
     local previousState = uidKey and ArchiveSaveStates[uidKey] or nil -- 重置前的最终存档状态
     local uidReady = uidKey ~= nil and uidKey ~= "" and (uidNumber == nil or uidNumber > 0) -- UID 是否已经是可用于存档的有效值
-    ugcprint("【ControllerExitGame+ResetPlayerArchiveSaveState】数据: playerUID=" .. tostring(playerUID) .. ", uidNumber=" .. tostring(uidNumber) .. ", uidKey=" .. tostring(uidKey) .. ", uidReady=" .. tostring(uidReady) .. ", previousState=" .. tostring(previousState) .. ", reason=" .. resetReason)
+    --[[ output log disabled ]]
     if uidReady then
         ArchiveSaveStates[uidKey] = nil
-        ugcprint("【ControllerExitGame+ResetPlayerArchiveSaveState】分支: UID有效，已清除旧最终存档状态")
-        ugcprint("【ControllerExitGame+ResetPlayerArchiveSaveState】=== [重置最终存档状态]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return true
     else
         ugcprint("【ControllerExitGame+ResetPlayerArchiveSaveState】分支: UID为空或为0，数据尚未就绪，不创建错误状态键")
@@ -35,39 +35,39 @@ end
 --- @param Controller userdata 玩家控制器
 --- @return boolean 是否已注册或原本已存在
 function ControllerExitGame.RegisterConnectedController(Controller)
-    ugcprint("【ControllerExitGame+RegisterConnectedController】=== 开始[注册在线控制器] ===")
+    --[[ output log disabled ]]
     local hasAuthority = Controller and Controller:HasAuthority() or false -- 当前控制器是否具有服务端权限
     local alreadyRegistered = false -- 当前控制器是否已在在线列表中
-    ugcprint("【ControllerExitGame+RegisterConnectedController】数据: Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", beforeCount=" .. tostring(#ConnectedControllers))
+    --[[ output log disabled ]]
     if Controller and hasAuthority then
-        ugcprint("【ControllerExitGame+RegisterConnectedController】分支: 服务端控制器有效，开始清理并查重")
+        --[[ output log disabled ]]
         for controllerIndex = #ConnectedControllers, 1, -1 do
             local connectedController = ConnectedControllers[controllerIndex] -- 当前遍历的在线控制器引用
             local isValid = connectedController and UGCObjectUtility.IsObjectValid(connectedController) or false -- 当前在线控制器引用是否仍有效
-            ugcprint("【ControllerExitGame+RegisterConnectedController】数据: controllerIndex=" .. tostring(controllerIndex) .. ", connectedController=" .. tostring(connectedController) .. ", isValid=" .. tostring(isValid))
+            --[[ output log disabled ]]
             if not isValid then
                 table.remove(ConnectedControllers, controllerIndex)
-                ugcprint("【ControllerExitGame+RegisterConnectedController】分支: 移除失效控制器引用")
+                --[[ output log disabled ]]
             elseif connectedController == Controller then
                 alreadyRegistered = true
-                ugcprint("【ControllerExitGame+RegisterConnectedController】分支: 当前控制器已注册")
+                --[[ output log disabled ]]
             else
-                ugcprint("【ControllerExitGame+RegisterConnectedController】分支: 保留其他有效控制器")
+                --[[ output log disabled ]]
             end
         end
         if alreadyRegistered then
-            ugcprint("【ControllerExitGame+RegisterConnectedController】分支: 跳过重复插入")
+            --[[ output log disabled ]]
         else
             table.insert(ConnectedControllers, Controller)
-            ugcprint("【ControllerExitGame+RegisterConnectedController】分支: 已加入在线控制器列表")
+            --[[ output log disabled ]]
         end
-        ugcprint("【ControllerExitGame+RegisterConnectedController】数据: afterCount=" .. tostring(#ConnectedControllers))
-        ugcprint("【ControllerExitGame+RegisterConnectedController】=== [注册在线控制器]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return true
     elseif Controller then
-        ugcprint("【ControllerExitGame+RegisterConnectedController】分支: 客户端不注册服务端在线控制器")
+        --[[ output log disabled ]]
     else
-        ugcprint("【ControllerExitGame+RegisterConnectedController】分支: Controller为空")
+        --[[ output log disabled ]]
     end
     ugcprint("【ControllerExitGame+RegisterConnectedController】=== [注册在线控制器]完毕：失败 ===")
     return false
@@ -77,28 +77,28 @@ end
 --- @param Controller userdata 玩家控制器
 --- @return boolean 是否找到并移除
 function ControllerExitGame.UnregisterConnectedController(Controller)
-    ugcprint("【ControllerExitGame+UnregisterConnectedController】=== 开始[注销在线控制器] ===")
+    --[[ output log disabled ]]
     local removed = false -- 是否已从在线列表移除目标控制器
-    ugcprint("【ControllerExitGame+UnregisterConnectedController】数据: Controller=" .. tostring(Controller) .. ", beforeCount=" .. tostring(#ConnectedControllers))
+    --[[ output log disabled ]]
     for controllerIndex = #ConnectedControllers, 1, -1 do
         local connectedController = ConnectedControllers[controllerIndex] -- 当前遍历的在线控制器引用
         local isValid = connectedController and UGCObjectUtility.IsObjectValid(connectedController) or false -- 当前在线控制器引用是否仍有效
         if connectedController == Controller then
             table.remove(ConnectedControllers, controllerIndex)
             removed = true
-            ugcprint("【ControllerExitGame+UnregisterConnectedController】分支: 已移除目标控制器, controllerIndex=" .. tostring(controllerIndex))
+            --[[ output log disabled ]]
         elseif not isValid then
             table.remove(ConnectedControllers, controllerIndex)
-            ugcprint("【ControllerExitGame+UnregisterConnectedController】分支: 同步移除失效控制器, controllerIndex=" .. tostring(controllerIndex))
+            --[[ output log disabled ]]
         else
-            ugcprint("【ControllerExitGame+UnregisterConnectedController】分支: 保留其他有效控制器, controllerIndex=" .. tostring(controllerIndex))
+            --[[ output log disabled ]]
         end
     end
-    ugcprint("【ControllerExitGame+UnregisterConnectedController】数据: removed=" .. tostring(removed) .. ", afterCount=" .. tostring(#ConnectedControllers))
+    --[[ output log disabled ]]
     if removed then
-        ugcprint("【ControllerExitGame+UnregisterConnectedController】=== [注销在线控制器]完毕：成功 ===")
+        --[[ output log disabled ]]
     else
-        ugcprint("【ControllerExitGame+UnregisterConnectedController】=== [注销在线控制器]完毕：未找到目标 ===")
+        --[[ output log disabled ]]
     end
     return removed
 end
@@ -129,20 +129,20 @@ end
 --- @param playerUID number|string 玩家 UID
 --- @return string|nil 当前状态
 function ControllerExitGame.GetPlayerArchiveSaveState(playerUID)
-    ugcprint("【ControllerExitGame+GetPlayerArchiveSaveState】=== 开始[读取最终存档状态] ===")
-    ugcprint("【ControllerExitGame+GetPlayerArchiveSaveState】数据: playerUID=" .. tostring(playerUID))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if playerUID then
         local uidKey = tostring(playerUID) -- 统一后的 UID 字符串键
         local saveState = ArchiveSaveStates[uidKey] -- 当前玩家最终存档状态
         if saveState then
-            ugcprint("【ControllerExitGame+GetPlayerArchiveSaveState】分支: 找到存档状态, saveState=" .. tostring(saveState))
+            --[[ output log disabled ]]
         else
-            ugcprint("【ControllerExitGame+GetPlayerArchiveSaveState】分支: 尚无存档状态")
+            --[[ output log disabled ]]
         end
-        ugcprint("【ControllerExitGame+GetPlayerArchiveSaveState】=== [读取最终存档状态]完毕：成功 ===")
+        --[[ output log disabled ]]
         return saveState
     else
-        ugcprint("【ControllerExitGame+GetPlayerArchiveSaveState】分支: playerUID无效")
+        --[[ output log disabled ]]
         ugcprint("【ControllerExitGame+GetPlayerArchiveSaveState】=== [读取最终存档状态]完毕：失败 ===")
         return nil
     end
@@ -152,16 +152,16 @@ end
 --- @param playerUID number|string 玩家 UID
 --- @return boolean 是否已保存
 function ControllerExitGame.IsPlayerArchiveSaved(playerUID)
-    ugcprint("【ControllerExitGame+IsPlayerArchiveSaved】=== 开始[判断最终存档状态] ===")
+    --[[ output log disabled ]]
     local saveState = ControllerExitGame.GetPlayerArchiveSaveState(playerUID) -- 当前 UID 最终存档状态
     local isSaved = saveState == "Saved" -- 当前 UID 是否已完成最终存档
-    ugcprint("【ControllerExitGame+IsPlayerArchiveSaved】数据: playerUID=" .. tostring(playerUID) .. ", saveState=" .. tostring(saveState) .. ", isSaved=" .. tostring(isSaved))
+    --[[ output log disabled ]]
     if isSaved then
-        ugcprint("【ControllerExitGame+IsPlayerArchiveSaved】分支: 已最终保存")
+        --[[ output log disabled ]]
     else
-        ugcprint("【ControllerExitGame+IsPlayerArchiveSaved】分支: 尚未最终保存")
+        --[[ output log disabled ]]
     end
-    ugcprint("【ControllerExitGame+IsPlayerArchiveSaved】=== [判断最终存档状态]完毕：成功 ===")
+    --[[ output log disabled ]]
     return isSaved
 end
 
@@ -171,34 +171,34 @@ end
 --- @param defaultValue number 默认值
 --- @return number 属性值
 function ControllerExitGame.GetAttrSafe(owner, attrName, defaultValue)
-    ugcprint("【ControllerExitGame+GetAttrSafe】=== 开始[安全读取宠物属性] ===")
+    --[[ output log disabled ]]
     local fallbackValue = tonumber(defaultValue) or 0 -- 属性读取失败时使用的默认数值
-    ugcprint("【ControllerExitGame+GetAttrSafe】数据: owner=" .. tostring(owner) .. ", attrName=" .. tostring(attrName) .. ", defaultValue=" .. tostring(fallbackValue))
+    --[[ output log disabled ]]
     if owner and attrName then
-        ugcprint("【ControllerExitGame+GetAttrSafe】分支: 参数有效，尝试读取属性")
+        --[[ output log disabled ]]
         local readOk, valueOrError = pcall(function() -- 属性读取执行结果及属性值或错误信息
             if UE.IsValid(owner) then
-                ugcprint("【ControllerExitGame+GetAttrSafe】分支: 属性持有者有效")
+                --[[ output log disabled ]]
                 return UGCAttributeSystem.GetGameAttributeValue(owner, attrName)
             else
-                ugcprint("【ControllerExitGame+GetAttrSafe】分支: 属性持有者已失效")
+                --[[ output log disabled ]]
                 return nil
             end
         end)
         if readOk and valueOrError ~= nil then
             local attributeValue = tonumber(valueOrError) or fallbackValue -- 转换后的宠物属性值
-            ugcprint("【ControllerExitGame+GetAttrSafe】数据: attributeValue=" .. tostring(attributeValue))
-            ugcprint("【ControllerExitGame+GetAttrSafe】=== [安全读取宠物属性]完毕：成功 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
             return attributeValue
         elseif not readOk then
             ugcprint("【ControllerExitGame+GetAttrSafe】错误: " .. tostring(valueOrError))
         else
-            ugcprint("【ControllerExitGame+GetAttrSafe】分支: 属性系统返回空值，使用默认值")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【ControllerExitGame+GetAttrSafe】分支: owner或attrName无效，使用默认值")
+        --[[ output log disabled ]]
     end
-    ugcprint("【ControllerExitGame+GetAttrSafe】=== [安全读取宠物属性]完毕：使用默认值 ===")
+    --[[ output log disabled ]]
     return fallbackValue
 end
 
@@ -209,30 +209,30 @@ end
 --- @return string 仓库宠物名称
 --- @return string 仓库宠物纹理路径
 local function FindWarehousePetData(Controller, PetActorRef)
-    ugcprint("【ControllerExitGame+FindWarehousePetData】=== 开始[查找仓库宠物数据] ===")
+    --[[ output log disabled ]]
     local ui3dValue = "" -- 当前宠物的 3D UI 资源标识
     local warehouseName = "" -- 当前宠物在仓库中的最新名称
     local warehouseTexturePath = "" -- 当前宠物在仓库中的最新纹理路径
-    ugcprint("【ControllerExitGame+FindWarehousePetData】数据: Controller=" .. tostring(Controller) .. ", PetActorRef=" .. tostring(PetActorRef) .. ", WarehouseData=" .. tostring(Controller and Controller.WarehouseData))
+    --[[ output log disabled ]]
     if Controller and Controller.WarehouseData then
-        ugcprint("【ControllerExitGame+FindWarehousePetData】分支: WarehouseData有效，开始只读遍历")
+        --[[ output log disabled ]]
         for warehouseIndex = 1, #Controller.WarehouseData do
             local warehouseItem = Controller.WarehouseData[warehouseIndex] -- 当前遍历的仓库宠物记录
             if warehouseItem and warehouseItem.PetActor == PetActorRef then
                 ui3dValue = warehouseItem.UI3D or ""
                 warehouseName = warehouseItem.Name or ""
                 warehouseTexturePath = warehouseItem.TexturePath or ""
-                ugcprint("【ControllerExitGame+FindWarehousePetData】分支: 找到匹配仓库记录, Index=" .. tostring(warehouseIndex))
+                --[[ output log disabled ]]
                 break
             else
-                ugcprint("【ControllerExitGame+FindWarehousePetData】分支: 当前仓库记录不匹配, Index=" .. tostring(warehouseIndex))
+                --[[ output log disabled ]]
             end
         end
     else
-        ugcprint("【ControllerExitGame+FindWarehousePetData】分支: WarehouseData为空")
+        --[[ output log disabled ]]
     end
-    ugcprint("【ControllerExitGame+FindWarehousePetData】数据: UI3D=" .. tostring(ui3dValue) .. ", warehouseName=" .. tostring(warehouseName) .. ", warehouseTexturePath=" .. tostring(warehouseTexturePath))
-    ugcprint("【ControllerExitGame+FindWarehousePetData】=== [查找仓库宠物数据]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return ui3dValue, warehouseName, warehouseTexturePath
 end
 
@@ -242,19 +242,19 @@ end
 --- @return boolean 是否合并成功
 --- @return table 合并后的存档表
 local function MergeControllerData(PlayerData, Controller)
-    ugcprint("【ControllerExitGame+MergeControllerData】=== 开始[合并控制器存档数据] ===")
+    --[[ output log disabled ]]
     local mergedData = PlayerData or {} -- 统一最终存档使用的完整数据表
     local PetDataStrct = Controller.PetDataStrct -- 控制器持有的宠物结构数组
     local petCount = PetDataStrct and #PetDataStrct or 0 -- 当前需要序列化的宠物数量
     local PetDataSave = {} -- 即将写入存档的宠物纯 Lua 数据数组
     local archivedPetData = mergedData.PetData or {} -- 本次合并前读取到的旧宠物存档，用于 Actor 已失效时保留扩展属性
-    ugcprint("【ControllerExitGame+MergeControllerData】数据: Controller=" .. tostring(Controller) .. ", PetDataStrct=" .. tostring(PetDataStrct) .. ", petCount=" .. tostring(petCount))
+    --[[ output log disabled ]]
     if PetDataStrct then
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: PetDataStrct有效，开始序列化宠物")
+        --[[ output log disabled ]]
         for petIndex = 1, petCount do
             local srcItem = PetDataStrct[petIndex] -- 当前宠物结构体数据
             if srcItem then
-                ugcprint("【ControllerExitGame+MergeControllerData】分支: 当前宠物结构有效, petIndex=" .. tostring(petIndex))
+                --[[ output log disabled ]]
                 local PetActorRef = srcItem.PetActor -- 当前宠物 Actor 引用，仅用于读取最新属性
                 local locX = srcItem.Location and (srcItem.Location.X or 0) or 0 -- 宠物位置 X 坐标
                 local locY = srcItem.Location and (srcItem.Location.Y or 0) or 0 -- 宠物位置 Y 坐标
@@ -292,7 +292,7 @@ local function MergeControllerData(PlayerData, Controller)
                     UI3D = ui3dValue,
                 }
                 if PetActorRef then
-                    ugcprint("【ControllerExitGame+MergeControllerData】分支: 宠物Actor有效，读取最新运行时属性")
+                    --[[ output log disabled ]]
                     PetItem.Hunger = ControllerExitGame.GetAttrSafe(PetActorRef, "Hunger", PetItem.Hunger)
                     PetItem.Cleanliness = ControllerExitGame.GetAttrSafe(PetActorRef, "Cleanliness", PetItem.Cleanliness)
                     PetItem.Mood = ControllerExitGame.GetAttrSafe(PetActorRef, "Mood", PetItem.Mood)
@@ -315,27 +315,27 @@ local function MergeControllerData(PlayerData, Controller)
                     PetItem.ExpRate = ControllerExitGame.GetAttrSafe(PetActorRef, "ExpRate", PetItem.ExpRate)
                     PetItem.NameCount = ControllerExitGame.GetAttrSafe(PetActorRef, "NameCount", PetItem.NameCount)
                 else
-                    ugcprint("【ControllerExitGame+MergeControllerData】分支: 宠物Actor为空，使用结构体快照并保留旧存档扩展属性")
+                    --[[ output log disabled ]]
                 end
                 table.insert(PetDataSave, PetItem)
-                ugcprint("【ControllerExitGame+MergeControllerData】数据: petIndex=" .. tostring(petIndex) .. ", Name=" .. tostring(PetItem.Name) .. ", TexturePath=" .. tostring(PetItem.TexturePath) .. ", Level=" .. tostring(PetItem.Level) .. ", Hunger=" .. tostring(PetItem.Hunger) .. ", Behavior=" .. tostring(PetItem.Behavior) .. ", WorkCount=" .. tostring(PetItem.WorkCount) .. ", BaseWorkGold=" .. tostring(PetItem.BaseWorkGold) .. ", BaseWorkExp=" .. tostring(PetItem.BaseWorkExp) .. ", IsSupremeArea=" .. tostring(PetItem.IsSupremeArea) .. ", WorkingLevel=" .. tostring(PetItem.WorkingLevel))
+                --[[ output log disabled ]]
             else
-                ugcprint("【ControllerExitGame+MergeControllerData】分支: 当前宠物结构为空，跳过, petIndex=" .. tostring(petIndex))
+                --[[ output log disabled ]]
             end
         end
     else
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: PetDataStrct为空，保存空宠物数组")
+        --[[ output log disabled ]]
     end
     mergedData["PetData"] = PetDataSave
 
     local chenHaoData = {} -- 称号与相关解锁状态的纯 Lua 数据
     if Controller.ChenHaoShuJu then
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: ChenHaoShuJu有效，按蓝图结构固定字段复制")
+        --[[ output log disabled ]]
         chenHaoData.YueKa = Controller.ChenHaoShuJu.YueKa == true
         chenHaoData.PaiHangBan = Controller.ChenHaoShuJu.PaiHangBan == true
-        ugcprint("【ControllerExitGame+MergeControllerData】数据: ChenHaoShuJu.YueKa=" .. tostring(chenHaoData.YueKa) .. ", ChenHaoShuJu.PaiHangBan=" .. tostring(chenHaoData.PaiHangBan))
+        --[[ output log disabled ]]
     else
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: ChenHaoShuJu为空，保存默认false")
+        --[[ output log disabled ]]
         chenHaoData.YueKa = false
         chenHaoData.PaiHangBan = false
     end
@@ -343,12 +343,12 @@ local function MergeControllerData(PlayerData, Controller)
 
     local coinShopData = {} -- 金币商城限购状态纯 Lua 数据
     if Controller.CoinShop then
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: CoinShop有效，复制商城状态")
+        --[[ output log disabled ]]
         coinShopData.CWJJB = Controller.CoinShop.CWJJB or 0
         coinShopData.CWQLK = Controller.CoinShop.CWQLK or 0
         coinShopData.DJJYK = Controller.CoinShop.DJJYK or 0
     else
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: CoinShop为空，保存默认值")
+        --[[ output log disabled ]]
         coinShopData.CWJJB = 0
         coinShopData.CWQLK = 0
         coinShopData.DJJYK = 0
@@ -361,13 +361,13 @@ local function MergeControllerData(PlayerData, Controller)
     local archivedExitTime = tonumber(offlineIncomeData.ExitTime) -- 顶层离线收益表中的旧退出时间戳
     if playerExitTime and playerExitTime > 0 then
         offlineIncomeData.ExitTime = playerExitTime
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: 使用PlayerAttributes.ExitTime更新OfflineIncome")
+        --[[ output log disabled ]]
     elseif archivedExitTime and archivedExitTime > 0 then
         offlineIncomeData.ExitTime = archivedExitTime
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: PlayerAttributes.ExitTime无效，保留OfflineIncome旧退出时间")
+        --[[ output log disabled ]]
     else
         offlineIncomeData.ExitTime = 0
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: 无有效退出时间，保存ExitTime=0")
+        --[[ output log disabled ]]
     end
     local playerOfflineIncomeTime = tonumber(playerAttributes.OfflineIncomeTime) -- 玩家属性表中的离线收益时长
     local archivedOfflineIncomeTime = tonumber(offlineIncomeData.OfflineIncomeTime) -- 顶层离线收益表中的旧时长
@@ -379,22 +379,22 @@ local function MergeControllerData(PlayerData, Controller)
         offlineIncomeData.OfflineIncomeTime = 0
     end
     mergedData["OfflineIncome"] = offlineIncomeData
-    ugcprint("【ControllerExitGame+MergeControllerData】数据: OfflineIncome.ExitTime=" .. tostring(offlineIncomeData.ExitTime) .. ", OfflineIncome.OfflineIncomeTime=" .. tostring(offlineIncomeData.OfflineIncomeTime))
+    --[[ output log disabled ]]
 
     local oasisPetPurchaseFlags = tonumber(Controller._oasisPetPurchaseFlags) or tonumber(mergedData.OasisPetPurchaseFlags) or 0 -- 三只绿洲币宠物的永久购买标记位
     mergedData["OasisPetPurchaseFlags"] = oasisPetPurchaseFlags
-    ugcprint("【ControllerExitGame+MergeControllerData】数据: OasisPetPurchaseFlags=" .. tostring(oasisPetPurchaseFlags))
+    --[[ output log disabled ]]
 
     local firstAdoptPetValue = Controller.FirstAdoptPet -- 首次领养宠物标记
     if firstAdoptPetValue == nil then
         firstAdoptPetValue = true
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: FirstAdoptPet为空，使用默认值true")
+        --[[ output log disabled ]]
     else
-        ugcprint("【ControllerExitGame+MergeControllerData】分支: 使用Controller中的FirstAdoptPet")
+        --[[ output log disabled ]]
     end
     mergedData["FirstAdoptPet"] = firstAdoptPetValue
-    ugcprint("【ControllerExitGame+MergeControllerData】数据: PetCount=" .. tostring(#PetDataSave) .. ", CWJJB=" .. tostring(coinShopData.CWJJB) .. ", FirstAdoptPet=" .. tostring(firstAdoptPetValue))
-    ugcprint("【ControllerExitGame+MergeControllerData】=== [合并控制器存档数据]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return true, mergedData
 end
 
@@ -405,35 +405,35 @@ end
 --- @return boolean 是否最终保存成功
 --- @return string 结果说明
 function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
-    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== 开始[统一最终存档] ===")
+    --[[ output log disabled ]]
     local saveReason = tostring(Reason or "Unknown") -- 本次统一最终存档原因
     local hasAuthority = Controller and Controller:HasAuthority() or false -- Controller 当前是否具有服务端权限
-    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】数据: Controller=" .. tostring(Controller) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", Reason=" .. saveReason .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if Controller then
         if hasAuthority then
-            ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 服务端执行统一最终存档")
+            --[[ output log disabled ]]
             local playerUID = UGCGameSystem.GetUIDByPlayerController(Controller) -- 当前控制器对应的玩家 UID
             local uidKey = playerUID and tostring(playerUID) or nil -- UID 级状态表使用的字符串键
-            ugcprint("【ControllerExitGame+SaveAllPlayerArchive】数据: playerUID=" .. tostring(playerUID) .. ", uidKey=" .. tostring(uidKey))
+            --[[ output log disabled ]]
             if not playerUID then
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 无法获取玩家UID")
+                --[[ output log disabled ]]
                 ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== [统一最终存档]完毕：失败 ===")
                 return false, "无法获取玩家UID"
             else
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 玩家UID有效")
+                --[[ output log disabled ]]
             end
             local currentState = ArchiveSaveStates[uidKey] -- 当前 UID 的最终存档幂等状态
             if currentState == "Saved" then
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 已最终保存，跳过重复写档, UID=" .. tostring(playerUID))
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== [统一最终存档]完毕：已最终保存 ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
                 return true, "已最终保存，跳过重复写档"
             elseif currentState == "Saving" then
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 正在保存，跳过并发重复写档, UID=" .. tostring(playerUID))
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== [统一最终存档]完毕：正在保存 ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
                 return false, "正在保存，跳过并发重复写档"
             else
                 ArchiveSaveStates[uidKey] = "Saving"
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 状态标记为Saving")
+                --[[ output log disabled ]]
             end
 
             local saveSucceeded = false -- 本次 SavePlayerArchiveData 是否返回成功
@@ -441,15 +441,15 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
             local workOk, workError = pcall(function() -- 统一读取、合并和保存流程执行结果
                 local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(playerUID) -- 服务端读取到的完整玩家存档
                 if PlayerData then
-                    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 读取到既有完整存档")
+                    --[[ output log disabled ]]
                 else
                     PlayerData = {}
-                    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 存档为空，仅在内存创建默认表，不执行中间保存")
+                    --[[ output log disabled ]]
                 end
                 local attrMerged, mergedWithAttributes = PlayerExitGame.MergePlayerAttributes(PlayerData, PlayerPawn, playerUID, saveReason) -- 属性合并结果和存档表
                 if attrMerged then
                     PlayerData = mergedWithAttributes
-                    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 玩家属性合并成功")
+                    --[[ output log disabled ]]
                 else
                     failureReason = "玩家属性合并失败"
                     ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 玩家属性合并失败，不提交存档")
@@ -458,14 +458,14 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
                 local controllerMerged, mergedAllData = MergeControllerData(PlayerData, Controller) -- Controller 数据合并结果和最终存档表
                 if controllerMerged then
                     PlayerData = mergedAllData
-                    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: Controller数据合并成功")
+                    --[[ output log disabled ]]
                 else
                     failureReason = "Controller数据合并失败"
                     ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: Controller数据合并失败，不提交存档")
                     return
                 end
                 local saveResult = UGCPlayerStateSystem.SavePlayerArchiveData(playerUID, PlayerData) -- 唯一一次最终存档提交结果
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】数据: SavePlayerArchiveData结果=" .. tostring(saveResult) .. ", UID=" .. tostring(playerUID) .. ", PetCount=" .. tostring(PlayerData.PetData and #PlayerData.PetData or 0))
+                --[[ output log disabled ]]
                 if saveResult == false then
                     failureReason = "SavePlayerArchiveData明确返回false"
                     ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 最终存档接口明确返回false，判定提交失败")
@@ -473,7 +473,7 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
                     saveSucceeded = true
                     failureReason = ""
                     if saveResult == true then
-                        ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 最终存档接口兼容返回true，提交调用完成")
+                        --[[ output log disabled ]]
                     else
                         ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 官方接口无返回值且保护调用未报错，提交调用完成；持久化结果需后续读档验证")
                     end
@@ -483,14 +483,14 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
                 failureReason = tostring(workError)
                 ugcprint("【ControllerExitGame+SaveAllPlayerArchive】错误: " .. tostring(workError))
             else
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 统一存档保护流程执行完毕")
+                --[[ output log disabled ]]
             end
             if saveSucceeded then
                 ArchiveSaveStates[uidKey] = "Saved"
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 存档提交调用完成，状态标记为Saved；持久化需后续读档验证")
+                --[[ output log disabled ]]
                 PlayerExitGame.ClearCachedPlayerAttributes(playerUID)
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 存档提交调用完成后已清理属性缓存")
-                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== [统一最终存档]完毕：成功（仅表示提交调用完成，持久化需读档验证） ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
                 return true, "存档提交调用完成，持久化需后续读档验证"
             else
                 ArchiveSaveStates[uidKey] = nil
@@ -499,12 +499,12 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
                 return false, failureReason
             end
         else
-            ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 客户端不调用服务端存档API")
-            ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== [统一最终存档]完毕：非服务端 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
             return false, "客户端不执行存档"
         end
     else
-        ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: Controller为空")
+        --[[ output log disabled ]]
         ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== [统一最终存档]完毕：失败 ===")
         return false, "Controller为空"
     end
@@ -514,12 +514,12 @@ end
 --- @param Controller userdata 玩家控制器
 --- @return boolean 是否保存成功
 function ControllerExitGame.SaveControllerArchive(Controller)
-    ugcprint("【ControllerExitGame+SaveControllerArchive】=== 开始[兼容控制器存档调用] ===")
+    --[[ output log disabled ]]
     local PlayerPawn = Controller and UGCGameSystem.GetPlayerPawnByPlayerController(Controller) or nil -- 控制器当前关联的 Pawn
     local saveResult, saveReason = ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, "SaveControllerArchive") -- 统一最终存档结果与说明
-    ugcprint("【ControllerExitGame+SaveControllerArchive】数据: saveResult=" .. tostring(saveResult) .. ", saveReason=" .. tostring(saveReason))
+    --[[ output log disabled ]]
     if saveResult then
-        ugcprint("【ControllerExitGame+SaveControllerArchive】分支: 统一最终存档成功或已保存")
+        --[[ output log disabled ]]
     else
         ugcprint("【ControllerExitGame+SaveControllerArchive】分支: 统一最终存档失败")
     end
@@ -531,27 +531,27 @@ end
 --- @param ... any 模式事件透传参数
 --- @return boolean 是否保存成功
 function ControllerExitGame:Execute(...)
-    ugcprint("【ControllerExitGame+Execute】=== 开始[处理控制器退出存档] ===")
+    --[[ output log disabled ]]
     local Controller = self.Controller -- 模式事件传入的玩家控制器
     local PlayerPawn = Controller and UGCGameSystem.GetPlayerPawnByPlayerController(Controller) or nil -- 控制器当前关联的玩家 Pawn
-    ugcprint("【ControllerExitGame+Execute】数据: Controller=" .. tostring(Controller) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", HasAuthority=" .. tostring(Controller and Controller:HasAuthority()))
+    --[[ output log disabled ]]
     if Controller then
         if Controller:HasAuthority() then
-            ugcprint("【ControllerExitGame+Execute】分支: 服务端执行统一最终存档")
+            --[[ output log disabled ]]
             -- 离线先走与点击离开按钮相同的设施注销路径，人数归零时由设施自身停止运动。
             local rideCleanupOk = RideOccupancyManager.RemovePlayerFromAllRides(Controller, "ControllerExitGame")
-            ugcprint("【ControllerExitGame+Execute】数据: rideCleanupOk=" .. tostring(rideCleanupOk))
+            --[[ output log disabled ]]
             local saveResult, saveReason = ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, "ControllerExitGameModeEvent") -- 最终存档结果与说明
-            ugcprint("【ControllerExitGame+Execute】数据: saveResult=" .. tostring(saveResult) .. ", saveReason=" .. tostring(saveReason))
+            --[[ output log disabled ]]
             ugcprint("【ControllerExitGame+Execute】=== [处理控制器退出存档]完毕：" .. (saveResult and "成功" or "失败") .. " ===")
             return saveResult
         else
-            ugcprint("【ControllerExitGame+Execute】分支: 客户端不调用服务端存档API")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【ControllerExitGame+Execute】分支: Controller为空")
+        --[[ output log disabled ]]
     end
-    ugcprint("【ControllerExitGame+Execute】=== [处理控制器退出存档]完毕：未处理 ===")
+    --[[ output log disabled ]]
     return false
 end
 

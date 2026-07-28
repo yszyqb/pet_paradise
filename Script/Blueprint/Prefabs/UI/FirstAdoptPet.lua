@@ -35,19 +35,19 @@ end
 
 --- Button_39 点击事件 → 调用服务端RPC首次领养宠物（免费随机抽取DJCWD池）
 function FirstAdoptPet:Button_39_OnClicked()
-	ugcprint("【FirstAdoptPet+Button_39_OnClicked】=== 开始[首次领养按钮点击] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【FirstAdoptPet+Button_39_OnClicked】错误: PlayerController为空")
 		return nil
 	end
-	ugcprint("【FirstAdoptPet+Button_39_OnClicked】PlayerController=" .. tostring(PlayerController))
+	--[[ output log disabled ]]
 	-- 调用服务端RPC：ServerRPC_FirstAdoptPet
 	UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "KHDRPC_Call", "ServerRPC_FirstAdoptPet")
-	ugcprint("【FirstAdoptPet+Button_39_OnClicked】已发送首次领养RPC")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【FirstAdoptPet+Button_39_OnClicked】=== [首次领养按钮点击]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 

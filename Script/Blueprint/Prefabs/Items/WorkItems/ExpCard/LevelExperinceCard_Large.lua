@@ -52,7 +52,7 @@ function LevelExperinceCard_Large:OnUseV2()
     if UGCGameSystem.IsServer() then
         local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self)
         local PlayerController = OwnBackpackComponent:GetOwner()
-        ugcprint("使用经验卡大")
+        --[[ output log disabled ]]
         UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientOpenUseItem", "经验卡大")
         return
     end

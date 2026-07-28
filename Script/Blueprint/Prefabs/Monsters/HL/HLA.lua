@@ -27,7 +27,7 @@ function AlpaceA:PreOverrideDamage(Damage, EventInstigator, DamageCauser, Damage
 end
 
 function AlpaceA:SpawnPetEffects()
-    ugcprint("[AlpaceA+SpawnPetEffects] 开始生成宠物特效装饰")
+    --[[ output log disabled ]]
 
     local RootComponent = nil
     local ok, result = pcall(function()
@@ -35,7 +35,7 @@ function AlpaceA:SpawnPetEffects()
     end)
     if ok and result then
         RootComponent = result
-        ugcprint("[AlpaceA+SpawnPetEffects] 成功获取根组件")
+        --[[ output log disabled ]]
     else
         ugcprint("[AlpaceA+SpawnPetEffects] 错误: 无法获取根组件")
         return
@@ -50,7 +50,7 @@ function AlpaceA:SpawnPetEffects()
     -- 方式1: 同步加载
     local loadOk, loadResult = pcall(function()
         local FullPath = UGCGameSystem.GetUGCResourcesFullPath(EffectAssetPath)
-        ugcprint("[AlpaceA+SpawnPetEffects] 完整路径: " .. tostring(FullPath))
+        --[[ output log disabled ]]
         if FullPath then
             return UGCObjectUtility.LoadObject(FullPath)
         end
@@ -58,7 +58,7 @@ function AlpaceA:SpawnPetEffects()
     end)
     if loadOk and loadResult then
         ParticleSystem = loadResult
-        ugcprint("[AlpaceA+SpawnPetEffects] 方式1同步加载成功")
+        --[[ output log disabled ]]
     end
 
     -- 方式2: 异步加载（同步加载失败时的备选）
@@ -71,21 +71,21 @@ function AlpaceA:SpawnPetEffects()
             function(LoadedObj)
                 asyncResult = LoadedObj
                 asyncDone = true
-                ugcprint("[AlpaceA+SpawnPetEffects] 异步加载回调触发，结果: " .. tostring(LoadedObj))
+                --[[ output log disabled ]]
             end,
             nil
         )
         -- 给异步加载一些时间（注意：这里只是fallback，异步回调可能在后续帧触发）
         if asyncDone and asyncResult then
             ParticleSystem = asyncResult
-            ugcprint("[AlpaceA+SpawnPetEffects] 异步加载成功")
+            --[[ output log disabled ]]
         end
     end
 
     if not ParticleSystem then
         ugcprint("[AlpaceA+SpawnPetEffects] 警告: 所有方式均无法加载粒子系统")
-        ugcprint("[AlpaceA+SpawnPetEffects] 请确保 " .. EffectAssetPath .. " 是有效的UGC粒子系统")
-        ugcprint("[AlpaceA+SpawnPetEffects] 注意: NewParticleSystem需要在编辑器中添加至少一个发射器")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     end
 
@@ -116,16 +116,16 @@ function AlpaceA:SpawnPetEffects()
     end)
 
     if spawnSuccess and EmitterComponent then
-        ugcprint("[AlpaceA+SpawnPetEffects] 成功生成粒子特效并附加到宠物")
+        --[[ output log disabled ]]
         table.insert(self.EffectComponents, EmitterComponent)
     else
         ugcprint("[AlpaceA+SpawnPetEffects] 错误: 生成粒子特效失败")
     end
-    ugcprint("[AlpaceA+SpawnPetEffects] 宠物特效装饰生成流程完成")
+    --[[ output log disabled ]]
 end
 
 function AlpaceA:CleanupPetEffects()
-    ugcprint("[AlpaceA+CleanupPetEffects] 开始清理宠物特效装饰")
+    --[[ output log disabled ]]
     for i, Component in ipairs(self.EffectComponents) do
         if Component then
             local cleanOk, err = pcall(function()
@@ -137,11 +137,11 @@ function AlpaceA:CleanupPetEffects()
         end
     end
     self.EffectComponents = {}
-    ugcprint("[AlpaceA+CleanupPetEffects] 宠物特效装饰清理完成")
+    --[[ output log disabled ]]
 end
 
 function AlpaceA:ReceiveEndPlay()
-    ugcprint("[AlpaceA+ReceiveEndPlay] 宠物销毁，清理特效装饰")
+    --[[ output log disabled ]]
     self:CleanupPetEffects()
     if AlpaceA.SuperClass and AlpaceA.SuperClass.ReceiveEndPlay then
         AlpaceA.SuperClass.ReceiveEndPlay(self)
@@ -149,7 +149,7 @@ function AlpaceA:ReceiveEndPlay()
 end
 
 function AlpaceA:BPDie(KillingDamage, EventInstigator, DamageCauser, DamageEvent, DamageTypeID)
-    ugcprint("[AlpaceA+BPDie] 宠物死亡，清理特效装饰")
+    --[[ output log disabled ]]
     self:CleanupPetEffects()
     if self:HasAuthority() then
         self.UGCPresetCommonDropItemComponent:StartDrop(self, EventInstigator, {})

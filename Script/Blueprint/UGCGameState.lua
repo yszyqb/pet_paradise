@@ -80,7 +80,7 @@ function UGCGameState:BroadcastServerRemainingTime(remainingSecondsOverride)
     local connectedControllers = ControllerExitGame.GetConnectedControllersSnapshot() -- 获取在线控制器快照。
     -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】关键数据: RemainingSeconds=" .. tostring(remainingSeconds) .. ", ControllerCount=" .. tostring(#connectedControllers))
     if remainingSeconds <= 0 and not self._dsCloseHandled and not self._dsCloseHandling then
-        ugcprint("【UGCGameState+BroadcastServerRemainingTime】分支: 服务器剩余时间已到，立即进入最终结算退出流程")
+        --[[ output log disabled ]]
         self:HandleDSCloseNotify(0)
         return nil
     end
@@ -108,20 +108,20 @@ end
 --- @param remainingTimeData table|number|nil DS 关闭通知数据，官方事件通常传入包含 DSRemainingTime 的表
 --- @return boolean 是否完成全部保存并调用 GameOver
 function UGCGameState:HandleDSCloseNotify(remainingTimeData)
-    ugcprint("【UGCGameState+HandleDSCloseNotify】=== 开始[处理DS关闭前最终存档] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self:HasAuthority() -- 当前 GameState 是否具有服务端权限
     local remainingSeconds = nil -- DS 距离关闭的剩余秒数
-    ugcprint("【UGCGameState+HandleDSCloseNotify】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", remainingTimeData=" .. tostring(remainingTimeData) .. ", handling=" .. tostring(self._dsCloseHandling) .. ", handled=" .. tostring(self._dsCloseHandled))
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 服务端开始解析DS剩余时间")
+        --[[ output log disabled ]]
         if type(remainingTimeData) == "table" then
             remainingSeconds = remainingTimeData.DSRemainingTime
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 从事件数据表读取DSRemainingTime")
+            --[[ output log disabled ]]
         elseif type(remainingTimeData) == "number" then
             remainingSeconds = remainingTimeData
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 兼容直接传入数值的事件数据")
+            --[[ output log disabled ]]
         else
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 事件数据未提供可识别剩余时间")
+            --[[ output log disabled ]]
         end
         if remainingSeconds == nil then
             local readRemainingOk, remainingOrError = pcall(function() -- 读取 DS 当前剩余时间的保护结果和值或错误
@@ -129,73 +129,73 @@ function UGCGameState:HandleDSCloseNotify(remainingTimeData)
             end)
             if readRemainingOk then
                 remainingSeconds = remainingOrError
-                ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 已通过GetDSRemainingTime补充剩余时间")
+                --[[ output log disabled ]]
             else
                 ugcprint("【UGCGameState+HandleDSCloseNotify】错误: " .. tostring(remainingOrError))
             end
         else
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 使用事件携带的剩余时间")
+            --[[ output log disabled ]]
         end
         if remainingSeconds ~= nil and tonumber(remainingSeconds) and tonumber(remainingSeconds) > 0 then
             self:BroadcastServerRemainingTime(remainingSeconds)
         elseif remainingSeconds ~= nil then
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 剩余时间已到，不再广播0秒，避免重复进入最终结算")
+            --[[ output log disabled ]]
         else
             ugcprint("【UGCGameState+HandleDSCloseNotify】错误: 无法得到可同步的 DS 剩余时间")
         end
         if self._dsCloseHandled then
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: DS关闭流程已成功处理，跳过重复通知")
-            ugcprint("【UGCGameState+HandleDSCloseNotify】=== [处理DS关闭前最终存档]完毕：已处理 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
             return true
         elseif self._dsCloseHandling then
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: DS关闭流程正在处理中，拒绝并发重复执行")
-            ugcprint("【UGCGameState+HandleDSCloseNotify】=== [处理DS关闭前最终存档]完毕：正在处理 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
             return false
         else
             self._dsCloseHandling = true -- DS 关闭最终存档流程并发保护标记
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 已标记DS关闭流程处理中")
+            --[[ output log disabled ]]
         end
 
         local connectedControllers = ControllerExitGame.GetConnectedControllersSnapshot() -- 本次 DS 关闭处理使用的在线控制器快照
         local allSaved = true -- 所有有效在线玩家是否都完成最终存档
         local failureMessages = {} -- 玩家最终存档失败信息列表
         local closeReason = "DSCloseNotify_RemainingTime=" .. tostring(remainingSeconds) -- 最终存档与客户端断开使用的原因
-        ugcprint("【UGCGameState+HandleDSCloseNotify】数据: remainingSeconds=" .. tostring(remainingSeconds) .. ", onlineCount=" .. tostring(#connectedControllers) .. ", closeReason=" .. closeReason)
+        --[[ output log disabled ]]
         for controllerIndex, controller in ipairs(connectedControllers) do
             local controllerValid = controller and UGCObjectUtility.IsObjectValid(controller) or false -- 当前控制器是否仍有效
-            ugcprint("【UGCGameState+HandleDSCloseNotify】数据: controllerIndex=" .. tostring(controllerIndex) .. ", controller=" .. tostring(controller) .. ", controllerValid=" .. tostring(controllerValid))
+            --[[ output log disabled ]]
             if controllerValid then
                 local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(controller) -- 当前控制器关联的玩家 Pawn
                 local saveOk, saveMessage = ControllerExitGame.SaveAllPlayerArchive(controller, playerPawn, closeReason) -- 当前玩家最终存档结果与说明
-                ugcprint("【UGCGameState+HandleDSCloseNotify】数据: controllerIndex=" .. tostring(controllerIndex) .. ", playerPawn=" .. tostring(playerPawn) .. ", saveOk=" .. tostring(saveOk) .. ", saveMessage=" .. tostring(saveMessage))
+                --[[ output log disabled ]]
                 if saveOk then
-                    ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 当前玩家最终存档成功或已保存")
+                    --[[ output log disabled ]]
                 else
                     allSaved = false
                     table.insert(failureMessages, "Index=" .. tostring(controllerIndex) .. ", Reason=" .. tostring(saveMessage))
                     ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 当前玩家最终存档失败")
                 end
             else
-                ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 当前控制器已失效，跳过该快照项")
+                --[[ output log disabled ]]
             end
         end
 
         if allSaved then
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 全部有效玩家最终存档完成，开始通知客户端正常断开")
+            --[[ output log disabled ]]
             for notifyIndex, controller in ipairs(connectedControllers) do
                 local controllerValid = controller and UGCObjectUtility.IsObjectValid(controller) or false -- 断开通知前控制器是否仍有效
                 if controllerValid then
                     UnrealNetwork.CallUnrealRPC(controller, controller, "FWDRPC_Call", "ClientDisconnectForGameEnd", closeReason)
-                    ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 已通过FWDRPC_Call发送客户端断开通知, notifyIndex=" .. tostring(notifyIndex))
+                    --[[ output log disabled ]]
                 else
-                    ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 控制器失效，跳过客户端断开通知, notifyIndex=" .. tostring(notifyIndex))
+                    --[[ output log disabled ]]
                 end
             end
             self._dsCloseHandled = true -- DS 关闭最终存档流程已完成标记
             self._dsCloseHandling = false -- DS 关闭最终存档流程并发保护标记
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 客户端断开通知已发送，调用服务端GameOver")
+            --[[ output log disabled ]]
             UGCGameSystem.GameOver()
-            ugcprint("【UGCGameState+HandleDSCloseNotify】=== [处理DS关闭前最终存档]完毕：成功 ===")
+            --[[ output log disabled ]]
             return true
         else
             self._dsCloseHandling = false
@@ -207,8 +207,8 @@ function UGCGameState:HandleDSCloseNotify(remainingTimeData)
             return false
         end
     else
-        ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 客户端不执行服务端存档与GameOver")
-        ugcprint("【UGCGameState+HandleDSCloseNotify】=== [处理DS关闭前最终存档]完毕：非服务端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return false
     end
 end
@@ -216,12 +216,12 @@ end
 --- GameState BeginPlay：服务端注册 DS 关闭通知，客户端初始化主界面与排行榜回调。
 --- @return nil 无返回值
 function UGCGameState:ReceiveBeginPlay()
-    ugcprint("【UGCGameState+ReceiveBeginPlay】=== 开始[初始化GameState] ===")
+    --[[ output log disabled ]]
     self.SuperClass.ReceiveBeginPlay(self)
     local hasAuthority = self:HasAuthority() -- 当前 GameState 是否具有服务端权限
-    ugcprint("【UGCGameState+ReceiveBeginPlay】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【UGCGameState+ReceiveBeginPlay】分支: 服务端注册DS关闭前60秒通知")
+        --[[ output log disabled ]]
         self._dsCloseHandled = false -- DS 关闭通知是否已成功完成
         self._dsCloseHandling = false -- DS 关闭通知是否正在处理中
         UGCGameSystem.SetDSCloseNotify({60})
@@ -229,7 +229,7 @@ function UGCGameState:ReceiveBeginPlay()
         self._serverRemainingTimeTimer = UGCGameSystem.SetTimer(self, function() -- 每秒向客户端同步一次服务端剩余时间。
             self:BroadcastServerRemainingTime()
         end, 1.0, true)
-        ugcprint("【UGCGameState+ReceiveBeginPlay】数据: serverRemainingTimeTimer=" .. tostring(self._serverRemainingTimeTimer))
+        --[[ output log disabled ]]
         self._dsCloseListenerId = UGCGenericMessageSystem.ListenGlobalMessage(
             self,
             UGCGenericMessageSystem.UserDefinedMessages.UGC.UGCDSShutDownManager.DSCloseNotify,
@@ -238,10 +238,10 @@ function UGCGameState:ReceiveBeginPlay()
                 self:HandleDSCloseNotify(remainingTimeData)
             end
         ) -- DS 关闭通知监听 ID；官方文档未承诺一定返回非空值
-        ugcprint("【UGCGameState+ReceiveBeginPlay】数据: dsCloseListenerId=" .. tostring(self._dsCloseListenerId))
-        ugcprint("【UGCGameState+ReceiveBeginPlay】=== [初始化GameState]完毕：服务端成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     else
-        ugcprint("【UGCGameState+ReceiveBeginPlay】分支: 客户端初始化商业化主界面与排行榜回调")
+        --[[ output log disabled ]]
         UIUtils:LoadUI(self, "OpenShop")
         stopRankRegisterTimer(self)
         if not self._rankCallbackRegistered then
@@ -254,17 +254,17 @@ function UGCGameState:ReceiveBeginPlay()
                 if globalActor and UE.IsValid(globalActor) then
                     globalActor.ShowPlayerRankDataChangeDelegate:Add(self.OnPlayerRankDataChanged, self)
                     self._rankCallbackRegistered = true
-                    ugcprint("[UGCGameState:ReceiveBeginPlay] Registered ShowPlayerRankDataChangeDelegate callback")
+                    --[[ output log disabled ]]
                     stopRankRegisterTimer(self)
                 else
-                    ugcprint("[UGCGameState:ReceiveBeginPlay] Ranking manager not loaded, retrying next tick")
+                    --[[ output log disabled ]]
                 end
             end, 1.0, true)
-            ugcprint("【UGCGameState+ReceiveBeginPlay】分支: 已创建排行榜回调注册定时器")
+            --[[ output log disabled ]]
         else
-            ugcprint("【UGCGameState+ReceiveBeginPlay】分支: 排行榜回调已注册，跳过重复定时器")
+            --[[ output log disabled ]]
         end
-        ugcprint("【UGCGameState+ReceiveBeginPlay】=== [初始化GameState]完毕：客户端成功 ===")
+        --[[ output log disabled ]]
     end
 end
 
@@ -286,23 +286,23 @@ function UGCGameState:OnPlayerRankDataChanged(RankID, RankingCycles)
         playerRankData = globalActor:GetPlayerRankData(uid, RankID, RankingCycles or 0)
     end
 
-    ugcprint("================================================")
-    ugcprint(string.format(
-        "[RankTitleDebug][GameStateRankChanged] RankID=%s RankingCycles=%s UID=%s Pawn=%s Rank=%s Score=%s Data=%s",
-        tostring(RankID),
-        tostring(RankingCycles),
-        tostring(uid),
-        tostring(playerPawn),
-        tostring(playerRankData and playerRankData.Rank or nil),
-        tostring(playerRankData and playerRankData.Score or nil),
-        tostring(playerRankData)
-    ))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
+
+
+
+
+
+
     if playerRankData then
         for k, v in pairs(playerRankData) do
-            ugcprint(string.format("  Key=%s Value=%s", tostring(k), tostring(v)))
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("[UGCGameState:OnPlayerRankDataChanged] PlayerRankData is nil, may not be synced yet")
+        --[[ output log disabled ]]
     end
 
     UGCEventSystem:SendEvent(
@@ -314,7 +314,7 @@ function UGCGameState:OnPlayerRankDataChanged(RankID, RankingCycles)
         playerRankData
     )
 
-    ugcprint("================================================")
+    --[[ output log disabled ]]
 end
 
 --[[
@@ -324,7 +324,7 @@ end
 
 -- 月卡天数变化 -> 显示月卡弹窗UI
 function UGCGameState:OnMonthlyCardChanged(CurValue)
-	ugcprint("【UGCGameState+OnMonthlyCardChanged】=== 开始[月卡天数变化] ===, CurValue=" .. tostring(CurValue))
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【UGCGameState+OnMonthlyCardChanged】错误: PlayerController为空")
@@ -341,13 +341,13 @@ function UGCGameState:OnMonthlyCardChanged(CurValue)
 		return
 	end
 	YueKaUI:AddToViewport(500)
-	ugcprint("【UGCGameState+OnMonthlyCardChanged】月卡弹窗UI已打开")
-	ugcprint("【UGCGameState+OnMonthlyCardChanged】=== [月卡天数变化]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 -- 季卡天数变化 -> 弹窗显示季卡信息，同时判断月卡未激活时显示月卡弹窗
 function UGCGameState:OnSeasonalCardChanged(CurValue)
-	ugcprint("【UGCGameState+OnSeasonalCardChanged】=== 开始[季卡天数变化] ===, CurValue=" .. tostring(CurValue))
+	--[[ output log disabled ]]
 	
 	-- 判断玩家月卡是否已激活，如果MonthlyCard不为0则不显示YueKa弹窗
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
@@ -355,10 +355,10 @@ function UGCGameState:OnSeasonalCardChanged(CurValue)
 		local PlayerPawn = PlayerController:K2_GetPawn()
 		if PlayerPawn then
 			local MonthlyCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "MonthlyCard") or 0
-			ugcprint("【UGCGameState+OnSeasonalCardChanged】MonthlyCard=" .. tostring(MonthlyCard))
+			--[[ output log disabled ]]
 			if MonthlyCard > 0 then
-				ugcprint("【UGCGameState+OnSeasonalCardChanged】月卡已激活（MonthlyCard=" .. tostring(MonthlyCard) .. "），不显示YueKa弹窗")
-				ugcprint("【UGCGameState+OnSeasonalCardChanged】=== [季卡天数变化]完毕(不弹窗) ===")
+				--[[ output log disabled ]]
+				--[[ output log disabled ]]
 				return
 			end
 		end
@@ -376,8 +376,8 @@ function UGCGameState:OnSeasonalCardChanged(CurValue)
 		return
 	end
 	YueKaUI:AddToViewport(500)
-	ugcprint("【UGCGameState+OnSeasonalCardChanged】YueKa月卡弹窗已打开")
-	ugcprint("【UGCGameState+OnSeasonalCardChanged】=== [季卡天数变化]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 --[[
@@ -395,17 +395,17 @@ end
 --- GameState EndPlay：服务端解除 DS 通知，客户端清理排行榜回调与定时器。
 --- @return nil 无返回值
 function UGCGameState:ReceiveEndPlay()
-    ugcprint("【UGCGameState+ReceiveEndPlay】=== 开始[清理GameState] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self:HasAuthority() -- 当前 GameState 是否具有服务端权限
-    ugcprint("【UGCGameState+ReceiveEndPlay】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", dsCloseListenerId=" .. tostring(self._dsCloseListenerId))
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【UGCGameState+ReceiveEndPlay】分支: 服务端清理剩余时间同步定时器并解除DS关闭通知监听")
+        --[[ output log disabled ]]
         if self._serverRemainingTimeTimer then
             UGCGameSystem.ClearTimer(self, self._serverRemainingTimeTimer)
             self._serverRemainingTimeTimer = nil
-            ugcprint("【UGCGameState+ReceiveEndPlay】分支: 剩余时间同步定时器已清理")
+            --[[ output log disabled ]]
         else
-            ugcprint("【UGCGameState+ReceiveEndPlay】分支: 剩余时间同步定时器不存在")
+            --[[ output log disabled ]]
         end
         local unlistenTarget = self._dsCloseListenerId or self -- 优先使用监听 ID，缺失时使用监听对象
         local unlistenOk, unlistenError = pcall(function() -- DS 关闭通知解除监听的保护结果与错误信息
@@ -416,29 +416,29 @@ function UGCGameState:ReceiveEndPlay()
         end)
         if unlistenOk then
             self._dsCloseListenerId = nil
-            ugcprint("【UGCGameState+ReceiveEndPlay】分支: DS关闭通知监听解除成功")
+            --[[ output log disabled ]]
         else
             ugcprint("【UGCGameState+ReceiveEndPlay】错误: " .. tostring(unlistenError))
         end
     else
-        ugcprint("【UGCGameState+ReceiveEndPlay】分支: 客户端清理排行榜回调与定时器")
+        --[[ output log disabled ]]
         if self._rankCallbackRegistered then
             local globalActor = GetGlobalActor()
             if globalActor and UE.IsValid(globalActor) then
                 globalActor.ShowPlayerRankDataChangeDelegate:Remove(self.OnPlayerRankDataChanged, self)
-                ugcprint("[UGCGameState:ReceiveEndPlay] Removed ShowPlayerRankDataChangeDelegate callback")
+                --[[ output log disabled ]]
             else
-                ugcprint("【UGCGameState+ReceiveEndPlay】分支: 排行榜管理Actor无效，无需移除回调")
+                --[[ output log disabled ]]
             end
             self._rankCallbackRegistered = nil
-            ugcprint("【UGCGameState+ReceiveEndPlay】分支: 已清空排行榜回调注册标记")
+            --[[ output log disabled ]]
         else
-            ugcprint("【UGCGameState+ReceiveEndPlay】分支: 排行榜回调未注册")
+            --[[ output log disabled ]]
         end
         stopRankRegisterTimer(self)
-        ugcprint("【UGCGameState+ReceiveEndPlay】分支: 已停止排行榜注册定时器")
+        --[[ output log disabled ]]
     end
-    ugcprint("【UGCGameState+ReceiveEndPlay】=== [清理GameState]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 return UGCGameState

@@ -8,13 +8,13 @@ local MAX_ATTRIBUTE_NAME = "PetMoodMaxAdd" -- 宠物心情上限属性名
 local FIXED_DURATION = 3.8
 
 function RestoreMood:OnApply_BP(OwnerActor)
-    ugcprint("【RestoreMood+OnApply_BP】=== 开始[应用渐进心情恢复Buff] === self=" .. tostring(self) .. ", OwnerActor=" .. tostring(OwnerActor) .. ", HasAuthority=" .. tostring(self and self:HasAuthority()))
+    --[[ output log disabled ]]
     if not self:HasAuthority() then
-        ugcprint("【RestoreMood+OnApply_BP】分支: 客户端不执行服务端渐进恢复")
+        --[[ output log disabled ]]
         return
     end
 
-    ugcprint("【RestoreMood+OnApply_BP】分支: 服务端计算恢复到宠物上限所需的心情值")
+    --[[ output log disabled ]]
 
     self:SetTickEnable(true)
 
@@ -29,7 +29,7 @@ function RestoreMood:OnApply_BP(OwnerActor)
         restored = 0
     }
 
-    ugcprint("[RestoreMood] Buff 开始, 固定时长=" .. tostring(FIXED_DURATION) .. "s, rate=" .. tostring(rate) .. "/s")
+    --[[ output log disabled ]]
 end
 
 function RestoreMood:OnUnApply_BP(OwnerActor, Reason)
@@ -95,8 +95,8 @@ function RestoreMood:OnTotalDurationChange_BP(PreTime, CurTime)
     state.totalTime = totalTime
     state.rate = state.totalRestore > 0 and (state.totalRestore / totalTime) or 0
 
-    ugcprint("[RestoreMood] 时长更新: totalTime=" ..
-        tostring(totalTime) .. "s, rate=" .. tostring(state.rate) .. "/s")
+    --[[ output log disabled ]]
+
 end
 
 return RestoreMood

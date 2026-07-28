@@ -12,15 +12,15 @@ function DailyWorkCount:Execute(...)
     local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(PlayerKey)
     UGCAttributeSystem.AddGameAttributeChangedDelegate(PlayerPawn, 'DaylityWorkCount',
         function(AttributeOwner, AttrName, AttrValue)
-            ugcprint("属性变化：" .. AttrName .. "，值：" .. AttrValue)
+            --[[ output log disabled ]]
             local GamePartActor = UGCGamePartSystem.GetGamePartGlobalActor("VirtualItemManager");
             GamePartActor:AddVirtualItem(PlayerController, 1024, 1)
         end
     )
-    ugcprint("绑定属性变化函数：玩家KEy：" .. PlayerKey)
+    --[[ output log disabled ]]
     UGCAttributeSystem.AddGameAttributeChangedDelegate(PlayerPawn, 'DaylityPerfectWorkCount',
         function(AttributeOwner, AttrName, AttrValue)
-            ugcprint("属性变化：" .. AttrName .. "，值：" .. AttrValue)
+            --[[ output log disabled ]]
             local GamePartActor = UGCGamePartSystem.GetGamePartGlobalActor("VirtualItemManager");
             GamePartActor:AddVirtualItem(PlayerController, 1025, 1)
         end

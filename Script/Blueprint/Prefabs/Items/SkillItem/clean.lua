@@ -13,8 +13,8 @@ function clean:UGC_OnStartUse()
             return UGCBackpackSystemV2.GetItemCountV2(PlayerController, ItemID)
         end)
         local ServerInventoryCount = CountReadOk and tonumber(CountResult) or 0 -- 打开UI时的服务端库存
-        ugcprint("【clean.lua+UGC_OnStartUse】数据: self=" .. tostring(self) .. ", PlayerController=" .. tostring(PlayerController) .. ", ItemID=" .. tostring(ItemID) .. ", ServerInventoryCount=" .. tostring(ServerInventoryCount) .. ", CountReadOk=" .. tostring(CountReadOk))
-        ugcprint("使用便捷毛刷")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         if PlayerController then
             UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientOpenUseItem", "便捷毛刷", ServerInventoryCount)
         else

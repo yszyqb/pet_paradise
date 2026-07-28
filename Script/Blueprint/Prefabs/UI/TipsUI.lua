@@ -202,14 +202,14 @@ function TipsUI:Show(message, duration, ownerController)
 	local textWidget, widgetName, widgetSource = GetTipsTextWidget(self)
 	if textWidget then
 		textWidget:SetText(messageText)
-		ugcprint(string.format(
-			"[TipsUI] text updated by %s:%s, length=%d",
-			tostring(widgetSource),
-			tostring(widgetName),
-			string.len(messageText)
-		))
+		--[[ output log disabled ]]
+
+
+
+
+
 	else
-		ugcprint("[TipsUI] text widget not found, please name the TextBlock text or expose it as a variable in TipsUI blueprint")
+		--[[ output log disabled ]]
 	end
 
 	if self.SetVisibility then

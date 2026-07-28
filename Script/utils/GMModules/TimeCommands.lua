@@ -22,9 +22,9 @@ end
 ---@param param string|nil 未使用
 ---@param PC userdata 玩家控制器
 function TimeCommands.S_AddTimeOffset_1h(self, param, PC)
-    ugcprint("【TimeCommands+S_AddTimeOffset_1h】=== 开始累加时间偏移 +1小时 ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【TimeCommands+S_AddTimeOffset_1h】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
     local success, err = pcall(function()
@@ -33,7 +33,7 @@ function TimeCommands.S_AddTimeOffset_1h(self, param, PC)
         SyncOffsetToClient(PC)
     end)
     if not success then ugcprint("【TimeCommands+S_AddTimeOffset_1h】错误: " .. tostring(err)) end
-    ugcprint("【TimeCommands+S_AddTimeOffset_1h】=== 完毕 ===")
+    --[[ output log disabled ]]
 end
 
 ---服务端：时间偏移累加 -1小时
@@ -42,9 +42,9 @@ end
 ---@param param string|nil 未使用
 ---@param PC userdata 玩家控制器
 function TimeCommands.S_AddTimeOffset_1h_Back(self, param, PC)
-    ugcprint("【TimeCommands+S_AddTimeOffset_1h_Back】=== 开始累加时间偏移 -1小时 ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【TimeCommands+S_AddTimeOffset_1h_Back】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
     local success, err = pcall(function()
@@ -53,7 +53,7 @@ function TimeCommands.S_AddTimeOffset_1h_Back(self, param, PC)
         SyncOffsetToClient(PC)
     end)
     if not success then ugcprint("【TimeCommands+S_AddTimeOffset_1h_Back】错误: " .. tostring(err)) end
-    ugcprint("【TimeCommands+S_AddTimeOffset_1h_Back】=== 完毕 ===")
+    --[[ output log disabled ]]
 end
 
 ---服务端：时间偏移累加 +1天
@@ -62,9 +62,9 @@ end
 ---@param param string|nil 未使用
 ---@param PC userdata 玩家控制器
 function TimeCommands.S_AddTimeOffset_1d(self, param, PC)
-    ugcprint("【TimeCommands+S_AddTimeOffset_1d】=== 开始累加时间偏移 +1天 ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【TimeCommands+S_AddTimeOffset_1d】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
     local success, err = pcall(function()
@@ -73,7 +73,7 @@ function TimeCommands.S_AddTimeOffset_1d(self, param, PC)
         SyncOffsetToClient(PC)
     end)
     if not success then ugcprint("【TimeCommands+S_AddTimeOffset_1d】错误: " .. tostring(err)) end
-    ugcprint("【TimeCommands+S_AddTimeOffset_1d】=== 完毕 ===")
+    --[[ output log disabled ]]
 end
 
 ---服务端：时间偏移累加 -1天
@@ -82,9 +82,9 @@ end
 ---@param param string|nil 未使用
 ---@param PC userdata 玩家控制器
 function TimeCommands.S_AddTimeOffset_1d_Back(self, param, PC)
-    ugcprint("【TimeCommands+S_AddTimeOffset_1d_Back】=== 开始累加时间偏移 -1天 ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【TimeCommands+S_AddTimeOffset_1d_Back】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
     local success, err = pcall(function()
@@ -93,7 +93,7 @@ function TimeCommands.S_AddTimeOffset_1d_Back(self, param, PC)
         SyncOffsetToClient(PC)
     end)
     if not success then ugcprint("【TimeCommands+S_AddTimeOffset_1d_Back】错误: " .. tostring(err)) end
-    ugcprint("【TimeCommands+S_AddTimeOffset_1d_Back】=== 完毕 ===")
+    --[[ output log disabled ]]
 end
 
 ---服务端：时间偏移累加 +7天
@@ -102,9 +102,9 @@ end
 ---@param param string|nil 未使用
 ---@param PC userdata 玩家控制器
 function TimeCommands.S_AddTimeOffset_7d(self, param, PC)
-    ugcprint("【TimeCommands+S_AddTimeOffset_7d】=== 开始累加时间偏移 +7天 ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【TimeCommands+S_AddTimeOffset_7d】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
     local success, err = pcall(function()
@@ -113,7 +113,7 @@ function TimeCommands.S_AddTimeOffset_7d(self, param, PC)
         SyncOffsetToClient(PC)
     end)
     if not success then ugcprint("【TimeCommands+S_AddTimeOffset_7d】错误: " .. tostring(err)) end
-    ugcprint("【TimeCommands+S_AddTimeOffset_7d】=== 完毕 ===")
+    --[[ output log disabled ]]
 end
 
 ---服务端：时间偏移累加 -7天
@@ -122,9 +122,9 @@ end
 ---@param param string|nil 未使用
 ---@param PC userdata 玩家控制器
 function TimeCommands.S_AddTimeOffset_7d_Back(self, param, PC)
-    ugcprint("【TimeCommands+S_AddTimeOffset_7d_Back】=== 开始累加时间偏移 -7天 ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【TimeCommands+S_AddTimeOffset_7d_Back】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
     local success, err = pcall(function()
@@ -133,7 +133,7 @@ function TimeCommands.S_AddTimeOffset_7d_Back(self, param, PC)
         SyncOffsetToClient(PC)
     end)
     if not success then ugcprint("【TimeCommands+S_AddTimeOffset_7d_Back】错误: " .. tostring(err)) end
-    ugcprint("【TimeCommands+S_AddTimeOffset_7d_Back】=== 完毕 ===")
+    --[[ output log disabled ]]
 end
 
 ---服务端：重置时间偏移为0
@@ -142,9 +142,9 @@ end
 ---@param param string|nil 未使用
 ---@param PC userdata 玩家控制器
 function TimeCommands.S_ResetTimeOffset(self, param, PC)
-    ugcprint("【TimeCommands+S_ResetTimeOffset】=== 开始重置时间偏移 ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【TimeCommands+S_ResetTimeOffset】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
     local success, err = pcall(function()
@@ -153,7 +153,7 @@ function TimeCommands.S_ResetTimeOffset(self, param, PC)
         SyncOffsetToClient(PC)
     end)
     if not success then ugcprint("【TimeCommands+S_ResetTimeOffset】错误: " .. tostring(err)) end
-    ugcprint("【TimeCommands+S_ResetTimeOffset】=== 完毕 ===")
+    --[[ output log disabled ]]
 end
 
 ---服务端：打印当前时间信息
@@ -162,16 +162,16 @@ end
 ---@param param string|nil 未使用
 ---@param PC userdata 玩家控制器
 function TimeCommands.S_PrintTimeInfo(self, param, PC)
-    ugcprint("【TimeCommands+S_PrintTimeInfo】=== 开始打印时间信息 ===")
+    --[[ output log disabled ]]
     if not UGCGameSystem.IsServer() then
-        ugcprint("【TimeCommands+S_PrintTimeInfo】当前不是服务器端，跳过")
+        --[[ output log disabled ]]
         return
     end
     local success, err = pcall(function()
         TimeUtils.DebugPrintTimeInfo()
     end)
     if not success then ugcprint("【TimeCommands+S_PrintTimeInfo】错误: " .. tostring(err)) end
-    ugcprint("【TimeCommands+S_PrintTimeInfo】=== 完毕 ===")
+    --[[ output log disabled ]]
 end
 
 return TimeCommands

@@ -8,7 +8,7 @@ local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 MoTianLunPlay.PLAY_CLOSE_UI_PATH = "Asset/UI/PlayUI/PlayCloseUI.PlayCloseUI_C"
 
 function MoTianLunPlay:Construct()
-	ugcprint("[MoTianLunPlay] Construct被调用")
+	--[[ output log disabled ]]
 
 	self:LuaInit();
 
@@ -20,7 +20,7 @@ function MoTianLunPlay:Construct()
 		self.TestBtn.OnClicked:Add(self.OnTestBtnClicked, self);
 		self.TestText:SetText("测试12号运动")
 	end)
-	ugcprint("[MoTianLunPlay] 按钮事件已绑定")
+	--[[ output log disabled ]]
 end
 
 -- [Editor Generated Lua] function define Begin:
@@ -41,7 +41,7 @@ function MoTianLunPlay:GetPlayerController()
 end
 
 function MoTianLunPlay:OnStartBtnClicked()
-	ugcprint("[MoTianLunPlay] OnStartBtnClicked")
+	--[[ output log disabled ]]
 	local PC = self:GetPlayerController()
 	if not PC then
 		ugcprint("[MoTianLunPlay] 获取PlayerController失败")
@@ -51,21 +51,21 @@ function MoTianLunPlay:OnStartBtnClicked()
 	-- 检查是否已选择宠物（摩天轮要求选宠后才能启动）
 	local SelectedIndex = RidePetSelector.GetSelectedPetIndex()
 	if not SelectedIndex then
-		ugcprint("[MoTianLunPlay] 未选择宠物，无法启动摩天轮")
+		--[[ output log disabled ]]
 		-- 若未选宠，重新打开宠物选择UI提示玩家
 		RidePetSelector.OpenPetChoiceUI()
 		return nil
 	end
-	ugcprint(string.format("[MoTianLunPlay] 已选择宠物(Index=%d)，允许启动", SelectedIndex))
+	--[[ output log disabled ]]
 
 	-- 关闭宠物选择 UI（已选宠，无需再显示）
 	RidePetSelector.ClosePetChoiceUI()
 
 	-- 检查摩天轮是否已在运行（_MotionStarted和bIsRunning双检查）
 	local isRunning = self.MotianlunActor and (self.MotianlunActor._MotionStarted or self.MotianlunActor.bIsRunning)
-	ugcprint(string.format("[MoTianLunPlay] MotianlunActor=%s, _MotionStarted=%s, bIsRunning=%s", tostring(self.MotianlunActor), tostring(self.MotianlunActor and self.MotianlunActor._MotionStarted), tostring(self.MotianlunActor and self.MotianlunActor.bIsRunning)))
+	--[[ output log disabled ]]
 	if isRunning then
-		ugcprint("[MoTianLunPlay] 摩天轮已在运行，后续玩家加入")
+		--[[ output log disabled ]]
 		UnrealNetwork.CallUnrealRPC(PC, PC, "KHDRPC_Call", "ServerRPC_JoinMotianlun")
 		-- 后续玩家：切换到关闭UI
 		local SavedTriggerOwner = self.TriggerOwner
@@ -85,7 +85,7 @@ function MoTianLunPlay:OnStartBtnClicked()
 					CloseUI:AddToViewport(1000)
 					CloseUI.MotianlunActor = SavedMotianlunActor
 					CloseUI.TriggerOwner = SavedTriggerOwner
-					ugcprint("[MoTianLunPlay] 后续玩家已切换到关闭UI")
+					--[[ output log disabled ]]
 				end
 			end
 		end
@@ -93,16 +93,16 @@ function MoTianLunPlay:OnStartBtnClicked()
 	end
 
 	-- 首位玩家：启动摩天轮
-	ugcprint("[MoTianLunPlay] 首位玩家，启动摩天轮")
+	--[[ output log disabled ]]
 	UnrealNetwork.CallUnrealRPC(PC, PC, "KHDRPC_Call", "ServerRPC_StartMotianlun")
-	ugcprint("[MoTianLunPlay] 已调用ServerRPC_StartMotianlun")
+	--[[ output log disabled ]]
 
 	-- 提前保存引用，再清理触发盒并销毁自身
 	local SavedTriggerOwner = self.TriggerOwner
 	local SavedMotianlunActor = self.MotianlunActor
 	if self.TriggerOwner then
 		self.TriggerOwner.PlayUI = nil
-		ugcprint("[MoTianLunPlay] 已清理TriggerOwner.PlayUI")
+		--[[ output log disabled ]]
 	end
 	self:RemoveFromParent()
 	UGCWidgetManagerSystem.DestroyWidget(self)
@@ -118,7 +118,7 @@ function MoTianLunPlay:OnStartBtnClicked()
 				CloseUI.MotianlunActor = SavedMotianlunActor
 				-- 传递触发盒引用，让PlayCloseUI注册自己
 				CloseUI.TriggerOwner = SavedTriggerOwner
-				ugcprint("[MoTianLunPlay] 已切换到关闭UI")
+				--[[ output log disabled ]]
 			end
 		end
 	end
@@ -128,7 +128,7 @@ end
 
 -- 12号运动器测试按钮
 function MoTianLunPlay:OnTestBtnClicked()
-	ugcprint("[MoTianLunPlay] OnTestBtnClicked")
+	--[[ output log disabled ]]
 	local PC = self:GetPlayerController()
 	if not PC then
 		ugcprint("[MoTianLunPlay] 获取PlayerController失败")
@@ -141,14 +141,14 @@ function MoTianLunPlay:OnTestBtnClicked()
 			self.TestText:SetText("关闭12号运动")
 		end)
 		UnrealNetwork.CallUnrealRPC(PC, PC, "KHDRPC_Call", "ServerRPC_StartMotion12")
-		ugcprint("[MoTianLunPlay] 启动12号运动器")
+		--[[ output log disabled ]]
 	else
 		self.bMotion12On = false
 		pcall(function()
 			self.TestText:SetText("测试12号运动")
 		end)
 		UnrealNetwork.CallUnrealRPC(PC, PC, "KHDRPC_Call", "ServerRPC_StopMotion12")
-		ugcprint("[MoTianLunPlay] 停止12号运动器")
+		--[[ output log disabled ]]
 	end
 	return nil
 end

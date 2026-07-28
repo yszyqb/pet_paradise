@@ -14,7 +14,7 @@ function Cube_Blueprint:ReceiveBeginPlay()
 	if self:HasAuthority() == true then
 	else
 		PlayerState = UGCGameSystem.GetLocalPlayerState()
-		ugcprint("AdoptBeginPlay")
+		--[[ output log disabled ]]
 	end
 	
 end
@@ -24,11 +24,11 @@ function Cube_Blueprint:Box_OnComponentBeginOverlap(OverlappedComponent, OtherAc
 
 	local Adopt = UGCAttributeSystem.GetGameAttributeValue(self, "Adopt")
 	if Adopt ==0 then
-		ugcprint("Adopt")
+		--[[ output log disabled ]]
 		
 	if self:HasAuthority() == true then
 	else
-		ugcprint("Overlap")
+		--[[ output log disabled ]]
 		if UITrue then
 			UITrue = false
 			-- AdoptUI = PlayerState:UICreate(UIPath,"AdoptBtn")
@@ -40,14 +40,14 @@ function Cube_Blueprint:Box_OnComponentBeginOverlap(OverlappedComponent, OtherAc
 		end
 	end
 	else
-			ugcprint("Adopted")
+			--[[ output log disabled ]]
 	end
 end
 
 function Cube_Blueprint:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
 	if self:HasAuthority() == true then
 	else
-		ugcprint("出")
+		--[[ output log disabled ]]
 		UGCWidgetManagerSystem.HideWidget(UI)
 	end
 end

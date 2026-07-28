@@ -111,7 +111,7 @@ end
 -- 获取玩家金币属性值
 function ShanDian_CWLZB:JinBi_Text(ReturnValue)
 	local ugcprint = LimitedLog.CreatePrinter(self, "JinBi_Text") -- 当前文本返回日志共计最多输出三条
-	ugcprint("【ShanDian_CWLZB+JinBi_Text】=== 开始[读取金币属性] ===")
+	--[[ output log disabled ]]
 	local Gold = 0
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
@@ -120,10 +120,10 @@ function ShanDian_CWLZB:JinBi_Text(ReturnValue)
 			Gold = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "Gold") or 0
 		end
 	end
-	ugcprint("【ShanDian_DJLZB+JinBi_Text】Gold=" .. tostring(Gold))
+	--[[ output log disabled ]]
 	local GoldText = CurrencyFormatter.FormatGold(Gold)
-	ugcprint("【ShanDian_CWLZB+JinBi_Text】数据层: GoldText=" .. tostring(GoldText))
-	ugcprint("【ShanDian_CWLZB+JinBi_Text】=== [读取金币属性]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return GoldText
 end
 -- 获取玩家绿洲币数量（UGCCommoditySystem.GetTicket）
@@ -152,7 +152,7 @@ end
 function ShanDian_CWLZB:TextBlock_112_Text(ReturnValue)
 	local ugcprint = LimitedLog.CreateStatePrinter(self, "TextBlock_112_Text", tostring(IsOasisPetSoldOut(self, "QLCWD"))) -- 青龙售罄状态变化日志
 	local soldOut = IsOasisPetSoldOut(self, "QLCWD") -- 青龙是否已经购买
-	ugcprint("【ShanDian_CWLZB+TextBlock_112_Text】数据: soldOut=" .. tostring(soldOut))
+	--[[ output log disabled ]]
 	return soldOut and "已售罄" or "18"
 end
 
@@ -162,7 +162,7 @@ end
 function ShanDian_CWLZB:TextBlock_114_Text(ReturnValue)
 	local ugcprint = LimitedLog.CreateStatePrinter(self, "TextBlock_114_Text", tostring(IsOasisPetSoldOut(self, "BHCWD"))) -- 白虎售罄状态变化日志
 	local soldOut = IsOasisPetSoldOut(self, "BHCWD") -- 白虎是否已经购买
-	ugcprint("【ShanDian_CWLZB+TextBlock_114_Text】数据: soldOut=" .. tostring(soldOut))
+	--[[ output log disabled ]]
 	return soldOut and "已售罄" or "18"
 end
 
@@ -172,17 +172,17 @@ end
 function ShanDian_CWLZB:TextBlock_115_Text(ReturnValue)
 	local ugcprint = LimitedLog.CreateStatePrinter(self, "TextBlock_115_Text", tostring(IsOasisPetSoldOut(self, "HLCWD"))) -- 九尾狐售罄状态变化日志
 	local soldOut = IsOasisPetSoldOut(self, "HLCWD") -- 九尾狐是否已经购买
-	ugcprint("【ShanDian_CWLZB+TextBlock_115_Text】数据: soldOut=" .. tostring(soldOut))
+	--[[ output log disabled ]]
 	return soldOut and "已售罄" or "18"
 end
 -- 宠物按钮（已在当前页，不跳转）
 function ShanDian_CWLZB:ChonWuButton_69_OnClicked()
-	ugcprint("【ShanDian_CWLZB+ChonWuButton_69_OnClicked】已在宠物页，忽略跳转")
+	--[[ output log disabled ]]
 	return nil
 end
 -- 道具按钮 → 跳转道具页 ShanDian_DJLZB
 function ShanDian_CWLZB:DaoJuButton_172_OnClicked()
-	ugcprint("【ShanDian_CWLZB+DaoJuButton_172_OnClicked】=== 开始[跳转道具页] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_CWLZB+DaoJuButton_172_OnClicked】错误: PlayerController为空")
@@ -199,15 +199,15 @@ function ShanDian_CWLZB:DaoJuButton_172_OnClicked()
 		return nil  
 	end
 	DJUI:AddToViewport(500)
-	ugcprint("【ShanDian_CWLZB+DaoJuButton_172_OnClicked】道具页已打开，关闭当前页")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_CWLZB+DaoJuButton_172_OnClicked】=== [跳转道具页]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 -- 福利按钮 → 跳转福利页 ShanDian_FL
 function ShanDian_CWLZB:FuLiButton_173_OnClicked()
-	ugcprint("【ShanDian_CWLZB+FuLiButton_173_OnClicked】=== 开始[跳转福利页] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_CWLZB+FuLiButton_173_OnClicked】错误: PlayerController为空")
@@ -224,10 +224,10 @@ function ShanDian_CWLZB:FuLiButton_173_OnClicked()
 		return nil
 	end
 	FLUI:AddToViewport(500)
-	ugcprint("【ShanDian_CWLZB+FuLiButton_173_OnClicked】福利页已打开，关闭当前页")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_CWLZB+FuLiButton_173_OnClicked】=== [跳转福利页]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 --- 关闭按钮 → 隐藏并销毁当前UI，恢复默认主界面布局
@@ -272,7 +272,7 @@ function ShanDian_CWLZB:Button_201_OnReleased()
 	-- return nil
 end
 function ShanDian_CWLZB:Image_206_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】=== 开始[跳转道具页] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】错误: PlayerController为空")
@@ -289,19 +289,19 @@ function ShanDian_CWLZB:Image_206_OnMouseButtonDownEvent(MyGeometry, MouseEvent,
 		return nil  
 	end
 	DJUI:AddToViewport(500)
-	ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】道具页已打开，关闭当前页")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】=== [跳转道具页]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 
 --- 打开确认购买UI并加载商品数据（作为DJLZB的子UI）
 ---@param RowName string 商品行名
 local function OpenQueRenUI(self, RowName)
-	ugcprint("【ShanDian_CWJB+OpenQueRenUI】=== 开始[打开确认购买UI] ===, RowName=" .. tostring(RowName))
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	ugcprint("【ShanDian_CWJB+OpenQueRenUI】PlayerController=" .. tostring(PlayerController))
+	--[[ output log disabled ]]
 	if not PlayerController then
 		ugcprint("【ShanDian_CWJB+OpenQueRenUI】错误: PlayerController为空")
 		return
@@ -321,43 +321,43 @@ local function OpenQueRenUI(self, RowName)
 	QueRenUI:LoadProductData(RowName)
 	-- 将QueRen叠加到DJLZB上面（ZOrder 501 > DJLZB的500）
 	
-	ugcprint("【ShanDian_CWLZB+OpenQueRenUI】确认购买UI已打开, RowName=" .. tostring(RowName))
-	ugcprint("【ShanDian_CWLZB+OpenQueRenUI】=== [打开确认购买UI]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 function ShanDian_CWLZB:Image_207_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	return nil;
 end
 function ShanDian_CWLZB:QLCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWLZB+QLCWD_OnMouseButtonDownEvent】=== 开始[打开确认购买UI] ===")
+	--[[ output log disabled ]]
 	if IsOasisPetSoldOut(self, "QLCWD") then
-		ugcprint("【ShanDian_CWLZB+QLCWD_OnMouseButtonDownEvent】分支: 青龙已售罄，拦截重复购买")
+		--[[ output log disabled ]]
 		return nil
 	end
 	OpenQueRenUI(self, "QLCWD")
-	ugcprint("【ShanDian_CWLZB+QLCWD_OnMouseButtonDownEvent】=== [打开确认购买UI]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 
 function ShanDian_CWLZB:BHCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWLZB+BHCWD_OnMouseButtonDownEvent】=== 开始[打开确认购买UI] ===")
+	--[[ output log disabled ]]
 	if IsOasisPetSoldOut(self, "BHCWD") then
-		ugcprint("【ShanDian_CWLZB+BHCWD_OnMouseButtonDownEvent】分支: 白虎已售罄，拦截重复购买")
+		--[[ output log disabled ]]
 		return nil
 	end
 	OpenQueRenUI(self, "BHCWD")
-	ugcprint("【ShanDian_CWLZB+BHCWD_OnMouseButtonDownEvent】=== [打开确认购买UI]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 
 function ShanDian_CWLZB:HLCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWLZB+HLCWD_OnMouseButtonDownEvent】=== 开始[打开确认购买UI] ===")
+	--[[ output log disabled ]]
 	if IsOasisPetSoldOut(self, "HLCWD") then
-		ugcprint("【ShanDian_CWLZB+HLCWD_OnMouseButtonDownEvent】分支: 九尾狐已售罄，拦截重复购买")
+		--[[ output log disabled ]]
 		return nil
 	end
 	OpenQueRenUI(self, "HLCWD")
-	ugcprint("【ShanDian_CWLZB+HLCWD_OnMouseButtonDownEvent】=== [打开确认购买UI]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 

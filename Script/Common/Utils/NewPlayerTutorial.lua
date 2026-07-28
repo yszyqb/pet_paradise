@@ -19,8 +19,8 @@ local DEFAULT_WIDGET_LAYOUT_PATH = "Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCW
 --- @return boolean isClient 是否为可执行客户端逻辑的控制器
 local function IsClientController(controller, functionName)
     local currentFunction = tostring(functionName or "IsClientController") -- 当前函数名
-    ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】=== 开始[校验客户端控制器] ===")
-    ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】数据: controller=" .. tostring(controller))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not controller then
         ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】错误: controller为空，无法执行客户端引导")
         ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】=== [校验客户端控制器]完毕：失败 ===")
@@ -30,21 +30,21 @@ local function IsClientController(controller, functionName)
     local hasAuthorityOk, hasAuthority = pcall(function() -- 控制器权限读取结果及错误信息
         return controller:HasAuthority()
     end)
-    ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】数据: hasAuthorityOk=" .. tostring(hasAuthorityOk) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if not hasAuthorityOk then
         ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】错误: HasAuthority调用失败，error=" .. tostring(hasAuthority))
         ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】=== [校验客户端控制器]完毕：失败 ===")
         return false
     end
     if hasAuthority then
-        ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】分支: 当前为服务端，禁止访问客户端UI逻辑")
-        ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】=== [校验客户端控制器]完毕：服务端跳过 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return false
     else
-        ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】分支: 当前为客户端，允许执行引导UI逻辑")
+        --[[ output log disabled ]]
     end
 
-    ugcprint("【NewPlayerTutorial+" .. currentFunction .. "】=== [校验客户端控制器]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -53,8 +53,8 @@ end
 --- @return boolean switched 是否成功发起布局切换
 local function SetTutorialWidgetLayout(controller)
     local funcName = "SetTutorialWidgetLayout" -- 当前函数名
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== 开始[切换新手引导主界面] ===")
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: controller=" .. tostring(controller) .. ", layout=" .. TUTORIAL_WIDGET_LAYOUT_PATH)
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not IsClientController(controller, funcName) then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 端侧校验未通过，未切换主界面布局")
         return false
@@ -66,7 +66,7 @@ local function SetTutorialWidgetLayout(controller)
             error("UGCGameSystem.GetUGCResourcesFullPath返回空路径")
         end
         UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
-        ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: ShopLayoutPath=" .. tostring(ShopLayoutPath))
+        --[[ output log disabled ]]
     end)
     ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: layoutOk=" .. tostring(layoutOk) .. ", error=" .. tostring(layoutError))
     if not layoutOk then
@@ -74,7 +74,7 @@ local function SetTutorialWidgetLayout(controller)
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [切换新手引导主界面]完毕：失败 ===")
         return false
     end
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [切换新手引导主界面]完毕：已发起 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -83,8 +83,8 @@ end
 --- @return boolean restored 是否成功发起默认布局恢复
 local function RestoreDefaultWidgetLayout(controller)
     local funcName = "RestoreDefaultWidgetLayout" -- 当前函数名
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== 开始[恢复默认主界面] ===")
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: controller=" .. tostring(controller) .. ", layout=" .. DEFAULT_WIDGET_LAYOUT_PATH)
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not IsClientController(controller, funcName) then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 端侧校验未通过，未恢复默认主界面")
         return false
@@ -96,7 +96,7 @@ local function RestoreDefaultWidgetLayout(controller)
             error("UGCGameSystem.GetUGCResourcesFullPath返回默认布局空路径")
         end
         UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
-        ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: DefaultLayoutPath=" .. tostring(DefaultLayoutPath))
+        --[[ output log disabled ]]
     end)
     ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: restoreOk=" .. tostring(restoreOk) .. ", error=" .. tostring(restoreError))
     if not restoreOk then
@@ -104,7 +104,7 @@ local function RestoreDefaultWidgetLayout(controller)
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [恢复默认主界面]完毕：失败 ===")
         return false
     end
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [恢复默认主界面]完毕：已发起 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -114,8 +114,8 @@ end
 --- @return boolean requested 是否成功发出传送请求
 local function RequestTutorialTeleport(controller, areaName)
     local funcName = "RequestTutorialTeleport" -- 当前函数名
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== 开始[请求新手引导传送] ===")
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: controller=" .. tostring(controller) .. ", areaName=" .. tostring(areaName))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not IsClientController(controller, funcName) then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 当前不是客户端控制器，未发送传送请求")
         return false
@@ -137,7 +137,7 @@ local function RequestTutorialTeleport(controller, areaName)
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 传送请求发送失败, error=" .. tostring(callError))
         return false
     end
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [请求新手引导传送]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -145,17 +145,17 @@ end
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @return table state 当前玩家的新手引导状态表
 local function GetTutorialState(controller)
-    ugcprint("【NewPlayerTutorial+GetTutorialState】=== 开始[获取引导状态] ===")
+    --[[ output log disabled ]]
     local state = controller._NewPlayerTutorialState -- 当前玩家的本地引导状态
     if state == nil then
         state = { started = false, skipped = false, stage = "idle", care = {}, ui = nil } -- 新建本局引导状态
         controller._NewPlayerTutorialState = state
-        ugcprint("【NewPlayerTutorial+GetTutorialState】分支: 已创建本局新手引导状态")
+        --[[ output log disabled ]]
     else
-        ugcprint("【NewPlayerTutorial+GetTutorialState】分支: 复用已有本局新手引导状态")
+        --[[ output log disabled ]]
     end
-    ugcprint("【NewPlayerTutorial+GetTutorialState】数据: controller=" .. tostring(controller) .. ", state=" .. tostring(state) .. ", stage=" .. tostring(state.stage) .. ", skipped=" .. tostring(state.skipped))
-    ugcprint("【NewPlayerTutorial+GetTutorialState】=== [获取引导状态]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return state
 end
 
@@ -179,11 +179,11 @@ end
 --- @return UClass|nil widgetClass 新手引导UI类
 local function LoadTutorialUIClass()
     local funcName = "LoadTutorialUIClass" -- 当前函数名
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== 开始[加载新手引导UI类] ===")
+    --[[ output log disabled ]]
     local pathOk, fullPath = pcall(function() -- 资源完整路径获取结果及错误信息
         return UGCGameSystem.GetUGCResourcesFullPath(TUTORIAL_UI_CLASS_PATH)
     end)
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: pathOk=" .. tostring(pathOk) .. ", fullPath=" .. tostring(fullPath))
+    --[[ output log disabled ]]
     if not pathOk or not fullPath then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 获取新手引导UI完整路径失败")
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [加载新手引导UI类]完毕：失败 ===")
@@ -193,14 +193,14 @@ local function LoadTutorialUIClass()
     local loadOk, widgetClass = pcall(function() -- UI类加载结果及错误信息
         return UE.LoadClass(fullPath)
     end)
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: loadOk=" .. tostring(loadOk) .. ", widgetClass=" .. tostring(widgetClass))
+    --[[ output log disabled ]]
     if not loadOk or not widgetClass then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 加载新手引导UI类失败")
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [加载新手引导UI类]完毕：失败 ===")
         return nil
     end
 
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [加载新手引导UI类]完毕：成功 ===")
+    --[[ output log disabled ]]
     return widgetClass
 end
 
@@ -209,8 +209,8 @@ end
 --- @return UUserWidget|nil tutorialUI 新手引导UI实例
 local function EnsureTutorialUI(controller)
     local funcName = "EnsureTutorialUI" -- 当前函数名
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== 开始[获取新手引导UI] ===")
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: controller=" .. tostring(controller))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not IsClientController(controller, funcName) then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 端侧校验未通过，未创建新手引导UI")
         return nil
@@ -218,8 +218,8 @@ local function EnsureTutorialUI(controller)
 
     local state = GetTutorialState(controller) -- 当前玩家的引导状态
     if IsWidgetValid(state.ui) then
-        ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: 复用已有新手引导UI实例")
-        ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [获取新手引导UI]完毕：复用成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return state.ui
     elseif state.ui ~= nil then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 已有UI实例失效，准备重新创建")
@@ -235,7 +235,7 @@ local function EnsureTutorialUI(controller)
     local createOk, tutorialUI = pcall(function() -- UI实例创建结果及错误信息
         return UserWidget.NewWidgetObjectBP(controller, widgetClass)
     end)
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: createOk=" .. tostring(createOk) .. ", tutorialUI=" .. tostring(tutorialUI))
+    --[[ output log disabled ]]
     if not createOk or not tutorialUI then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 新手引导UI实例创建失败")
         return nil
@@ -270,8 +270,8 @@ local function EnsureTutorialUI(controller)
     end
 
     state.ui = tutorialUI
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: state.ui=" .. tostring(state.ui))
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [获取新手引导UI]完毕：创建成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return tutorialUI
 end
 
@@ -282,18 +282,18 @@ end
 --- @return boolean shown 是否完成降级提示调用
 local function ShowTipsFallback(controller, message, duration)
     local funcName = "ShowTipsFallback" -- 当前函数名
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== 开始[显示降级Tips] ===")
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: controller=" .. tostring(controller) .. ", message=" .. tostring(message) .. ", duration=" .. tostring(duration))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local showOk, showResult = pcall(function() -- TipsUI显示调用及错误信息
         return TipsPopupHelper.Show(controller, message, duration or TUTORIAL_MESSAGE_DURATION)
     end)
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: showOk=" .. tostring(showOk) .. ", widget=" .. tostring(showResult))
+    --[[ output log disabled ]]
     if not showOk then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 降级Tips显示失败，error=" .. tostring(showResult))
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [显示降级Tips]完毕：失败 ===")
         return false
     end
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [显示降级Tips]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -308,20 +308,20 @@ end
 --- @return boolean shown 是否完成引导内容显示
 local function ShowMessage(controller, message, duration, title, stepText, currentStep, totalSteps)
     local funcName = "ShowMessage" -- 当前函数名
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== 开始[显示新手引导面板] ===")
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: controller=" .. tostring(controller)
-        .. ", message=" .. tostring(message)
-        .. ", title=" .. tostring(title)
-        .. ", stepText=" .. tostring(stepText)
-        .. ", currentStep=" .. tostring(currentStep)
-        .. ", totalSteps=" .. tostring(totalSteps))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
+
+
     if not IsClientController(controller, funcName) then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 端侧校验未通过，未显示新手引导面板")
         return false
     end
 
     local layoutSwitched = SetTutorialWidgetLayout(controller) -- 新手引导展示前的主界面布局切换结果
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: layoutSwitched=" .. tostring(layoutSwitched))
+    --[[ output log disabled ]]
 
     local tutorialUI = EnsureTutorialUI(controller) -- 当前玩家的新手引导UI实例
     if tutorialUI then
@@ -337,14 +337,14 @@ local function ShowMessage(controller, message, duration, title, stepText, curre
         end)
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: panelOk=" .. tostring(panelOk) .. ", error=" .. tostring(panelError))
         if panelOk then
-            ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: 已显示完整新手引导面板")
-            ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [显示新手引导面板]完毕：成功 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
             return true
         else
             ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 完整面板更新失败，准备降级到TipsUI")
         end
     else
-        ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: 完整面板不可用，准备降级到TipsUI")
+        --[[ output log disabled ]]
     end
 
     local fallbackShown = ShowTipsFallback(controller, message, duration) -- 降级Tips显示结果
@@ -357,16 +357,16 @@ end
 --- @return boolean hidden 是否完成隐藏
 local function HideTutorialUI(controller)
     local funcName = "HideTutorialUI" -- 当前函数名
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== 开始[隐藏新手引导UI] ===")
+    --[[ output log disabled ]]
     if not IsClientController(controller, funcName) then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 端侧校验未通过，未隐藏UI")
         return false
     end
     local state = GetTutorialState(controller) -- 当前玩家的引导状态
     if not IsWidgetValid(state.ui) then
-        ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: 当前没有有效的新手引导UI，仍恢复默认主界面")
+        --[[ output log disabled ]]
         local layoutRestored = RestoreDefaultWidgetLayout(controller) -- UI失效时的默认主界面恢复结果
-        ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: layoutRestored=" .. tostring(layoutRestored))
+        --[[ output log disabled ]]
         return layoutRestored
     end
 
@@ -389,8 +389,8 @@ local function HideTutorialUI(controller)
         return false
     end
     local layoutRestored = RestoreDefaultWidgetLayout(controller) -- 引导UI消失后的默认主界面布局恢复结果
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: layoutRestored=" .. tostring(layoutRestored))
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [隐藏新手引导UI]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return layoutRestored
 end
 
@@ -406,16 +406,16 @@ end
 --- @param state table 当前玩家的新手引导状态
 --- @return string|nil careType 下一项护理类型
 local function GetNextCareType(state)
-    ugcprint("【NewPlayerTutorial+GetNextCareType】=== 开始[查找下一项护理] ===")
+    --[[ output log disabled ]]
     for _, careType in ipairs(CARE_TYPE_ORDER) do -- careType 当前遍历的护理类型
         local completed = state.care[careType] == true -- 当前护理是否已完成
-        ugcprint("【NewPlayerTutorial+GetNextCareType】数据: careType=" .. tostring(careType) .. ", completed=" .. tostring(completed))
+        --[[ output log disabled ]]
         if not completed then
-            ugcprint("【NewPlayerTutorial+GetNextCareType】出口: nextCareType=" .. tostring(careType))
+            --[[ output log disabled ]]
             return careType
         end
     end
-    ugcprint("【NewPlayerTutorial+GetNextCareType】出口: 所有首轮护理均已完成")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -423,14 +423,14 @@ end
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @return boolean marked 是否成功标记
 function NewPlayerTutorial.MarkFirstAdoptPrompt(controller)
-    ugcprint("【NewPlayerTutorial+MarkFirstAdoptPrompt】=== 开始[标记首次领养引导候选] ===")
+    --[[ output log disabled ]]
     if not IsClientController(controller, "MarkFirstAdoptPrompt") then
         ugcprint("【NewPlayerTutorial+MarkFirstAdoptPrompt】错误: 端侧校验未通过，未标记引导候选")
         return false
     end
     controller._NewPlayerTutorialCandidate = true -- 当前控制器是否为首次领养引导候选
-    ugcprint("【NewPlayerTutorial+MarkFirstAdoptPrompt】数据: candidate=" .. tostring(controller._NewPlayerTutorialCandidate))
-    ugcprint("【NewPlayerTutorial+MarkFirstAdoptPrompt】=== [标记首次领养引导候选]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return true
 end
 
@@ -438,25 +438,25 @@ end
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @return boolean started 是否启动或已处于启动状态
 function NewPlayerTutorial.BeginAfterAdopt(controller)
-    ugcprint("【NewPlayerTutorial+BeginAfterAdopt】=== 开始[启动领养后新手引导] ===")
+    --[[ output log disabled ]]
     if not IsClientController(controller, "BeginAfterAdopt") then
         ugcprint("【NewPlayerTutorial+BeginAfterAdopt】错误: 端侧校验未通过，未启动引导")
         return false
     end
     local candidate = controller._NewPlayerTutorialCandidate == true -- 当前玩家是否由首次领养流程进入
-    ugcprint("【NewPlayerTutorial+BeginAfterAdopt】数据: candidate=" .. tostring(candidate))
+    --[[ output log disabled ]]
     if not candidate then
-        ugcprint("【NewPlayerTutorial+BeginAfterAdopt】分支: 当前不是首次领养流程，跳过新手引导")
+        --[[ output log disabled ]]
         return false
     end
 
     local state = GetTutorialState(controller) -- 当前玩家的本局引导状态
     if state.skipped then
-        ugcprint("【NewPlayerTutorial+BeginAfterAdopt】分支: 玩家已跳过引导，不重复启动")
+        --[[ output log disabled ]]
         return true
     end
     if state.started then
-        ugcprint("【NewPlayerTutorial+BeginAfterAdopt】分支: 引导已经启动，避免重复提示")
+        --[[ output log disabled ]]
         return true
     end
 
@@ -465,7 +465,7 @@ function NewPlayerTutorial.BeginAfterAdopt(controller)
     state.care = {}
     local message = "欢迎来到宠物乐园！第一步：进入食品区，完成一次投喂。" -- 首条引导内容
     local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "欢迎来到宠物乐园", BuildStepText(1), 1, TUTORIAL_TOTAL_STEPS) -- 首条面板显示结果
-    ugcprint("【NewPlayerTutorial+BeginAfterAdopt】数据: stage=" .. tostring(state.stage) .. ", shown=" .. tostring(shown))
+    --[[ output log disabled ]]
     ugcprint("【NewPlayerTutorial+BeginAfterAdopt】=== [启动领养后新手引导]完毕：" .. (shown and "成功" or "失败") .. " ===")
     return shown
 end
@@ -475,23 +475,23 @@ end
 --- @param careType string 护理类型，支持Feed、Clean、Play
 --- @return boolean handled 是否被本次引导处理
 function NewPlayerTutorial.OnCareCompleted(controller, careType)
-    ugcprint("【NewPlayerTutorial+OnCareCompleted】=== 开始[处理护理完成] ===")
-    ugcprint("【NewPlayerTutorial+OnCareCompleted】数据: controller=" .. tostring(controller) .. ", careType=" .. tostring(careType))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not IsClientController(controller, "OnCareCompleted") then
         ugcprint("【NewPlayerTutorial+OnCareCompleted】错误: 端侧校验未通过，未处理护理事件")
         return false
     end
     local state = GetTutorialState(controller) -- 当前玩家的本局引导状态
     if state.skipped then
-        ugcprint("【NewPlayerTutorial+OnCareCompleted】分支: 引导已跳过，不再推动护理UI")
+        --[[ output log disabled ]]
         return true
     end
     if not state.started then
-        ugcprint("【NewPlayerTutorial+OnCareCompleted】分支: 引导尚未启动，忽略护理事件并记录原因")
+        --[[ output log disabled ]]
         return false
     end
     if state.stage == "complete" then
-        ugcprint("【NewPlayerTutorial+OnCareCompleted】分支: 引导已完成，不重复推进")
+        --[[ output log disabled ]]
         return true
     end
     local careText = CARE_TYPE_TEXT[careType] -- 当前护理类型的显示文本
@@ -500,31 +500,31 @@ function NewPlayerTutorial.OnCareCompleted(controller, careType)
         return false
     end
     if state.care[careType] == true then
-        ugcprint("【NewPlayerTutorial+OnCareCompleted】分支: 该护理已计入引导，避免重复推进")
+        --[[ output log disabled ]]
         return true
     end
 
     state.care[careType] = true
-    ugcprint("【NewPlayerTutorial+OnCareCompleted】分支: 已记录护理完成，careText=" .. tostring(careText))
+    --[[ output log disabled ]]
     local nextCareType = GetNextCareType(state) -- 下一项未完成护理类型
     if nextCareType then
         local nextCareText = CARE_TYPE_TEXT[nextCareType] -- 下一项护理显示文本
         local nextStep = CARE_NEXT_STEP[careType] or 2 -- 下一项面板步骤
         local nextAreaName = CARE_TYPE_AREA[nextCareType] -- 下一项护理对应的传送区域
         local teleportRequested = RequestTutorialTeleport(controller, nextAreaName) -- 传送到下一项护理区域
-        ugcprint("【NewPlayerTutorial+OnCareCompleted】数据: nextAreaName=" .. tostring(nextAreaName) .. ", teleportRequested=" .. tostring(teleportRequested))
+        --[[ output log disabled ]]
         local message = "做得好！已完成" .. careText .. "。下一步：进入" .. nextCareText .. "。" -- 下一步引导内容
         local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "照料宠物", BuildStepText(nextStep), nextStep, TUTORIAL_TOTAL_STEPS) -- 下一步面板显示结果
-        ugcprint("【NewPlayerTutorial+OnCareCompleted】数据: nextCareType=" .. tostring(nextCareType) .. ", nextStep=" .. tostring(nextStep) .. ", shown=" .. tostring(shown))
+        --[[ output log disabled ]]
     else
         state.stage = "work"
         local teleportRequested = RequestTutorialTeleport(controller, "Work") -- 三项护理完成后传送到打工区
-        ugcprint("【NewPlayerTutorial+OnCareCompleted】数据: nextAreaName=Work, teleportRequested=" .. tostring(teleportRequested))
+        --[[ output log disabled ]]
         local message = "三项基础照料已完成！前往初级打工区，点击继续后选择宠物。" -- 打工准备阶段引导内容
         local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "准备开始打工", BuildStepText(4), 4, TUTORIAL_TOTAL_STEPS) -- 打工准备面板显示结果
-        ugcprint("【NewPlayerTutorial+OnCareCompleted】数据: stage=" .. tostring(state.stage) .. ", shown=" .. tostring(shown))
+        --[[ output log disabled ]]
     end
-    ugcprint("【NewPlayerTutorial+OnCareCompleted】=== [处理护理完成]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -532,50 +532,50 @@ end
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @return boolean handled 是否完成处理
 function NewPlayerTutorial.OnTutorialPanelNext(controller)
-    ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】=== 开始[处理引导继续] ===")
+    --[[ output log disabled ]]
     if not IsClientController(controller, "OnTutorialPanelNext") then
         ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】错误: 端侧校验未通过，未处理继续按钮")
         return false
     end
     local state = GetTutorialState(controller) -- 当前玩家的本局引导状态
     if state.skipped then
-        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】分支: 引导已跳过，无需继续")
+        --[[ output log disabled ]]
         return true
     end
     if not state.started then
-        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】分支: 引导尚未启动，未处理继续按钮")
+        --[[ output log disabled ]]
         return false
     end
     if state.stage == "intro" then
         local teleportRequested = RequestTutorialTeleport(controller, "Feed") -- 首条引导确认后传送到喂食区
-        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】数据: nextAreaName=Feed, teleportRequested=" .. tostring(teleportRequested))
+        --[[ output log disabled ]]
         if not teleportRequested then
             ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】错误: 首条引导传送请求失败，保留当前阶段")
             return false
         end
         state.stage = "care"
         local hidden = HideTutorialUI(controller) -- 传送后隐藏首条引导面板
-        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】分支: 已传送到喂食区，hidden=" .. tostring(hidden))
+        --[[ output log disabled ]]
         return hidden
     elseif state.stage == "work" then
         state.stage = "work_ready"
         local message = "请在初级打工区选择一只宠物，并点击开始打工。" -- 选择宠物阶段引导内容
         local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "选择宠物", BuildStepText(5), 5, TUTORIAL_TOTAL_STEPS) -- 选择宠物面板显示结果
-        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】数据: stage=" .. tostring(state.stage) .. ", shown=" .. tostring(shown))
+        --[[ output log disabled ]]
         return shown
     elseif state.stage == "rewarded" then
         state.stage = "complete"
         local message = "首轮新手引导完成！继续照顾宠物，解锁更高收益的打工区吧！" -- 引导完成内容
         local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "新手引导完成", BuildStepText(8), 8, TUTORIAL_TOTAL_STEPS) -- 完成面板显示结果
-        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】数据: stage=" .. tostring(state.stage) .. ", shown=" .. tostring(shown))
+        --[[ output log disabled ]]
         return shown
     elseif state.stage == "complete" then
         local hidden = HideTutorialUI(controller) -- 完成面板隐藏结果
-        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】分支: 引导已完成，隐藏完成面板，hidden=" .. tostring(hidden))
+        --[[ output log disabled ]]
         return hidden
     else
         local hidden = HideTutorialUI(controller) -- 当前提示隐藏结果
-        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】分支: 当前阶段无需推进状态，仅隐藏面板，hidden=" .. tostring(hidden))
+        --[[ output log disabled ]]
         return hidden
     end
 end
@@ -584,7 +584,7 @@ end
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @return boolean skipped 是否成功标记跳过
 function NewPlayerTutorial.Skip(controller)
-    ugcprint("【NewPlayerTutorial+Skip】=== 开始[跳过新手引导] ===")
+    --[[ output log disabled ]]
     if not IsClientController(controller, "Skip") then
         ugcprint("【NewPlayerTutorial+Skip】错误: 端侧校验未通过，未跳过引导")
         return false
@@ -594,8 +594,8 @@ function NewPlayerTutorial.Skip(controller)
     state.skipped = true
     state.stage = "skipped"
     local hidden = HideTutorialUI(controller) -- 跳过后面板隐藏结果
-    ugcprint("【NewPlayerTutorial+Skip】数据: stage=" .. tostring(state.stage) .. ", hidden=" .. tostring(hidden))
-    ugcprint("【NewPlayerTutorial+Skip】=== [跳过新手引导]完毕：" .. ((hidden and "成功") or "部分成功") .. " ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return hidden
 end
 
@@ -603,29 +603,29 @@ end
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @return boolean handled 是否被本次引导处理
 function NewPlayerTutorial.OnWorkStarted(controller)
-    ugcprint("【NewPlayerTutorial+OnWorkStarted】=== 开始[处理打工开始] ===")
+    --[[ output log disabled ]]
     if not IsClientController(controller, "OnWorkStarted") then
         ugcprint("【NewPlayerTutorial+OnWorkStarted】错误: 端侧校验未通过，未处理打工事件")
         return false
     end
     local state = GetTutorialState(controller) -- 当前玩家的本局引导状态
     if state.skipped then
-        ugcprint("【NewPlayerTutorial+OnWorkStarted】分支: 引导已跳过，不再显示打工提示")
+        --[[ output log disabled ]]
         return true
     end
     if not state.started then
-        ugcprint("【NewPlayerTutorial+OnWorkStarted】分支: 引导尚未启动，忽略打工事件并记录原因")
+        --[[ output log disabled ]]
         return false
     end
     if state.stage == "complete" then
-        ugcprint("【NewPlayerTutorial+OnWorkStarted】分支: 引导已完成，不重复显示打工提示")
+        --[[ output log disabled ]]
         return true
     end
 
     state.stage = "working"
     local message = "打工已开始！等待本次打工收益到账。" -- 打工进行中引导内容
     local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "开始打工", BuildStepText(6), 6, TUTORIAL_TOTAL_STEPS) -- 打工进行中面板显示结果
-    ugcprint("【NewPlayerTutorial+OnWorkStarted】数据: stage=" .. tostring(state.stage) .. ", shown=" .. tostring(shown))
+    --[[ output log disabled ]]
     ugcprint("【NewPlayerTutorial+OnWorkStarted】=== [处理打工开始]完毕：" .. (shown and "成功" or "失败") .. " ===")
     return shown
 end
@@ -636,23 +636,23 @@ end
 --- @param finalExp number 本次获得经验
 --- @return boolean handled 是否被本次引导处理
 function NewPlayerTutorial.OnWorkRewardClaimed(controller, finalGold, finalExp)
-    ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】=== 开始[处理打工收益] ===")
-    ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】数据: controller=" .. tostring(controller) .. ", finalGold=" .. tostring(finalGold) .. ", finalExp=" .. tostring(finalExp))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not IsClientController(controller, "OnWorkRewardClaimed") then
         ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】错误: 端侧校验未通过，未处理收益事件")
         return false
     end
     local state = GetTutorialState(controller) -- 当前玩家的本局引导状态
     if state.skipped then
-        ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】分支: 引导已跳过，不再显示收益提示")
+        --[[ output log disabled ]]
         return true
     end
     if not state.started then
-        ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】分支: 引导尚未启动，忽略收益事件并记录原因")
+        --[[ output log disabled ]]
         return false
     end
     if state.stage == "complete" then
-        ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】分支: 引导已完成，不重复显示完成提示")
+        --[[ output log disabled ]]
         return true
     end
 
@@ -661,7 +661,7 @@ function NewPlayerTutorial.OnWorkRewardClaimed(controller, finalGold, finalExp)
     local expValue = math.floor(tonumber(finalExp) or 0) -- 归一化后的经验奖励
     local message = string.format("收益已到账：金币 +%d，打工经验 +%d。点击知道了完成本轮引导。", goldValue, expValue) -- 奖励到账引导内容
     local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "收益到账", BuildStepText(7), 7, TUTORIAL_TOTAL_STEPS) -- 奖励到账面板显示结果
-    ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】数据: stage=" .. tostring(state.stage) .. ", goldValue=" .. tostring(goldValue) .. ", expValue=" .. tostring(expValue) .. ", shown=" .. tostring(shown))
+    --[[ output log disabled ]]
     ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】=== [处理打工收益]完毕：" .. (shown and "成功" or "失败") .. " ===")
     return shown
 end

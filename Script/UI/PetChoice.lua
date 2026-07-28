@@ -108,14 +108,14 @@ local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日�
 local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 function PetChoice:Construct()
-    ugcprint("【PetChoice+Construct】=== 开始[加载宠物选择数据] ===")
+    --[[ output log disabled ]]
     LastSelected = 1
     self:LuaInit();
-    ugcprint("【PetChoice+Construct】数据: LuaInit调用完成, self=" .. tostring(self) .. ", LastSelected=" .. tostring(LastSelected))
+    --[[ output log disabled ]]
     local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态，用于确认触摸配置运行端
     local ConfiguredButtonCount = 0 -- 成功设置为PreciseTap的宠物按钮数量
     local FailedButtonCount = 0 -- 设置PreciseTap失败或控件缺失的宠物按钮数量
-    ugcprint("【PetChoice+Construct】数据: 开始配置滚动列表触摸模式, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", ButtonCount=" .. tostring(PetScrollButtonCount) .. ", TouchMethod=" .. tostring(PreciseTapTouchMethod))
+    --[[ output log disabled ]]
     for ButtonIndex = 1, PetScrollButtonCount do
         local ScrollButton = self["Button_" .. tostring(ButtonIndex)] -- 当前需要配置触摸模式的宠物按钮
         if ScrollButton and ScrollButton.SetTouchMethod then
@@ -139,59 +139,59 @@ function PetChoice:Construct()
         self.TextBox.OnTextChanged:Add(self.TextBox_OnTextChanged, self);
     end
     self.Button_836.OnClicked:Add(self.Button_836_OnClicked, self);
-    ugcprint("【PetChoice+Construct】数据: Button_836点击事件绑定完成")
+    --[[ output log disabled ]]
     PlayerControllers = UGCGameSystem.GetLocalPlayerController()
-    ugcprint("【PetChoice+Construct】数据: PlayerControllers=" .. tostring(PlayerControllers))
+    --[[ output log disabled ]]
     self.DisplayPetIndexMap = {}
-    ugcprint("【PetChoice+Construct】数据: DisplayPetIndexMap初始化完成")
+    --[[ output log disabled ]]
     local WarehouseCount = 0
     if PlayerControllers and PlayerControllers.WarehouseData then
         WarehouseCount = #PlayerControllers.WarehouseData
-        ugcprint("【PetChoice+Construct】分支: WarehouseData有效, WarehouseCount=" .. tostring(WarehouseCount))
+        --[[ output log disabled ]]
     else
         ugcprint("【PetChoice+Construct】错误: PlayerControllers或WarehouseData为空, WarehouseCount=0")
     end
     local DisplayIndex = 1
-    ugcprint("【PetChoice+Construct】数据: 初始DisplayIndex=" .. tostring(DisplayIndex))
+    --[[ output log disabled ]]
     for SourceIndex = 1, WarehouseCount do
         local PetData = PlayerControllers.WarehouseData[SourceIndex]
         local PetBehavior = tonumber(PetData and PetData.Behavior) or 0
-        ugcprint("【PetChoice+Construct】数据: 遍历宠物, SourceIndex=" .. tostring(SourceIndex) .. ", DisplayIndex=" .. tostring(DisplayIndex) .. ", PetData=" .. tostring(PetData) .. ", Behavior=" .. tostring(PetBehavior))
+        --[[ output log disabled ]]
         if PetData == nil then
             ugcprint("【PetChoice+Construct】错误: PetData为空，跳过当前槽位, SourceIndex=" .. tostring(SourceIndex))
         else
             local button = self["Button_" .. DisplayIndex]
             local itemage = self["Image_" .. DisplayIndex]
-            ugcprint("【PetChoice+Construct】分支: 加载可选择宠物（包含打工状态）, SourceIndex=" .. tostring(SourceIndex) .. ", DisplayIndex=" .. tostring(DisplayIndex) .. ", Behavior=" .. tostring(PetBehavior) .. ", button=" .. tostring(button) .. ", itemage=" .. tostring(itemage))
+            --[[ output log disabled ]]
             self.DisplayPetIndexMap[DisplayIndex] = SourceIndex
             local Texture = PetData.TexturePath
-            ugcprint("【PetChoice+Construct】数据: TexturePath=" .. tostring(Texture))
+            --[[ output log disabled ]]
             if type(Texture) == "string" then
-                ugcprint("【PetChoice+Construct】分支: Texture为字符串路径")
+                --[[ output log disabled ]]
                 local FullPath = UGCGameSystem.GetUGCResourcesFullPath(Texture)
-                ugcprint("【PetChoice+Construct】数据: FullPath=" .. tostring(FullPath))
+                --[[ output log disabled ]]
                 if FullPath then
                     Texture = UGCObjectUtility.LoadObject(FullPath)
-                    ugcprint("【PetChoice+Construct】分支: FullPath有效，纹理加载结果=" .. tostring(Texture))
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【PetChoice+Construct】错误: FullPath为空, SourceIndex=" .. tostring(SourceIndex) .. ", TexturePath=" .. tostring(Texture))
                 end
                 if not Texture then
                     ugcprint("【PetChoice+Construct】警告: 无法加载纹理，SourceIndex=" .. tostring(SourceIndex))
                 else
-                    ugcprint("【PetChoice+Construct】分支: 纹理加载成功, SourceIndex=" .. tostring(SourceIndex))
+                    --[[ output log disabled ]]
                 end
             elseif type(Texture) ~= "userdata" then
-                ugcprint("【PetChoice+Construct】分支: Texture类型无效，置空跳过, SourceIndex=" .. tostring(SourceIndex) .. ", TextureType=" .. tostring(type(Texture)))
+                --[[ output log disabled ]]
                 Texture = nil
             else
-                ugcprint("【PetChoice+Construct】分支: Texture已是UObject, SourceIndex=" .. tostring(SourceIndex))
+                --[[ output log disabled ]]
             end
             if itemage and Texture then
                 itemage:SetBrushFromTexture(Texture, true)
-                ugcprint("【PetChoice+Construct】分支: 宠物图片设置成功, DisplayIndex=" .. tostring(DisplayIndex) .. ", SourceIndex=" .. tostring(SourceIndex))
+                --[[ output log disabled ]]
             elseif itemage then
-                ugcprint("【PetChoice+Construct】分支: itemage有效但Texture为空，跳过图片设置, DisplayIndex=" .. tostring(DisplayIndex))
+                --[[ output log disabled ]]
             else
                 ugcprint("【PetChoice+Construct】错误: itemage为空, DisplayIndex=" .. tostring(DisplayIndex))
             end
@@ -199,80 +199,80 @@ function PetChoice:Construct()
                 local BoundDisplayIndex = DisplayIndex
                 local BoundSourceIndex = SourceIndex
                 button.OnClicked:Add(function()
-                    ugcprint("【PetChoice+Construct】数据: 点击宠物按钮, BoundDisplayIndex=" .. tostring(BoundDisplayIndex) .. ", BoundSourceIndex=" .. tostring(BoundSourceIndex))
+                    --[[ output log disabled ]]
                     self:OnItemSelected(BoundSourceIndex, BoundDisplayIndex)
                 end)
-                ugcprint("【PetChoice+Construct】分支: 按钮绑定成功, DisplayIndex=" .. tostring(DisplayIndex) .. ", SourceIndex=" .. tostring(SourceIndex))
+                --[[ output log disabled ]]
             else
                 ugcprint("【PetChoice+Construct】错误: button为空，无法绑定, DisplayIndex=" .. tostring(DisplayIndex))
             end
             if DisplayIndex == 1 then
-                ugcprint("【PetChoice+Construct】分支: 设置第一个可用宠物为默认选中, SourceIndex=" .. tostring(SourceIndex))
+                --[[ output log disabled ]]
                 self:OnItemSelected(SourceIndex, DisplayIndex)
             else
-                ugcprint("【PetChoice+Construct】分支: 当前不是第一个可用宠物，不设置默认选中, DisplayIndex=" .. tostring(DisplayIndex))
+                --[[ output log disabled ]]
             end
             DisplayIndex = DisplayIndex + 1
-            ugcprint("【PetChoice+Construct】数据: DisplayIndex递增后=" .. tostring(DisplayIndex))
+            --[[ output log disabled ]]
         end
     end
     local EmptyStartIndex = DisplayIndex
-    ugcprint("【PetChoice+Construct】数据: 空槽位起始索引=" .. tostring(EmptyStartIndex))
+    --[[ output log disabled ]]
     for i = EmptyStartIndex, 28 do
         local itemage = self["Image_" .. i]
-        ugcprint("【PetChoice+Construct】数据: 空槽位填充, Index=" .. tostring(i) .. ", itemage=" .. tostring(itemage))
+        --[[ output log disabled ]]
         local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/TouMingDi.TouMingDi')
-        ugcprint("【PetChoice+Construct】数据: 透明纹理路径=" .. tostring(TexturePath))
+        --[[ output log disabled ]]
         if TexturePath then
-            ugcprint("【PetChoice+Construct】分支: 透明纹理路径有效")
+            --[[ output log disabled ]]
         else
             ugcprint("【PetChoice+Construct】错误: 透明纹理路径不存在，索引=" .. tostring(i))
         end
         local Texture = UGCObjectUtility.LoadObject(TexturePath)
-        ugcprint("【PetChoice+Construct】数据: 透明纹理加载结果=" .. tostring(Texture))
+        --[[ output log disabled ]]
         if Texture then
-            ugcprint("【PetChoice+Construct】分支: 透明纹理加载成功")
+            --[[ output log disabled ]]
         else
             ugcprint("【PetChoice+Construct】错误: 无法加载透明纹理: " .. tostring(TexturePath))
         end
         if itemage and Texture then
             itemage:SetBrushFromTexture(Texture, true)
-            ugcprint("【PetChoice+Construct】分支: 空槽位透明图设置成功, Index=" .. tostring(i))
+            --[[ output log disabled ]]
         elseif itemage then
-            ugcprint("【PetChoice+Construct】分支: itemage有效但Texture为空，跳过空槽位设置, Index=" .. tostring(i))
+            --[[ output log disabled ]]
         else
             ugcprint("【PetChoice+Construct】错误: itemage为空, Index=" .. tostring(i))
         end
     end
-    ugcprint("【PetChoice+Construct】=== [加载宠物选择数据]完毕 ===")
+    --[[ output log disabled ]]
 end
 function PetChoice:OnItemSelected(Index, DisplayIndex)
-    ugcprint("【PetChoice+OnItemSelected】=== 开始[选择宠物] ===")
-    ugcprint("【PetChoice+OnItemSelected】数据: Index=" .. tostring(Index) .. ", DisplayIndex=" .. tostring(DisplayIndex) .. ", LastSelected=" .. tostring(LastSelected) .. ", PlayerControllers=" .. tostring(PlayerControllers))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local SelectDisplayIndex = DisplayIndex or Index
-    ugcprint("【PetChoice+OnItemSelected】数据: SelectDisplayIndex=" .. tostring(SelectDisplayIndex))
+    --[[ output log disabled ]]
     -- 1. 调用RPC
-    ugcprint("【PetChoice+OnItemSelected】调用OnItemSelected RPC")
+    --[[ output log disabled ]]
     if not PlayerControllers then
         ugcprint("【PetChoice+OnItemSelected】错误: PlayerControllers为nil")
         return
     end
     local PetData = PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[Index]
     local PetBehavior = tonumber(PetData and PetData.Behavior) or 0
-    ugcprint("【PetChoice+OnItemSelected】数据: PetData=" .. tostring(PetData) .. ", Behavior=" .. tostring(PetBehavior))
+    --[[ output log disabled ]]
     if PetData == nil then
         ugcprint("【PetChoice+OnItemSelected】错误: PetData为空，阻止选择, Index=" .. tostring(Index))
-        ugcprint("【PetChoice+OnItemSelected】=== [选择宠物]完毕，结果=宠物数据为空 ===")
+        --[[ output log disabled ]]
         return
     elseif PetBehavior == 3 then
-        ugcprint("【PetChoice+OnItemSelected】分支: Behavior=3，宠物正在打工，允许选择以便服务端判断切换区域, Index=" .. tostring(Index))
+        --[[ output log disabled ]]
     else
-        ugcprint("【PetChoice+OnItemSelected】分支: 宠物未打工，允许选择, Index=" .. tostring(Index))
+        --[[ output log disabled ]]
     end
     UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", Index)
-    ugcprint("【PetChoice+OnItemSelected】RPC调用完成")
+    --[[ output log disabled ]]
     -- 2. 获取宠物纹理路径
-    ugcprint("[PetChoice] 加载默认图标")
+    --[[ output log disabled ]]
     local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ8.XZ8')
     if not IconPath2 then
         ugcprint("[PetChoice] 错误: 默认图标路径无效")
@@ -283,9 +283,9 @@ function PetChoice:OnItemSelected(Index, DisplayIndex)
         ugcprint("[PetChoice] 错误: 无法加载默认图标")
         return
     end
-    ugcprint("[PetChoice] 成功加载默认图标")
+    --[[ output log disabled ]]
     -- 6. 设置上次选中按钮图标
-    ugcprint("[PetChoice] 设置上次选中按钮图标，LastSelected=" .. tostring(LastSelected))
+    --[[ output log disabled ]]
     local lastButtonImage = self["ButtonImage_" .. LastSelected]
     if not lastButtonImage then
         ugcprint("[PetChoice] 错误: ButtonImage_" .. tostring(LastSelected) .. "不存在")
@@ -297,12 +297,12 @@ function PetChoice:OnItemSelected(Index, DisplayIndex)
         brush.ImageSize = { X = 221.0, Y = 221.0 }
         self["ButtonImage_" .. LastSelected]:SetBrush(brush)
     end
-    ugcprint("[PetChoice] 成功设置上次选中按钮图标")
+    --[[ output log disabled ]]
     -- 7. 更新LastSelected
-    ugcprint("[PetChoice] 更新LastSelected为" .. tostring(SelectDisplayIndex))
+    --[[ output log disabled ]]
     LastSelected = SelectDisplayIndex
     -- 8. 加载选中图标
-    ugcprint("[PetChoice] 加载选中图标")
+    --[[ output log disabled ]]
     local IconPath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
     if not IconPath then
         ugcprint("[PetChoice] 错误: 选中图标路径无效")
@@ -313,7 +313,7 @@ function PetChoice:OnItemSelected(Index, DisplayIndex)
         ugcprint("[PetChoice] 错误: 无法加载选中图标")
         return
     end
-    ugcprint("[PetChoice] 成功加载选中图标")
+    --[[ output log disabled ]]
     -- 9. 设置当前选中按钮图标
     local currentButtonImage = self["ButtonImage_" .. SelectDisplayIndex]
     if not currentButtonImage then
@@ -327,7 +327,7 @@ function PetChoice:OnItemSelected(Index, DisplayIndex)
         brush.ImageSize = { X = 221.0, Y = 221.0 }
         self["ButtonImage_" .. SelectDisplayIndex]:SetBrush(brush)
     end
-    ugcprint("【PetChoice+OnItemSelected】=== [选择宠物]完毕，结果=成功 ===")
+    --[[ output log disabled ]]
 end
 -- [Editor Generated Lua] function define Begin:
 function PetChoice:LuaInit()
@@ -490,39 +490,39 @@ end
 --- 打工按钮点击：校验正整数和玩家打工次数上限后发起服务端RPC。
 --- @return nil 无返回值
 function PetChoice:Button_836_OnClicked()
-    ugcprint("【PetChoice+Button_836_OnClicked】=== 开始[提交宠物打工] ===")
+    --[[ output log disabled ]]
     local inputText = tostring(self.WorkCount or "") -- 输入框提交的原始打工次数
     local workCount = tonumber(inputText) -- 转换后的打工次数
     local playerPawn = PlayerControllers and UGCGameSystem.GetPlayerPawnByPlayerController(PlayerControllers) -- 当前玩家Pawn
     local workMaxCount = playerPawn and tonumber(UGCAttributeSystem.GetGameAttributeValue(playerPawn, "WorkMaxCount")) or 0 -- 玩家属性中的打工次数上限
-    ugcprint("【PetChoice+Button_836_OnClicked】数据: inputText=" .. tostring(inputText) .. ", workCount=" .. tostring(workCount) .. ", playerPawn=" .. tostring(playerPawn) .. ", workMaxCount=" .. tostring(workMaxCount) .. ", WorkArea=" .. tostring(PlayerControllers and PlayerControllers.WorkArea) .. ", PetActor=" .. tostring(PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.PetActor))
+    --[[ output log disabled ]]
     if not PlayerControllers or not playerPawn or not PlayerControllers.PetStateUI or not PlayerControllers.PetStateUI.PetActor then
         ugcprint("【PetChoice+Button_836_OnClicked】错误: 玩家或选中宠物数据无效，无法提交打工")
-        ugcprint("【PetChoice+Button_836_OnClicked】=== [提交宠物打工]完毕：数据无效 ===")
+        --[[ output log disabled ]]
     elseif not workCount or workCount <= 0 or workCount ~= math.floor(workCount) or not string.match(inputText, "^%d+$") then
-        ugcprint("【PetChoice+Button_836_OnClicked】分支: 输入不是正整数，使用ClientShowTiShi显示提示，inputText=" .. tostring(inputText))
+        --[[ output log disabled ]]
         CF_FWDRPC("ClientShowTiShi", PlayerControllers, "请输入整数。")
-        ugcprint("【PetChoice+Button_836_OnClicked】=== [提交宠物打工]完毕：输入不是正整数 ===")
+        --[[ output log disabled ]]
     elseif workCount > workMaxCount then
-        ugcprint("【PetChoice+Button_836_OnClicked】分支: 输入超出范围，使用ClientShowTiShi显示提示，workCount=" .. tostring(workCount) .. ", workMaxCount=" .. tostring(workMaxCount))
+        --[[ output log disabled ]]
         CF_FWDRPC("ClientShowTiShi", PlayerControllers, "目前打工次数可设置为1~" .. tostring(workMaxCount))
-        ugcprint("【PetChoice+Button_836_OnClicked】=== [提交宠物打工]完毕：输入超出范围 ===")
+        --[[ output log disabled ]]
     else
-        ugcprint("【PetChoice+Button_836_OnClicked】分支: 输入校验通过，发起StartWork服务端RPC")
+        --[[ output log disabled ]]
         UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "StartWork", PlayerControllers.WorkArea,
             workCount, PlayerControllers.PetStateUI.PetActor)
-        ugcprint("【PetChoice+Button_836_OnClicked】=== [提交宠物打工]完毕：已发起RPC ===")
+        --[[ output log disabled ]]
     end
 end
 function PetChoice:Slider_87_Value(ReturnValue)
     return 0;
 end
 function PetChoice:TextBox_OnTextChanged(Text)
-    ugcprint("【PetChoice+OnTextChanged】打工次数输入变化: " .. tostring(Text))
+    --[[ output log disabled ]]
 end
 
 function PetChoice:TextBox_OnTextCommitted(Text, CommitMethod)
-    ugcprint("【PetChoice+OnTextCommitted】打工次数提交: Text=" .. tostring(Text) .. ", CommitMethod=" .. tostring(CommitMethod))
+    --[[ output log disabled ]]
     self.WorkCount = Text;
     self.TextBox:SetText(self.WorkCount);
     return nil;

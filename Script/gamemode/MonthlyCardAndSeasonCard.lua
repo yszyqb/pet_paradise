@@ -33,7 +33,7 @@ end
 ]]
 function MonthlyCardAndSeasonCard:Execute(...)
     -- 获取玩家相关信息
-    ugcprint("玩家登录游戏")
+    --[[ output log disabled ]]
     local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(self.PlayerKey)
     local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerKey(self.PlayerKey)
     local PlayerUID = UGCGameSystem.GetUIDByPlayerKey(self.PlayerKey)

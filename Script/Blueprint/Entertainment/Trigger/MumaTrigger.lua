@@ -27,7 +27,7 @@ function MumaTrigger:ReceiveBeginPlay()
             local Actors = UGCActorComponentUtility.GetAllActorsOfClass(self, MumaClass)
             if Actors and #Actors > 0 then
                 self.MumaActor = Actors[1]
-                ugcprint("[MumaTrigger] 运行时找到木马Actor: " .. tostring(self.MumaActor))
+                --[[ output log disabled ]]
             end
         end
     end
@@ -78,7 +78,7 @@ function MumaTrigger:DestroyAllUI()
     end
     RidePetSelector.ClosePetChoiceUI()
     RidePetSelector.ClearSelection()
-    ugcprint("[MumaTrigger] 所有UI已销毁")
+    --[[ output log disabled ]]
 end
 
 --- 显示PlayUI（木马运行中/可加入时）
@@ -97,7 +97,7 @@ function MumaTrigger:ShowPlayUI()
         self.PlayUI:AddToViewport(1002)
         self.PlayUI.MumaActor = self.MumaActor
         self.PlayUI.TriggerOwner = self
-        ugcprint(string.format("[MumaTrigger] PlayUI已显示(z=1002), MumaActor=%s", tostring(self.MumaActor)))
+        --[[ output log disabled ]]
     else
         ugcprint("[MumaTrigger] PlayUI创建失败")
     end
@@ -111,7 +111,7 @@ function MumaTrigger:ShowPetChoice()
             PetWidget.RideType = "Carousel"
             PetWidget.RideActor = self.MumaActor
             PetWidget.TriggerOwner = self
-            ugcprint("[MumaTrigger] 宠物选择UI已打开")
+            --[[ output log disabled ]]
         end
     end
 end
@@ -131,24 +131,24 @@ function MumaTrigger:ShowCoolingUI()
     if self.CoolingUI then
         self.CoolingUI:AddToViewport(1000)
         self.CoolingUI.TriggerOwner = self
-        ugcprint("[MumaTrigger] 冷却UI已显示（木马减速中）")
+        --[[ output log disabled ]]
     end
 end
 
 --- 根据Phase刷新UI
 function MumaTrigger:UpdateUIByPhase()
     if not self.MumaActor then
-        ugcprint("[MumaTrigger] UpdateUIByPhase: MumaActor为空")
+        --[[ output log disabled ]]
         return
     end
     local phase = self.MumaActor.Phase
-    ugcprint(string.format("[MumaTrigger] UpdateUIByPhase: Phase=%s CoolUI=%s PlayUI=%s CloseUI=%s",
-        tostring(phase), tostring(self.CoolingUI), tostring(self.PlayUI), tostring(self.CloseUI)))
+    --[[ output log disabled ]]
+
 
     if phase == "decelerating" then
         -- 减速中 → 冷却UI
         if not self.CoolingUI and not self.CloseUI then
-            ugcprint("[MumaTrigger] Phase=decelerating 显示冷却UI")
+            --[[ output log disabled ]]
             self:DestroyAllUI()
             self:ShowCoolingUI()
         end
@@ -156,14 +156,14 @@ function MumaTrigger:UpdateUIByPhase()
     elseif phase == "accelerating" or phase == "maintaining" then
         -- 运行中 → 宠物选择（PetChoice会检测运行状态自动调用JoinRPC）
         if not self.CloseUI then
-            ugcprint("[MumaTrigger] Phase=运行中 显示宠物选择（加入模式）")
+            --[[ output log disabled ]]
             self:DestroyAllUI()
             self:ShowPetChoice()
         end
 
     elseif phase == "idle" then
         -- 完全停止 → 宠物选择（不需要MumaPlay，选中宠物后自动启动）
-        ugcprint("[MumaTrigger] Phase=idle 显示宠物选择")
+        --[[ output log disabled ]]
         if self.CoolingUI then
             -- 从冷却切换过来
             self:DestroyAllUI()
@@ -174,7 +174,7 @@ function MumaTrigger:UpdateUIByPhase()
 
     else
         -- Phase为nil（未复制到客户端），保守处理：什么都不显示，等定时器0.5s后重试
-        ugcprint(string.format("[MumaTrigger] Phase=%s 未知状态，不显示任何UI", tostring(phase)))
+        --[[ output log disabled ]]
     end
 end
 
@@ -188,14 +188,14 @@ function MumaTrigger:StartPhaseMonitor()
         end
         self:UpdateUIByPhase()
     end, 0.5, true)
-    ugcprint("[MumaTrigger] Phase监控定时器已启动")
+    --[[ output log disabled ]]
 end
 
 function MumaTrigger:StopPhaseMonitor()
     if self._PhaseMonitor then
         UGCGameSystem.ClearTimer(self, self._PhaseMonitor)
         self._PhaseMonitor = nil
-        ugcprint("[MumaTrigger] Phase监控定时器已停止")
+        --[[ output log disabled ]]
     end
 end
 
@@ -203,9 +203,9 @@ function MumaTrigger:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
     if self:HasAuthority() then
         return
     end
-    ugcprint("[MumaTrigger] Box_OnComponentBeginOverlap"..tostring(OtherActor))
+    --[[ output log disabled ]]
     if not self.MumaActor then
-        ugcprint("[MumaTrigger] MumaActor为空，跳过")
+        --[[ output log disabled ]]
         return
     end
 
@@ -230,7 +230,7 @@ function MumaTrigger:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
 end
 
 function MumaTrigger:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-    ugcprint("MumaTrigger: Box_OnComponentEndOverlap")
+    --[[ output log disabled ]]
     if self:HasAuthority() then
         return
     end
@@ -250,7 +250,7 @@ function MumaTrigger:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, 
 
     -- 有关闭UI（运行中）则保留
     if self.CloseUI then
-        ugcprint("[MumaTrigger] 木马运行中，保留关闭UI")
+        --[[ output log disabled ]]
         return
     end
 

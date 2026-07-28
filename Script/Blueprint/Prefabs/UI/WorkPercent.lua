@@ -26,7 +26,7 @@ function WorkPercent:Construct()
     ApplyShowDistanceParams(self)
     pcall(function()
         if self.ProgressBar_149 then
-            ugcprint("【Pet+EnsureWorkPercentWidget】ProgressBar_149变量绑定正常，设置红色")
+            --[[ output log disabled ]]
             self.ProgressBar_149:SetFillColorAndOpacity(1.0, 0.0, 0.0, 1.0)
             self.ProgressBar_149.Percent = 0.0
         else
@@ -50,7 +50,7 @@ end
 --- Pet定时器推送进度时回调
 function WorkPercent:OnUpdateWorkProgress(progress)
     self._WorkProgress = progress or 0
-    ugcprint(string.format("【Pet+EnsureWorkPercentWidget】WorkPercent收到进度事件: %.3f", self._WorkProgress))
+    --[[ output log disabled ]]
 end
 
 --- 蓝图绑定的Percent回调（引擎每帧自动调用）
@@ -60,7 +60,7 @@ end
 
 function WorkPercent:Destruct()
     UGCEventSystem:RemoveListener("UpdateWorkProgress", self.OnUpdateWorkProgress, self)
-    ugcprint("【Pet+EnsureWorkPercentWidget】WorkPercent销毁，已移除事件监听")
+    --[[ output log disabled ]]
     self.TargetPawn = nil
 end
 

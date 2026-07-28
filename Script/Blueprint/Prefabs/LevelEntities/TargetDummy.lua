@@ -16,7 +16,7 @@ function TargetDummy:ReceiveBeginPlay()
     -- 仅在服务端设置血量
     if self:HasAuthority() then
         ugcprint("TargetDummy:ReceiveBeginPlay -- 标靶开始播放")
-        ugcprint("TargetDummy:ReceiveBeginPlay -- 标靶血量由蓝图属性提供（死亡后由SpawnBox管理器重生）")
+        --[[ output log disabled ]]
     end
 end
 
@@ -36,14 +36,14 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
         EventInstigator = Arg2
         DamageCauser = Arg3
     end
-    ugcprint(string.format("TargetDummy:PostTakeDamageEvent -- 受击伤害=%s, EventInstigator=%s, DamageCauser=%s",
-        tostring(Damage), tostring(EventInstigator), tostring(DamageCauser)))
+    --[[ output log disabled ]]
+
     
     if not self:HasAuthority() then
         ugcprint("TargetDummy:PostTakeDamageEvent -- 错误: 仅在服务端生效")
         return
     end
-    ugcprint("TargetDummy:PostTakeDamageEvent -- EventInstigator=%s", tostring(EventInstigator))
+    --[[ output log disabled ]]
     -- 优先使用事件控制器；事件控制器缺失时从DamageContext还原攻击者。
     local ContextInstigator = nil
     local ContextCauser = nil
@@ -61,7 +61,7 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
     pcall(function()
         AttackerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(EventInstigator)
     end)
-    ugcprint("TargetDummy:PostTakeDamageEvent -- EventInstigator=%s, AttackerPawn=%s", tostring(EventInstigator), tostring(AttackerPawn))
+    --[[ output log disabled ]]
     if not AttackerPawn then
         ugcprint("TargetDummy:PostTakeDamageEvent -- 错误: 无法通过EventInstigator获取AttackerPawn, 尝试通过DamageCauser获取")
         -- 备用方案：通过DamageCauser获取Pawn
@@ -79,7 +79,7 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
     
     -- 给玩家添加等量伤害的金币（ItemID=8310001）
     local GoldCount = math.floor((tonumber(Damage) or 0) / 10)
-    ugcprint(string.format("TargetDummy:PostTakeDamageEvent -- AttackerPawn=%s, GoldCount=%d", tostring(AttackerPawn), GoldCount))
+    --[[ output log disabled ]]
     if GoldCount > 0 then
         UGCAttributeSystem.AddGameAttributeValue(AttackerPawn, "Gold", GoldCount)
     end
@@ -97,7 +97,7 @@ function TargetDummy:BPDie(KillingDamage, EventInstigator, DamageCauser, DamageE
         return
     end
 
-    ugcprint("TargetDummy:BPDie -- 标靶死亡，通知管理器3秒后重生")
+    --[[ output log disabled ]]
 
     -- 通知SpawnBox管理类处理重生
     if _G.SpawnBoxManager and UGCObjectUtility.IsObjectValid(_G.SpawnBoxManager) then

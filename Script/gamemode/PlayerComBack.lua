@@ -32,24 +32,24 @@ function PlayerComBack:Execute(...)
     if not PlayerData.LoadTime then
         PlayerData.LoadTime = NowDateStr
         UGCPlayerStateSystem.SavePlayerArchiveData(PlayerUID, PlayerData)
-        ugcprint("首次登录，记录登录时间：" .. NowDateStr)
+        --[[ output log disabled ]]
         return true
     end
 
     -- ========== 2. 计算离线天数 ==========
     local DaysOffline = DaysBetween(PlayerData.LoadTime, NowDateStr)
-    ugcprint("离线天数：" .. DaysOffline .. " 天")
+    --[[ output log disabled ]]
 
     -- ========== 3. 离线>=7天，发放回归礼包 ==========
     if DaysOffline >= 7 then
-        ugcprint("离线超过7天，发放回归礼包！")
+        --[[ output log disabled ]]
         -- 打工翻倍卡 5张
         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310012, 5)
         -- 托管卡 3张
         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310005, 3)
         -- 经验卡 1张（使用后给5000经验）
         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310007, 1)
-        ugcprint("回归礼包已发放：翻倍卡5张 + 托管卡3张 + 经验卡1张")
+        --[[ output log disabled ]]
     end
 
     -- ========== 4. 每次登录都更新登录时间 ==========

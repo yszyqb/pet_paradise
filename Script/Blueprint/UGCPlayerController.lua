@@ -91,7 +91,7 @@ end
 --- @return nil 无返回值。
 function UGCPlayerController:SetBaseWorkExp(exp)
     self.BaseWorkExp = exp
-    ugcprint("SetBaseWorkExp" .. tostring(exp))
+    --[[ output log disabled ]]
 end
 
 --- 设置基础打工金币值。
@@ -99,7 +99,7 @@ end
 --- @return nil 无返回值。
 function UGCPlayerController:SetBaseWorkGold(gold)
     self.BaseWorkGold = gold
-    ugcprint("SetBaseWorkGold" .. tostring(gold))
+    --[[ output log disabled ]]
 end
 
 --- 设置当前打工区域 Actor。
@@ -132,8 +132,8 @@ function UGCPlayerController:SetCurrentWorkingPet(workArea, workCount, petActor)
     self.CurrentWorkingPetActor = petActor
     self.CurrentWorkingWorkArea = workArea
     self.CurrentWorkingWorkCount = tonumber(workCount) or 0
-    ugcprint(string.format("[UGCPlayerController] set current working pet pc=%s pet=%s workArea=%s workCount=%s",
-        tostring(self), tostring(petActor), tostring(workArea), tostring(self.CurrentWorkingWorkCount)))
+    --[[ output log disabled ]]
+
 end
 
 --- 清理当前正在打工的宠物记录。
@@ -143,8 +143,8 @@ function UGCPlayerController:ClearCurrentWorkingPet(petActor)
     if petActor and self.CurrentWorkingPetActor ~= petActor then
         return false
     end
-    ugcprint(string.format("[UGCPlayerController] clear current working pet pc=%s pet=%s current=%s",
-        tostring(self), tostring(petActor), tostring(self.CurrentWorkingPetActor)))
+    --[[ output log disabled ]]
+
     self.CurrentWorkingPetActor = nil
     self.CurrentWorkingWorkArea = nil
     self.CurrentWorkingWorkCount = 0
@@ -178,7 +178,7 @@ function UGCPlayerController:RefreshCareZoneSkill()
     EnsureCareZoneState(self)
     local playerPawn = GetCareZonePlayerPawn(self)
     if not playerPawn then
-        ugcprint("[CareZone] missing player pawn while refreshing care skill")
+        --[[ output log disabled ]]
         self:ClearCurrentCareSkill()
         return nil
     end
@@ -190,7 +190,7 @@ function UGCPlayerController:RefreshCareZoneSkill()
     local isAdvanced = self.AdvancedCareEquipped[activeCareZone] == true
     local skillPath = CareZoneSkillHelper.GetCareSkillPath(activeCareZone, isAdvanced)
     if not skillPath then
-        ugcprint(string.format("[CareZone] missing skill path careType=%s advanced=%s", tostring(activeCareZone), tostring(isAdvanced)))
+        --[[ output log disabled ]]
         self:ClearCurrentCareSkill()
         return nil
     end
@@ -207,7 +207,7 @@ function UGCPlayerController:RefreshCareZoneSkill()
     self.CurrentCareSkillType = targetSkillType
     self.CurrentCareSkillInstance = skillInstance
     self.CurrentCareSkillPawn = playerPawn
-    ugcprint(string.format("[CareZone] refreshed skill careType=%s advanced=%s path=%s", tostring(activeCareZone), tostring(isAdvanced), tostring(skillPath)))
+    --[[ output log disabled ]]
     return skillInstance
 end
 
@@ -272,14 +272,14 @@ function UGCPlayerController:ResyncAdvancedCareEquipmentState()
     end
     local playerPawn = GetCareZonePlayerPawn(self)
     if not playerPawn then
-        ugcprint("[CareZone] missing player pawn while resyncing advanced care equipment")
+        --[[ output log disabled ]]
         return
     end
     local equippedCareType, equippedItemId = CareZoneSkillHelper.TryGetEquippedAdvancedCareType(playerPawn)
     if equippedCareType then
         self.AdvancedCareEquipped[equippedCareType] = true
     elseif equippedItemId == nil then
-        ugcprint("[CareZone] no equipped advanced care item detected during resync")
+        --[[ output log disabled ]]
     end
     self:RefreshCareZoneSkill()
 end
@@ -332,33 +332,33 @@ end
 --- 控制器 BeginPlay 生命周期入口，初始化护理状态、称号广播、DS 关闭监听、武器监听、排行榜同步和登录加载逻辑。
 --- @return nil 无返回值。
 function UGCPlayerController:ReceiveBeginPlay()
-    ugcprint("【UGCPlayerController+ReceiveBeginPlay】=== 开始[初始化玩家控制器] ===")
+    --[[ output log disabled ]]
     self.SuperClass.ReceiveBeginPlay(self)
     self._PlayerArchiveLoaded = false -- 新一轮控制器登录前清理宠物读档完成标记
     self._OfflineIncomeLoginSettled = false -- 新一轮控制器登录前清理离线结算幂等标记
     self._OfflineIncomeLoginRetryCount = nil -- 新一轮控制器登录前清理离线结算重试次数
     self._OfflineIncomeLoginRetryScheduled = false -- 新一轮控制器登录前清理离线结算重试定时器标记
-    ugcprint("【UGCPlayerController+ReceiveBeginPlay】分支: 已重置本轮宠物读档与离线结算状态")
+    --[[ output log disabled ]]
     EnsureCareZoneState(self)
     local hasAuthority = self:HasAuthority() -- 当前玩家控制器是否具有服务端权限
-    ugcprint("【UGCPlayerController+ReceiveBeginPlay】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", GameState=" .. tostring(UGCGameSystem.GameState))
+    --[[ output log disabled ]]
 
     if hasAuthority then
-        ugcprint("【UGCPlayerController+ReceiveBeginPlay】分支: 服务端注册在线控制器并重置本轮存档幂等状态")
+        --[[ output log disabled ]]
         local playerUID = UGCGameSystem.GetUIDByPlayerController(self) -- 当前新控制器对应的玩家 UID
         local resetOk = ControllerExitGame.ResetPlayerArchiveSaveState(playerUID, "ControllerReceiveBeginPlay") -- 本轮 UID 存档状态重置结果
         local registerOk = ControllerExitGame.RegisterConnectedController(self) -- 当前服务端控制器注册结果
         local connectedControllers = ControllerExitGame.GetConnectedControllersSnapshot() -- 当前有效在线控制器快照
-        ugcprint("【UGCPlayerController+ReceiveBeginPlay】数据: playerUID=" .. tostring(playerUID) .. ", resetOk=" .. tostring(resetOk) .. ", registerOk=" .. tostring(registerOk) .. ", onlineCount=" .. tostring(#connectedControllers))
+        --[[ output log disabled ]]
 
         for _, otherPC in ipairs(connectedControllers) do
             if otherPC ~= self and otherPC.SelectedChenHao and otherPC.SelectedChenHao ~= "" then
                 local otherPlayerKey = otherPC.PlayerKey
                 -- ugcprint("【UGCPlayerController+ReceiveBeginPlay】重广播称号: PlayerKey=" .. tostring(otherPlayerKey) .. ", TitleName=" .. tostring(otherPC.SelectedChenHao))
                 UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientBroadcastSelectedChenHao", otherPlayerKey, otherPC.SelectedChenHao)
-                ugcprint("【UGCPlayerController+ReceiveBeginPlay】分支: 已向新玩家重广播其他玩家称号, otherPlayerKey=" .. tostring(otherPlayerKey))
+                --[[ output log disabled ]]
             else
-                ugcprint("【UGCPlayerController+ReceiveBeginPlay】分支: 当前在线控制器无需重广播称号, otherPC=" .. tostring(otherPC))
+                --[[ output log disabled ]]
             end
         end
 
@@ -370,7 +370,7 @@ function UGCPlayerController:ReceiveBeginPlay()
             function(bIsEquip, Player, Weapon)
                 local MyPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
                 if MyPawn and Player == MyPawn then
-                    ugcprint(string.format("【UGCPlayerController】武器事件 PostEquipWeapon: bIsEquip=%s", tostring(bIsEquip)))
+                    --[[ output log disabled ]]
                     if bIsEquip and Weapon then
                         self:ApplyWeaponConfig(self._combatPower)
                     end
@@ -379,13 +379,13 @@ function UGCPlayerController:ReceiveBeginPlay()
             end
         )
     else
-        ugcprint("【UGCPlayerController+ReceiveBeginPlay】分支: 客户端初始化称号Widget刷新定时器")
+        --[[ output log disabled ]]
         -- 客户端称号Widget刷新定时器
         local refreshDelegate = ObjectExtend.CreateDelegate(self, function()
             CF_FWDRPC.RefreshTitleWidgets(self)
         end)
         KismetSystemLibrary.K2_SetTimerDelegateForLua(refreshDelegate, self, 10.0, true)
-        ugcprint("【UGCPlayerController+ReceiveBeginPlay】分支: 客户端称号Widget刷新定时器已创建")
+        --[[ output log disabled ]]
     end
 
     -- Gold 属性变化监听（排行榜同步）
@@ -413,7 +413,7 @@ function UGCPlayerController:ReceiveBeginPlay()
             local PlayerPawn = self:GetPlayerCharacterSafety()
             self:ResyncAdvancedCareEquipmentState()
             _G.GM_PlayerInvincible = true
-            ugcprint("【UGCPlayerController+ReceiveBeginPlay】已启用玩家无敌")
+            --[[ output log disabled ]]
 
             -- 初始计算玩家战力并配发武器（第二版本）
             self:RefreshPlayerCombatPower()
@@ -424,74 +424,74 @@ function UGCPlayerController:ReceiveBeginPlay()
                 self:CheckPlayerRankingFirstPlace()
             end)
             KismetSystemLibrary.K2_SetTimerDelegateForLua(rankingRefreshDelegate, self, 3.0, false)
-            ugcprint("【UGCPlayerController+ReceiveBeginPlay】分支: 已创建排行榜称号延迟复核定时器")
+            --[[ output log disabled ]]
 
             -- 同步宠物蛋限购状态到客户端（来自第一版本）
             local purchaseFlags = self.CoinShop and self.CoinShop.DJJYK or 0
             if purchaseFlags > 0 then
                 UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPetEggPurchaseFlags", purchaseFlags)
-                ugcprint("【UGCPlayerController+ReceiveBeginPlay】已同步宠物蛋限购状态到客户端, flags=" .. tostring(purchaseFlags))
+                --[[ output log disabled ]]
             end
             local oasisPetPurchaseFlags = tonumber(self._oasisPetPurchaseFlags) or 0 -- 三只绿洲币宠物的永久购买标记位
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncOasisPetPurchaseFlags", oasisPetPurchaseFlags)
-            ugcprint("【UGCPlayerController+ReceiveBeginPlay】已同步绿洲币宠物售罄状态到客户端, flags=" .. tostring(oasisPetPurchaseFlags))
+            --[[ output log disabled ]]
 
             -- 检查FirstAdoptPet标记，若为true则通知客户端弹出首次领养UI
             if self.FirstAdoptPet then
-                ugcprint("【UGCPlayerController+ReceiveBeginPlay】FirstAdoptPet=true，通知客户端弹出首次领养UI")
+                --[[ output log disabled ]]
                 UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientOpenFirstAdoptPet")
             else
-                ugcprint("【UGCPlayerController+ReceiveBeginPlay】FirstAdoptPet=false，跳过首次领养UI")
+                --[[ output log disabled ]]
             end
         end
     end)
     KismetSystemLibrary.K2_SetTimerDelegateForLua(OBTimerDelegate, self, 2, false)
 
     UnrealNetwork.CallUnrealRPC(self, self, "KHDRPC_Call", "Server_SendLoad")
-    ugcprint("【UGCPlayerController+ReceiveBeginPlay】分支: 已通过KHDRPC_Call请求服务端加载完成初始化")
-    ugcprint("【UGCPlayerController+ReceiveBeginPlay】=== [初始化玩家控制器]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 end
 
 --- 控制器 EndPlay 生命周期入口，服务端直接执行统一最终存档，再清理监听与运行时资源。
 --- @return nil 无返回值。
 function UGCPlayerController:ReceiveEndPlay()
-    ugcprint("【UGCPlayerController+ReceiveEndPlay】=== 开始[控制器结束处理] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self:HasAuthority() -- 当前控制器是否具有服务端权限
     local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 控制器结束时仍可获取到的玩家 Pawn
-    ugcprint("【UGCPlayerController+ReceiveEndPlay】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", playerPawn=" .. tostring(playerPawn))
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【UGCPlayerController+ReceiveEndPlay】分支: 服务端直接执行统一最终存档")
+        --[[ output log disabled ]]
         local saveOk, saveMessage = ControllerExitGame.SaveAllPlayerArchive(self, playerPawn, "ControllerReceiveEndPlay") -- Controller EndPlay最终存档结果与说明
-        ugcprint("【UGCPlayerController+ReceiveEndPlay】数据: saveOk=" .. tostring(saveOk) .. ", saveMessage=" .. tostring(saveMessage))
+        --[[ output log disabled ]]
         if saveOk then
-            ugcprint("【UGCPlayerController+ReceiveEndPlay】分支: 最终保存成功或已最终保存，继续清理服务端监听")
+            --[[ output log disabled ]]
         else
             ugcprint("【UGCPlayerController+ReceiveEndPlay】分支: 最终保存失败，保留属性缓存等待DS系统兜底, Reason=" .. tostring(saveMessage))
         end
         self:RemovePetAttributeChangedListeners()
         self:ClearCurrentCareSkill()
-        ugcprint("【UGCPlayerController+ReceiveEndPlay】分支: 已注销宠物属性监听并清理护理技能")
+        --[[ output log disabled ]]
     else
-        ugcprint("【UGCPlayerController+ReceiveEndPlay】分支: 客户端不调用服务端存档API，仅清理客户端资源")
+        --[[ output log disabled ]]
     end
 
     if hasAuthority then
-        ugcprint("【UGCPlayerController+ReceiveEndPlay】分支: 服务端注销在线控制器，DS监听由UGCGameState统一管理")
+        --[[ output log disabled ]]
         local unregisterOk = ControllerExitGame.UnregisterConnectedController(self) -- 在线控制器注销结果
-        ugcprint("【UGCPlayerController+ReceiveEndPlay】数据: unregisterOk=" .. tostring(unregisterOk))
+        --[[ output log disabled ]]
     else
-        ugcprint("【UGCPlayerController+ReceiveEndPlay】分支: 客户端不维护服务端在线控制器列表")
+        --[[ output log disabled ]]
     end
 
     if self.OnGoldChangedDelegate then
         local playerCharacter = UGCPlayerControllerSystem.GetPlayerCharacter(self) -- 当前玩家角色，用于注销金币监听
         AttributeHelper.offChange(playerCharacter, "Gold", self.OnGoldChangedDelegate)
         self.OnGoldChangedDelegate = nil
-        ugcprint("【UGCPlayerController+ReceiveEndPlay】分支: 已注销金币属性监听")
+        --[[ output log disabled ]]
     else
-        ugcprint("【UGCPlayerController+ReceiveEndPlay】分支: 无金币属性监听需要注销")
+        --[[ output log disabled ]]
     end
-    ugcprint("【UGCPlayerController+ReceiveEndPlay】=== [控制器结束处理]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 local PetPoolProductMap = {
@@ -515,7 +515,7 @@ local OasisPetPurchaseBitMap = {
 --- @param ProductID int64 产品 ID。
 --- @return nil 无返回值。
 function UGCPlayerController:OnBuyPet(bSucceeded, PlayerKey, CommodityID, Count, UID, ProductID)
-    ugcprint("【UGCPlayerController+OnBuyPet】bSucceeded=" .. tostring(bSucceeded) .. ", PlayerKey=" .. tostring(PlayerKey) .. ", ProductID=" .. tostring(ProductID))
+    --[[ output log disabled ]]
     if not bSucceeded then
         return
     end
@@ -529,7 +529,7 @@ function UGCPlayerController:OnBuyPet(bSucceeded, PlayerKey, CommodityID, Count,
 
     -- 改名卡购买处理
     if ProductID == 9000046 then
-        ugcprint("【UGCPlayerController+OnBuyPet】检测到改名卡购买，自动使用")
+        --[[ output log disabled ]]
         local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
         if PlayerPawn then
             local currentNameCount = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "NameCount") or 0
@@ -601,14 +601,14 @@ function UGCPlayerController:OnBuyPet(bSucceeded, PlayerKey, CommodityID, Count,
     local alreadySoldOut = math.floor(oldPurchaseFlags / purchaseBit) % 2 == 1 -- 当前商品是否已经记录为售罄
     local newPurchaseFlags = oldPurchaseFlags -- 写入后的三宠购买标记位
     if alreadySoldOut then
-        ugcprint("【UGCPlayerController+OnBuyPet】分支: 商品已存在售罄标记，保持原值, ProductID=" .. tostring(ProductID) .. ", flags=" .. tostring(oldPurchaseFlags))
+        --[[ output log disabled ]]
     else
         newPurchaseFlags = oldPurchaseFlags + purchaseBit
         self._oasisPetPurchaseFlags = newPurchaseFlags
-        ugcprint("【UGCPlayerController+OnBuyPet】分支: 宠物购买成功，已写入售罄标记, ProductID=" .. tostring(ProductID) .. ", oldFlags=" .. tostring(oldPurchaseFlags) .. ", newFlags=" .. tostring(newPurchaseFlags))
+        --[[ output log disabled ]]
     end
     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncOasisPetPurchaseFlags", newPurchaseFlags)
-    ugcprint("【UGCPlayerController+OnBuyPet】数据: 已同步绿洲币宠物售罄状态, flags=" .. tostring(newPurchaseFlags))
+    --[[ output log disabled ]]
     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName)
 end
 
@@ -656,7 +656,7 @@ function UGCPlayerController:CheckPlayerRankingFirstPlace()
     end
     if self.ChenHaoShuJu then
         self.ChenHaoShuJu.PaiHangBan = isFirstPlace -- 每次重算都覆盖称号状态，避免第一名状态残留。
-        ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】数据: UID=" .. tostring(UID) .. ", IsFirstPlace=" .. tostring(isFirstPlace) .. ", PaiHangBan=" .. tostring(self.ChenHaoShuJu.PaiHangBan))
+        --[[ output log disabled ]]
     else
         ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: ChenHaoShuJu为空，无法写入排行榜称号状态, UID=" .. tostring(UID))
     end
@@ -665,48 +665,48 @@ end
 --- 注册玩家宠物的魅力值和等级属性变化监听，仅服务端执行且可重复调用。
 --- @return nil 无返回值。
 function UGCPlayerController:RegisterPetAttributeChangedListeners()
-    ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】=== 开始注册宠物属性监听 ===")
-    ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PetDataArr=" .. tostring(self.PetDataArr))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: 服务端注册宠物属性监听")
+        --[[ output log disabled ]]
         self.PetAttributeChangedDelegates = self.PetAttributeChangedDelegates or {}  -- 宠物属性监听代理表，按宠物对象字符串键保存
         if self.PetDataArr then
-            ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: PetDataArr有效，开始遍历宠物")
+            --[[ output log disabled ]]
             for i = 1, #self.PetDataArr do
                 local pet = self.PetDataArr[i]  -- 当前遍历的宠物 Actor，用于注册属性监听
                 local petKey = tostring(pet)  -- 宠物对象唯一字符串键，用于保证重复注册幂等
                 if pet then
                     if self.PetAttributeChangedDelegates[petKey] then
-                        ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: 宠物监听已存在，跳过重复注册, Pet=" .. petKey)
+                        --[[ output log disabled ]]
                     else
-                        ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: 注册新宠物监听, Index=" .. tostring(i) .. ", Pet=" .. petKey)
+                        --[[ output log disabled ]]
                         local initialPetLevel = UGCAttributeSystem.GetGameAttributeValue(pet, "Level") or 1 -- 注册监听时宠物当前等级，用于后续计算实际升级级数
                         local delegateData = { Pet = pet, LastLevel = initialPetLevel }  -- 当前宠物的监听记录，保存对象、上次等级和两个属性代理
                         local charmOk, charmDelegate = pcall(function()
                             return UGCAttributeSystem.AddGameAttributeChangedDelegate(pet, "CharmValue", function(attributeOwner, attrName, curValue)
-                                ugcprint("【UGCPlayerController+CharmValueChanged】=== 开始处理宠物魅力变化 ===")
-                                ugcprint("【UGCPlayerController+CharmValueChanged】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", AttributeOwner=" .. tostring(attributeOwner) .. ", AttrName=" .. tostring(attrName) .. ", CurValue=" .. tostring(curValue))
+                                --[[ output log disabled ]]
+                                --[[ output log disabled ]]
                                 if self:HasAuthority() then
-                                    ugcprint("【UGCPlayerController+CharmValueChanged】分支: 服务端汇总魅力、更新魅力榜并刷新战力")
+                                    --[[ output log disabled ]]
                                     self:RefreshTotalCharmValue()
                                 else
-                                    ugcprint("【UGCPlayerController+CharmValueChanged】分支: 客户端不执行服务端聚合与排行榜写入")
+                                    --[[ output log disabled ]]
                                 end
-                                ugcprint("【UGCPlayerController+CharmValueChanged】=== 处理宠物魅力变化完毕：成功 ===")
+                                --[[ output log disabled ]]
                             end)
                         end)
                         if charmOk and charmDelegate then
                             delegateData.CharmValue = charmDelegate
-                            ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: CharmValue监听注册成功, Pet=" .. petKey)
+                            --[[ output log disabled ]]
                         else
                             ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】错误: CharmValue监听注册失败, Pet=" .. petKey .. ", Error=" .. tostring(charmDelegate))
                         end
                         local levelOk, levelDelegate = pcall(function()
                             return UGCAttributeSystem.AddGameAttributeChangedDelegate(pet, "Level", function(attributeOwner, attrName, curValue)
-                                ugcprint("【UGCPlayerController+LevelChanged】=== 开始处理宠物等级变化 ===")
-                                ugcprint("【UGCPlayerController+LevelChanged】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", AttributeOwner=" .. tostring(attributeOwner) .. ", AttrName=" .. tostring(attrName) .. ", CurValue=" .. tostring(curValue))
+                                --[[ output log disabled ]]
+                                --[[ output log disabled ]]
                                 if self:HasAuthority() then
-                                    ugcprint("【UGCPlayerController+LevelChanged】分支: 服务端按实际升级级数增加宠物魅力并刷新玩家战力")
+                                    --[[ output log disabled ]]
                                     local PetCharmConfig = require("Script.Common.Utils.PetCharmConfig") -- 统一宠物魅力基础值与等级成长规则模块
                                     local petPath = attributeOwner and attributeOwner.PetPath or "" -- 等级变化宠物的来源蓝图路径
                                     local currentCharm = attributeOwner and UGCAttributeSystem.GetGameAttributeValue(attributeOwner, "CharmValue") or 0 -- 等级变化时宠物当前魅力
@@ -716,133 +716,133 @@ function UGCPlayerController:RegisterPetAttributeChangedListeners()
                                     local _, charmPerLevel, petType = PetCharmConfig.GetCharmRule(petPath) -- 当前宠物类型对应的每级魅力成长值
                                     local charmIncrease = charmPerLevel * levelIncrease -- 本次等级提升应增加的魅力值
                                     local newCharm = currentCharm + charmIncrease -- 等级成长后的宠物魅力值
-                                    ugcprint("【UGCPlayerController+LevelChanged】数据: PetPath=" .. tostring(petPath) .. ", PetType=" .. tostring(petType) .. ", PreviousLevel=" .. tostring(previousLevel) .. ", CurrentLevel=" .. tostring(currentLevel) .. ", LevelIncrease=" .. tostring(levelIncrease) .. ", CharmPerLevel=" .. tostring(charmPerLevel) .. ", CurrentCharm=" .. tostring(currentCharm) .. ", CharmIncrease=" .. tostring(charmIncrease) .. ", NewCharm=" .. tostring(newCharm))
+                                    --[[ output log disabled ]]
                                     if attributeOwner and levelIncrease > 0 then
-                                        ugcprint("【UGCPlayerController+LevelChanged】分支: 宠物等级提升，写入成长后的魅力")
+                                        --[[ output log disabled ]]
                                         delegateData.LastLevel = currentLevel
                                         UGCAttributeSystem.SetGameAttributeValue(attributeOwner, "CharmValue", newCharm)
                                     else
-                                        ugcprint("【UGCPlayerController+LevelChanged】分支: 宠物等级未提升或发生下降，不增加魅力且保留历史最高等级")
+                                        --[[ output log disabled ]]
                                     end
                                     self:RefreshPlayerCombatPower()
                                 else
-                                    ugcprint("【UGCPlayerController+LevelChanged】分支: 客户端不执行服务端战力刷新")
+                                    --[[ output log disabled ]]
                                 end
-                                ugcprint("【UGCPlayerController+LevelChanged】=== 处理宠物等级变化完毕：成功 ===")
+                                --[[ output log disabled ]]
                             end)
                         end)
                         if levelOk and levelDelegate then
                             delegateData.Level = levelDelegate
-                            ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: Level监听注册成功, Pet=" .. petKey)
+                            --[[ output log disabled ]]
                         else
                             ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】错误: Level监听注册失败, Pet=" .. petKey .. ", Error=" .. tostring(levelDelegate))
                         end
                         if delegateData.CharmValue or delegateData.Level then
                             self.PetAttributeChangedDelegates[petKey] = delegateData
-                            ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: 已保存宠物监听记录, Pet=" .. petKey)
+                            --[[ output log disabled ]]
                         else
                             ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: 两个监听均注册失败，不保存记录, Pet=" .. petKey)
                         end
                     end
                 else
-                    ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: PetDataArr存在空宠物，跳过注册, Index=" .. tostring(i))
+                    --[[ output log disabled ]]
                 end
             end
         else
-            ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: PetDataArr为空，暂无宠物需要注册")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】分支: 客户端不注册服务端宠物属性监听")
+        --[[ output log disabled ]]
     end
-    ugcprint("【UGCPlayerController+RegisterPetAttributeChangedListeners】=== 注册宠物属性监听完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 --- 注销当前控制器持有的全部宠物属性变化监听。
 --- @return nil 无返回值。
 function UGCPlayerController:RemovePetAttributeChangedListeners()
-    ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】=== 开始注销宠物属性监听 ===")
-    ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", Delegates=" .. tostring(self.PetAttributeChangedDelegates))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】分支: 服务端注销宠物属性监听")
+        --[[ output log disabled ]]
         if self.PetAttributeChangedDelegates then
             for petKey, delegateData in pairs(self.PetAttributeChangedDelegates) do
                 local pet = delegateData.Pet  -- 监听所属宠物 Actor，用于注销属性代理
                 if pet and delegateData.CharmValue then
                     local removeCharmOk, removeCharmError = pcall(UGCAttributeSystem.RemoveGameAttributeChangedDelegate, pet, "CharmValue", delegateData.CharmValue)
                     if removeCharmOk then
-                        ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】分支: CharmValue监听注销成功, Pet=" .. tostring(petKey))
+                        --[[ output log disabled ]]
                     else
                         ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】错误: " .. tostring(removeCharmError))
                     end
                 else
-                    ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】分支: 无CharmValue监听可注销, Pet=" .. tostring(petKey))
+                    --[[ output log disabled ]]
                 end
                 if pet and delegateData.Level then
                     local removeLevelOk, removeLevelError = pcall(UGCAttributeSystem.RemoveGameAttributeChangedDelegate, pet, "Level", delegateData.Level)
                     if removeLevelOk then
-                        ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】分支: Level监听注销成功, Pet=" .. tostring(petKey))
+                        --[[ output log disabled ]]
                     else
                         ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】错误: " .. tostring(removeLevelError))
                     end
                 else
-                    ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】分支: 无Level监听可注销, Pet=" .. tostring(petKey))
+                    --[[ output log disabled ]]
                 end
             end
             self.PetAttributeChangedDelegates = {}  -- 已注销监听后的空代理表，避免保留失效引用
         else
-            ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】分支: 无宠物监听记录，无需注销")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】分支: 客户端不注销服务端宠物属性监听")
+        --[[ output log disabled ]]
     end
-    ugcprint("【UGCPlayerController+RemovePetAttributeChangedListeners】=== 注销宠物属性监听完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 --- 汇总玩家所有宠物魅力值，写入玩家属性并同步魅力排行榜。
 --- @return nil 无返回值。
 function UGCPlayerController:RefreshTotalCharmValue()
-    ugcprint("【UGCPlayerController+RefreshTotalCharmValue】=== 开始汇总宠物魅力值 ===")
-    ugcprint("【UGCPlayerController+RefreshTotalCharmValue】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PetDataArr=" .. tostring(self.PetDataArr))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: 服务端汇总魅力并更新排行榜")
+        --[[ output log disabled ]]
         self:RegisterPetAttributeChangedListeners()
         local workOk, workError = pcall(function()
             local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)  -- 当前玩家 Pawn，用于写入总魅力属性
             if playerPawn then
-                ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: 玩家Pawn有效，开始汇总宠物魅力, PlayerPawn=" .. tostring(playerPawn))
+                --[[ output log disabled ]]
                 local maxCharm = 0  -- 所有宠物 CharmValue 的最大值，用于玩家属性和魅力排行榜
                 if self.PetDataArr then
-                    ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: PetDataArr有效，遍历宠物魅力取最大值")
+                    --[[ output log disabled ]]
                     for i = 1, #self.PetDataArr do
                         local pet = self.PetDataArr[i]  -- 当前参与魅力汇总的宠物 Actor
                         if pet then
                             local charm = UGCAttributeSystem.GetGameAttributeValue(pet, "CharmValue") or 0  -- 当前宠物魅力值
                             maxCharm = math.max(maxCharm, charm)
-                            ugcprint("【UGCPlayerController+RefreshTotalCharmValue】数据: Index=" .. tostring(i) .. ", Pet=" .. tostring(pet) .. ", CharmValue=" .. tostring(charm) .. ", MaxCharm=" .. tostring(maxCharm))
+                            --[[ output log disabled ]]
                         else
-                            ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: 存在空宠物，跳过魅力读取, Index=" .. tostring(i))
+                            --[[ output log disabled ]]
                         end
                     end
                 else
-                    ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: PetDataArr为空，最大魅力保持为0")
+                    --[[ output log disabled ]]
                 end
                 UGCAttributeSystem.SetGameAttributeValue(playerPawn, "CharmValue", maxCharm)
-                ugcprint("【UGCPlayerController+RefreshTotalCharmValue】数据: 已写入玩家CharmValue=" .. tostring(maxCharm))
+                --[[ output log disabled ]]
                 local globalActor = GetGlobalActor()  -- 排行榜管理全局 Actor，用于更新 RankID=4 魅力榜
                 if globalActor then
                     local uid = UGCGameSystem.GetUIDByPlayerController(self)  -- 当前玩家 UID，用于写入排行榜
                     if uid and uid > 0 then
                         globalActor:UpdateScore(self, uid, 4, maxCharm, false)
-                        ugcprint("【UGCPlayerController+RefreshTotalCharmValue】数据: 已更新RankID=4魅力榜, UID=" .. tostring(uid) .. ", Score=" .. tostring(maxCharm))
+                        --[[ output log disabled ]]
                     else
-                        ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: UID无效，跳过RankID=4魅力榜更新, UID=" .. tostring(uid))
+                        --[[ output log disabled ]]
                     end
                 else
-                    ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: 排行榜管理器未加载，跳过RankID=4魅力榜更新")
+                    --[[ output log disabled ]]
                 end
                 self:RefreshPlayerCombatPower()
             else
-                ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: 玩家Pawn为空，跳过魅力汇总与排行榜更新")
+                --[[ output log disabled ]]
             end
         end)
         if not workOk then
@@ -851,26 +851,26 @@ function UGCPlayerController:RefreshTotalCharmValue()
             return
         end
     else
-        ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: 客户端不执行服务端魅力汇总与排行榜写入")
+        --[[ output log disabled ]]
     end
-    ugcprint("【UGCPlayerController+RefreshTotalCharmValue】=== 汇总宠物魅力值完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 -- 以下为第二版本新增的战力/武器系统
 --- 汇总宠物等级和魅力计算玩家战力，写入玩家 CP 属性、战力排行榜并刷新武器配置。
 --- @return nil 无返回值。
 function UGCPlayerController:RefreshPlayerCombatPower()
-    ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】=== 开始刷新玩家战力 ===")
-    ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PetDataArr=" .. tostring(self.PetDataArr))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 服务端计算战力并更新RankID=5")
+        --[[ output log disabled ]]
         local workOk, workError = pcall(function()
             local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)  -- 当前玩家 Pawn，用于写入 CP 属性
             if playerPawn then
                 local totalLevel = 0  -- 所有宠物等级累计值，用于战力计算
                 local totalCharm = 0  -- 所有宠物魅力累计值，用于战力计算
                 if self.PetDataArr then
-                    ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: PetDataArr有效，遍历宠物等级和魅力")
+                    --[[ output log disabled ]]
                     for i = 1, #self.PetDataArr do
                         local pet = self.PetDataArr[i]  -- 当前参与战力计算的宠物 Actor
                         if pet then
@@ -878,39 +878,39 @@ function UGCPlayerController:RefreshPlayerCombatPower()
                             local charm = UGCAttributeSystem.GetGameAttributeValue(pet, "CharmValue") or 0  -- 当前宠物魅力值
                             totalLevel = totalLevel + level
                             totalCharm = totalCharm + charm
-                            ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】数据: Index=" .. tostring(i) .. ", Pet=" .. tostring(pet) .. ", Level=" .. tostring(level) .. ", CharmValue=" .. tostring(charm))
+                            --[[ output log disabled ]]
                         else
-                            ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 存在空宠物，跳过战力读取, Index=" .. tostring(i))
+                            --[[ output log disabled ]]
                         end
                     end
                 else
-                    ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: PetDataArr为空，战力按0计算")
+                    --[[ output log disabled ]]
                 end
                 local combatPower = totalLevel * 10 + totalCharm * 1  -- 玩家总战力，等级权重10、魅力权重100
-                ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】数据: TotalLevel=" .. tostring(totalLevel) .. ", TotalCharm=" .. tostring(totalCharm) .. ", CombatPower=" .. tostring(combatPower))
+                --[[ output log disabled ]]
                 if self._combatPower ~= combatPower then
-                    ugcprint(string.format("【UGCPlayerController+RefreshPlayerCombatPower】分支: 战力变化: %s → %d", tostring(self._combatPower), combatPower))
+                    --[[ output log disabled ]]
                     self._combatPower = combatPower
                 else
-                    ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 战力未变化，CombatPower=" .. tostring(combatPower))
+                    --[[ output log disabled ]]
                 end
                 UGCAttributeSystem.SetGameAttributeValue(playerPawn, "CP", combatPower)
-                ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】数据: 已写入玩家CP=" .. tostring(combatPower))
+                --[[ output log disabled ]]
                 local globalActor = GetGlobalActor()  -- 排行榜管理全局 Actor，用于更新 RankID=5 战力榜
                 if globalActor then
                     local uid = UGCGameSystem.GetUIDByPlayerController(self)  -- 当前玩家 UID，用于写入战力排行榜
                     if uid and uid > 0 then
                         globalActor:UpdateScore(self, uid, 5, combatPower, false)
-                        ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】数据: 已更新RankID=5战力榜, UID=" .. tostring(uid) .. ", Score=" .. tostring(combatPower))
+                        --[[ output log disabled ]]
                     else
-                        ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: UID无效，跳过RankID=5战力榜更新, UID=" .. tostring(uid))
+                        --[[ output log disabled ]]
                     end
                 else
-                    ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 排行榜管理器未加载，跳过RankID=5战力榜更新")
+                    --[[ output log disabled ]]
                 end
                 self:ApplyWeaponByCombatPower(combatPower)
             else
-                ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 玩家Pawn为空，跳过CP和RankID=5更新")
+                --[[ output log disabled ]]
             end
         end)
         if not workOk then
@@ -919,9 +919,9 @@ function UGCPlayerController:RefreshPlayerCombatPower()
             return
         end
     else
-        ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 客户端不执行服务端战力计算、CP及排行榜写入")
+        --[[ output log disabled ]]
     end
-    ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】=== 刷新玩家战力完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 --- 根据当前战力确保玩家拥有并装备指定武器。

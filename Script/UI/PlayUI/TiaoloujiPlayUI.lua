@@ -8,13 +8,13 @@ local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 TiaoloujiPlayUI.PLAY_CLOSE_UI_PATH = "Asset/UI/PlayUI/TiaoloujiCloseUI.TiaoloujiCloseUI_C"
 
 function TiaoloujiPlayUI:Construct()
-	ugcprint("[TiaoloujiPlayUI] Construct被调用")
+	--[[ output log disabled ]]
 
 	self:LuaInit();
 
 	-- 绑定开启按钮
 	self.StartBtn.OnClicked:Add(self.OnStartBtnClicked, self);
-	ugcprint("[TiaoloujiPlayUI] 按钮事件已绑定")
+	--[[ output log disabled ]]
 end
 
 -- [Editor Generated Lua] function define Begin:
@@ -35,7 +35,7 @@ function TiaoloujiPlayUI:GetPlayerController()
 end
 
 function TiaoloujiPlayUI:OnStartBtnClicked()
-	ugcprint("[TiaoloujiPlayUI] OnStartBtnClicked")
+	--[[ output log disabled ]]
 	local PC = self:GetPlayerController()
 	if not PC then
 		ugcprint("[TiaoloujiPlayUI] 获取PlayerController失败")
@@ -45,11 +45,11 @@ function TiaoloujiPlayUI:OnStartBtnClicked()
 	-- 检查是否已选择宠物（跳楼机要求选宠后才能启动）
 	local SelectedIndex = RidePetSelector.GetSelectedPetIndex()
 	if not SelectedIndex then
-		ugcprint("[TiaoloujiPlayUI] 未选择宠物，无法启动跳楼机")
+		--[[ output log disabled ]]
 		RidePetSelector.OpenPetChoiceUI()
 		return nil
 	end
-	ugcprint(string.format("[TiaoloujiPlayUI] 已选择宠物(Index=%d)，允许启动", SelectedIndex))
+	--[[ output log disabled ]]
 
 	-- 关闭宠物选择 UI
 	RidePetSelector.ClosePetChoiceUI()
@@ -57,7 +57,7 @@ function TiaoloujiPlayUI:OnStartBtnClicked()
 	-- 检查跳楼机是否已在运行（读取Phase复制属性，bIsRunning有网络延迟）
 	local isRunning = self.TiaoloujiActor and self.TiaoloujiActor.Phase and self.TiaoloujiActor.Phase ~= "idle"
 	if isRunning then
-		ugcprint("[TiaoloujiPlayUI] 跳楼机已在运行，后续玩家加入")
+		--[[ output log disabled ]]
 		UnrealNetwork.CallUnrealRPC(PC, PC, "KHDRPC_Call", "ServerRPC_JoinTiaolouji")
 		if self.TriggerOwner then
 			self.TriggerOwner.PlayUI = nil
@@ -68,16 +68,16 @@ function TiaoloujiPlayUI:OnStartBtnClicked()
 	end
 
 	-- 首位玩家：启动跳楼机
-	ugcprint("[TiaoloujiPlayUI] 首位玩家，启动跳楼机")
+	--[[ output log disabled ]]
 	UnrealNetwork.CallUnrealRPC(PC, PC, "KHDRPC_Call", "ServerRPC_StartTiaolouji")
-	ugcprint("[TiaoloujiPlayUI] 已调用ServerRPC_StartTiaolouji")
+	--[[ output log disabled ]]
 
 	-- 保存引用，清理触发盒并销毁自身
 	local SavedTriggerOwner = self.TriggerOwner
 	local SavedTiaoloujiActor = self.TiaoloujiActor
 	if self.TriggerOwner then
 		self.TriggerOwner.PlayUI = nil
-		ugcprint("[TiaoloujiPlayUI] 已清理TriggerOwner.PlayUI")
+		--[[ output log disabled ]]
 	end
 	self:RemoveFromParent()
 	UGCWidgetManagerSystem.DestroyWidget(self)
@@ -92,7 +92,7 @@ function TiaoloujiPlayUI:OnStartBtnClicked()
 				CloseUI:AddToViewport(1000)
 				CloseUI.TiaoloujiActor = SavedTiaoloujiActor
 				CloseUI.TriggerOwner = SavedTriggerOwner
-				ugcprint("[TiaoloujiPlayUI] 已切换到关闭UI")
+				--[[ output log disabled ]]
 			end
 		end
 	end

@@ -183,7 +183,7 @@ function WorkTimedCardHelper.RefreshAllWorkCardStates(playerOwner)
     local ownerPawn = WorkTimedCardHelper.ResolveOwnerPawn(playerOwner)
     if ownerPawn then
         UGCAttributeSystem.SetGameAttributeValue(ownerPawn, 'WorkIncomeTime', workIncomeActive and workIncomeEndTime or 0)
-        ugcprint("RefreshAllWorkCardStates workIncomeActive=" .. tostring(workIncomeActive) .. ", workIncomeEndTime=" .. tostring(workIncomeEndTime))
+        --[[ output log disabled ]]
     end
 
     return {
@@ -203,7 +203,7 @@ function WorkTimedCardHelper.ActivateWorkIncomeCard(playerOwner)
         local ownerPawn = WorkTimedCardHelper.ResolveOwnerPawn(playerOwner)
         if ownerPawn then
             UGCAttributeSystem.SetGameAttributeValue(ownerPawn, 'WorkIncomeTime', nextEndTime)
-            ugcprint("ActivateWorkIncomeCard nextEndTime=" .. tostring(nextEndTime))
+            --[[ output log disabled ]]
         end
     end
     return ok, nextEndTime

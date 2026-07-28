@@ -36,7 +36,7 @@ function SpawnBox_Blueprint:PrintBoxCount()
     if BoxList then
         Count = #BoxList
     end
-    ugcprint(string.format("SpawnBox_Blueprint -- 当前场景Box数量: %d", Count))
+    --[[ output log disabled ]]
 end
 
 --- 获取固定生成位置
@@ -60,7 +60,7 @@ function SpawnBox_Blueprint:SpawnBox()
     local NewBox = UGCActorComponentUtility.SpawnActor(self, self.BoxClass, SpawnLocation, self.OriginRotation, Vector.New(1,1,1), nil)
     if NewBox then
         self.SpawnedBox = NewBox
-        ugcprint("SpawnBox_Blueprint:SpawnBox -- 生成Box成功")
+        --[[ output log disabled ]]
     else
         ugcprint("SpawnBox_Blueprint:SpawnBox -- 生成Box失败")
     end
@@ -76,7 +76,7 @@ function SpawnBox_Blueprint:OnBoxDied(BoxActor)
         return
     end
 
-    ugcprint("SpawnBox_Blueprint:OnBoxDied -- Box死亡, 3秒后复活")
+    --[[ output log disabled ]]
 
     local SelfRef = self
     local RespawnDelegate = ObjectExtend.CreateDelegate(self, function()
@@ -99,7 +99,7 @@ function SpawnBox_Blueprint:GMRespawnBox()
     if self.SpawnedBox and UGCObjectUtility.IsObjectValid(self.SpawnedBox) then
         UGCActorComponentUtility.DestroyActor(self.SpawnedBox)
         self.SpawnedBox = nil
-        ugcprint("SpawnBox_Blueprint:GMRespawnBox -- 销毁旧Box")
+        --[[ output log disabled ]]
     end
 
     self:SpawnBox()

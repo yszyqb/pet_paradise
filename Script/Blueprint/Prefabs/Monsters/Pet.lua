@@ -103,54 +103,54 @@ end
 --- @param SweepResult FHitResult Sweep 结果
 --- @return nil
 function Pet:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep, SweepResult)
-    ugcprint("【Pet+Box_OnComponentBeginOverlap】=== 开始[处理助力范围进入] ===")
-    ugcprint("【Pet+Box_OnComponentBeginOverlap】数据: self=" .. tostring(self)
-        .. ", HasAuthority=" .. tostring(self and self:HasAuthority())
-        .. ", OtherActor=" .. tostring(OtherActor)
-        .. ", OverlappedComponent=" .. tostring(OverlappedComponent))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
     if self and self:HasAuthority() then
         if not OtherActor then
-            ugcprint("【Pet+Box_OnComponentBeginOverlap】分支: OtherActor为空，无法处理范围进入")
+            --[[ output log disabled ]]
             ugcprint("【Pet+Box_OnComponentBeginOverlap】=== [处理助力范围进入]完毕：失败原因=OtherActor为空 ===")
         elseif OtherActor == self then
-            ugcprint("【Pet+Box_OnComponentBeginOverlap】分支: OtherActor为宠物自身，正常忽略自身重叠")
-            ugcprint("【Pet+Box_OnComponentBeginOverlap】=== [处理助力范围进入]完毕：成功（忽略自身Actor） ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
         else
             local playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(OtherActor) -- 进入范围玩家的控制器
             if not playerController then
-                ugcprint("【Pet+Box_OnComponentBeginOverlap】分支: 未找到玩家控制器，忽略非玩家 Actor")
-                ugcprint("【Pet+Box_OnComponentBeginOverlap】=== [处理助力范围进入]完毕：成功（忽略非玩家Actor） ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
             else
                 self._playersInPowerRange = self._playersInPowerRange or {} -- 当前处于助力范围内的玩家集合
                 local playerKey = tostring(playerController) -- 范围集合的玩家键
                 if self._playersInPowerRange[playerKey] then
-                    ugcprint("【Pet+Box_OnComponentBeginOverlap】分支: 玩家已在助力范围内，跳过重复通知")
-                    ugcprint("【Pet+Box_OnComponentBeginOverlap】=== [处理助力范围进入]完毕：成功 ===")
+                    --[[ output log disabled ]]
+                    --[[ output log disabled ]]
                 else
                     self._playersInPowerRange[playerKey] = true
                     local canBoost = PowerCharmManager.CanBoost(self, playerController) -- 服务端助力资格校验结果
                     local petName = self.Name or "" -- 复制到客户端的宠物名称
                     local isWorking = self.IsWorking == true -- 宠物是否正在打工
-                    ugcprint("【Pet+Box_OnComponentBeginOverlap】数据: playerKey=" .. tostring(playerKey)
-                        .. ", CanBoost=" .. tostring(canBoost)
-                        .. ", IsWorking=" .. tostring(isWorking)
-                        .. ", petName=" .. tostring(petName))
+                    --[[ output log disabled ]]
+
+
+
                     -- 助力只属于正在打工的宠物；清洁/喂食区域不能打开助力按钮。
                     if isWorking and canBoost then
                         -- 3DUI 负责世界提示，PawnPower 负责点击助力按钮；两者同时保留。
                         UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientShowAllPetUIs", self, isWorking, petName)
                         UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientOpenPowerCharm", self)
-                        ugcprint("【Pet+Box_OnComponentBeginOverlap】分支: 已通知客户端创建助力3DUI并打开助力按钮UI")
+                        --[[ output log disabled ]]
                     else
-                        ugcprint("【Pet+Box_OnComponentBeginOverlap】分支: 宠物未打工或助力资格不足，不创建助力UI")
+                        --[[ output log disabled ]]
                     end
-                    ugcprint("【Pet+Box_OnComponentBeginOverlap】=== [处理助力范围进入]完毕：成功 ===")
+                    --[[ output log disabled ]]
                 end
             end
         end
     else
-        ugcprint("【Pet+Box_OnComponentBeginOverlap】分支: 当前非服务端，不执行服务端范围与RPC逻辑")
-        ugcprint("【Pet+Box_OnComponentBeginOverlap】=== [处理助力范围进入]完毕：非服务端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     end
     return nil
 end
@@ -162,57 +162,57 @@ end
 --- @param OtherBodyIndex integer 碰撞体索引
 --- @return nil
 function Pet:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-    ugcprint("【Pet+Box_OnComponentEndOverlap】=== 开始[处理助力范围离开] ===")
-    ugcprint("【Pet+Box_OnComponentEndOverlap】数据: self=" .. tostring(self)
-        .. ", HasAuthority=" .. tostring(self and self:HasAuthority())
-        .. ", OtherActor=" .. tostring(OtherActor)
-        .. ", OverlappedComponent=" .. tostring(OverlappedComponent))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
     if self and self:HasAuthority() then
         if not OtherActor then
-            ugcprint("【Pet+Box_OnComponentEndOverlap】分支: OtherActor为空，无法处理范围离开")
+            --[[ output log disabled ]]
             ugcprint("【Pet+Box_OnComponentEndOverlap】=== [处理助力范围离开]完毕：失败原因=OtherActor为空 ===")
         elseif OtherActor == self then
-            ugcprint("【Pet+Box_OnComponentEndOverlap】分支: OtherActor为宠物自身，正常忽略自身重叠")
-            ugcprint("【Pet+Box_OnComponentEndOverlap】=== [处理助力范围离开]完毕：成功（忽略自身Actor） ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
         else
             local playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(OtherActor) -- 离开范围玩家的控制器
             if not playerController then
-                ugcprint("【Pet+Box_OnComponentEndOverlap】分支: 未找到玩家控制器，忽略非玩家 Actor")
-                ugcprint("【Pet+Box_OnComponentEndOverlap】=== [处理助力范围离开]完毕：成功（忽略非玩家Actor） ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
             else
                 local playerKey = tostring(playerController) -- 范围集合的玩家键
                 if self._playersInPowerRange then
                     self._playersInPowerRange[playerKey] = nil
-                    ugcprint("【Pet+Box_OnComponentEndOverlap】分支: 已清除助力范围记录，playerKey=" .. tostring(playerKey))
+                    --[[ output log disabled ]]
                 else
-                    ugcprint("【Pet+Box_OnComponentEndOverlap】分支: 助力范围记录为空，仍通知客户端清理UI")
+                    --[[ output log disabled ]]
                 end
                 UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientHidePetPowerUI", self)
                 UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientClosePowerCharm")
-                ugcprint("【Pet+Box_OnComponentEndOverlap】分支: 已通知客户端隐藏助力UI并关闭助力按钮UI，保留名称和称号UI")
-                ugcprint("【Pet+Box_OnComponentEndOverlap】=== [处理助力范围离开]完毕：成功 ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
             end
         end
     else
-        ugcprint("【Pet+Box_OnComponentEndOverlap】分支: 当前非服务端，不执行服务端范围与RPC逻辑")
-        ugcprint("【Pet+Box_OnComponentEndOverlap】=== [处理助力范围离开]完毕：非服务端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     end
     return nil
 end
 function Pet:UITrigger_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep, SweepResult)
-    ugcprint("【Pet+UITrigger_OnComponentBeginOverlap】=== 开始处理UI触发器进入 ===")
-    ugcprint("【Pet+UITrigger_OnComponentBeginOverlap】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", OtherActor=" .. tostring(OtherActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
         if not OtherActor then
             ugcprint("【Pet+UITrigger_OnComponentBeginOverlap】错误: OtherActor为空")
         else
             local playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(OtherActor)
-            ugcprint("【Pet+UITrigger_OnComponentBeginOverlap】数据: playerController=" .. tostring(playerController))
+            --[[ output log disabled ]]
             if playerController then
                 self._playersInUITrigger = self._playersInUITrigger or {}
                 local playerKey = tostring(playerController)
                 if self._playersInUITrigger[playerKey] then
-                    ugcprint("【Pet+UITrigger_OnComponentBeginOverlap】分支: 玩家已在UI触发器范围内, playerKey=" .. playerKey)
+                    --[[ output log disabled ]]
                 else
                     self._playersInUITrigger[playerKey] = playerController
                     local petName = ""
@@ -228,7 +228,7 @@ function Pet:UITrigger_OnComponentBeginOverlap(OverlappedComponent, OtherActor, 
                             end
                         end
                     end
-                    ugcprint("【Pet+UITrigger_OnComponentBeginOverlap】分支: 服务端通知客户端显示UI, IsWorking=" .. tostring(self.IsWorking or false) .. ", petName=" .. tostring(petName))
+                    --[[ output log disabled ]]
                     UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientShowAllPetUIs", self, self.IsWorking or false, petName)
                 end
             else
@@ -236,40 +236,40 @@ function Pet:UITrigger_OnComponentBeginOverlap(OverlappedComponent, OtherActor, 
             end
         end
     else
-        ugcprint("【Pet+UITrigger_OnComponentBeginOverlap】分支: 客户端不执行服务端范围记录与RPC")
+        --[[ output log disabled ]]
     end
-    ugcprint("【Pet+UITrigger_OnComponentBeginOverlap】=== 处理UI触发器进入完毕：成功 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
 function Pet:UITrigger_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-    ugcprint("【Pet+UITrigger_OnComponentEndOverlap】=== 开始处理UI触发器离开 ===")
-    ugcprint("【Pet+UITrigger_OnComponentEndOverlap】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", OtherActor=" .. tostring(OtherActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
         if not OtherActor then
             ugcprint("【Pet+UITrigger_OnComponentEndOverlap】错误: OtherActor为空")
         else
             local playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(OtherActor)
-            ugcprint("【Pet+UITrigger_OnComponentEndOverlap】数据: playerController=" .. tostring(playerController))
+            --[[ output log disabled ]]
             if playerController then
                 local playerKey = tostring(playerController)
                 if self._playersInUITrigger then
                     self._playersInUITrigger[playerKey] = nil
-                    ugcprint("【Pet+UITrigger_OnComponentEndOverlap】分支: 已移除范围记录, playerKey=" .. playerKey)
+                    --[[ output log disabled ]]
                 else
-                    ugcprint("【Pet+UITrigger_OnComponentEndOverlap】分支: 范围记录表为空")
+                    --[[ output log disabled ]]
                 end
                 UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientHidePetPowerUI", self)
                 UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientClosePowerCharm")
-                ugcprint("【Pet+UITrigger_OnComponentEndOverlap】分支: 已通知客户端隐藏助力UI并关闭助力按钮UI，保留名称和称号UI")
+                --[[ output log disabled ]]
             else
                 ugcprint("【Pet+UITrigger_OnComponentEndOverlap】错误: 未找到玩家控制器")
             end
         end
     else
-        ugcprint("【Pet+UITrigger_OnComponentEndOverlap】分支: 客户端不执行服务端范围记录与RPC")
+        --[[ output log disabled ]]
     end
-    ugcprint("【Pet+UITrigger_OnComponentEndOverlap】=== 处理UI触发器离开完毕：成功 ===")
+    --[[ output log disabled ]]
     return nil
 end
 -- [Editor Generated Lua] function define End;
@@ -464,7 +464,7 @@ function Pet:PlayPetParticleEffect(effectType, bPersistent)
         rootComponent = rootResult
     end
     if not rootComponent then
-        ugcprint("【Pet+PlayPetParticleEffect】根组件为空，跳过粒子，effectType=" .. tostring(effectType))
+        --[[ output log disabled ]]
         return false
     end
 
@@ -489,7 +489,7 @@ function Pet:PlayPetParticleEffect(effectType, bPersistent)
         self._BehaviorParticleEffectComponent = emitterComponent
         self._BehaviorParticleEffectType = effectType
     end
-    ugcprint("【Pet+PlayPetParticleEffect】粒子生成成功，effectType=" .. tostring(effectType) .. ", persistent=" .. tostring(bPersistent))
+    --[[ output log disabled ]]
     return true
 end
 
@@ -538,7 +538,7 @@ function Pet:BroadcastPetParticleEffect(effectType)
             end
         end
     end
-    ugcprint("【Pet+BroadcastPetParticleEffect】已广播一次性粒子，effectType=" .. tostring(effectType) .. ", sentCount=" .. tostring(sentCount))
+    --[[ output log disabled ]]
     return sentCount > 0
 end
 
@@ -564,10 +564,10 @@ function Pet:EnsureWorkPercentWidget()
             true
         )
     end)
-    ugcprint("【Pet+EnsureWorkPercentWidget】路径: " .. tostring(workPercentFullPath) .. ", 偏移: X=" .. tostring(workPercentOffset.X) .. " Y=" .. tostring(workPercentOffset.Y) .. " Z=" .. tostring(workPercentOffset.Z))
+    --[[ output log disabled ]]
     if ok then
         self.WorkPercentInstanceIndex = index
-        ugcprint("【Pet+EnsureWorkPercentWidget】添加成功 index=" .. tostring(index))
+        --[[ output log disabled ]]
     else
         ugcprint("【Pet+EnsureWorkPercentWidget】错误: 添加失败 - " .. tostring(index))
     end
@@ -585,33 +585,33 @@ end
 
 -- 移除助力头顶显示
 function Pet:RemovePowerCharmWidget()
-    ugcprint("【Pet+RemovePowerCharmWidget】=== 开始[移除助力3DUI] ===")
-    ugcprint("【Pet+RemovePowerCharmWidget】数据: PowerUIInstanceIndex=" .. tostring(self.PowerUIInstanceIndex)
-        .. ", IsWorking=" .. tostring(self.IsWorking)
-        .. ", inRange=" .. tostring(self._bLocalPlayerInUIRange))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
     if self.PowerUIInstanceIndex ~= nil then
         pcall(function()
             UGCWidgetManagerSystem.RemoveObjectPositionUI(self, self.PowerUIInstanceIndex)
         end)
         self.PowerUIInstanceIndex = nil
         self.PowerUIInstance = nil
-        ugcprint("【Pet+RemovePowerCharmWidget】分支: 已移除助力3DUI实例")
+        --[[ output log disabled ]]
     else
-        ugcprint("【Pet+RemovePowerCharmWidget】分支: 无助力3DUI实例，跳过")
+        --[[ output log disabled ]]
     end
-    ugcprint("【Pet+RemovePowerCharmWidget】=== [移除助力3DUI]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 -- 确保助力头顶显示（可助力/已助力）；ShowSelf=false，默认不显示，由业务事件控制显隐
 function Pet:EnsurePowerCharmWidget()
-    ugcprint("【Pet+EnsurePowerCharmWidget】=== 开始[挂载助力3DUI] ===")
-    ugcprint("【Pet+EnsurePowerCharmWidget】数据: PowerUIInstanceIndex=" .. tostring(self.PowerUIInstanceIndex)
-        .. ", IsWorking=" .. tostring(self.IsWorking)
-        .. ", inRange=" .. tostring(self._bLocalPlayerInUIRange)
-        .. ", pending=" .. tostring(self._bPendingShowPowerUI))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
     if self.PowerUIInstanceIndex ~= nil then
-        ugcprint("【Pet+EnsurePowerCharmWidget】分支: 已有实例，跳过重复挂载")
-        ugcprint("【Pet+EnsurePowerCharmWidget】=== [挂载助力3DUI]完毕：已存在 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     end
     local powerUIFullPath = UGCGameSystem.GetUGCResourcesFullPath(PET_POWER_UI_PATH)
@@ -620,7 +620,7 @@ function Pet:EnsurePowerCharmWidget()
         ugcprint("【Pet+EnsurePowerCharmWidget】=== [挂载助力3DUI]完毕：失败 ===")
         return
     end
-    ugcprint("【Pet+EnsurePowerCharmWidget】数据: 完整路径=" .. tostring(powerUIFullPath))
+    --[[ output log disabled ]]
     local powerUIOffset = self:GetHeadUIOffset(PET_POWER_UI_OFFSET, self.LastFinalScale)
     local ok, index = pcall(function()
         return UGCWidgetManagerSystem.AddObjectPositionUI(
@@ -633,13 +633,13 @@ function Pet:EnsurePowerCharmWidget()
             false
         )
     end)
-    ugcprint("【Pet+EnsurePowerCharmWidget】数据: 偏移量=("
-        .. tostring(powerUIOffset.X) .. ","
-        .. tostring(powerUIOffset.Y) .. ","
-        .. tostring(powerUIOffset.Z) .. "), ok=" .. tostring(ok) .. ", index=" .. tostring(index))
+    --[[ output log disabled ]]
+
+
+
     if ok then
         self.PowerUIInstanceIndex = index
-        ugcprint("【Pet+EnsurePowerCharmWidget】=== [挂载助力3DUI]完毕：成功 ===")
+        --[[ output log disabled ]]
     else
         ugcprint("【Pet+EnsurePowerCharmWidget】错误: 添加失败 - " .. tostring(index))
         ugcprint("【Pet+EnsurePowerCharmWidget】=== [挂载助力3DUI]完毕：失败 ===")
@@ -694,11 +694,11 @@ function Pet:EnsurePetDisplayWidget()
 end
 
 function Pet:RefreshHeadUIPosition(finalScale)
-    ugcprint("【Pet+RefreshHeadUIPosition】=== 开始[刷新头顶UI位置] ===")
-    ugcprint("【Pet+RefreshHeadUIPosition】数据: finalScale=" .. tostring(finalScale)
-        .. ", IsWorking=" .. tostring(self.IsWorking)
-        .. ", inRange=" .. tostring(self._bLocalPlayerInUIRange)
-        .. ", HasAuthority=" .. tostring(self:HasAuthority()))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
     self.LastFinalScale = tonumber(finalScale) or tonumber(self.LastFinalScale) or 1
     self:RemoveHeadDisplayWidget()
     self:EnsureHeadDisplayWidget()
@@ -726,28 +726,28 @@ function Pet:RefreshHeadUIPosition(finalScale)
             end
             local hasBoosted = PowerCharmManager.HasBoosted(self, localPC)
             local canBoost = PowerCharmManager.CanBoost(self, localPC)
-            ugcprint("【Pet+RefreshHeadUIPosition】数据: isOwner=" .. tostring(isOwner)
-                .. ", hasBoosted=" .. tostring(hasBoosted)
-                .. ", canBoost=" .. tostring(canBoost))
+            --[[ output log disabled ]]
+
+
             if (not isOwner) and (not hasBoosted) and canBoost then
                 shouldShowPower = true
             end
         else
-            ugcprint("【Pet+RefreshHeadUIPosition】分支: 无本地PC，不挂载助力UI")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【Pet+RefreshHeadUIPosition】分支: 未打工或不在范围，不挂载助力UI")
+        --[[ output log disabled ]]
     end
     if shouldShowPower then
         self._bPendingShowPowerUI = true
         self:EnsurePowerCharmWidget()
         UGCEventSystem:SendEvent("ShowPetPowerUI", self)
-        ugcprint("【Pet+RefreshHeadUIPosition】分支: 业务条件满足，已重建并请求显示助力UI")
+        --[[ output log disabled ]]
     else
         UGCEventSystem:SendEvent("HidePetPowerUI", self)
-        ugcprint("【Pet+RefreshHeadUIPosition】分支: 业务条件不满足，仅隐藏不挂载助力UI")
+        --[[ output log disabled ]]
     end
-    ugcprint("【Pet+RefreshHeadUIPosition】=== [刷新头顶UI位置]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 -- 属性值变化处理：修改指定属性值后，根据四项状态（饥饿/清洁/健康/心情）判定并更新 CanWork、Sick、体型缩小/复原状态
@@ -755,10 +755,10 @@ end
 ---@param Attribute string 属性名称（如 "Hunger"、"Cleanliness"、"HP"、"Mood"）
 ---@return boolean 始终返回true
 function Pet:StatusChange(value, Attribute)
-    ugcprint("【Pet+StatusChange】=== 开始[属性值变化处理] === self:" .. tostring(self) .. "HasAuthority:" .. tostring(self and self:HasAuthority()) .. " Attribute:" .. tostring(Attribute) .. " value:" .. tostring(value))
+    --[[ output log disabled ]]
 
     if self:HasAuthority() then
-        ugcprint("【Pet+StatusChange】分支: 服务端执行属性变更与状态判定")
+        --[[ output log disabled ]]
 
         local numericValue = tonumber(value) -- 规范化后的属性变化量
         if numericValue == nil then
@@ -766,7 +766,7 @@ function Pet:StatusChange(value, Attribute)
             ugcprint("【Pet+StatusChange】=== [属性值变化处理]完毕：失败-value无效 ===")
             return false
         else
-            ugcprint("【Pet+StatusChange】数据: numericValue=" .. tostring(numericValue))
+            --[[ output log disabled ]]
         end
 
         -- 变更前旧属性值
@@ -776,7 +776,7 @@ function Pet:StatusChange(value, Attribute)
         end)
         if getOldOk then
             oldValue = getOldResult or 0
-            ugcprint("【Pet+StatusChange】读取旧属性成功 Attribute=" .. tostring(Attribute) .. " oldValue=" .. tostring(oldValue))
+            --[[ output log disabled ]]
         else
             ugcprint("【Pet+StatusChange】错误: 读取旧属性失败 Attribute=" .. tostring(Attribute) .. " err=" .. tostring(getOldResult))
             ugcprint("【Pet+StatusChange】=== [属性值变化处理]完毕：失败-旧值读取失败 ===")
@@ -795,7 +795,7 @@ function Pet:StatusChange(value, Attribute)
         elseif Attribute == "Cleanliness" then
             maxAttributeName = "PetCleanMaxAdd"
         else
-            ugcprint("【Pet+StatusChange】分支: 非四项宠物核心属性，不执行宠物上限裁剪 Attribute=" .. tostring(Attribute))
+            --[[ output log disabled ]]
         end
 
         if maxAttributeName then
@@ -805,17 +805,17 @@ function Pet:StatusChange(value, Attribute)
             maxValue = maxOk and tonumber(maxResult) or nil
             if maxValue == nil or maxValue <= 0 then
                 maxValue = 100
-                ugcprint("【Pet+StatusChange】分支: 宠物上限读取无效，回退默认上限100 MaxAttribute=" .. tostring(maxAttributeName) .. ", RawMax=" .. tostring(maxResult) .. ", ReadOk=" .. tostring(maxOk))
+                --[[ output log disabled ]]
             else
-                ugcprint("【Pet+StatusChange】数据: 宠物上限读取成功 MaxAttribute=" .. tostring(maxAttributeName) .. ", MaxValue=" .. tostring(maxValue))
+                --[[ output log disabled ]]
             end
 
             local requestedValue = oldValue + numericValue -- 本次变化后的请求值
             if requestedValue > maxValue then
                 actualValue = maxValue - oldValue
-                ugcprint("【Pet+StatusChange】分支: 请求值超过宠物上限，裁剪变化量 Attribute=" .. tostring(Attribute) .. ", RequestedValue=" .. tostring(requestedValue) .. ", MaxValue=" .. tostring(maxValue) .. ", ActualDelta=" .. tostring(actualValue))
+                --[[ output log disabled ]]
             else
-                ugcprint("【Pet+StatusChange】分支: 请求值未超过宠物上限 Attribute=" .. tostring(Attribute) .. ", RequestedValue=" .. tostring(requestedValue) .. ", MaxValue=" .. tostring(maxValue))
+                --[[ output log disabled ]]
             end
         end
 
@@ -834,7 +834,7 @@ function Pet:StatusChange(value, Attribute)
         end)
         if getCurrentOk then
             currentValue = getCurrentResult or 0
-            ugcprint("【Pet+StatusChange】添加属性成功 Attribute=" .. tostring(Attribute) .. " requestedDelta=" .. tostring(numericValue) .. " actualDelta=" .. tostring(actualValue) .. " oldValue=" .. tostring(oldValue) .. " currentValue=" .. tostring(currentValue) .. " maxValue=" .. tostring(maxValue))
+            --[[ output log disabled ]]
         else
             ugcprint("【Pet+StatusChange】错误: 写入后读取属性失败 Attribute=" .. tostring(Attribute) .. " err=" .. tostring(getCurrentResult))
             currentValue = oldValue + actualValue
@@ -852,21 +852,21 @@ function Pet:StatusChange(value, Attribute)
             mood = UGCAttributeSystem.GetGameAttributeValue(self, "Mood") or 0
         end)
         if getStateOk then
-            ugcprint("【Pet+StatusChange】四项状态 Hunger=" .. tostring(hunger) .. " Cleanliness=" .. tostring(cleanliness) .. " HP=" .. tostring(health) .. " Mood=" .. tostring(mood))
+            --[[ output log disabled ]]
         else
             ugcprint("【Pet+StatusChange】错误: 读取四项状态失败 err=" .. tostring(getStateErr))
         end
 
         -- 体型缩小 / CanWork 判定
         if hunger < 30 and cleanliness < 30 and health < 30 then
-            ugcprint("【Pet+StatusChange】分支: 三项均<30，触发PreReduce(true)")
+            --[[ output log disabled ]]
             self:PreReduce(true)
         else
-            ugcprint("【Pet+StatusChange】分支: 未触发缩小条件，PreReduce(false)")
+            --[[ output log disabled ]]
             self:PreReduce(false)
 
             if hunger < 60 or cleanliness < 60 or health < 60 or mood < 60 then
-                ugcprint("【Pet+StatusChange】分支: 存在状态<60，设置CanWork=2")
+                --[[ output log disabled ]]
                 local setCanWorkOk, setCanWorkErr = pcall(function()
                     UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 2)
                 end)
@@ -875,7 +875,7 @@ function Pet:StatusChange(value, Attribute)
                 end
             end
             if hunger >= 60 and cleanliness >= 60 and health >= 60 and mood >= 60 then
-                ugcprint("【Pet+StatusChange】分支: 四项均>=60，设置CanWork=1")
+                --[[ output log disabled ]]
                 local setCanWorkOk, setCanWorkErr = pcall(function()
                     UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 1)
                 end)
@@ -887,30 +887,30 @@ function Pet:StatusChange(value, Attribute)
 
         -- 健康状态切换
         local healhStatus = UGCAttributeSystem.GetGameAttributeValue(self, "HealhStatus") or 0 -- 健康状态标记
-        ugcprint("【Pet+StatusChange】HealhStatus=" .. tostring(healhStatus))
+        --[[ output log disabled ]]
         if hunger < 60 or cleanliness < 60 then
-            ugcprint("【Pet+StatusChange】分支: 饥饿或清洁<60")
+            --[[ output log disabled ]]
             if healhStatus == 1 then
-                ugcprint("【Pet+StatusChange】分支: HealhStatus=1，进入不健康 PreHealth(true)")
+                --[[ output log disabled ]]
                 self:PreHealth(true)
                 UGCAttributeSystem.SetGameAttributeValue(self, "HealhStatus", 0)
             else
-                ugcprint("【Pet+StatusChange】分支: HealhStatus!=1，无需切换不健康")
+                --[[ output log disabled ]]
             end
         else
-            ugcprint("【Pet+StatusChange】分支: 饥饿与清洁均>=60")
+            --[[ output log disabled ]]
             if healhStatus == 0 then
-                ugcprint("【Pet+StatusChange】分支: HealhStatus=0，恢复健康 PreHealth(false)")
+                --[[ output log disabled ]]
                 self:PreHealth(false)
                 UGCAttributeSystem.SetGameAttributeValue(self, "HealhStatus", 1)
             else
-                ugcprint("【Pet+StatusChange】分支: HealhStatus!=0，无需切换健康")
+                --[[ output log disabled ]]
             end
         end
 
         -- 生病标记
         if health < 60 then
-            ugcprint("【Pet+StatusChange】分支: HP<60，设置Sick=2")
+            --[[ output log disabled ]]
             local setSickOk, setSickErr = pcall(function()
                 UGCAttributeSystem.SetGameAttributeValue(self, "Sick", 2)
             end)
@@ -918,7 +918,7 @@ function Pet:StatusChange(value, Attribute)
                 ugcprint("【Pet+StatusChange】错误: 设置Sick=2失败 err=" .. tostring(setSickErr))
             end
         else
-            ugcprint("【Pet+StatusChange】分支: HP>=60，设置Sick=1")
+            --[[ output log disabled ]]
             local setSickOk, setSickErr = pcall(function()
                 UGCAttributeSystem.SetGameAttributeValue(self, "Sick", 1)
             end)
@@ -936,10 +936,10 @@ function Pet:StatusChange(value, Attribute)
             ugcprint("【Pet+StatusChange】错误: 读取Reducing失败 err=" .. tostring(getReducingErr))
         end
         local shouldReset = (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90 and reducing == 1) -- 是否需要复原体型
-        ugcprint("【Pet+StatusChange】Reducing=" .. tostring(reducing) .. " shouldReset=" .. tostring(shouldReset))
+        --[[ output log disabled ]]
 
         if shouldReset then
-            ugcprint("【Pet+StatusChange】分支: 四项均>=90且Reducing=1，开始复原体型")
+            --[[ output log disabled ]]
             UGCAttributeSystem.SetGameAttributeValue(self, "Reducing", 0)
 
             local level = 0 -- 宠物等级
@@ -950,67 +950,67 @@ function Pet:StatusChange(value, Attribute)
                 ugcprint("【Pet+StatusChange】错误: 读取Level失败 err=" .. tostring(getLevelErr))
             end
             local newSize = (math.floor((level - 1) / 20) + 1) / 1.0 -- 按等级计算的体型
-            ugcprint("【Pet+StatusChange】复原体型 level=" .. tostring(level) .. " newSize=" .. tostring(newSize))
+            --[[ output log disabled ]]
 
             local scaleOk, scaleErr = pcall(function()
                 self:ApplyPetScale(newSize)
             end)
             if scaleOk then
-                ugcprint("【Pet+StatusChange】ApplyPetScale成功 newSize=" .. tostring(newSize))
+                --[[ output log disabled ]]
             else
                 ugcprint("【Pet+StatusChange】错误: ApplyPetScale失败 err=" .. tostring(scaleErr))
             end
         else
-            ugcprint("【Pet+StatusChange】分支: 无需复原体型")
+            --[[ output log disabled ]]
         end
 
         -- 若当前选中该宠物状态UI，刷新工作效率
         local ownerPlayer = UGCActorComponentUtility.GetOwner(self) -- 宠物归属玩家
         if ownerPlayer then
-            ugcprint("【Pet+StatusChange】分支: 找到归属玩家 ownerPlayer=" .. tostring(ownerPlayer))
+            --[[ output log disabled ]]
             local playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPlayer) -- 归属玩家Controller
             if playerController and playerController.PetStateUI and playerController.PetStateUI.PetActor == self then
-                ugcprint("【Pet+StatusChange】分支: 当前PetStateUI指向本宠物，调用CalculateWorkRates")
+                --[[ output log disabled ]]
                 self:CalculateWorkRates()
             else
-                ugcprint("【Pet+StatusChange】分支: PetStateUI未指向本宠物，跳过CalculateWorkRates pc=" .. tostring(playerController))
+                --[[ output log disabled ]]
             end
         else
-            ugcprint("【Pet+StatusChange】分支: 未找到归属玩家，跳过CalculateWorkRates")
+            --[[ output log disabled ]]
         end
 
-        ugcprint("【Pet+StatusChange】=== [属性值变化处理]完毕：成功 ===")
+        --[[ output log disabled ]]
         return true
     else
-        ugcprint("【Pet+StatusChange】分支: 客户端跳过服务端属性变更逻辑")
-        ugcprint("【Pet+StatusChange】=== [属性值变化处理]完毕：成功-客户端跳过 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return true
     end
 end
 
 function Pet:OnPetHeadInfoConstructed(widget)
-    ugcprint("【Pet+OnPetHeadInfoConstructed】=== 开始[绑定称号Widget] ===")
+    --[[ output log disabled ]]
     if not widget then
-        ugcprint("【Pet+OnPetHeadInfoConstructed】分支: widget 为空")
+        --[[ output log disabled ]]
         return
     end
 
     -- 拒绝 PetPowerUI 覆盖称号实例
     local className = tostring(widget)
     if string.find(className, "PetPowerUI", 1, true) then
-        ugcprint("【Pet+OnPetHeadInfoConstructed】分支: 拒绝 PetPowerUI 覆盖 HeadDisplayInstance")
+        --[[ output log disabled ]]
         return
     end
 
     local targetPet = widget:GetTargetActor()
     if targetPet and targetPet ~= self then
-        ugcprint("【Pet+OnPetHeadInfoConstructed】分支: target 不匹配")
+        --[[ output log disabled ]]
         return
     end
 
     self.HeadDisplayInstance = widget
     self:RefreshHeadDisplay(true)
-    ugcprint("【Pet+OnPetHeadInfoConstructed】=== [绑定称号Widget]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 function Pet:OnExclusiveTitleConstructed(widget)
@@ -1028,7 +1028,7 @@ function Pet:SetHeadDisplayText(newText)
         titleWidget = UGCWidgetManagerSystem.GetSubWidget(self.HeadDisplayInstance, "title")
     end
     if not titleWidget then
-        ugcprint("【Pet+SetHeadDisplayText】分支: title 控件为空")
+        --[[ output log disabled ]]
         return false
     end
 
@@ -1061,75 +1061,75 @@ function Pet:StartHeadDisplayWatch()
 end
 
 function Pet:ApplyBehaviorFollowState()
-    ugcprint("【Pet+ApplyBehaviorFollowState】=== 开始应用跟随状态 ===")
+    --[[ output log disabled ]]
     if not self:HasAuthority() then
-        ugcprint("【Pet+ApplyBehaviorFollowState】非服务端，跳过")
+        --[[ output log disabled ]]
         return
     end
     local behavior = tonumber(AttributeHelper.getValue(self, "Behavior")) or 1
     local bb = AIBlueprintHelperLibrary.GetBlackboard(self)
-    ugcprint("【Pet+ApplyBehaviorFollowState】数据: Behavior=" .. tostring(behavior) .. ", HasBlackboard=" .. tostring(bb ~= nil))
+    --[[ output log disabled ]]
     if behavior == 1 then
         -- 跟随模式：启用移动 + 重启行为树（确保巡逻不会覆盖跟随）
-        ugcprint("【Pet+ApplyBehaviorFollowState】分支: 跟随模式")
+        --[[ output log disabled ]]
         -- 先停止当前行为树，确保清除巡逻等残留状态
         pcall(function()
             UGCGenericCharacterSystem.StopBehavior(self, "StopBeforeFollow")
-            ugcprint("【Pet+ApplyBehaviorFollowState】旧行为树已停止")
+            --[[ output log disabled ]]
         end)
         -- 启用移动能力
         pcall(function()
             UGCGenericCharacterSystem.EnableMovement(self)
-            ugcprint("【Pet+ApplyBehaviorFollowState】EnableMovement已调用")
+            --[[ output log disabled ]]
         end)
         -- 重新运行行为树
         pcall(function()
             UGCGenericCharacterSystem.RunBehavior(self, PET_BEHAVIOR_TREE_PATH)
-            ugcprint("【Pet+ApplyBehaviorFollowState】行为树已重新启动")
+            --[[ output log disabled ]]
         end)
         -- 设置跟随目标
         if bb then
             local owner = self:GetOwner()
             bb:SetValueAsObject("Target", owner)
-            ugcprint("【Pet+ApplyBehaviorFollowState】数据: Target已设置为Owner=" .. tostring(owner))
+            --[[ output log disabled ]]
         else
             ugcprint("【Pet+ApplyBehaviorFollowState】错误: Blackboard为空，无法设置Target")
         end
-        ugcprint("【Pet+ApplyBehaviorFollowState】=== 应用跟随状态完毕（成功-跟随模式）===")
+        --[[ output log disabled ]]
     else
         -- 非跟随模式（空闲/打工）：停止行为树 + 禁用移动
-        ugcprint("【Pet+ApplyBehaviorFollowState】分支: 非跟随模式（Behavior=" .. tostring(behavior) .. "）")
+        --[[ output log disabled ]]
         -- 停止行为树（完全停止，巡逻不会触发）
         pcall(function()
             UGCGenericCharacterSystem.StopBehavior(self, "NonFollowMode")
-            ugcprint("【Pet+ApplyBehaviorFollowState】行为树已停止")
+            --[[ output log disabled ]]
         end)
         -- 清空黑板的跟随目标
         if bb then
             bb:SetValueAsObject("Target", nil)
-            ugcprint("【Pet+ApplyBehaviorFollowState】数据: Target已清空")
+            --[[ output log disabled ]]
         else
             ugcprint("【Pet+ApplyBehaviorFollowState】错误: Blackboard为空，跳过设置Target")
         end
         -- 禁用移动能力
         pcall(function()
             UGCGenericCharacterSystem.DisableMovement(self)
-            ugcprint("【Pet+ApplyBehaviorFollowState】DisableMovement已调用")
+            --[[ output log disabled ]]
         end)
         -- 强制停止当前移动
         pcall(function()
             UGCGenericCharacterSystem.StopMove(self)
-            ugcprint("【Pet+ApplyBehaviorFollowState】StopMove已调用")
+            --[[ output log disabled ]]
         end)
         -- CharacterMovement速度归零
         pcall(function()
             local moveComp = UGCObjectUtility.GetComponentByClass(self, "UCharacterMovementComponent")
             if moveComp then
                 moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
-                ugcprint("【Pet+ApplyBehaviorFollowState】CharacterMovement速度已归零")
+                --[[ output log disabled ]]
             end
         end)
-        ugcprint("【Pet+ApplyBehaviorFollowState】=== 应用跟随状态完毕（成功-非跟随模式）===")
+        --[[ output log disabled ]]
     end
 end
 
@@ -1164,7 +1164,7 @@ function Pet:BindBehaviorParticleEffectListener()
 end
 
 function Pet:RPC_StartWork(bool)
-    ugcprint("【Pet+EnsureWorkPercentWidget】RPC_StartWork 被调用，bool=" .. tostring(bool))
+    --[[ output log disabled ]]
     -- 客户端需要同步打工状态，体型变化重建头顶 UI 时才能恢复进度条。
     self.IsWorking = bool == true or bool == 1 or tostring(bool) == "true"
     self.AnimTimer = UGCGameSystem.SetTimer(self, function()
@@ -1192,9 +1192,9 @@ function Pet:RPC_StartWork(bool)
         local increment = 1.0 / workDuration
         self._WorkProgressTimer = UGCGameSystem.SetTimer(self, function()
             self._WorkProgress = math.min((self._WorkProgress or 0) + increment, 1.0)
-            ugcprint(string.format("【Pet+EnsureWorkPercentWidget】计时器触发 progress=%.3f", self._WorkProgress))
+            --[[ output log disabled ]]
         end, 1.0, true)
-        ugcprint(string.format("【Pet+EnsureWorkPercentWidget】进度Timer创建 time=%d increment=%.4f timer=%s", workDuration, increment, tostring(self._WorkProgressTimer)))
+        --[[ output log disabled ]]
     end)
     if not okCreate then
         ugcprint("【Pet+EnsureWorkPercentWidget】进度Timer创建失败: " .. tostring(errCreate))
@@ -1202,14 +1202,14 @@ function Pet:RPC_StartWork(bool)
 end
 
 function Pet:StartWork(workArea, count)
-    ugcprint("【Pet+StartWork】=== 开始处理宠物打工 ===")
-    ugcprint("【Pet+StartWork】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", IsWorking=" .. tostring(self.IsWorking) .. ", workArea=" .. tostring(workArea) .. ", count=" .. tostring(count))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 
     if self:HasAuthority() then
         -- 如果宠物已在打工状态，原地重新开始（不清除位置）
         local wasWorking = self.IsWorking
     if wasWorking then
-        ugcprint("[Pet+StartWork] 宠物已在打工中，原地重新开始")
+        --[[ output log disabled ]]
         -- 仅清除定时器，不传送位置
         pcall(function() UGCGameSystem.ClearTimer(self, self.SetWorkTimer) end)
         pcall(function() UGCGameSystem.ClearTimer(self, self.SetModeTimer) end)
@@ -1221,42 +1221,42 @@ function Pet:StartWork(workArea, count)
         UGCAttributeSystem.SetGameAttributeValue(self, "WorkCount", 0)
         UGCAttributeSystem.SetGameAttributeValue(self, "WorkYou", 0)
     else
-        ugcprint("[Pet+StartWork] 开始新的打工")
+        --[[ output log disabled ]]
     end
 
     if not workArea then
         ugcprint("[Pet+StartWork] 错误: workArea为nil")
         return
     end
-    ugcprint("[Pet+StartWork] 工作区等级=" .. tostring(workArea.Level))
+    --[[ output log disabled ]]
 
     self.PlayerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(self:GetOwner())
-    ugcprint("[Pet+StartWork] PlayerController=" .. tostring(self.PlayerController))
+    --[[ output log disabled ]]
     
     local workingLevel = (math.floor((UGCAttributeSystem.GetGameAttributeValue(self, "Level") - 1) / 10) + 1) / 1.0
-    ugcprint("[Pet+StartWork] 宠物工作等级=" .. tostring(workingLevel) .. ", 工作区等级=" .. tostring(workArea.Level))
+    --[[ output log disabled ]]
 
     if workingLevel < workArea.Level then
         UnrealNetwork.CallUnrealRPC(self.PlayerController, self.PlayerController, "FWDRPC_Call", "ClientDengjibuzou", 1)
-        ugcprint("[Pet+StartWork] 等级不足, 取消打工")
+        --[[ output log disabled ]]
         return
     end
 
-    ugcprint("[Pet+StartWork] 发送RPC_StartWork")
+    --[[ output log disabled ]]
     UnrealNetwork.CallUnrealRPC(self.PlayerController, self, "RPC_StartWork", "true")
-    ugcprint("[Pet+StartWork] RPC_StartWork已发送") 
+    --[[ output log disabled ]]
 
         -- 服务端属性、定时器、位置与附近玩家通知流程
-        ugcprint("【Pet+StartWork】=== 开始[服务端启动打工属性设置] ===")
+        --[[ output log disabled ]]
         local SupremeAreaValue = 0
         if workArea.IsSupremeArea == true or tonumber(workArea.IsSupremeArea) == 1 then
             SupremeAreaValue = 1
-            ugcprint("【Pet+StartWork】分支: workArea.IsSupremeArea为true或1，转换为数值1")
+            --[[ output log disabled ]]
         else
             SupremeAreaValue = 0
-            ugcprint("【Pet+StartWork】分支: workArea.IsSupremeArea不是true或1，转换为数值0")
+            --[[ output log disabled ]]
         end
-        ugcprint("【Pet+StartWork】数据: Behavior=3, WorkCount=" .. tostring(count) .. ", BaseWorkGold=" .. tostring(workArea.BaseWorkGold) .. ", BaseWorkExp=" .. tostring(workArea.BaseWorkExp) .. ", IsSupremeAreaRaw=" .. tostring(workArea.IsSupremeArea) .. ", SupremeAreaValue=" .. tostring(SupremeAreaValue) .. ", WorkingLevel=" .. tostring(workArea.WorkingLevel))
+        --[[ output log disabled ]]
         local setAttrOk, setAttrErr = pcall(function()
             UGCAttributeSystem.SetGameAttributeValue(self, "Behavior", 3)
             UGCAttributeSystem.SetGameAttributeValue(self, "WorkCount", tonumber(count) or 0)
@@ -1267,31 +1267,31 @@ function Pet:StartWork(workArea, count)
             UGCAttributeSystem.SetGameAttributeValue(self, "WorkYou", 1)
             UGCAttributeSystem.SetGameAttributeValue(self, "WorkingPercent", 0)
         end)
-        ugcprint("【Pet+StartWork】数据: setAttrOk=" .. tostring(setAttrOk) .. ", setAttrErr=" .. tostring(setAttrErr))
+        --[[ output log disabled ]]
         if setAttrOk then
-            ugcprint("【Pet+StartWork】分支: 服务端属性设置成功, WorkCount=" .. tostring(count) .. ", WorkYou=1")
+            --[[ output log disabled ]]
         else
             ugcprint("【Pet+StartWork】错误: " .. tostring(setAttrErr))
         end
-        ugcprint("【Pet+StartWork】=== [服务端启动打工属性设置]完毕 ===")
+        --[[ output log disabled ]]
         
-        ugcprint("[Pet+StartWork] 调用ApplyBehaviorFollowState停止AI移动")
+        --[[ output log disabled ]]
         self:ApplyBehaviorFollowState()
         
-        ugcprint("[Pet+StartWork] 强制停止AI移动，设置Velocity为0")
+        --[[ output log disabled ]]
         pcall(function()
             local moveComp = UGCObjectUtility.GetComponentByClass(self, "UCharacterMovementComponent")
             if moveComp then
                 moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
-                ugcprint("[Pet+StartWork] 已设置CharacterMovement速度为0")
+                --[[ output log disabled ]]
             end
         end)
 
-        ugcprint("[Pet+StartWork] 步骤1: 设置IsWorking/WorkArea/TimerCount")
+        --[[ output log disabled ]]
         
         self.WorkArea = workArea
         self.TimerCount = 0.0
-        ugcprint("[Pet+StartWork] 步骤1完成")
+        --[[ output log disabled ]]
 
         -- 根据工作区当前宠物数计算环形位置（3圈×6个=最多18只）
         -- 三圈半径：150（内圈）、290（中圈）、435（外圈，直径870封顶）
@@ -1303,23 +1303,23 @@ function Pet:StartWork(workArea, count)
         local centerY = transformW.Y
         local centerZ = transformW.Z
         local petIndex = (workArea.SelfPetCount or 0) + 1  -- 当前是第几只宠物（从1开始）
-        ugcprint("[Pet+StartWork] 开始计算位置: petIndex=" .. tostring(petIndex))
+        --[[ output log disabled ]]
         local radii = {300,450,600}
         local circleIndex = math.min(math.floor((petIndex - 1) / 6) + 1, 3)
         local posInCircle = (petIndex - 1) % 6
         local angleRad = math.rad(posInCircle * 60)
-        ugcprint(radii[circleIndex].."当前弧长")
+        --[[ output log disabled ]]
         local posX = centerX + radii[circleIndex] * math.cos(angleRad)
         local posY = centerY + radii[circleIndex] * math.sin(angleRad)
-        ugcprint("[Pet+StartWork] K2_SetActorLocation 开始")
+        --[[ output log disabled ]]
         self:K2_SetActorLocation({ X = posX, Y = posY, Z = centerZ }, false)
-        ugcprint("[Pet+StartWork] K2_SetActorLocation 完成")
+        --[[ output log disabled ]]
         local alignWorkBottomOk = self:PreserveBottomAtZ(centerZ) -- 将不同体型宠物底部对齐到打工区高度
-        ugcprint("【Pet+StartWork】数据: workGroundZ=" .. tostring(centerZ) .. ", alignWorkBottomOk=" .. tostring(alignWorkBottomOk))
+        --[[ output log disabled ]]
         -- 旋转宠物朝向工作区中心（手动计算atan2，math.atan2在UGC Lua中不存在）
         local dx = centerX - posX
         local dy = centerY - posY
-        ugcprint("[Pet+StartWork] 计算朝向: dx=" .. tostring(dx) .. ", dy=" .. tostring(dy))
+        --[[ output log disabled ]]
         local dirToCenter = 0
         if dx == 0 and dy == 0 then
             dirToCenter = 0
@@ -1390,28 +1390,28 @@ function Pet:StartWork(workArea, count)
             end
         end)
 
-        ugcprint("【Pet+StartWork】=== 开始[通知附近非拥有者显示宠物UI] ===")
+        --[[ output log disabled ]]
         local petLocation = self:K2_GetActorLocation()
         local petName = ""
         local ownerPawn = self.Player
         local ownerPC = ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn) or self.PlayerController
-        ugcprint("【Pet+StartWork】数据: petLocation=" .. tostring(petLocation) .. ", ownerPC=" .. tostring(ownerPC) .. ", ownerPawn=" .. tostring(ownerPawn))
+        --[[ output log disabled ]]
         if ownerPC and ownerPC.WarehouseData then
-            ugcprint("【Pet+StartWork】分支: 开始从WarehouseData查询宠物名称")
+            --[[ output log disabled ]]
             for _, data in ipairs(ownerPC.WarehouseData) do
                 if data.PetActor == self then
                     petName = data.Name or ""
-                    ugcprint("【Pet+StartWork】分支: 已找到宠物名称, petName=" .. tostring(petName))
+                    --[[ output log disabled ]]
                     break
                 end
             end
         else
-            ugcprint("【Pet+StartWork】分支: ownerPC或WarehouseData为空，使用空宠物名称")
+            --[[ output log disabled ]]
         end
         local allPCs = UGCGameSystem.GetAllPlayerController()
-        ugcprint("【Pet+StartWork】数据: allPCs=" .. tostring(allPCs) .. ", petName=" .. tostring(petName))
+        --[[ output log disabled ]]
         if allPCs and petLocation then
-            ugcprint("【Pet+StartWork】分支: 开始遍历在线玩家进行距离检测")
+            --[[ output log disabled ]]
             for _, pc in ipairs(allPCs) do
                 if pc and pc ~= self.PlayerController then
                     local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(pc)
@@ -1424,12 +1424,12 @@ function Pet:StartWork(workArea, count)
                             local distance = math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ)
                             local playerKey = tostring(pc)
                             local bInUITrigger = self._playersInUITrigger and self._playersInUITrigger[playerKey] ~= nil
-                            ugcprint("【Pet+StartWork】数据: pc=" .. tostring(pc) .. ", playerKey=" .. playerKey .. ", distance=" .. tostring(distance) .. ", bInUITrigger=" .. tostring(bInUITrigger))
+                            --[[ output log disabled ]]
                             if distance <= 1667 then
-                                ugcprint("【Pet+StartWork】分支: 玩家在通知半径内，发送ClientShowAllPetUIs")
+                                --[[ output log disabled ]]
                                 UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", "ClientShowAllPetUIs", self, true, petName)
                             else
-                                ugcprint("【Pet+StartWork】分支: 玩家不在通知半径内")
+                                --[[ output log disabled ]]
                             end
                         else
                             ugcprint("【Pet+StartWork】错误: playerLocation为空, pc=" .. tostring(pc))
@@ -1438,31 +1438,31 @@ function Pet:StartWork(workArea, count)
                         ugcprint("【Pet+StartWork】错误: 未找到玩家Pawn, pc=" .. tostring(pc))
                     end
                 elseif pc then
-                    ugcprint("【Pet+StartWork】分支: 当前玩家为宠物拥有者，跳过通知")
+                    --[[ output log disabled ]]
                 else
-                    ugcprint("【Pet+StartWork】分支: 玩家控制器为空，跳过通知")
+                    --[[ output log disabled ]]
                 end
             end
         else
             ugcprint("【Pet+StartWork】错误: allPCs或petLocation为空，无法通知附近玩家")
         end
-        ugcprint("【Pet+StartWork】=== [通知附近非拥有者显示宠物UI]完毕：成功 ===")
+        --[[ output log disabled ]]
 
         -- 通知宠物拥有者显示打工开始提示
         if self.PlayerController and petName ~= "" then
-            ugcprint("【Pet+StartWork】发送ClientShowTiShi，内容=" .. tostring(petName .. "开始打工"))
+            --[[ output log disabled ]]
             UnrealNetwork.CallUnrealRPC(self.PlayerController, self.PlayerController, "FWDRPC_Call", "ClientShowTiShi", petName .. "开始打工")
-            ugcprint("【Pet+StartWork】ClientShowTiShi已发送")
+            --[[ output log disabled ]]
         end
 
         -- 离线收益 UI 仅由登录结算 RPC 打开，打工开始时不显示零收益汇总
         local ownerPawn = self.Player -- 当前宠物拥有者 Pawn
         local ownerHasAuthority = ownerPawn and ownerPawn:HasAuthority() or false -- 拥有者 Pawn 是否为服务端权威实例
-        ugcprint("【Pet+StartWork】分支: 打工开始不显示离线收益UI，等待登录结算RPC, ownerPawn=" .. tostring(ownerPawn) .. ", HasAuthority=" .. tostring(ownerHasAuthority))
-        ugcprint("【Pet+StartWork】=== 处理宠物打工完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     else
-        ugcprint("【Pet+StartWork】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", IsWorking=" .. tostring(self.IsWorking) .. ", workArea=" .. tostring(workArea) .. ", count=" .. tostring(count))
-        ugcprint("【Pet+StartWork】=== 处理宠物打工完毕：客户端不执行服务端打工流程 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     end
 end
 
@@ -1492,14 +1492,14 @@ end
 function Pet:GetBaseModelScale(stageIndex)
     local safeStageIndex = math.floor(tonumber(stageIndex) or 1) -- 经过数值化和取整的阶段编号
     if safeStageIndex < 1 then
-        ugcprint("【Pet+GetBaseModelScale】分支: 阶段编号小于1，按第一阶段处理, stageIndex=" .. tostring(stageIndex))
+        --[[ output log disabled ]]
         safeStageIndex = 1
     elseif safeStageIndex > 5 then
-        ugcprint("【Pet+GetBaseModelScale】分支: 阶段编号大于5，按第五阶段处理, stageIndex=" .. tostring(stageIndex))
+        --[[ output log disabled ]]
         safeStageIndex = 5
     end
     local baseModelScale = PET_STAGE_BASE_SCALE_MAP[safeStageIndex] or 1.0 -- 当前阶段对应的基础模型缩放
-    ugcprint("【Pet+GetBaseModelScale】数据: self=" .. tostring(self) .. ", stageIndex=" .. tostring(stageIndex) .. ", safeStageIndex=" .. tostring(safeStageIndex) .. ", baseModelScale=" .. tostring(baseModelScale))
+    --[[ output log disabled ]]
     return baseModelScale
 end
 
@@ -1513,10 +1513,10 @@ function Pet:GetFinalScale(stageIndex)
     if player then
         petSizeAddRate = tonumber(UGCAttributeSystem.GetGameAttributeValue(player, "PetSizeAddRate")) or 0
     else
-        ugcprint("【Pet+GetFinalScale】分支: 未找到宠物拥有者，体型加成按0处理")
+        --[[ output log disabled ]]
     end
     local finalScale = baseModelScale + petSizeAddRate -- 叠加玩家体型加成后的最终模型缩放
-    ugcprint("【Pet+GetFinalScale】数据: self=" .. tostring(self) .. ", stageIndex=" .. tostring(stageIndex) .. ", baseModelScale=" .. tostring(baseModelScale) .. ", PetSizeAddRate=" .. tostring(petSizeAddRate) .. ", finalScale=" .. tostring(finalScale))
+    --[[ output log disabled ]]
     return finalScale
 end
 
@@ -1524,7 +1524,7 @@ end
 ---@param actor AActor 宠物 Actor
 ---@return number|nil 包围盒底部世界 Z；读取失败返回 nil
 local function GetActorBottomZ(actor)
-    ugcprint("【Pet+GetActorBottomZ】=== 开始[读取Actor包围盒底部] ===")
+    --[[ output log disabled ]]
     local actorRef = actor -- 当前待读取包围盒的 Actor
     if not actorRef then
         ugcprint("【Pet+GetActorBottomZ】错误: actor为空，无法读取包围盒")
@@ -1555,8 +1555,8 @@ local function GetActorBottomZ(actor)
     end
 
     local bottomZ = originZ - extentZ -- 包围盒底部世界 Z
-    ugcprint("【Pet+GetActorBottomZ】数据: originZ=" .. tostring(originZ) .. ", extentZ=" .. tostring(extentZ) .. ", bottomZ=" .. tostring(bottomZ))
-    ugcprint("【Pet+GetActorBottomZ】=== [读取Actor包围盒底部]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return bottomZ
 end
 
@@ -1565,7 +1565,7 @@ end
 ---@param targetBottomZ number 缩放前应保持的底部世界 Z
 ---@return boolean 是否完成底部校正
 local function PreserveActorBottomZ(actor, targetBottomZ)
-    ugcprint("【Pet+PreserveActorBottomZ】=== 开始[保持宠物底部锚点] ===")
+    --[[ output log disabled ]]
     local actorRef = actor -- 当前待校正底部的 Actor
     local anchorZ = tonumber(targetBottomZ) -- 缩放前记录的底部世界 Z
     if not actorRef or not anchorZ then
@@ -1582,10 +1582,10 @@ local function PreserveActorBottomZ(actor, targetBottomZ)
     end
 
     local deltaZ = anchorZ - currentBottomZ -- 为保持底部不变需要补偿的世界 Z
-    ugcprint("【Pet+PreserveActorBottomZ】数据: targetBottomZ=" .. tostring(anchorZ) .. ", currentBottomZ=" .. tostring(currentBottomZ) .. ", deltaZ=" .. tostring(deltaZ))
+    --[[ output log disabled ]]
     if math.abs(deltaZ) <= 0.1 then
-        ugcprint("【Pet+PreserveActorBottomZ】分支: 底部误差在0.1以内，无需移动")
-        ugcprint("【Pet+PreserveActorBottomZ】=== [保持宠物底部锚点]完毕：成功-无需移动 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return true
     end
 
@@ -1612,8 +1612,8 @@ local function PreserveActorBottomZ(actor, targetBottomZ)
         return false
     end
 
-    ugcprint("【Pet+PreserveActorBottomZ】分支: 已校正Actor位置, newZ=" .. tostring(newLocation.Z))
-    ugcprint("【Pet+PreserveActorBottomZ】=== [保持宠物底部锚点]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return true
 end
 
@@ -1621,10 +1621,10 @@ end
 ---@param targetBottomZ number 目标底部世界 Z
 ---@return boolean 是否完成底部对齐
 function Pet:PreserveBottomAtZ(targetBottomZ)
-    ugcprint("【Pet+PreserveBottomAtZ】=== 开始[对齐宠物底部] ===")
+    --[[ output log disabled ]]
     local targetZ = tonumber(targetBottomZ) -- 目标底部世界 Z
     local alignOk = PreserveActorBottomZ(self, targetZ) -- 底部对齐结果
-    ugcprint("【Pet+PreserveBottomAtZ】数据: targetZ=" .. tostring(targetZ) .. ", alignOk=" .. tostring(alignOk))
+    --[[ output log disabled ]]
     ugcprint("【Pet+PreserveBottomAtZ】=== [对齐宠物底部]完毕：" .. (alignOk and "成功" or "失败") .. " ===")
     return alignOk
 end
@@ -1632,33 +1632,33 @@ end
 -- 统一应用宠物体型缩放（碰撞体 + AvatarDisplayProxy显示网格 + 所有骨骼网格兜底）
 ---@param baseScale number 宠物阶段编号
 function Pet:ApplyPetScale(baseScale)
-    ugcprint("【Pet+ApplyPetScale】=== 开始[应用宠物体型缩放] ===")
+    --[[ output log disabled ]]
     local finalScale = self:GetFinalScale(baseScale) -- 叠加玩家加成后的最终缩放值
     local hasAuthority = self and self:HasAuthority() or false -- 当前宠物实例是否具有服务端权限
     local bottomAnchorZ = GetActorBottomZ(self) -- 缩放前的宠物底部世界 Z
     self.LastFinalScale = finalScale
-    ugcprint("【Pet+ApplyPetScale】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", baseScale=" .. tostring(baseScale) .. ", finalScale=" .. tostring(finalScale) .. ", bottomAnchorZ=" .. tostring(bottomAnchorZ))
+    --[[ output log disabled ]]
 
     -- 1. 缩放根组件（控制碰撞体）
     local actorScaleOk, actorScaleError = pcall(function()
         self:SetActorScale3D({ X = finalScale, Y = finalScale, Z = finalScale })
     end)
     if actorScaleOk then
-        ugcprint("【Pet+ApplyPetScale】分支: Actor根缩放设置成功")
+        --[[ output log disabled ]]
     else
         ugcprint("【Pet+ApplyPetScale】错误: Actor根缩放设置失败, error=" .. tostring(actorScaleError))
     end
 
     if hasAuthority then
-        ugcprint("【Pet+ApplyPetScale】分支: 服务端仅设置Actor根缩放，不访问客户端显示代理")
+        --[[ output log disabled ]]
     else
-        ugcprint("【Pet+ApplyPetScale】分支: 客户端开始缩放显示网格")
+        --[[ output log disabled ]]
         local MeshClass = nil -- 客户端骨骼网格组件类型，用于兜底缩放
         local findClassOk, findClassError = pcall(function()
             MeshClass = UGCObjectUtility.FindClass("SkeletalMeshComponent")
         end)
         if findClassOk and MeshClass then
-            ugcprint("【Pet+ApplyPetScale】分支: 已获取SkeletalMeshComponent类型")
+            --[[ output log disabled ]]
         else
             ugcprint("【Pet+ApplyPetScale】错误: 获取SkeletalMeshComponent类型失败, error=" .. tostring(findClassError))
         end
@@ -1668,17 +1668,17 @@ function Pet:ApplyPetScale(baseScale)
         end) -- 显示代理组件读取结果与组件引用
         local meshScaled = false -- CachedMasterPoseComponent 是否已完成缩放
         if proxyOk and proxyComp then
-            ugcprint("【Pet+ApplyPetScale】分支: AvatarDisplayProxyComp有效")
+            --[[ output log disabled ]]
             local masterOk, masterComp = pcall(function()
                 return proxyComp.CachedMasterPoseComponent
             end) -- 显示网格弱指针读取结果与弱指针
             if masterOk and masterComp then
-                ugcprint("【Pet+ApplyPetScale】分支: CachedMasterPoseComponent字段可读")
+                --[[ output log disabled ]]
                 local weakResolveOk, realMasterComp = pcall(function()
                     return UGCObjectUtility.GetObjectFromWeakObjectPtr(masterComp)
                 end) -- 从弱指针解析出的实际显示组件与解析结果
                 if weakResolveOk and realMasterComp then
-                    ugcprint("【Pet+ApplyPetScale】分支: 显示组件弱指针有效，开始设置缩放")
+                    --[[ output log disabled ]]
                     local compScaled = pcall(function()
                         realMasterComp:SetRelativeScale3D({ X = finalScale, Y = finalScale, Z = finalScale })
                     end) -- 显示组件方法缩放是否成功
@@ -1688,28 +1688,28 @@ function Pet:ApplyPetScale(baseScale)
                             realMasterComp.RelativeScale3D = { X = finalScale, Y = finalScale, Z = finalScale }
                         end)
                     else
-                        ugcprint("【Pet+ApplyPetScale】分支: SetRelativeScale3D调用成功")
+                        --[[ output log disabled ]]
                     end
                     if compScaled then
                         meshScaled = true
-                        ugcprint("【Pet+ApplyPetScale】分支: 显示组件缩放成功")
+                        --[[ output log disabled ]]
                     else
                         ugcprint("【Pet+ApplyPetScale】错误: 显示组件缩放失败")
                     end
                 elseif weakResolveOk then
-                    ugcprint("【Pet+ApplyPetScale】分支: 显示组件尚未创建，稍后重试")
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【Pet+ApplyPetScale】错误: 显示组件弱指针解析失败，稍后重试")
                 end
             else
-                ugcprint("【Pet+ApplyPetScale】分支: CachedMasterPoseComponent尚不可用，稍后重试, masterOk=" .. tostring(masterOk))
+                --[[ output log disabled ]]
             end
         else
-            ugcprint("【Pet+ApplyPetScale】分支: AvatarDisplayProxyComp尚不可用，稍后重试, proxyOk=" .. tostring(proxyOk))
+            --[[ output log disabled ]]
         end
 
         if MeshClass then
-            ugcprint("【Pet+ApplyPetScale】分支: 开始执行骨骼网格兜底缩放")
+            --[[ output log disabled ]]
             local listOk, compList = pcall(function()
                 return self:GetComponentsByClass(MeshClass)
             end) -- 骨骼网格组件列表读取结果与列表
@@ -1722,32 +1722,32 @@ function Pet:ApplyPetScale(baseScale)
                         end) -- 当前骨骼网格兜底缩放结果与错误
                         if fallbackScaleOk then
                             scaledCount = scaledCount + 1
-                            ugcprint("【Pet+ApplyPetScale】分支: 骨骼网格兜底缩放成功, componentIndex=" .. tostring(componentIndex))
+                            --[[ output log disabled ]]
                         else
                             ugcprint("【Pet+ApplyPetScale】错误: 骨骼网格兜底缩放失败, componentIndex=" .. tostring(componentIndex) .. ", error=" .. tostring(fallbackScaleError))
                         end
                     else
-                        ugcprint("【Pet+ApplyPetScale】分支: 骨骼网格组件为空，跳过, componentIndex=" .. tostring(componentIndex))
+                        --[[ output log disabled ]]
                     end
                 end
-                ugcprint("【Pet+ApplyPetScale】数据: fallbackScaledCount=" .. tostring(scaledCount))
+                --[[ output log disabled ]]
             else
                 ugcprint("【Pet+ApplyPetScale】错误: 获取骨骼网格组件列表失败")
             end
         else
-            ugcprint("【Pet+ApplyPetScale】分支: 无骨骼网格类型，跳过兜底缩放")
+            --[[ output log disabled ]]
         end
 
         if meshScaled then
-            ugcprint("【Pet+ApplyPetScale】分支: 显示组件已缩放，无需创建重试定时器")
+            --[[ output log disabled ]]
         else
-            ugcprint("【Pet+ApplyPetScale】分支: 显示组件尚未就绪，创建客户端重试定时器")
+            --[[ output log disabled ]]
             if self.ScaleRetryTimer then
-                ugcprint("【Pet+ApplyPetScale】分支: 清理已有缩放重试定时器")
+                --[[ output log disabled ]]
                 UGCGameSystem.ClearTimer(self, self.ScaleRetryTimer)
                 self.ScaleRetryTimer = nil
             else
-                ugcprint("【Pet+ApplyPetScale】分支: 当前没有旧缩放重试定时器")
+                --[[ output log disabled ]]
             end
             self.ScaleRetryTimer = UGCGameSystem.SetTimer(self, function()
                 self:RetryScaleDisplayMesh(finalScale, 1)
@@ -1757,52 +1757,52 @@ function Pet:ApplyPetScale(baseScale)
     end
     if bottomAnchorZ then
         local preserveBottomOk = PreserveActorBottomZ(self, bottomAnchorZ) -- 缩放完成后的底部位置校正结果
-        ugcprint("【Pet+ApplyPetScale】数据: preserveBottomOk=" .. tostring(preserveBottomOk))
+        --[[ output log disabled ]]
     else
         ugcprint("【Pet+ApplyPetScale】错误: 缩放前无法读取底部锚点，跳过Z轴底部校正")
     end
-    ugcprint("【Pet+ApplyPetScale】=== [应用宠物体型缩放]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 -- 延迟重试缩放AvatarDisplayProxyComp的显示网格（处理CachedMasterPoseComponent延迟创建问题）
 ---@param finalScale number 目标缩放值
 ---@param retryCount number 当前重试次数
 function Pet:RetryScaleDisplayMesh(finalScale, retryCount)
-    ugcprint("【Pet+RetryScaleDisplayMesh】=== 开始[重试宠物显示网格缩放] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前宠物实例是否具有服务端权限
     local currentRetryCount = tonumber(retryCount) or 1 -- 当前缩放重试次数
     local retrySucceeded = false -- 本次是否成功缩放显示组件
-    ugcprint("【Pet+RetryScaleDisplayMesh】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", finalScale=" .. tostring(finalScale) .. ", retryCount=" .. tostring(currentRetryCount))
+    --[[ output log disabled ]]
     if hasAuthority then
         self.ScaleRetryTimer = nil
-        ugcprint("【Pet+RetryScaleDisplayMesh】分支: 服务端不访问客户端显示代理，停止重试")
+        --[[ output log disabled ]]
     elseif currentRetryCount > 5 then
         self.ScaleRetryTimer = nil
         ugcprint("【Pet+RetryScaleDisplayMesh】错误: 客户端显示组件连续5次未就绪，停止重试")
     else
-        ugcprint("【Pet+RetryScaleDisplayMesh】分支: 客户端执行第" .. tostring(currentRetryCount) .. "次显示组件缩放")
+        --[[ output log disabled ]]
         local retryBottomAnchorZ = GetActorBottomZ(self) -- 本次显示网格重试前的底部世界 Z
         local proxyOk, proxyComp = pcall(function()
             return self.AvatarDisplayProxyComp
         end) -- 显示代理组件读取结果与组件引用
         if proxyOk and proxyComp then
-            ugcprint("【Pet+RetryScaleDisplayMesh】分支: AvatarDisplayProxyComp有效")
+            --[[ output log disabled ]]
             local masterOk, masterComp = pcall(function()
                 return proxyComp.CachedMasterPoseComponent
             end) -- 显示网格弱指针读取结果与弱指针
             if masterOk and masterComp then
-                ugcprint("【Pet+RetryScaleDisplayMesh】分支: CachedMasterPoseComponent字段可读")
+                --[[ output log disabled ]]
                 local weakResolveOk, realMasterComp = pcall(function()
                     return UGCObjectUtility.GetObjectFromWeakObjectPtr(masterComp)
                 end) -- 弱指针解析出的实际显示组件与解析结果
                 if weakResolveOk and realMasterComp then
-                    ugcprint("【Pet+RetryScaleDisplayMesh】分支: 显示组件弱指针有效，开始重试缩放")
+                    --[[ output log disabled ]]
                     retrySucceeded = pcall(function()
                         realMasterComp:SetRelativeScale3D({ X = finalScale, Y = finalScale, Z = finalScale })
                     end)
                     if retrySucceeded then
                         self.ScaleRetryTimer = nil
-                        ugcprint("【Pet+RetryScaleDisplayMesh】分支: 显示组件重试缩放成功")
+                        --[[ output log disabled ]]
                     else
                         ugcprint("【Pet+RetryScaleDisplayMesh】分支: SetRelativeScale3D失败，尝试属性赋值")
                         retrySucceeded = pcall(function()
@@ -1810,41 +1810,41 @@ function Pet:RetryScaleDisplayMesh(finalScale, retryCount)
                         end)
                         if retrySucceeded then
                             self.ScaleRetryTimer = nil
-                            ugcprint("【Pet+RetryScaleDisplayMesh】分支: 属性赋值重试缩放成功")
+                            --[[ output log disabled ]]
                         else
                             ugcprint("【Pet+RetryScaleDisplayMesh】分支: 本次显示组件缩放失败")
                         end
                     end
                 elseif weakResolveOk then
-                    ugcprint("【Pet+RetryScaleDisplayMesh】分支: 显示组件弱指针尚未就绪")
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【Pet+RetryScaleDisplayMesh】错误: 显示组件弱指针解析失败")
                 end
             else
-                ugcprint("【Pet+RetryScaleDisplayMesh】分支: CachedMasterPoseComponent尚不可用, masterOk=" .. tostring(masterOk))
+                --[[ output log disabled ]]
             end
         else
-            ugcprint("【Pet+RetryScaleDisplayMesh】分支: AvatarDisplayProxyComp尚不可用, proxyOk=" .. tostring(proxyOk))
+            --[[ output log disabled ]]
         end
         if retrySucceeded then
             if retryBottomAnchorZ then
                 local preserveRetryBottomOk = PreserveActorBottomZ(self, retryBottomAnchorZ) -- 重试缩放完成后的底部位置校正结果
-                ugcprint("【Pet+RetryScaleDisplayMesh】数据: preserveRetryBottomOk=" .. tostring(preserveRetryBottomOk))
+                --[[ output log disabled ]]
             else
                 ugcprint("【Pet+RetryScaleDisplayMesh】错误: 重试缩放前无法读取底部锚点，跳过Z轴底部校正")
             end
-            ugcprint("【Pet+RetryScaleDisplayMesh】分支: 本次已成功，不再创建重试定时器")
+            --[[ output log disabled ]]
         else
-            ugcprint("【Pet+RetryScaleDisplayMesh】分支: 本次未成功，安排下一次重试")
+            --[[ output log disabled ]]
             self.ScaleRetryTimer = UGCGameSystem.SetTimer(self, function()
                 self:RetryScaleDisplayMesh(finalScale, currentRetryCount + 1)
             end, 1, false)
         end
     end
     if retrySucceeded then
-        ugcprint("【Pet+RetryScaleDisplayMesh】=== [重试宠物显示网格缩放]完毕：成功 ===")
+        --[[ output log disabled ]]
     else
-        ugcprint("【Pet+RetryScaleDisplayMesh】=== [重试宠物显示网格缩放]完毕：等待或停止 ===")
+        --[[ output log disabled ]]
     end
 end
 
@@ -1875,7 +1875,7 @@ end
 function Pet:CalculateWorkRates()
     --ugcprint("【Pet+CalculateWorkRates】=== 开始[计算宠物打工倍率] ===")
     local hasAuthority = self and self:HasAuthority() or false -- 宠物当前是否为服务端权威实例
-    ugcprint("【Pet+CalculateWorkRates】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if hasAuthority then
         --ugcprint("【Pet+CalculateWorkRates】分支: 服务端开始计算宠物打工倍率")
 
@@ -2028,12 +2028,12 @@ function Pet:CalculateWorkRates()
     --ugcprint("【Pet+CalculateWorkRates】分支: GoldRate与ExpRate属性写入成功")
     --ugcprint("【Pet+CalculateWorkRates】=== [计算宠物打工倍率]完毕：成功 ===")
     else
-        ugcprint("【Pet+CalculateWorkRates】分支: 无法获取宠物主人，不计算倍率")
-        ugcprint("【Pet+CalculateWorkRates】=== [计算宠物打工倍率]完毕：主人无效 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     end
     else
-        ugcprint("【Pet+CalculateWorkRates】分支: 当前为客户端，不执行服务端倍率计算")
-        ugcprint("【Pet+CalculateWorkRates】=== [计算宠物打工倍率]完毕：客户端跳过 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     end
 end
 
@@ -2044,7 +2044,7 @@ end
 -- 打工进度更新定时器（实例级别，每个宠物独立计数）
 -- 每次打工时长 = 60s - 宠物拥有者玩家的 PetWorkTimeReduceTotal 属性值（最低1秒）
 function Pet:Timer()
-    ugcprint("Pet Timer 开始")
+    --[[ output log disabled ]]
     -- ugcprint("[Pet+Timer]=== 开始打工计时 ===")
     -- ugcprint("[Pet+Timer] HasAuthority=" .. tostring(self:HasAuthority()))
 
@@ -2071,7 +2071,7 @@ function Pet:Timer()
     self.TimerCount = self.TimerCount + increment
     -- 用 TimerCount 作为进度值同步到客户端（每次 Tick 更新，与打工结算步调一致）
     UGCAttributeSystem.SetGameAttributeValue(self, "WorkingPercent", math.min(self.TimerCount, 1.0))
-    ugcprint(string.format("【Pet+Timer】WorkingPercent=%.3f", math.min(self.TimerCount, 1.0)))
+    --[[ output log disabled ]]
 
     if self.TimerCount >= 1.0 then
         self.TimerCount = self.TimerCount - 1.0
@@ -2101,7 +2101,7 @@ function Pet:Timer()
             return self:StatusChange(-1, "Mood")
         end)
         if moodChangeOk and moodChangeResult ~= false then
-            ugcprint("【Pet+Timer】分支: 打工结束已通过StatusChange扣除Mood，Before=" .. tostring(mood) .. ", Result=" .. tostring(moodChangeResult))
+            --[[ output log disabled ]]
         else
             ugcprint("【Pet+Timer】错误: 通过StatusChange扣除Mood失败，Before=" .. tostring(mood) .. ", Error=" .. tostring(moodChangeResult))
         end
@@ -2114,20 +2114,20 @@ function Pet:Timer()
         if canWorkAfter == 2 and statusAllowsContinue then
             UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 1)
             canWorkAfter = 1
-            ugcprint("【Pet+Timer】分支: CanWork旧值与四项状态不一致，已恢复CanWork=1并继续打工")
+            --[[ output log disabled ]]
         end
-        ugcprint("【Pet+Timer】数据: WorkCountBefore=" .. tostring(workCountBefore) .. ", WorkCountAfter=" .. tostring(workCountAfter) .. ", CanWorkAfter=" .. tostring(canWorkAfter) .. ", HungerAfter=" .. tostring(hungerAfter) .. ", CleanlinessAfter=" .. tostring(cleanlinessAfter) .. ", HPAfter=" .. tostring(healthAfter) .. ", MoodAfter=" .. tostring(moodAfter) .. ", StatusAllowsContinue=" .. tostring(statusAllowsContinue))
+        --[[ output log disabled ]]
         if workCountAfter <= 0 or not statusAllowsContinue then
-            ugcprint("【Pet+Timer】分支: 结算后满足停止条件，调用EndWork, CanWorkAfter=" .. tostring(canWorkAfter) .. ", WorkCountAfter=" .. tostring(workCountAfter) .. ", StatusAllowsContinue=" .. tostring(statusAllowsContinue))
+            --[[ output log disabled ]]
             self:EndWork()
         else
-            ugcprint("【Pet+Timer】分支: 结算后仍可继续打工, RemainingWorkCount=" .. tostring(workCountAfter))
+            --[[ output log disabled ]]
         end
     end
 end
 
 function Pet:EndWork()
-    ugcprint("[Pet+EndWork] 结束打工, HasAuthority=" .. tostring(self:HasAuthority()) .. ", IsWorking=" .. tostring(self.IsWorking))
+    --[[ output log disabled ]]
 
     -- if not self.IsWorking then
     --     -- ugcprint("[Pet+EndWork] 当前未在打工，跳过")
@@ -2141,7 +2141,7 @@ function Pet:EndWork()
     self.SetWorkTimer = nil
     self.SetModeTimer = nil
     self.AnimTimer = nil
-    ugcprint("[Pet+EndWork] 定时器已清除")
+    --[[ output log disabled ]]
 
     if self:HasAuthority() then
         -- 服务端：重置打工相关属性
@@ -2151,7 +2151,7 @@ function Pet:EndWork()
         UGCAttributeSystem.SetGameAttributeValue(self, "WorkYou", 0) -- 标记宠物不在打工
         UGCAttributeSystem.SetGameAttributeValue(self, "Behavior", 2)
         UGCAttributeSystem.SetGameAttributeValue(self, "WorkingPercent", 0)
-        ugcprint("[Pet+EndWork] 服务端属性已重置, WorkCount=0, WorkYou=0, Behavior=2, WorkingPercent=0")
+        --[[ output log disabled ]]
 
         -- 传送宠物回出生点（与仓库手动终止保持一致）
         local TeleportLocation = {
@@ -2161,7 +2161,7 @@ function Pet:EndWork()
         }
         pcall(function()
             self:K2_SetActorLocation(TeleportLocation, false, false, false)
-            ugcprint("[Pet+EndWork] 宠物已传送回家")
+            --[[ output log disabled ]]
         end)
 
         -- 工作区宠物计数-1
@@ -2170,38 +2170,38 @@ function Pet:EndWork()
                 local count = self.WorkArea.SelfPetCount or 0
                 if count > 0 then
                     self.WorkArea.SelfPetCount = count - 1
-                    ugcprint("[Pet+EndWork] 工作区宠物计数-1, 当前=" .. tostring(self.WorkArea.SelfPetCount))
+                    --[[ output log disabled ]]
                 else
-                     ugcprint("[Pet+EndWork] 工作区宠物计数已是0, 跳过减1")
+                     --[[ output log disabled ]]
                 end
             else
-                 ugcprint("[Pet+EndWork] WorkArea为空, 跳过计数-1")
+                 --[[ output log disabled ]]
             end
         end)
 
-        ugcprint("【Pet+EndWork】=== 开始[通知范围玩家隐藏助力UI] ===")
-        ugcprint("【Pet+EndWork】数据: playersInUITrigger=" .. tostring(self._playersInUITrigger))
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         if self._playersInUITrigger then
             for playerKey, pc in pairs(self._playersInUITrigger) do
                 if pc then
                     local expectedKey = tostring(pc)
-                    ugcprint("【Pet+EndWork】数据: playerKey=" .. tostring(playerKey) .. ", expectedKey=" .. expectedKey .. ", pc=" .. tostring(pc))
+                    --[[ output log disabled ]]
                     if playerKey == expectedKey then
-                        ugcprint("【Pet+EndWork】分支: 范围记录有效，发送ClientNotifyWorkEnd并保留名称和等级UI")
+                        --[[ output log disabled ]]
                         UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", "ClientNotifyWorkEnd", self)
                     else
-                        ugcprint("【Pet+EndWork】分支: 范围记录键不匹配，跳过该记录")
+                        --[[ output log disabled ]]
                     end
                 else
                     ugcprint("【Pet+EndWork】错误: 范围记录中的玩家控制器为空, playerKey=" .. tostring(playerKey))
                 end
             end
         else
-            ugcprint("【Pet+EndWork】分支: _playersInUITrigger为空，无范围玩家需要通知")
+            --[[ output log disabled ]]
         end
-        ugcprint("【Pet+EndWork】=== [通知范围玩家隐藏助力UI]完毕：成功 ===")
+        --[[ output log disabled ]]
     else
-        ugcprint("【Pet+EndWork】分支: 客户端不执行服务端状态重置和范围玩家通知")
+        --[[ output log disabled ]]
     end
 
     -- 通知客户端结束动画
@@ -2209,10 +2209,10 @@ function Pet:EndWork()
         local pc = self.PlayerController 
         if pc then
             UnrealNetwork.CallUnrealRPC(pc, self, "RPC_EndAnimer")
-            ugcprint("[Pet+EndWork] RPC_EndAnimer已发送")
+            --[[ output log disabled ]]
         end
     end)
-    ugcprint("[Pet+EndWork] 打工状态已重置")
+    --[[ output log disabled ]]
 end
 
 function Pet:RPC_EndAnimer()
@@ -2221,7 +2221,7 @@ function Pet:RPC_EndAnimer()
         if self.AnimTimer then
             UGCGameSystem.ClearTimer(self, self.AnimTimer)
             self.AnimTimer = nil
-            ugcprint("[Pet+RPC_EndAnimer] AnimTimer已清除")
+            --[[ output log disabled ]]
         end
     end)
     -- 清理打工进度 3DUI 和进度模拟定时器
@@ -2232,7 +2232,7 @@ function Pet:RPC_EndAnimer()
             UGCGameSystem.ClearTimer(self, self._WorkProgressTimer)
             self._WorkProgressTimer = nil
         end
-        ugcprint("【Pet+RPC_EndAnimer】客户端进度缓存已归零并移除打工进度UI")
+        --[[ output log disabled ]]
     end)
 end
 
@@ -2254,7 +2254,7 @@ function Pet:PreHealth(condition)
                 return self:StatusChange(-0.2, "HP")
             end)
             if hpChangeOk and hpChangeResult ~= false then
-                ugcprint("【Pet+HealthReduceTimer】分支: 已通过StatusChange扣除HP，Before=" .. tostring(curHP) .. ", Result=" .. tostring(hpChangeResult))
+                --[[ output log disabled ]]
             else
                 ugcprint("【Pet+HealthReduceTimer】错误: 通过StatusChange扣除HP失败，Before=" .. tostring(curHP) .. ", Error=" .. tostring(hpChangeResult))
             end
@@ -2276,7 +2276,7 @@ function Pet:PreHealth(condition)
                 return self:StatusChange(0.2, "HP")
             end)
             if hpChangeOk and hpChangeResult ~= false then
-                ugcprint("【Pet+HealthReduceTimer】分支: 已通过StatusChange增加HP，Before=" .. tostring(curHP) .. ", Result=" .. tostring(hpChangeResult))
+                --[[ output log disabled ]]
             else
                 ugcprint("【Pet+HealthReduceTimer】错误: 通过StatusChange增加HP失败，Before=" .. tostring(curHP) .. ", Error=" .. tostring(hpChangeResult))
             end
@@ -2381,7 +2381,7 @@ function Pet:ReceiveBeginPlay()
     self:RefreshHeadDisplay(true)
     self:StartHeadDisplayWatch()
     self:EnsurePetDisplayWidget()
-    ugcprint("【Pet+ReceiveBeginPlay】分支: 跳过 EnsurePowerCharmWidget，等待业务显隐")
+    --[[ output log disabled ]]
 
     local DelayDelegate = ObjectExtend.CreateDelegate(self,
         function()
@@ -2470,35 +2470,35 @@ end
 --- 清理宠物结束运行时持有的定时器、属性代理和界面对象。
 --- @return nil 无返回值
 function Pet:ReceiveEndPlay()
-    ugcprint("【Pet+ReceiveEndPlay】=== 开始[清理宠物运行时资源] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前宠物实例是否具有服务端权限
     local runtimeTimerType = type(self.RuntimeTimerHandles) -- Lua 运行时定时器集合的实际类型
-    ugcprint("【Pet+ReceiveEndPlay】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", RuntimeTimerHandlesType=" .. tostring(runtimeTimerType))
+    --[[ output log disabled ]]
 
     -- 清理所有通过 RuntimeTimerHandles 数组管理的定时器。
     if runtimeTimerType == "table" then
-        ugcprint("【Pet+ReceiveEndPlay】分支: RuntimeTimerHandles为Lua数组，开始逐项清理")
+        --[[ output log disabled ]]
         local cleanedCount = 0 -- 已成功调用清理接口的定时器数量
         for timerIndex, timer in ipairs(self.RuntimeTimerHandles) do
             if timer then
-                ugcprint("【Pet+ReceiveEndPlay】分支: 定时器句柄有效，开始清理, timerIndex=" .. tostring(timerIndex) .. ", timer=" .. tostring(timer))
+                --[[ output log disabled ]]
                 local clearOk, clearError = pcall(function()
                     UGCGameSystem.ClearTimer(self, timer)
                 end)
                 if clearOk then
                     cleanedCount = cleanedCount + 1
-                    ugcprint("【Pet+ReceiveEndPlay】分支: 定时器清理调用成功, timerIndex=" .. tostring(timerIndex))
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【Pet+ReceiveEndPlay】错误: 定时器清理失败, timerIndex=" .. tostring(timerIndex) .. ", error=" .. tostring(clearError))
                 end
             else
-                ugcprint("【Pet+ReceiveEndPlay】分支: 定时器句柄为空，跳过, timerIndex=" .. tostring(timerIndex))
+                --[[ output log disabled ]]
             end
         end
         self.RuntimeTimerHandles = nil
-        ugcprint("【Pet+ReceiveEndPlay】数据: cleanedCount=" .. tostring(cleanedCount))
+        --[[ output log disabled ]]
     else
-        ugcprint("【Pet+ReceiveEndPlay】分支: RuntimeTimerHandles不是Lua数组，无需遍历, type=" .. tostring(runtimeTimerType))
+        --[[ output log disabled ]]
     end
 
     -- 清理头部显示定时器
@@ -2584,7 +2584,7 @@ function Pet:ReceiveEndPlay()
                 local entry = PC.WarehouseData[wi]
                 if entry and entry.PetActor == self then
                     PC.WarehouseData:RemoveAt(wi)
-                    ugcprint(string.format("【Pet+ReceiveEndPlay】从 WarehouseData 移除脏数据, 索引=%d", wi))
+                    --[[ output log disabled ]]
                     break
                 end
             end
@@ -2592,23 +2592,23 @@ function Pet:ReceiveEndPlay()
     end
 
     if Pet.SuperClass and Pet.SuperClass.ReceiveEndPlay then
-        ugcprint("【Pet+ReceiveEndPlay】分支: 调用父类ReceiveEndPlay")
+        --[[ output log disabled ]]
         Pet.SuperClass.ReceiveEndPlay(self)
     else
-        ugcprint("【Pet+ReceiveEndPlay】分支: 父类ReceiveEndPlay不存在")
+        --[[ output log disabled ]]
     end
-    ugcprint("【Pet+ReceiveEndPlay】=== [清理宠物运行时资源]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 --- 声明需要从服务端复制到客户端的宠物业务字段。
 --- @return table string[] 需要复制的字段名称列表
 function Pet:GetReplicatedProperties()
-    ugcprint("【Pet+GetReplicatedProperties】=== 开始[声明宠物复制字段] ===")
+    --[[ output log disabled ]]
     local replicatedProperties = { "Name" } -- 宠物权威显示名称，供旁观客户端的名称3DUI实时读取。
-    ugcprint("【Pet+GetReplicatedProperties】数据: self=" .. tostring(self)
-        .. ", HasAuthority=" .. tostring(self:HasAuthority())
-        .. ", properties=" .. tostring(replicatedProperties[1]))
-    ugcprint("【Pet+GetReplicatedProperties】=== [声明宠物复制字段]完毕：成功 ===")
+    --[[ output log disabled ]]
+
+
+    --[[ output log disabled ]]
     return replicatedProperties
 end
 

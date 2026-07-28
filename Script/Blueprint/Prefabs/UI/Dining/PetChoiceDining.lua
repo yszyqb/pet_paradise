@@ -108,36 +108,36 @@ local DefaultAreaCareType = "Feed" -- 默认区域护理类型，未传入上下
 local DefaultAreaRideType = "" -- 默认游乐设施类型，非娱乐区为空
 local StopButtonUIPath = 'Asset/Blueprint/Prefabs/UI/AN_TZ.AN_TZ_C' -- 停止按钮UI资源路径，用于护理行为中显示停止按钮
 function PetChoiceDining:Construct()
-    ugcprint("【PetChoiceDining+Construct】=== 开始[初始化区域宠物选择UI] ===")
-    ugcprint("【PetChoiceDining+Construct】数据: self=" .. tostring(self) .. ", AreaCareType=" .. tostring(self.AreaCareType) .. ", AreaRideType=" .. tostring(self.AreaRideType))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     LastSelected = 1
     self.AreaCareType = self.AreaCareType or DefaultAreaCareType
     self.AreaRideType = self.AreaRideType or DefaultAreaRideType
     self:LuaInit();
-    ugcprint("【PetChoiceDining+Construct】数据: LuaInit调用完成, LastSelected=" .. tostring(LastSelected))
+    --[[ output log disabled ]]
     self.Button_836.OnClicked:Add(self.Button_836_OnClicked, self);
-    ugcprint("【PetChoiceDining+Construct】数据: Button_836点击事件绑定完成")
+    --[[ output log disabled ]]
     PlayerControllers = UGCGameSystem.GetLocalPlayerController()
-    ugcprint("【PetChoiceDining+Construct】数据: PlayerControllers=" .. tostring(PlayerControllers))
+    --[[ output log disabled ]]
     if PlayerControllers then
-        ugcprint("【PetChoiceDining+Construct】分支: PlayerControllers有效，调用默认选中RPC")
+        --[[ output log disabled ]]
         UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
     else
         ugcprint("【PetChoiceDining+Construct】错误: PlayerControllers为空，无法默认选中宠物")
     end
     local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
     local Texture2 = UGCObjectUtility.LoadObject(IconPath2)
-    ugcprint("【PetChoiceDining+Construct】数据: IconPath2=" .. tostring(IconPath2) .. ", Texture2=" .. tostring(Texture2))
+    --[[ output log disabled ]]
     if self["ButtonImage_" .. 1] and Texture2 then
-        ugcprint("【PetChoiceDining+Construct】分支: 默认选中图标可用，开始设置")
+        --[[ output log disabled ]]
         self["ButtonImage_" .. 1]:SetBrushFromTexture(Texture2, true)
         local brush = self["ButtonImage_" .. 1]:GetBrush()
         if brush then
             brush.ImageSize = { X = 221.0, Y = 221.0 }
             self["ButtonImage_" .. 1]:SetBrush(brush)
-            ugcprint("【PetChoiceDining+Construct】分支: 默认选中图标尺寸设置完成")
+            --[[ output log disabled ]]
         else
-            ugcprint("【PetChoiceDining+Construct】分支: 默认选中图标Brush为空")
+            --[[ output log disabled ]]
         end
     else
         ugcprint("【PetChoiceDining+Construct】错误: ButtonImage_1或Texture2为空")
@@ -145,25 +145,25 @@ function PetChoiceDining:Construct()
     local WarehouseCount = 0
     if PlayerControllers and PlayerControllers.WarehouseData then
         WarehouseCount = #PlayerControllers.WarehouseData
-        ugcprint("【PetChoiceDining+Construct】分支: WarehouseData有效, WarehouseCount=" .. tostring(WarehouseCount))
+        --[[ output log disabled ]]
     else
         ugcprint("【PetChoiceDining+Construct】错误: WarehouseData无效, WarehouseCount=0")
     end
     for i = 1, WarehouseCount do
         local button = self["Button_" .. i]
         local itemage = self["Image_" .. i]
-        ugcprint("【PetChoiceDining+Construct】数据: 遍历宠物槽位, Index=" .. tostring(i) .. ", button=" .. tostring(button) .. ", itemage=" .. tostring(itemage))
+        --[[ output log disabled ]]
         if PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[i] then
-            ugcprint("【PetChoiceDining+Construct】分支: WarehouseData槽位有效")
+            --[[ output log disabled ]]
         else
             ugcprint("【PetChoiceDining+Construct】错误: WarehouseData槽位无效, Index=" .. tostring(i))
         end
         local Texture = PlayerControllers.WarehouseData[i].TexturePath
         if type(Texture) == "string" then
-            ugcprint("【PetChoiceDining+Construct】分支: Texture为字符串路径, Texture=" .. tostring(Texture))
+            --[[ output log disabled ]]
             local FullPath = UGCGameSystem.GetUGCResourcesFullPath(Texture)
             if FullPath then
-                ugcprint("【PetChoiceDining+Construct】分支: FullPath有效, FullPath=" .. tostring(FullPath))
+                --[[ output log disabled ]]
                 Texture = UGCObjectUtility.LoadObject(FullPath)
             else
                 ugcprint("【PetChoiceDining+Construct】错误: FullPath为空, Texture=" .. tostring(Texture))
@@ -171,27 +171,27 @@ function PetChoiceDining:Construct()
             if not Texture then
                 ugcprint("【PetChoiceDining+Construct】错误: 无法加载纹理，索引=" .. tostring(i) .. ", path=" .. tostring(Texture))
             else
-                ugcprint("【PetChoiceDining+Construct】分支: 纹理加载成功, Texture=" .. tostring(Texture))
+                --[[ output log disabled ]]
             end
         elseif type(Texture) ~= "userdata" then
-            ugcprint("【PetChoiceDining+Construct】分支: Texture类型无效，置空跳过, TextureType=" .. tostring(type(Texture)))
+            --[[ output log disabled ]]
             Texture = nil
         else
-            ugcprint("【PetChoiceDining+Construct】分支: Texture已是UObject")
+            --[[ output log disabled ]]
         end
         if itemage and Texture then
             itemage:SetBrushFromTexture(Texture, true)
-            ugcprint("【PetChoiceDining+Construct】分支: 宠物槽位图片设置成功, Index=" .. tostring(i))
+            --[[ output log disabled ]]
         elseif not itemage then
             ugcprint("【PetChoiceDining+Construct】错误: itemage为nil, Index=" .. tostring(i))
         else
-            ugcprint("【PetChoiceDining+Construct】分支: Texture为空，跳过图片设置, Index=" .. tostring(i))
+            --[[ output log disabled ]]
         end
         if button then
             button.OnClicked:Add(function()
                 self:OnItemSelected(i)
             end)
-            ugcprint("【PetChoiceDining+Construct】分支: 槽位按钮绑定成功, Index=" .. tostring(i))
+            --[[ output log disabled ]]
         else
             ugcprint("【PetChoiceDining+Construct】错误: button为空，无法绑定, Index=" .. tostring(i))
         end
@@ -199,29 +199,29 @@ function PetChoiceDining:Construct()
     local i = WarehouseCount + 1
     for i = i, 28 do
         local itemage = self["Image_" .. i]
-        ugcprint("【PetChoiceDining+Construct】数据: 空槽位填充, Index=" .. tostring(i) .. ", itemage=" .. tostring(itemage))
+        --[[ output log disabled ]]
         local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/TouMingDi.TouMingDi')
         if not TexturePath then
             ugcprint("【PetChoiceDining+Construct】错误: 透明纹理路径不存在，索引=" .. tostring(i))
         else
-            ugcprint("【PetChoiceDining+Construct】分支: 透明纹理路径有效, TexturePath=" .. tostring(TexturePath))
+            --[[ output log disabled ]]
         end
         local Texture = UGCObjectUtility.LoadObject(TexturePath)
         if not Texture then
             ugcprint("【PetChoiceDining+Construct】错误: 无法加载纹理: " .. tostring(TexturePath))
         else
-            ugcprint("【PetChoiceDining+Construct】分支: 透明纹理加载成功")
+            --[[ output log disabled ]]
         end
         if itemage and Texture then
             itemage:SetBrushFromTexture(Texture, true)
-            ugcprint("【PetChoiceDining+Construct】分支: 空槽位透明图设置成功, Index=" .. tostring(i))
+            --[[ output log disabled ]]
         elseif itemage then
-            ugcprint("【PetChoiceDining+Construct】分支: itemage有效但Texture为空，跳过设置, Index=" .. tostring(i))
+            --[[ output log disabled ]]
         else
             ugcprint("【PetChoiceDining+Construct】错误: itemage为nil, Index=" .. tostring(i))
         end
     end
-    ugcprint("【PetChoiceDining+Construct】=== [初始化区域宠物选择UI]完毕 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -230,39 +230,39 @@ end
 ---@param AreaRideType string 区域游乐类型
 ---@return nil 无返回值
 function PetChoiceDining:ShowStopButtonAfterCareStarted(AreaCareType, AreaRideType)
-    ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】=== 开始[显示停止按钮并隐藏入口按钮] ===")
-    ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】数据: self=" .. tostring(self) .. ", AreaCareType=" .. tostring(AreaCareType) .. ", AreaRideType=" .. tostring(AreaRideType) .. ", EntryButtonWidget=" .. tostring(self.EntryButtonWidget) .. ", PlayerControllers=" .. tostring(PlayerControllers))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if self.EntryButtonWidget then
-            ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: EntryButtonWidget有效，隐藏入口按钮UI")
+            --[[ output log disabled ]]
             if self.EntryButtonWidget.SetVisibility then
                 self.EntryButtonWidget:SetVisibility(ESlateVisibility.Collapsed)
-                ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: 已通过SetVisibility隐藏入口按钮UI")
+                --[[ output log disabled ]]
             else
                 UGCWidgetManagerSystem.HideWidget(self.EntryButtonWidget)
-                ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: 已通过HideWidget隐藏入口按钮UI")
+                --[[ output log disabled ]]
             end
         else
-            ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: EntryButtonWidget为空，无入口按钮可隐藏")
+            --[[ output log disabled ]]
         end
         if PlayerControllers then
-            ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: PlayerControllers有效，开始创建停止按钮UI")
+            --[[ output log disabled ]]
             local StopButtonPath = UGCGameSystem.GetUGCResourcesFullPath(StopButtonUIPath)
-            ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】数据: StopButtonUIPath=" .. tostring(StopButtonUIPath) .. ", StopButtonPath=" .. tostring(StopButtonPath))
+            --[[ output log disabled ]]
             local StopButtonClass = UGCObjectUtility.LoadClass(StopButtonPath)
-            ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】数据: StopButtonClass=" .. tostring(StopButtonClass))
+            --[[ output log disabled ]]
             if StopButtonClass then
-                ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: 停止按钮UI类加载成功")
+                --[[ output log disabled ]]
                 if PlayerControllers.CurrentAreaStopButtonWidget then
-                    ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: 已存在停止按钮UI，先销毁旧实例")
+                    --[[ output log disabled ]]
                     UGCWidgetManagerSystem.HideWidget(PlayerControllers.CurrentAreaStopButtonWidget)
                     UGCWidgetManagerSystem.DestroyWidget(PlayerControllers.CurrentAreaStopButtonWidget)
                     PlayerControllers.CurrentAreaStopButtonWidget = nil
                 else
-                    ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: 当前没有旧停止按钮UI")
+                    --[[ output log disabled ]]
                 end
                 local StopButtonWidget = UserWidget.NewWidgetObjectBP(PlayerControllers, StopButtonClass)
-                ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】数据: StopButtonWidget=" .. tostring(StopButtonWidget))
+                --[[ output log disabled ]]
                 if StopButtonWidget then
                     StopButtonWidget.AreaCareType = AreaCareType
                     StopButtonWidget.AreaRideType = AreaRideType
@@ -272,7 +272,7 @@ function PetChoiceDining:ShowStopButtonAfterCareStarted(AreaCareType, AreaRideTy
                     PlayerControllers.CurrentAreaEntryButtonWidget = self.EntryButtonWidget
                     PlayerControllers.CurrentAreaCareType = AreaCareType
                     PlayerControllers.CurrentAreaRideType = AreaRideType
-                    ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: 停止按钮UI创建并显示成功")
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】错误: 停止按钮UI创建失败")
                 end
@@ -285,25 +285,25 @@ function PetChoiceDining:ShowStopButtonAfterCareStarted(AreaCareType, AreaRideTy
     end)
     ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】分支: 停止按钮显示流程执行成功")
+        --[[ output log disabled ]]
     else
         ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【PetChoiceDining+ShowStopButtonAfterCareStarted】=== [显示停止按钮并隐藏入口按钮]完毕 ===")
+    --[[ output log disabled ]]
     return nil
 end
 function PetChoiceDining:OnItemSelected(Index)
-    ugcprint("[PetChoiceDining] 开始执行OnItemSelected函数，Index=" .. tostring(Index))
+    --[[ output log disabled ]]
     -- 1. 调用RPC
-    ugcprint("[PetChoiceDining] 调用OnItemSelected RPC")
+    --[[ output log disabled ]]
     if not PlayerControllers then
         ugcprint("[PetChoiceDining] 错误: PlayerControllers为nil")
         return
     end
     UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", Index)
-    ugcprint("[PetChoiceDining] RPC调用完成")
+    --[[ output log disabled ]]
     -- 2. 获取宠物纹理路径
-    ugcprint("[PetChoiceDining] 加载默认图标")
+    --[[ output log disabled ]]
     local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ8.XZ8')
     if not IconPath2 then
         ugcprint("[PetChoiceDining] 错误: 默认图标路径无效")
@@ -314,9 +314,9 @@ function PetChoiceDining:OnItemSelected(Index)
         ugcprint("[PetChoiceDining] 错误: 无法加载默认图标")
         return
     end
-    ugcprint("[PetChoiceDining] 成功加载默认图标")
+    --[[ output log disabled ]]
     -- 6. 设置上次选中按钮图标
-    ugcprint("[PetChoiceDining] 设置上次选中按钮图标，LastSelected=" .. tostring(LastSelected))
+    --[[ output log disabled ]]
     local lastButtonImage = self["ButtonImage_" .. LastSelected]
     if not lastButtonImage then
         ugcprint("[PetChoiceDining] 错误: ButtonImage_" .. tostring(LastSelected) .. "不存在")
@@ -328,12 +328,12 @@ function PetChoiceDining:OnItemSelected(Index)
         brush.ImageSize = { X = 221.0, Y = 221.0 }
         self["ButtonImage_" .. LastSelected]:SetBrush(brush)
     end
-    ugcprint("[PetChoiceDining] 成功设置上次选中按钮图标")
+    --[[ output log disabled ]]
     -- 7. 更新LastSelected
-    ugcprint("[PetChoiceDining] 更新LastSelected为" .. tostring(Index))
+    --[[ output log disabled ]]
     LastSelected = Index
     -- 8. 加载选中图标
-    ugcprint("[PetChoiceDining] 加载选中图标")
+    --[[ output log disabled ]]
     local IconPath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
     if not IconPath then
         ugcprint("[PetChoiceDining] 错误: 选中图标路径无效")
@@ -344,7 +344,7 @@ function PetChoiceDining:OnItemSelected(Index)
         ugcprint("[PetChoiceDining] 错误: 无法加载选中图标")
         return
     end
-    ugcprint("[PetChoiceDining] 成功加载选中图标")
+    --[[ output log disabled ]]
     -- 9. 设置当前选中按钮图标
     local currentButtonImage = self["ButtonImage_" .. Index]
     if not currentButtonImage then
@@ -523,28 +523,28 @@ end
 --- 点击确认按钮后对当前选择宠物执行区域护理效果。
 ---@return nil 无返回值
 function PetChoiceDining:Button_836_OnClicked()
-    ugcprint("【PetChoiceDining+Button_836_OnClicked】=== 开始[确认区域宠物护理] ===")
-    ugcprint("【PetChoiceDining+Button_836_OnClicked】数据: self=" .. tostring(self) .. ", LastSelected=" .. tostring(LastSelected) .. ", AreaCareType=" .. tostring(self.AreaCareType) .. ", AreaRideType=" .. tostring(self.AreaRideType) .. ", PlayerControllers=" .. tostring(PlayerControllers))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if PlayerControllers then
-            ugcprint("【PetChoiceDining+Button_836_OnClicked】分支: PlayerControllers有效，准备调用服务端护理RPC")
+            --[[ output log disabled ]]
             local AreaCareType = self.AreaCareType or PlayerControllers.AreaCareType or DefaultAreaCareType
             local AreaRideType = self.AreaRideType or PlayerControllers.AreaRideType or DefaultAreaRideType
             local PetActor = nil
             if PlayerControllers.PetStateUI then
                 PetActor = PlayerControllers.PetStateUI.PetActor
-                ugcprint("【PetChoiceDining+Button_836_OnClicked】分支: PetStateUI有效，PetActor=" .. tostring(PetActor))
+                --[[ output log disabled ]]
             else
                 ugcprint("【PetChoiceDining+Button_836_OnClicked】错误: PetStateUI为空")
             end
             if PetActor then
-                ugcprint("【PetChoiceDining+Button_836_OnClicked】分支: PetActor有效，调用ServerRPC_ApplyAreaCare")
+                --[[ output log disabled ]]
                 UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "ServerRPC_ApplyAreaCare", AreaCareType, AreaRideType, PetActor)
                 if AreaCareType == "Play" then
-                    ugcprint("【PetChoiceDining+Button_836_OnClicked】分支: 娱乐区保留玩家手动停止按钮")
+                    --[[ output log disabled ]]
                     self:ShowStopButtonAfterCareStarted(AreaCareType, AreaRideType)
                 else
-                    ugcprint("【PetChoiceDining+Button_836_OnClicked】分支: 喂食/清洁区取消手动停止按钮，等待服务端定时完成")
+                    --[[ output log disabled ]]
                     PlayerControllers.CurrentAreaEntryButtonWidget = self.EntryButtonWidget -- 缓存自动完成后需要恢复的区域入口按钮
                     PlayerControllers.CurrentAreaCareType = AreaCareType -- 缓存自动完成中的护理类型
                     PlayerControllers.CurrentAreaRideType = AreaRideType -- 缓存自动完成中的游乐类型
@@ -564,7 +564,7 @@ function PetChoiceDining:Button_836_OnClicked()
                 UGCGameSystem.SetMouseCursorShowState(false)
                 UGCWidgetManagerSystem.HideWidget(self)
                 UGCWidgetManagerSystem.DestroyWidget(self)
-                ugcprint("【PetChoiceDining+Button_836_OnClicked】分支: 已发送护理RPC并关闭选择UI")
+                --[[ output log disabled ]]
             else
                 ugcprint("【PetChoiceDining+Button_836_OnClicked】错误: PetActor为空，取消护理")
             end
@@ -574,11 +574,11 @@ function PetChoiceDining:Button_836_OnClicked()
     end)
     ugcprint("【PetChoiceDining+Button_836_OnClicked】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【PetChoiceDining+Button_836_OnClicked】分支: 确认区域宠物护理流程执行成功")
+        --[[ output log disabled ]]
     else
         ugcprint("【PetChoiceDining+Button_836_OnClicked】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【PetChoiceDining+Button_836_OnClicked】=== [确认区域宠物护理]完毕 ===")
+    --[[ output log disabled ]]
     return nil
 end
 function PetChoiceDining:Slider_87_Value(ReturnValue)

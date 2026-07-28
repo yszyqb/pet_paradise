@@ -31,7 +31,7 @@ local function LogDisplayProgress(self, source, progress, detail)
     if lastSource ~= source or lastPercent ~= currentPercent then
         self._LastDisplayProgressSource = source
         self._LastDisplayProgressPercent = currentPercent
-        ugcprint(string.format("【PercentTestUI+GetDisplayProgress】source=%s progress=%.3f percent=%d detail=%s", source, progress, currentPercent, detail or ""))
+        --[[ output log disabled ]]
     end
 end
 

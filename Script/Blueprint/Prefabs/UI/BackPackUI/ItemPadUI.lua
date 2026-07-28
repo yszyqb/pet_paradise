@@ -9,7 +9,7 @@ function ItemPadUI:Construct()
 end
 
 function ItemPadUI:InitData(DataTable)
-    ugcprint("InitData called, ItemID:" .. tostring(DataTable.ItemID))
+    --[[ output log disabled ]]
     local weakSelf = WeakObjectPtr(self)
     local ItemID = DataTable.ItemDefineID.TypeSpecificID
     UGCObjectUtility.AsyncLoadObjectBySoftPath(

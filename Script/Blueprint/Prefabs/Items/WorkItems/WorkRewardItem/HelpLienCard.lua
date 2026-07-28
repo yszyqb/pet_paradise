@@ -73,7 +73,7 @@ function WorkRewardCard:OnUseV2()
     end
 
     local ok, endTime = WorkTimedCardHelper.ActivateWorkIncomeCard(owner)
-    ugcprint(string.format("[HelpLienCard] activate ok=%s endTime=%s", tostring(ok), tostring(endTime)))
+    --[[ output log disabled ]]
 end
 
 --- func 当物品被取消使用，与UseItem对应，用于清理状态，应当支持多次调用，不产生额外副作用，移除物品时自动调用，可重载并自定义(服务端生效)

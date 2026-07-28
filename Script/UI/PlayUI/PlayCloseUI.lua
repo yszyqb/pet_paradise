@@ -6,13 +6,13 @@ local PlayCloseUI = { bInitDoOnce = false }
 local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 
 function PlayCloseUI:Construct()
-	ugcprint("[PlayCloseUI] Construct被调用")
+	--[[ output log disabled ]]
 
 	self:LuaInit();
 
 	-- 绑定关闭按钮
 	self.CloseBtn.OnClicked:Add(self.OnCloseBtnClicked, self);
-	ugcprint("[PlayCloseUI] 按钮事件已绑定")
+	--[[ output log disabled ]]
 
 	-- 标记摩天轮运行中，离开触发区域时保留UI
 	self.bWheelActive = true
@@ -20,7 +20,7 @@ function PlayCloseUI:Construct()
 	-- 向触发盒注册自己（如果有TriggerOwner）
 	if self.TriggerOwner then
 		self.TriggerOwner.CloseUI = self
-		ugcprint("[PlayCloseUI] 已向触发盒注册")
+		--[[ output log disabled ]]
 	end
 end
 
@@ -42,7 +42,7 @@ function PlayCloseUI:GetPlayerController()
 end
 
 function PlayCloseUI:OnCloseBtnClicked()
-	ugcprint("[PlayCloseUI] OnCloseBtnClicked")
+	--[[ output log disabled ]]
 	local PC = self:GetPlayerController()
 	if not PC then
 		ugcprint("[PlayCloseUI] 获取PlayerController失败")
@@ -54,23 +54,23 @@ function PlayCloseUI:OnCloseBtnClicked()
 		self.TriggerOwner.CloseUI = nil
 		self.TriggerOwner.PlayUI = nil
 		self.TriggerOwner = nil
-		ugcprint("[PlayCloseUI] 已清理TriggerOwner引用")
+		--[[ output log disabled ]]
 	end
 
 	-- 清理宠物选择（停止摩天轮时清除已选宠物标记并关闭选宠 UI）
-	ugcprint(string.format("[PlayCloseUI] 清理宠物选择 - 当前已选: %s", tostring(_G._RideSelectedPet)))
+	--[[ output log disabled ]]
 	RidePetSelector.ClearSelection()
 	RidePetSelector.ClosePetChoiceUI()
-	ugcprint("[PlayCloseUI] 宠物选择已清理")
+	--[[ output log disabled ]]
 
 	-- 调用RPC离开摩天轮（减计数）
 	UnrealNetwork.CallUnrealRPC(PC, PC, "KHDRPC_Call", "ServerRPC_LeaveMotianlun")
-	ugcprint("[PlayCloseUI] 已调用ServerRPC_LeaveMotianlun")
+	--[[ output log disabled ]]
 
 	-- 销毁自身UI
 	self:RemoveFromParent()
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("[PlayCloseUI] UI已销毁")
+	--[[ output log disabled ]]
 	return nil
 end
 

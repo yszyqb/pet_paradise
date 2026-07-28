@@ -5,34 +5,34 @@ local Warehouse = {
 
 -- 触发器激活时，将执行Action的Execute
 function Warehouse:Execute(...)
-    ugcprint("[Warehouse] 开始执行Execute函数，当前Behavior="..tostring(Warehouse.Behavior))
+    --[[ output log disabled ]]
     
     if Warehouse.Behavior == 1 then
-        ugcprint("[Warehouse] Behavior=1，开始隐藏Actor")
+        --[[ output log disabled ]]
         UGCAttributeSystem.SetGameAttributeValue(Warehouse.Actor, "Behavior", 2)
-        ugcprint("[Warehouse] 已设置Behavior属性为2")
+        --[[ output log disabled ]]
 		local TargetActor =  Warehouse.Actor -- 获取目标实体的代码  
-        ugcprint("[Warehouse] 获取TargetActor: "..tostring(TargetActor))
+        --[[ output log disabled ]]
         TargetActor:SetActorHiddenInGame(true)
-        ugcprint("[Warehouse] 已隐藏Actor")
+        --[[ output log disabled ]]
         
 	elseif Warehouse.Behavior == 2 then
-        ugcprint("[Warehouse] Behavior=2，开始显示Actor")
+        --[[ output log disabled ]]
         UGCAttributeSystem.SetGameAttributeValue(Warehouse.Actor, "Behavior", 1)
-        ugcprint("[Warehouse] 已设置Behavior属性为1")
+        --[[ output log disabled ]]
 		local TargetActor =  Warehouse.Actor -- 获取目标实体的代码  
-        ugcprint("[Warehouse] 获取TargetActor: "..tostring(TargetActor))
+        --[[ output log disabled ]]
         TargetActor:SetActorHiddenInGame(false)
-        ugcprint("[Warehouse] 已显示Actor")
+        --[[ output log disabled ]]
         
 	elseif Warehouse.Behavior == 3 then
-        ugcprint("[Warehouse] Behavior=3，无执行逻辑")
+        --[[ output log disabled ]]
 		
 	else
-        ugcprint("[Warehouse] 未知Behavior值: "..tostring(Warehouse.Behavior))
+        --[[ output log disabled ]]
     end
     
-    ugcprint("[Warehouse] Execute函数执行完成，返回true")
+    --[[ output log disabled ]]
     return true
 end
 

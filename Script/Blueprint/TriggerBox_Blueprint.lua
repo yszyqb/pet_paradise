@@ -48,14 +48,14 @@ end
 
 function TriggerBox_Blueprint:CollisionComponent_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp,
 																		 OtherBodyIndex, bFromSweep, SweepResult)
-	ugcprint("进入触发盒")
+	--[[ output log disabled ]]
 	UGCBackpackSystemV2.AddItemV2(OtherActor, 8310046, 3)
 	return nil;
 end
 
 function TriggerBox_Blueprint:CollisionComponent_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp,
 																	   OtherBodyIndex)
-	ugcprint("离开触发盒")
+	--[[ output log disabled ]]
 	UGCBackpackSystemV2.RemoveItemV2(OtherActor, 8310046, 3)
 	return nil;
 end

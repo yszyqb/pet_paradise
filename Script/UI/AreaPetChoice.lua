@@ -105,16 +105,16 @@ local AreaPetChoice = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 function AreaPetChoice:Construct()
-    ugcprint("[AreaPetChoice] 构造函数调用")
+    --[[ output log disabled ]]
     LastSelected = 1
     -- 必须先初始化 PlayerControllers，再调用 LuaInit（LuaInit 中的绑定回调会立即读取 PlayerControllers）
     PlayerControllers = UGCGameSystem.GetLocalPlayerController()
     self:LuaInit();
-    ugcprint("[AreaPetChoice] LuaInit完成")
+    --[[ output log disabled ]]
     self.Button_836.OnClicked:Add(self.Button_836_OnClicked, self);
-    ugcprint("[AreaPetChoice] Button_836绑定完成")
+    --[[ output log disabled ]]
     UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
-    ugcprint("[AreaPetChoice] RPC调用完成，默认选中索引=1")
+    --[[ output log disabled ]]
     -- 游乐设施选宠标记（摩天轮等设施通过此标记判断是否已选宠）
     _G._RideSelectedPet = 1
     local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
@@ -125,11 +125,11 @@ function AreaPetChoice:Construct()
         brush.ImageSize = { X = 221.0, Y = 221.0 }
         self["ButtonImage_" .. 1]:SetBrush(brush)
     end
-    ugcprint("[AreaPetChoice] 设置按钮图片")
+    --[[ output log disabled ]]
     for i = 1, #PlayerControllers.WarehouseData do
         local warehouseItem = PlayerControllers.WarehouseData[i] -- 当前仓库槽位数据
         if not warehouseItem then
-            ugcprint("[AreaPetChoice] 跳过空槽位，索引=" .. tostring(i))
+            --[[ output log disabled ]]
         else
             local button = self["Button_" .. i] -- 当前宠物选择按钮
             local itemage = self["Image_" .. i] -- 当前宠物图像组件
@@ -137,7 +137,7 @@ function AreaPetChoice:Construct()
                 ugcprint("[AreaPetChoice] 警告: Button_" .. tostring(i) .. " 不存在，跳过")
             else
                 -- 获取纹理路径
-                ugcprint("[AreaPetChoice] 获取纹理路径，索引=" .. tostring(i))
+                --[[ output log disabled ]]
                 local Texture = warehouseItem.TexturePath -- 当前宠物纹理资源
                 -- 如果是字符串路径，则加载为UObject；如果是UObject则直接使用；nil则跳过
                 if type(Texture) == "string" then
@@ -186,20 +186,20 @@ function AreaPetChoice:Construct()
     end
 end
 function AreaPetChoice:OnItemSelected(Index)
-    ugcprint("[AreaPetChoice] 开始执行OnItemSelected函数，Index=" .. tostring(Index))
+    --[[ output log disabled ]]
     -- 1. 调用RPC
-    ugcprint("[AreaPetChoice] 调用OnItemSelected RPC")
+    --[[ output log disabled ]]
     if not PlayerControllers then
         ugcprint("[AreaPetChoice] 错误: PlayerControllers为nil")
         return
     end
     UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", Index)
-    ugcprint("[AreaPetChoice] RPC调用完成")
+    --[[ output log disabled ]]
     -- 游乐设施选宠标记
     _G._RideSelectedPet = Index
-    ugcprint(string.format("[AreaPetChoice] 更新游乐设施选宠标记: _G._RideSelectedPet=%d", Index))
+    --[[ output log disabled ]]
     -- 2. 获取宠物纹理路径
-    ugcprint("[AreaPetChoice] 加载默认图标")
+    --[[ output log disabled ]]
     local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ8.XZ8')
     if not IconPath2 then
         ugcprint("[AreaPetChoice] 错误: 默认图标路径无效")
@@ -210,9 +210,9 @@ function AreaPetChoice:OnItemSelected(Index)
         ugcprint("[AreaPetChoice] 错误: 无法加载默认图标")
         return
     end
-    ugcprint("[AreaPetChoice] 成功加载默认图标")
+    --[[ output log disabled ]]
     -- 6. 设置上次选中按钮图标
-    ugcprint("[AreaPetChoice] 设置上次选中按钮图标，LastSelected=" .. tostring(LastSelected))
+    --[[ output log disabled ]]
     local lastButtonImage = self["ButtonImage_" .. LastSelected]
     if not lastButtonImage then
         ugcprint("[AreaPetChoice] 错误: ButtonImage_" .. tostring(LastSelected) .. "不存在")
@@ -224,12 +224,12 @@ function AreaPetChoice:OnItemSelected(Index)
         brush.ImageSize = { X = 221.0, Y = 221.0 }
         self["ButtonImage_" .. LastSelected]:SetBrush(brush)
     end
-    ugcprint("[AreaPetChoice] 成功设置上次选中按钮图标")
+    --[[ output log disabled ]]
     -- 7. 更新LastSelected
-    ugcprint("[AreaPetChoice] 更新LastSelected为" .. tostring(Index))
+    --[[ output log disabled ]]
     LastSelected = Index
     -- 8. 加载选中图标
-    ugcprint("[AreaPetChoice] 加载选中图标")
+    --[[ output log disabled ]]
     local IconPath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
     if not IconPath then
         ugcprint("[AreaPetChoice] 错误: 选中图标路径无效")
@@ -240,7 +240,7 @@ function AreaPetChoice:OnItemSelected(Index)
         ugcprint("[AreaPetChoice] 错误: 无法加载选中图标")
         return
     end
-    ugcprint("[AreaPetChoice] 成功加载选中图标")
+    --[[ output log disabled ]]
     -- 9. 设置当前选中按钮图标
     local currentButtonImage = self["ButtonImage_" .. Index]
     if not currentButtonImage then
@@ -286,10 +286,10 @@ function AreaPetChoice:LuaInit()
 	-- [Editor Generated Lua] BindingEvent End;
 end
 function AreaPetChoice:Close_OnClicked()
-    ugcprint("[AreaPetChoice] 关闭按钮点击，清理选宠标记")
+    --[[ output log disabled ]]
     _G._RideSelectedPet = nil
     _G._RidePetChoiceWidget = nil
-    ugcprint("[AreaPetChoice] 已清除游乐设施选宠标记")
+    --[[ output log disabled ]]
     UGCGameSystem.SetMouseCursorShowState(false)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -422,11 +422,11 @@ function AreaPetChoice:CleanTiao_Percent(ReturnValue)
     return clean / maxValue
 end
 function AreaPetChoice:Button_836_OnClicked()
-    ugcprint("[AreaPetChoice] 确认乘坐，选中宠物索引=" .. tostring(LastSelected))
+    --[[ output log disabled ]]
 
     -- 1. 设置选宠标记
     _G._RideSelectedPet = LastSelected
-    ugcprint(string.format("[AreaPetChoice] 已更新选宠标记 _G._RideSelectedPet=%d", LastSelected))
+    --[[ output log disabled ]]
 
     -- 2. 关闭宠物选择UI
     _G._RidePetChoiceWidget = nil
@@ -449,17 +449,17 @@ function AreaPetChoice:Button_836_OnClicked()
     local RPCName
     if isRunning then
         RPCName = RidePetSelector.GetJoinRPC(RideType)
-        ugcprint(string.format("[AreaPetChoice] 设施运行中(bIsRunning=%s, Phase=%s)，调用加入RPC: %s",
-            tostring(self.RideActor.bIsRunning), tostring(self.RideActor.Phase), tostring(RPCName)))
+        --[[ output log disabled ]]
+
     else
         RPCName = RidePetSelector.GetStartRPC(RideType)
-        ugcprint(string.format("[AreaPetChoice] 设施未运行(bIsRunning=%s, Phase=%s)，调用启动RPC: %s",
-            tostring(self.RideActor and self.RideActor.bIsRunning), tostring(self.RideActor and self.RideActor.Phase), tostring(RPCName)))
+        --[[ output log disabled ]]
+
     end
 
     if RPCName then
         UnrealNetwork.CallUnrealRPC(PC, PC, "KHDRPC_Call", RPCName)
-        ugcprint(string.format("[AreaPetChoice] 已调用%s", RPCName))
+        --[[ output log disabled ]]
     else
         ugcprint(string.format("[AreaPetChoice] 警告: 未知RideType=%s，未调用RPC", tostring(RideType)))
     end
@@ -475,7 +475,7 @@ function AreaPetChoice:Button_836_OnClicked()
             end)
         end
         SavedTriggerOwner.PlayUI = nil
-        ugcprint("[AreaPetChoice] 已销毁开启UI并清理TriggerOwner.PlayUI")
+        --[[ output log disabled ]]
     end
 
     -- 5. 创建关闭UI
@@ -494,7 +494,7 @@ function AreaPetChoice:Button_836_OnClicked()
                         CloseUI[ActorField] = SavedRideActor
                     end
                     CloseUI.TriggerOwner = SavedTriggerOwner
-                    ugcprint("[AreaPetChoice] 已切换到关闭UI")
+                    --[[ output log disabled ]]
                 end
             end
         end

@@ -35,7 +35,7 @@ end
 
 function TestButton5:TestSpwanBtn_OnClicked()
 	local PlayerController = UGCGameSystem.GetLocalPlayerController()
-	ugcprint("生成")	
+	--[[ output log disabled ]]
         -- PlayerState:SpawnPet("Asset/Blueprint/Prefabs/Monsters/Pet.Pet_C",{X = 0, Y = 0, Z = 0},
         --     {X = 1.0, Y = 1.0, Z = 1.0},self.PetName)
     UnrealNetwork.CallUnrealRPC(PlayerController,PlayerController, "KHDRPC_Call", "SpawnPetRPC", "Asset/Blueprint/Prefabs/Monsters/Goat/GoatA.GoatA_C",{X = 0, Y = 0, Z = 0},

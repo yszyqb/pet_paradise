@@ -7,7 +7,7 @@ local ItemPadAgain = { bInitDoOnce = false }
 
 
 function ItemPadAgain:Construct()
-    ugcprint("ItemPadAgain:Construct")
+    --[[ output log disabled ]]
 end
 
 -- function ItemPadAgain:Tick(MyGeometry, InDeltaTime)
@@ -20,7 +20,7 @@ end
 function ItemPadAgain:InitData(DataTable)
     -- 异步加载物品图标纹理并设置到Image控件
     local weakSelf = WeakObjectPtr(self)
-    ugcprint("观看礼包")
+    --[[ output log disabled ]]
 end
 
 return ItemPadAgain

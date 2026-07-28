@@ -12,16 +12,16 @@ local UI_MAX_SHOW_DISTANCE = 1000
 --- 写入 ObjectPositionWidget 显示距离参数
 --- @param self PetPowerUI_C
 local function ApplyShowDistanceParams(self)
-    ugcprint("【PetPowerUI+ApplyShowDistanceParams】=== 开始[设置显示距离] ===")
+    --[[ output log disabled ]]
     local ok, err = pcall(function()
         if self.ParamInfo then
             self.ParamInfo.MaxShowDistance = UI_MAX_SHOW_DISTANCE
             self.ParamInfo.BBeOcclusionHide = false
             self.ParamInfo.BOutScreenHide = false
-            ugcprint("【PetPowerUI+ApplyShowDistanceParams】分支: MaxShowDistance="
-                .. tostring(self.ParamInfo.MaxShowDistance))
+            --[[ output log disabled ]]
+
         else
-            ugcprint("【PetPowerUI+ApplyShowDistanceParams】分支: ParamInfo 为空")
+            --[[ output log disabled ]]
         end
         self.DistanceThreshold = UI_MAX_SHOW_DISTANCE
     end)
@@ -29,7 +29,7 @@ local function ApplyShowDistanceParams(self)
         ugcprint("【PetPowerUI+ApplyShowDistanceParams】错误: " .. tostring(err))
         return false
     end
-    ugcprint("【PetPowerUI+ApplyShowDistanceParams】=== [设置显示距离]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -43,7 +43,7 @@ local function ForceHide(self, reason)
             self.title:SetText("")
         end
     end)
-    ugcprint("【PetPowerUI+ForceHide】分支: 隐藏 reason=" .. tostring(reason))
+    --[[ output log disabled ]]
 end
 
 --- 是否满足业务显示条件：打工中 + 范围内 + 非主人 + 未助力 + 可助力
@@ -54,26 +54,26 @@ local function CheckCanShow(petActor, bPrintLog)
     bPrintLog = bPrintLog == true
     if not petActor then
         if bPrintLog then
-            ugcprint("【PetPowerUI+CheckCanShow】分支: petActor 为空 → false")
+            --[[ output log disabled ]]
         end
         return false
     end
     if not petActor.IsWorking then
         if bPrintLog then
-            ugcprint("【PetPowerUI+CheckCanShow】分支: 未打工 → false")
+            --[[ output log disabled ]]
         end
         return false
     end
     if not petActor._bLocalPlayerInUIRange then
         if bPrintLog then
-            ugcprint("【PetPowerUI+CheckCanShow】分支: 不在 UITrigger 范围 → false")
+            --[[ output log disabled ]]
         end
         return false
     end
     local localPC = UGCGameSystem.GetLocalPlayerController() -- 本地玩家控制器
     if not localPC then
         if bPrintLog then
-            ugcprint("【PetPowerUI+CheckCanShow】分支: 无本地PC → false")
+            --[[ output log disabled ]]
         end
         return false
     end
@@ -82,25 +82,25 @@ local function CheckCanShow(petActor, bPrintLog)
         local ownerPC = UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn) -- 宠物主人控制器
         if ownerPC and ownerPC == localPC then
             if bPrintLog then
-                ugcprint("【PetPowerUI+CheckCanShow】分支: 本地是主人 → false")
+                --[[ output log disabled ]]
             end
             return false
         end
     end
     if PowerCharmManager.HasBoosted(petActor, localPC) then
         if bPrintLog then
-            ugcprint("【PetPowerUI+CheckCanShow】分支: 已助力 → false")
+            --[[ output log disabled ]]
         end
         return false
     end
     if not PowerCharmManager.CanBoost(petActor, localPC) then
         if bPrintLog then
-            ugcprint("【PetPowerUI+CheckCanShow】分支: CanBoost=false → false")
+            --[[ output log disabled ]]
         end
         return false
     end
     if bPrintLog then
-        ugcprint("【PetPowerUI+CheckCanShow】分支: 全部条件满足 → true")
+        --[[ output log disabled ]]
     end
     return true
 end
@@ -126,7 +126,7 @@ local function UpdateDisplayText(widget)
     if widget._LastPowerDisplayText ~= displayText then
         widget.title:SetText(displayText)
         widget._LastPowerDisplayText = displayText
-        ugcprint("【PetPowerUI+UpdateDisplayText】分支: 实时文本已更新=" .. tostring(displayText))
+        --[[ output log disabled ]]
     end
 end
 
@@ -134,7 +134,7 @@ end
 --- @param self PetPowerUI_C
 --- @param reason string
 local function RefreshVisibility(self, reason)
-    ugcprint("【PetPowerUI+RefreshVisibility】=== 开始[刷新显隐] reason=" .. tostring(reason) .. " ===")
+    --[[ output log disabled ]]
     local petActor = self.TargetPawn
     if not petActor then
         ForceHide(self, "no_target")
@@ -143,11 +143,11 @@ local function RefreshVisibility(self, reason)
     if CheckCanShow(petActor) then
         self:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
         UpdateDisplayText(self)
-        ugcprint("【PetPowerUI+RefreshVisibility】分支: 显示助力UI")
+        --[[ output log disabled ]]
     else
         ForceHide(self, "check_failed")
     end
-    ugcprint("【PetPowerUI+RefreshVisibility】=== [刷新显隐]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 function PetPowerUI:Construct()
@@ -164,14 +164,14 @@ function PetPowerUI:Construct()
 end
 
 function PetPowerUI:Event_InitParamEnd()
-    ugcprint("【PetPowerUI+Event_InitParamEnd】=== 开始[初始化助力3DUI] ===")
+    --[[ output log disabled ]]
     local ok, err = pcall(function()
         ApplyShowDistanceParams(self)
         local Pawn = self:GetTargetActor()
-        ugcprint("【PetPowerUI+Event_InitParamEnd】数据: Pawn=" .. tostring(Pawn)
-            .. ", IsWorking=" .. tostring(Pawn and Pawn.IsWorking)
-            .. ", inRange=" .. tostring(Pawn and Pawn._bLocalPlayerInUIRange)
-            .. ", pending=" .. tostring(Pawn and Pawn._bPendingShowPowerUI))
+        --[[ output log disabled ]]
+
+
+
 
         -- 默认强制隐藏，避免靠近即显
         ForceHide(self, "init_default")
@@ -189,7 +189,7 @@ function PetPowerUI:Event_InitParamEnd()
                 ForceHide(self, "no_pending_show")
             end
         else
-            ugcprint("【PetPowerUI+Event_InitParamEnd】分支: targetPawn 为空")
+            --[[ output log disabled ]]
         end
 
         self._OnRefreshPowerUI = function(listenerObj, petActor)
@@ -202,8 +202,8 @@ function PetPowerUI:Event_InitParamEnd()
             if petActor ~= self.TargetPawn then
                 return
             end
-            ugcprint("【PetPowerUI+ShowPetPowerUI】数据: IsWorking=" .. tostring(petActor.IsWorking)
-                .. ", inRange=" .. tostring(petActor._bLocalPlayerInUIRange))
+            --[[ output log disabled ]]
+
             -- 事件到达时标记待显示，再按完整业务条件判断
             petActor._bPendingShowPowerUI = true
             RefreshVisibility(self, "ShowPetPowerUI")
@@ -219,24 +219,24 @@ function PetPowerUI:Event_InitParamEnd()
         UGCEventSystem:AddListener("RefreshPetPowerUI", self._OnRefreshPowerUI, self)
         UGCEventSystem:AddListener("ShowPetPowerUI", self._OnShowPowerUI, self)
         UGCEventSystem:AddListener("HidePetPowerUI", self._OnHidePowerUI, self)
-        ugcprint("【PetPowerUI+Event_InitParamEnd】分支: 已注册业务显隐监听")
+        --[[ output log disabled ]]
     end)
     if not ok then
         ugcprint("【PetPowerUI+Event_InitParamEnd】错误: " .. tostring(err))
     end
-    ugcprint("【PetPowerUI+Event_InitParamEnd】=== [初始化助力3DUI]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 function PetPowerUI:Tick(MyGeometry, InDeltaTime)
     local logState = tostring(self.TargetPawn and self.TargetPawn.IsWorking) .. ":" .. tostring(self.TargetPawn and self.TargetPawn._bLocalPlayerInUIRange) .. ":" .. tostring(self._bLastTickCanShow) -- 当前助力 UI 业务状态
     local ugcprint = LimitedLog.CreateStatePrinter(self, "Tick", logState) -- 状态不变最多输出三条，状态变化后重新放行
     -- 每帧实时判定业务显隐；显示距离仍由 ParamInfo.MaxShowDistance 控制
-    ugcprint("【PetPowerUI+Tick】=== 开始实时刷新助力显隐 ===")
-    ugcprint("【PetPowerUI+Tick】数据: self=" .. tostring(self)
-        .. ", TargetPawn=" .. tostring(self.TargetPawn)
-        .. ", TargetHasAuthority=" .. tostring(self.TargetPawn and self.TargetPawn:HasAuthority())
-        .. ", IsWorking=" .. tostring(self.TargetPawn and self.TargetPawn.IsWorking)
-        .. ", inRange=" .. tostring(self.TargetPawn and self.TargetPawn._bLocalPlayerInUIRange))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
+
     local ok, err = pcall(function()
         if not self.TargetPawn then
             local okGet, got = pcall(function()
@@ -244,7 +244,7 @@ function PetPowerUI:Tick(MyGeometry, InDeltaTime)
             end)
             if okGet then
                 self.TargetPawn = got
-                ugcprint("【PetPowerUI+Tick】分支: 已实时获取目标宠物=" .. tostring(got))
+                --[[ output log disabled ]]
             else
                 ugcprint("【PetPowerUI+Tick】错误: GetTargetActor失败=" .. tostring(got))
             end
@@ -253,32 +253,32 @@ function PetPowerUI:Tick(MyGeometry, InDeltaTime)
         if self.TargetPawn then
             canShow = CheckCanShow(self.TargetPawn, false)
         else
-            ugcprint("【PetPowerUI+Tick】分支: 目标宠物为空，判定为隐藏")
+            --[[ output log disabled ]]
         end
-        ugcprint("【PetPowerUI+Tick】数据: canShow=" .. tostring(canShow))
+        --[[ output log disabled ]]
         -- 只在状态变化时切换可见性；实时判定仍会每帧执行
         if canShow ~= self._bLastTickCanShow then
             if canShow then
                 self:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
                 UpdateDisplayText(self)
-                ugcprint("【PetPowerUI+Tick】分支: 实时判定满足条件，显示助力UI")
+                --[[ output log disabled ]]
             else
                 ForceHide(self, self.TargetPawn and "realtime_check_failed" or "realtime_no_target")
-                ugcprint("【PetPowerUI+Tick】分支: 实时判定不满足条件，隐藏助力UI")
+                --[[ output log disabled ]]
             end
             self._bLastTickCanShow = canShow
         elseif canShow then
             UpdateDisplayText(self)
-            ugcprint("【PetPowerUI+Tick】分支: 显隐状态未变化，实时同步助力文本")
+            --[[ output log disabled ]]
         else
-            ugcprint("【PetPowerUI+Tick】分支: 隐藏状态未变化")
+            --[[ output log disabled ]]
         end
     end)
     if not ok then
         ugcprint("【PetPowerUI+Tick】错误: " .. tostring(err))
         ugcprint("【PetPowerUI+Tick】=== 实时刷新助力显隐完毕：失败 ===")
     else
-        ugcprint("【PetPowerUI+Tick】=== 实时刷新助力显隐完毕：成功 ===")
+        --[[ output log disabled ]]
     end
 end
 
@@ -290,7 +290,7 @@ function PetPowerUI:Destruct()
         self.TargetPawn.PowerUIInstance = nil
     end
     self.TargetPawn = nil
-    ugcprint("【PetPowerUI+Destruct】已清理监听器")
+    --[[ output log disabled ]]
 end
 
 return PetPowerUI

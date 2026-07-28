@@ -50,12 +50,12 @@ end
 --]]
 function P_convey_01_Blueprint2:LuaInit()
     local funcName = "LuaInit"
-    ugcprint(string.format("【P_convey_01_Blueprint2+%s】=== 开始[编辑器初始化] ===", funcName))
+    --[[ output log disabled ]]
 
     -- 防止重复初始化
     if self.bInitDoOnce then
-        ugcprint(string.format("【P_convey_01_Blueprint2+%s】已初始化过，跳过", funcName))
-        ugcprint(string.format("【P_convey_01_Blueprint2+%s】=== [编辑器初始化]完毕(已跳过) ===", funcName))
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     end
     self.bInitDoOnce = true
@@ -68,7 +68,7 @@ function P_convey_01_Blueprint2:LuaInit()
     self.Box.OnComponentBeginOverlap:Add(self.Box_OnComponentBeginOverlap, self)
     -- [Editor Generated Lua] BindingEvent End;
 
-    ugcprint(string.format("【P_convey_01_Blueprint2+%s】=== [编辑器初始化]完毕 ===", funcName))
+    --[[ output log disabled ]]
 end
 
 --[[
@@ -84,21 +84,21 @@ end
 --]]
 function P_convey_01_Blueprint2:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep, SweepResult)
     local funcName = "Box_OnComponentBeginOverlap"
-    ugcprint(string.format("【P_convey_01_Blueprint2+%s】=== 开始[处理玩家进入传送区域] ===", funcName))
+    --[[ output log disabled ]]
     -- 输出关键上下文数据
-    ugcprint(string.format("【P_convey_01_Blueprint2+%s】HasAuthority=%s, OtherActor=%s",
-        funcName, tostring(self:HasAuthority()), tostring(OtherActor)))
+    --[[ output log disabled ]]
+
 
     -- 服务端处理传送逻辑
     
-        ugcprint(string.format("【P_convey_01_Blueprint2+%s】服务端处理传送，开始获取PlayerController", funcName))
+        --[[ output log disabled ]]
 
         -- 通过PlayerPawn获取目标PlayerController
         -- API: UGCGameSystem.GetPlayerControllerByPlayerPawn 生效范围：服务器&客户端
         -- 来源: docs/api/class/和平全局接口/基础功能/UGCGameSystem.md
         local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(OtherActor)
-        ugcprint(string.format("【P_convey_01_Blueprint2+%s】获取到PlayerController=%s",
-            funcName, tostring(PlayerController)))
+        --[[ output log disabled ]]
+
 
         if PlayerController then
             -- 使用pcall保护RPC调用，防止异常崩溃
@@ -111,7 +111,7 @@ function P_convey_01_Blueprint2:Box_OnComponentBeginOverlap(OverlappedComponent,
                 ugcprint(string.format("【P_convey_01_Blueprint2+%s】错误: RPC调用失败=%s",
                     funcName, tostring(callErr)))
             else
-                ugcprint(string.format("【P_convey_01_Blueprint2+%s】RPC调用成功，传送类型=2", funcName))
+                --[[ output log disabled ]]
             end
         else
             -- PlayerController为空时的警告
@@ -119,7 +119,7 @@ function P_convey_01_Blueprint2:Box_OnComponentBeginOverlap(OverlappedComponent,
                 funcName))
         end
 
-    ugcprint(string.format("【P_convey_01_Blueprint2+%s】=== [处理玩家进入传送区域]完毕 ===", funcName))
+    --[[ output log disabled ]]
     return nil
 end
 -- [Editor Generated Lua] function define End;

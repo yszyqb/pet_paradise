@@ -15,13 +15,13 @@ local YueKa = { bInitDoOnce = false }
 function YueKa:Construct()
 	self:LuaInit();
 		-- 预加载YK1和YK2材质
-	ugcprint("【YueKa+LuaInit】=== 开始[初始化月卡UI] ===")
+	--[[ output log disabled ]]
 	local YK1Path = UGCGameSystem.GetUGCResourcesFullPath('TuPian/YueKa/YK1.YK1')
 	self.YK1Material = UGCObjectUtility.LoadObject(YK1Path)
-	ugcprint("【YueKa+LuaInit】YK1材质加载完成, YK1Path=" .. tostring(YK1Path) .. ", YK1Material=" .. tostring(self.YK1Material))
+	--[[ output log disabled ]]
 	local YK2Path = UGCGameSystem.GetUGCResourcesFullPath('TuPian/YueKa/YK2.YK2')
 	self.YK2Texture = UGCObjectUtility.LoadObject(YK2Path)
-	ugcprint("【YueKa+LuaInit】YK2纹理加载完成, YK2Path=" .. tostring(YK2Path) .. ", YK2Texture=" .. tostring(self.YK2Texture))
+	--[[ output log disabled ]]
 	-- 当前Image_241材质初始为YK1材质
 	self._currentImage241Material = self.YK1Material
 	-- 点击关闭功能初始为禁用状态
@@ -36,7 +36,7 @@ function YueKa:Construct()
 	
 	-- [Editor Generated Lua] BindingEvent Begin:
 	-- [Editor Generated Lua] BindingEvent End;
-	ugcprint("【YueKa+LuaInit】=== [初始化月卡UI]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 -- [Editor Generated Lua] function define Begin:
@@ -62,8 +62,8 @@ end
 ---@param MouseEvent FPointerEvent 鼠标事件
 ---@param ReturnValue FEventReply 事件回复
 function YueKa:Image_71_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【YueKa+Image_71_OnMouseButtonDownEvent】=== 开始[月卡图标点击] ===")
-	ugcprint("【YueKa+Image_71_OnMouseButtonDownEvent】数据层: bCanClose=" .. tostring(self.bCanClose) .. ", YK1Material=" .. tostring(self.YK1Material) .. ", YK2Texture=" .. tostring(self.YK2Texture))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	
 	-- 1. 更新状态变量，通过绑定函数控制显隐
 	self._showImage71 = false
@@ -74,14 +74,14 @@ function YueKa:Image_71_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnVal
 	-- 刷新Image_241可视性绑定
 	self.Image_241:BindingProperty("Visibility", nil)
 	self.Image_241:BindingProperty("Visibility", self.Image_241_Visibility, self)
-	ugcprint("【YueKa+Image_71_OnMouseButtonDownEvent】Image_71已隐藏，Image_241已显示（通过绑定刷新）")
+	--[[ output log disabled ]]
 	
 	-- 2. 切换Image_241为YK1材质（帧序列动画），通过Brush绑定刷新
 	self._currentImage241Material = self.YK1Material
 	self.Image_241:BindingProperty("Brush", nil)
 	self.Image_241:BindingProperty("Brush", self.Image_241_Brush, self)
 	if self.YK1Material then
-		ugcprint("【YueKa+Image_71_OnMouseButtonDownEvent】Image_241已切换为YK1材质")
+		--[[ output log disabled ]]
 	else
 		ugcprint("【YueKa+Image_71_OnMouseButtonDownEvent】错误: YK1Material加载失败，无法设置材质")
 	end
@@ -91,15 +91,15 @@ function YueKa:Image_71_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnVal
 		self:OnYueKaTimerComplete()
 	end)
 	KismetSystemLibrary.K2_SetTimerDelegateForLua(TimerDelegate, self, 0.5, false)
-	ugcprint("【YueKa+Image_71_OnMouseButtonDownEvent】0.5秒一次性定时器已启动")
+	--[[ output log disabled ]]
 	
-	ugcprint("【YueKa+Image_71_OnMouseButtonDownEvent】=== [月卡图标点击]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 
 --- 定时器回调：隐藏月卡动画，根据月卡/季卡属性显示对应领取子UI
 function YueKa:OnYueKaTimerComplete()
-	ugcprint("【YueKa+OnYueKaTimerComplete】=== 开始[定时器回调] ===")
+	--[[ output log disabled ]]
 	
 	-- 1. 隐藏Image_71和Image_241
 	self._showImage71 = false
@@ -108,7 +108,7 @@ function YueKa:OnYueKaTimerComplete()
 	self.Image_71:BindingProperty("Visibility", self.Image_71_Visibility, self)
 	self.Image_241:BindingProperty("Visibility", nil)
 	self.Image_241:BindingProperty("Visibility", self.Image_241_Visibility, self)
-	ugcprint("【YueKa+OnYueKaTimerComplete】Image_71和Image_241已隐藏")
+	--[[ output log disabled ]]
 	
 	-- 2. 读取玩家月卡和季卡属性
 	local MonthlyCard = 0
@@ -123,7 +123,7 @@ function YueKa:OnYueKaTimerComplete()
 			SeasonalCard = math.floor(tonumber(SeasonalCard) or 0)
 		end
 	end
-	ugcprint("【YueKa+OnYueKaTimerComplete】数据层: MonthlyCard=" .. tostring(MonthlyCard) .. ", SeasonalCard=" .. tostring(SeasonalCard))
+	--[[ output log disabled ]]
 	
 	-- 3. 根据条件显示对应子UI
 	self._showYueKaLQ = false
@@ -132,15 +132,15 @@ function YueKa:OnYueKaTimerComplete()
 	
 	if MonthlyCard > 0 and SeasonalCard == 0 then
 		self._showYueKaLQ = true
-		ugcprint("【YueKa+OnYueKaTimerComplete】条件: 月卡>0 且 季卡=0，显示YueKaLQ(月卡领取)")
+		--[[ output log disabled ]]
 	elseif MonthlyCard > 0 and SeasonalCard > 0 then
 		self._showYueJiKaLQ = true
-		ugcprint("【YueKa+OnYueKaTimerComplete】条件: 月卡>0 且 季卡>0，显示YueJiKaLQ(月季卡领取)")
+		--[[ output log disabled ]]
 	elseif MonthlyCard == 0 and SeasonalCard > 0 then
 		self._showJiKaLQ = true
-		ugcprint("【YueKa+OnYueKaTimerComplete】条件: 月卡=0 且 季卡>0，显示JiKaLQ(季卡领取)")
+		--[[ output log disabled ]]
 	else
-		ugcprint("【YueKa+OnYueKaTimerComplete】条件: 月卡=0 且 季卡=0，不显示任何领取UI")
+		--[[ output log disabled ]]
 	end
 	
 	-- 刷新三个子UI的可视性绑定
@@ -150,9 +150,9 @@ function YueKa:OnYueKaTimerComplete()
 	self.YueJiKaLQ:BindingProperty("Visibility", self.YueJiKaLQ_Visibility, self)
 	self.JiKaLQ:BindingProperty("Visibility", nil)
 	self.JiKaLQ:BindingProperty("Visibility", self.JiKaLQ_Visibility, self)
-	ugcprint("【YueKa+OnYueKaTimerComplete】子UI可视性已刷新")
+	--[[ output log disabled ]]
 	
-	ugcprint("【YueKa+OnYueKaTimerComplete】=== [定时器回调]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 
@@ -179,22 +179,22 @@ end
 ---@param MouseEvent FPointerEvent 鼠标事件
 ---@param ReturnValue FEventReply 事件回复
 function YueKa:Image_241_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【YueKa+Image_241_OnMouseButtonDownEvent】=== 开始[月卡展示图点击] ===")
-	ugcprint("【YueKa+Image_241_OnMouseButtonDownEvent】数据层: bCanClose=" .. tostring(self.bCanClose))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	
 	if not self.bCanClose then
-		ugcprint("【YueKa+Image_241_OnMouseButtonDownEvent】点击关闭未启用（6秒定时器未完成），忽略点击")
-		ugcprint("【YueKa+Image_241_OnMouseButtonDownEvent】=== [月卡展示图点击]完毕(忽略) ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return nil;
 	end
 	
 	-- 点击关闭，隐藏自身并销毁
-	ugcprint("【YueKa+Image_241_OnMouseButtonDownEvent】点击关闭已启用，关闭月卡UI")
+	--[[ output log disabled ]]
 	self:SetVisibility(ESlateVisibility.Collapsed)
 	self:Destruct()
-	ugcprint("【YueKa+Image_241_OnMouseButtonDownEvent】月卡UI已关闭")
+	--[[ output log disabled ]]
 	
-	ugcprint("【YueKa+Image_241_OnMouseButtonDownEvent】=== [月卡展示图点击]完毕(已关闭) ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 

@@ -13,7 +13,7 @@ function AdoptNew:ReceiveBeginPlay()
     if self:HasAuthority() == true then
 	else
 		PlayerState = UGCGameSystem.GetLocalPlayerState()
-		ugcprint("AdoptBeginPlay")
+		--[[ output log disabled ]]
 	end
 end
 

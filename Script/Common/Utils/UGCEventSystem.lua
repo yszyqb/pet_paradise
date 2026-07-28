@@ -18,7 +18,7 @@ function UGCEventSystem:AddListener(EventType, Func, Object)
         return
     end
     if type(EventType) ~= "string" then
-        ugcprint("AddListener EventType must be string", EventType)
+        --[[ output log disabled ]]
         return
     end
     local EventFuncs = self.Events[EventType]
@@ -36,13 +36,13 @@ function UGCEventSystem:AddListener(EventType, Func, Object)
     FuncData.Func = Func
     FuncData.Object = Object
     table_insert(EventFuncs, FuncData)
-    ugcprint("AddListener", EventType)
+    --[[ output log disabled ]]
     return true
 end
 
 function UGCEventSystem:RemoveListener(EventType, Func, Object)
     if EventType == nil or Func == nil then
-        ugcprint("RemoveListener EventType or Func is nil")
+        --[[ output log disabled ]]
         return
     end
     local EventFuncs = self.Events[EventType]
@@ -51,7 +51,7 @@ function UGCEventSystem:RemoveListener(EventType, Func, Object)
             local FuncData = EventFuncs[i]
             if FuncData.Func == Func and FuncData.Object == Object then
                 table_remove(EventFuncs, i)
-                ugcprint("RemoveListener", EventType)
+                --[[ output log disabled ]]
                 
                 if #EventFuncs == 0 then
                     self.Events[EventType] = nil
@@ -64,7 +64,7 @@ end
 
 function UGCEventSystem:RemoveAll()
     self.Events = {}
-    ugcprint("RemoveAll listeners")
+    --[[ output log disabled ]]
 end
 
 function UGCEventSystem:SendEvent(EventType, ...)
@@ -72,7 +72,7 @@ function UGCEventSystem:SendEvent(EventType, ...)
         return
     end
     if type(EventType) ~= "string" then
-        ugcprint("SendEvent EventType must be string", EventType)
+        --[[ output log disabled ]]
         return
     end
     local EventFuncs = self.Events[EventType]
@@ -92,7 +92,7 @@ function UGCEventSystem:SendEvent(EventType, ...)
             end
         end
     else
-        ugcprint("SendEvent no listener", EventType)
+        --[[ output log disabled ]]
     end
 end
 return UGCEventSystem

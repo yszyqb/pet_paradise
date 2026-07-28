@@ -29,18 +29,18 @@ function RevenueUI:Construct()
 	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
 	self:LuaInit();
 	local funcName = "Construct" -- 当前函数名
-	ugcprint("【RevenueUI+" .. funcName .. "】=== 开始[初始化离线收益UI] ===")
-	ugcprint("【RevenueUI+" .. funcName .. "】数据: self=" .. tostring(self))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	local ok, errorMessage = pcall(function() -- 初始化保护结果和错误信息
 		self:UpdateOfflineIncome(0, 0, 0, 0, 0)
 	end)
 	ugcprint("【RevenueUI+" .. funcName .. "】数据: ok=" .. tostring(ok) .. ", error=" .. tostring(errorMessage))
 	if ok then
-		ugcprint("【RevenueUI+" .. funcName .. "】分支: 默认文本初始化成功")
+		--[[ output log disabled ]]
 	else
 		ugcprint("【RevenueUI+" .. funcName .. "】错误: 默认文本初始化失败, error=" .. tostring(errorMessage))
 	end
-	ugcprint("【RevenueUI+" .. funcName .. "】=== [初始化离线收益UI]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 --- 更新宠物离线结算汇总文本。
@@ -57,66 +57,66 @@ function RevenueUI:UpdateOfflineIncome(totalGold, totalExp, settledCount, remain
 	local settledValue = math.floor(tonumber(settledCount) or 0) -- 归一化后的结算次数
 	local remainingValue = math.max(tonumber(remainingHours) or 0, 0) -- 归一化后的剩余时长
 	local petValue = math.max(math.floor(tonumber(petCount) or 0), 0) -- 归一化后的宠物数量
-	ugcprint("【RevenueUI+" .. funcName .. "】=== 开始[更新离线收益UI] ===")
-	ugcprint("【RevenueUI+" .. funcName .. "】数据: self=" .. tostring(self)
-		.. ", totalGold=" .. tostring(goldValue)
-		.. ", totalExp=" .. tostring(expValue)
-		.. ", settledCount=" .. tostring(settledValue)
-		.. ", remainingHours=" .. tostring(remainingValue)
-		.. ", petCount=" .. tostring(petValue))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+
+
+
+
 	local ok, errorMessage = pcall(function() -- 文本控件更新保护结果和错误信息
 		if self.TextBlock_Title and self.TextBlock_Title.SetText then
 			self.TextBlock_Title:SetText("宠物离线收益")
-			ugcprint("【RevenueUI+" .. funcName .. "】分支: 标题文本已更新")
+			--[[ output log disabled ]]
 		else
 			ugcprint("【RevenueUI+" .. funcName .. "】错误: TextBlock_Title 不可用")
 		end
 		if self.TextBlock_SettledCount and self.TextBlock_SettledCount.SetText then
 			self.TextBlock_SettledCount:SetText("本次结算 " .. tostring(settledValue) .. " 次")
-			ugcprint("【RevenueUI+" .. funcName .. "】分支: 结算次数文本已更新")
+			--[[ output log disabled ]]
 		else
 			ugcprint("【RevenueUI+" .. funcName .. "】错误: TextBlock_SettledCount 不可用")
 		end
 		if self.TextBlock_Gold and self.TextBlock_Gold.SetText then
 			self.TextBlock_Gold:SetText(" +" .. tostring(goldValue))
-			ugcprint("【RevenueUI+" .. funcName .. "】分支: 金币文本已更新")
+			--[[ output log disabled ]]
 		else
 			ugcprint("【RevenueUI+" .. funcName .. "】错误: TextBlock_Gold 不可用")
 		end
 		if self.TextBlock_Exp and self.TextBlock_Exp.SetText then
 			self.TextBlock_Exp:SetText(" +" .. tostring(expValue))
-			ugcprint("【RevenueUI+" .. funcName .. "】分支: 经验文本已更新")
+			--[[ output log disabled ]]
 		else
 			ugcprint("【RevenueUI+" .. funcName .. "】错误: TextBlock_Exp 不可用")
 		end
 		if self.TextBlock_RemainingTime and self.TextBlock_RemainingTime.SetText then
 			local remainingDurationText = FormatRemainingDuration(remainingValue) -- 时分秒格式的托管剩余时长
 			self.TextBlock_RemainingTime:SetText("托管剩余时长 " .. remainingDurationText)
-			ugcprint("【RevenueUI+" .. funcName .. "】数据: remainingDurationText=" .. tostring(remainingDurationText))
-			ugcprint("【RevenueUI+" .. funcName .. "】分支: 剩余时长文本已更新")
+			--[[ output log disabled ]]
+			--[[ output log disabled ]]
 		else
 			ugcprint("【RevenueUI+" .. funcName .. "】错误: TextBlock_RemainingTime 不可用")
 		end
 		if self.TextBlock_Status and self.TextBlock_Status.SetText then
 			self.TextBlock_Status:SetText("已处理 " .. tostring(petValue) .. " 只宠物")
-			ugcprint("【RevenueUI+" .. funcName .. "】分支: 状态文本已更新")
+			--[[ output log disabled ]]
 		else
 			ugcprint("【RevenueUI+" .. funcName .. "】错误: TextBlock_Status 不可用")
 		end
 		if self.TextBlock_81 and self.TextBlock_81.SetText then
 			self.TextBlock_81:SetText("登录后自动结算")
-			ugcprint("【RevenueUI+" .. funcName .. "】分支: 辅助提示文本已更新")
+			--[[ output log disabled ]]
 		else
 			ugcprint("【RevenueUI+" .. funcName .. "】错误: TextBlock_81 不可用")
 		end
 	end)
 	ugcprint("【RevenueUI+" .. funcName .. "】数据: updateOk=" .. tostring(ok) .. ", error=" .. tostring(errorMessage))
 	if ok then
-		ugcprint("【RevenueUI+" .. funcName .. "】分支: 离线收益 UI 更新成功")
+		--[[ output log disabled ]]
 	else
 		ugcprint("【RevenueUI+" .. funcName .. "】错误: 离线收益 UI 更新异常, error=" .. tostring(errorMessage))
 	end
-	ugcprint("【RevenueUI+" .. funcName .. "】=== [更新离线收益UI]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 -- function RevenueUI:Tick(MyGeometry, InDeltaTime)

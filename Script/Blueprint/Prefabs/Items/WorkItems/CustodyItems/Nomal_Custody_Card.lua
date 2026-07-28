@@ -52,11 +52,11 @@ function Nomal_Custody_Card:CanUseV2()
     local hasAuthority = playerPawn and playerPawn:HasAuthority() or false -- 当前回调是否在服务端。
     local permanentPrivilege = GetAttr(playerPawn, "PermanentTrustPrivilege", 0) -- 永久托管特权属性值。
     local canUse = playerPawn ~= nil and permanentPrivilege ~= 1 -- 有效玩家且未拥有永久托管特权时允许使用。
-    ugcprint("【Nomal_Custody_Card+CanUseV2】数据: self=" .. tostring(self) .. ", PlayerController=" .. tostring(playerController) .. ", PlayerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", PermanentTrustPrivilege=" .. tostring(permanentPrivilege) .. ", CanUse=" .. tostring(canUse))
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【Nomal_Custody_Card+CanUseV2】分支: 服务端返回使用判定=" .. tostring(canUse))
+        --[[ output log disabled ]]
     else
-        ugcprint("【Nomal_Custody_Card+CanUseV2】分支: 当前非服务端，保留判定结果供背包系统查询")
+        --[[ output log disabled ]]
     end
     return true
     -- 服务端返回使用判定，客户端直接允许使用
@@ -69,20 +69,20 @@ function Nomal_Custody_Card:OnUseV2()
     local playerController, playerPawn = GetOwner(self) -- 当前物品所属控制器与Pawn。
     local hasAuthority = playerPawn and playerPawn:HasAuthority() or false -- 当前回调是否在服务端。
     local currentOfflineIncomeTime = GetAttr(playerPawn, "OfflineIncomeTime", 0) -- 使用前托管剩余小时数。
-    ugcprint("【Nomal_Custody_Card+OnUseV2】数据: self=" .. tostring(self) .. ", PlayerController=" .. tostring(playerController) .. ", PlayerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", OfflineIncomeTimeBefore=" .. tostring(currentOfflineIncomeTime))
+    --[[ output log disabled ]]
     if playerPawn and hasAuthority then
         local useOk, useError = pcall(function() -- 托管时长写入保护。
             UGCAttributeSystem.AddGameAttributeValue(playerPawn, "OfflineIncomeTime", 4)
         end)
         if useOk then
             local updatedOfflineIncomeTime = GetAttr(playerPawn, "OfflineIncomeTime", currentOfflineIncomeTime) -- 写入后托管剩余小时数。
-            ugcprint("【Nomal_Custody_Card+OnUseV2】分支: 基础托管时长增加成功, OfflineIncomeTimeAfter=" .. tostring(updatedOfflineIncomeTime))
+            --[[ output log disabled ]]
             UGCBackpackSystemV2.RemoveItemV2(playerController, 8310005, 1)
         else
             ugcprint("【Nomal_Custody_Card+OnUseV2】错误: 基础托管时长写入失败, Error=" .. tostring(useError))
         end
     elseif playerPawn then
-        ugcprint("【Nomal_Custody_Card+OnUseV2】分支: 当前为客户端，拒绝写入服务端托管属性")
+        --[[ output log disabled ]]
     else
         ugcprint("【Nomal_Custody_Card+OnUseV2】错误: PlayerPawn为空，无法使用基础托管卡")
     end

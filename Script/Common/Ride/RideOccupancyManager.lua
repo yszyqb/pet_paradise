@@ -18,14 +18,14 @@ function RideOccupancyManager.RegisterPlayer(RideType, Actor, PC)
         return false -- 幂等：重复进入/重复RPC不重复登记
     end
     if current and current.Actor ~= Actor then
-        ugcprint(string.format("[RideOccupancyManager] 玩家切换设施，清理旧登记 PC=%s oldType=%s newType=%s",
-            tostring(PC), tostring(current.RideType), tostring(RideType)))
+        --[[ output log disabled ]]
+
         PlayerRides[PC] = nil
     end
 
     PlayerRides[PC] = { RideType = RideType, Actor = Actor }
-    ugcprint(string.format("[RideOccupancyManager] 登记乘员 PC=%s RideType=%s Actor=%s",
-        tostring(PC), tostring(RideType), tostring(Actor)))
+    --[[ output log disabled ]]
+
     return true
 end
 
@@ -41,8 +41,8 @@ function RideOccupancyManager.UnregisterPlayer(PC, Actor)
         return false
     end
     PlayerRides[PC] = nil
-    ugcprint(string.format("[RideOccupancyManager] 注销乘员 PC=%s RideType=%s Actor=%s",
-        tostring(PC), tostring(current.RideType), tostring(current.Actor)))
+    --[[ output log disabled ]]
+
     return true
 end
 
@@ -69,8 +69,8 @@ function RideOccupancyManager.RemovePlayerFromAllRides(PC, Reason)
             actor:LeavePlayer(PC)
         end
     end)
-    ugcprint(string.format("[RideOccupancyManager] 离线/统一清理 PC=%s RideType=%s Reason=%s ok=%s err=%s",
-        tostring(PC), tostring(current.RideType), tostring(Reason or "Unknown"), tostring(ok), tostring(err)))
+    --[[ output log disabled ]]
+
     return ok
 end
 

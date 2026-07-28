@@ -72,13 +72,13 @@ end
 
 --- 启动座位锁定定时器：高频纠正玩家/宠物相对轿厢位姿，防止飞出
 function motianlunNew:StartSeatLockTimer()
-    ugcprint("【motianlunNew+StartSeatLockTimer】=== 开始启动座位锁定定时器 ===")
+    --[[ output log disabled ]]
     if self._SeatLockTimer then
-        ugcprint("【motianlunNew+StartSeatLockTimer】分支: 已有定时器，先清理旧定时器")
+        --[[ output log disabled ]]
         UGCGameSystem.ClearTimer(self, self._SeatLockTimer)
         self._SeatLockTimer = nil
     else
-        ugcprint("【motianlunNew+StartSeatLockTimer】分支: 当前无旧定时器")
+        --[[ output log disabled ]]
     end
     self._SeatLockTimer = UGCGameSystem.SetTimer(self, function()
         -- 遍历所有已加入玩家，锁定每个玩家及其宠物到对应轿厢
@@ -98,14 +98,14 @@ function motianlunNew:StartSeatLockTimer()
             end
         end
     end, PAWN_SEAT_LOCK_INTERVAL, true)
-    ugcprint("【motianlunNew+StartSeatLockTimer】=== 座位锁定定时器启动完毕：成功（多玩家，含宠物相对位姿锁定） ===")
+    --[[ output log disabled ]]
 end
 
 function motianlunNew:StopSeatLockTimer()
     if self._SeatLockTimer then
         UGCGameSystem.ClearTimer(self, self._SeatLockTimer)
         self._SeatLockTimer = nil
-        ugcprint("motianlunNew: 玩家座位锁定定时器已停止")
+        --[[ output log disabled ]]
     end
 end
 
@@ -117,7 +117,7 @@ function motianlunNew:ReceiveTick(DeltaTime)
     -- 调试：首次进入打印确认
     if not self._TickLogCount then
         self._TickLogCount = 0
-        ugcprint("motianlunNew: ReceiveTick 首次被调用！")
+        --[[ output log disabled ]]
     end
     self._TickLogCount = self._TickLogCount + 1
 
@@ -129,7 +129,7 @@ function motianlunNew:ReceiveTick(DeltaTime)
         if t >= 1.0 then
             self.Phase = "maintaining"
             self.PhaseElapsed = 0
-            ugcprint("motianlunNew: 加速完成，进入匀速")
+            --[[ output log disabled ]]
         end
     elseif self.Phase == "maintaining" then
         self.CurrentSpeed = MAX_SPEED
@@ -143,7 +143,7 @@ function motianlunNew:ReceiveTick(DeltaTime)
             self.CurrentSpeed = 0
             self.bIsRunning = false
             self._MotionStarted = false
-            ugcprint("motianlunNew: 减速完成，已停止")
+            --[[ output log disabled ]]
         end
     end
 
@@ -152,9 +152,9 @@ function motianlunNew:ReceiveTick(DeltaTime)
     if self.CurrentSpeed ~= 0 then
         if self._TickLogCount % 60 == 0 then
             local CurRot = self:K2_GetActorRotation()
-            LimitedLog.Print(self, "ReceiveTick_Rotation", string.format("motianlunNew: Tick Phase=%s Speed=%.1f CurRot=(P=%.1f Y=%.1f R=%.1f)",
-                tostring(self.Phase), self.CurrentSpeed,
-                CurRot.Pitch, CurRot.Yaw, CurRot.Roll))
+            --[[ output log disabled ]]
+
+
         end
     end
 end
@@ -167,7 +167,7 @@ function motianlunNew:ResetWheelMotion()
     self.UGCMotion:PauseMotion(0)
     self.UGCMotion:PauseMotion(1)
     self.UGCMotion:PauseMotion(2)
-    ugcprint("motianlunNew: 摩天轮 UGCMotion 运动器已重置")
+    --[[ output log disabled ]]
 end
 
 -- ====== 轿厢运动器接口 ======
@@ -180,7 +180,7 @@ function motianlunNew:StartCabinMotion()
     end
     self.UGCMotion:ResetMotion(0)
     self.UGCMotion:StartMotion(0)
-    ugcprint("motianlunNew: 轿厢运动器 Motion0 已启动（轮盘旋转 Angular Y=15°/s）")
+    --[[ output log disabled ]]
 end
 
 --- 停止轿厢运动器：暂停 Motion0
@@ -189,7 +189,7 @@ function motianlunNew:StopCabinMotion()
         return
     end
     self.UGCMotion:PauseMotion(0)
-    ugcprint("motianlunNew: 轿厢运动器 Motion0 已暂停")
+    --[[ output log disabled ]]
 end
 
 --- 重置轿厢运动器：重置 Motion0
@@ -198,7 +198,7 @@ function motianlunNew:ResetCabinMotion()
         return
     end
     self.UGCMotion:ResetMotion(0)
-    ugcprint("motianlunNew: 轿厢运动器 Motion0 已重置")
+    --[[ output log disabled ]]
 end
 
 -- ====== 12号运动器测试接口 ======
@@ -211,7 +211,7 @@ function motianlunNew:StartMotion12()
     end
     self.UGCMotion:ResetMotion(12)
     self.UGCMotion:StartMotion(12)
-    ugcprint("motianlunNew: 12号运动器已启动")
+    --[[ output log disabled ]]
 end
 
 --- 停止12号运动器（测试用）
@@ -220,7 +220,7 @@ function motianlunNew:StopMotion12()
         return
     end
     self.UGCMotion:PauseMotion(12)
-    ugcprint("motianlunNew: 12号运动器已停止")
+    --[[ output log disabled ]]
 end
 
 -- ====== 1号/2号运动器独立控制（GM调试用） ======
@@ -233,7 +233,7 @@ function motianlunNew:StartMotion1()
     end
     self.UGCMotion:ResetMotion(1)
     self.UGCMotion:StartMotion(1)
-    ugcprint("motianlunNew: 1号运动器已启动")
+    --[[ output log disabled ]]
 end
 
 --- 停止1号运动器
@@ -242,7 +242,7 @@ function motianlunNew:StopMotion1()
         return
     end
     self.UGCMotion:PauseMotion(1)
-    ugcprint("motianlunNew: 1号运动器已停止")
+    --[[ output log disabled ]]
 end
 
 --- 启动2号运动器（减速）
@@ -253,7 +253,7 @@ function motianlunNew:StartMotion2()
     end
     self.UGCMotion:ResetMotion(2)
     self.UGCMotion:StartMotion(2)
-    ugcprint("motianlunNew: 2号运动器已启动")
+    --[[ output log disabled ]]
 end
 
 --- 停止2号运动器
@@ -262,25 +262,25 @@ function motianlunNew:StopMotion2()
         return
     end
     self.UGCMotion:PauseMotion(2)
-    ugcprint("motianlunNew: 2号运动器已停止")
+    --[[ output log disabled ]]
 end
 
 -- ====== 整体控制 ======
 
 --- 启动全部（摩天轮+轿厢+定时切换）
 function motianlunNew:StartAllTimers(PC)
-    ugcprint("motianlunNew: StartAllTimers 开始")
+    --[[ output log disabled ]]
     self._JoinedPlayers = self._JoinedPlayers or {}
     if PC and self._JoinedPlayers[PC] then
-        ugcprint("motianlunNew: StartAllTimers重复请求，跳过")
+        --[[ output log disabled ]]
         return
     end
     -- 双检查：_MotionStarted（Lua字段）+ bIsRunning（蓝图属性，客户端可见）
     -- 如果已在运行中，则转为加入模式（JoinPlayer），确保后续玩家能分配到空轿厢
     local hasRiders = (self._PlayerCount or 0) > 0 or next(self._JoinedPlayers or {}) ~= nil
     if (self._MotionStarted or self.bIsRunning) and hasRiders then
-        ugcprint(string.format("motianlunNew: 已在运行中，转为JoinPlayer _MotionStarted=%s bIsRunning=%s",
-            tostring(self._MotionStarted), tostring(self.bIsRunning)))
+        --[[ output log disabled ]]
+
         self:JoinPlayer(PC)
         return
     end
@@ -298,11 +298,11 @@ function motianlunNew:StartAllTimers(PC)
     self.PhaseElapsed = 0
     self.CurrentSpeed = MAX_SPEED
     self.AccumulatedYaw = self.AccumulatedYaw or 0
-    ugcprint("motianlunNew: 摩天轮保持持续旋转，开始处理玩家附着")
+    --[[ output log disabled ]]
 
     self:StartCabinMotion()
     self:StartMotion12()
-    ugcprint(string.format("motianlunNew: StartAllTimers 完成, PC=%s, PC._currentPetActor=%s", tostring(PC), tostring(PC and PC._currentPetActor)))
+    --[[ output log disabled ]]
 
     -- ======== 玩家附着到轿厢 ========
     local ok, err = pcall(function()
@@ -337,11 +337,11 @@ function motianlunNew:StartAllTimers(PC)
         Pawn:K2_AttachToActor(Cabin, nil, 0, 0, 1, true)
         Pawn:K2_SetActorRelativeLocation(PAWN_CABIN_RELATIVE_LOCATION, false, nil, false)
         Pawn:K2_SetActorRelativeRotation(PAWN_CABIN_RELATIVE_ROTATION, false, nil, false)
-        ugcprint(string.format("motianlunNew: 玩家轿厢相对位置 X=%.1f Y=%.1f Z=%.1f", PAWN_CABIN_RELATIVE_LOCATION.X, PAWN_CABIN_RELATIVE_LOCATION.Y, PAWN_CABIN_RELATIVE_LOCATION.Z))
+        --[[ output log disabled ]]
 
         self.PawnAttached = true
         self:StartSeatLockTimer()
-        ugcprint("motianlunNew: 玩家已上轿厢")
+        --[[ output log disabled ]]
 
         -- ======== 记录到已加入玩家表 ========
         -- 仅当附着成功时才写入宠物锁定字段，避免定时器把失败/回退宠物错锁到轿厢相对坐标
@@ -368,13 +368,13 @@ function motianlunNew:StartAllTimers(PC)
                 self._AttachedPet = PetActor
                 self._PetRelativeLoc = PlayerPetRelativeLoc
                 self._PetRelativeRot = PlayerPetRelativeRot
-                ugcprint(string.format("motianlunNew: 宠物已附着到轿厢（偏移位置 X=%.1f Y=%.1f Z=%.1f）: %s",
-                    PlayerPetRelativeLoc.X, PlayerPetRelativeLoc.Y, PlayerPetRelativeLoc.Z, tostring(PetActor)))
+                --[[ output log disabled ]]
+
             else
                 ugcprint("motianlunNew: 宠物附着轿厢失败，不写入座位锁定宠物字段")
             end
         else
-            ugcprint("motianlunNew: 未找到已选宠物，跳过宠物附着")
+            --[[ output log disabled ]]
         end
 
         -- 将玩家记录到已加入玩家表
@@ -393,7 +393,7 @@ function motianlunNew:StartAllTimers(PC)
         ugcprint("motianlunNew: 附着失败 " .. tostring(err))
     end
     if not PC or not self._JoinedPlayers[PC] then
-        ugcprint("motianlunNew: 首位玩家未登记，停止空载摩天轮")
+        --[[ output log disabled ]]
         self:StopAllTimers()
     end
 end
@@ -403,12 +403,12 @@ function motianlunNew:JoinPlayer(PC)
     if not PC then return end
     self._JoinedPlayers = self._JoinedPlayers or {}
     if self._JoinedPlayers[PC] then
-        ugcprint("motianlunNew: JoinPlayer重复请求，跳过")
+        --[[ output log disabled ]]
         return
     end
     -- 安全检查：摩天轮必须已在运行中才允许加入
     if not self._MotionStarted and not self.bIsRunning then
-        ugcprint(string.format("motianlunNew: 摩天轮未运行，拒绝 JoinPlayer _MotionStarted=%s bIsRunning=%s", tostring(self._MotionStarted), tostring(self.bIsRunning)))
+        --[[ output log disabled ]]
         return
     end
     local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
@@ -476,7 +476,7 @@ function motianlunNew:JoinPlayer(PC)
     if not self._SeatLockTimer then
         self:StartSeatLockTimer()
     end
-    ugcprint(string.format("motianlunNew: JoinPlayer %s 玩家总数=%d, 分配到轿厢[%d]", tostring(PC), self._PlayerCount, cabinIndex))
+    --[[ output log disabled ]]
 end
 
 --- 玩家离开摩天轮
@@ -486,13 +486,13 @@ function motianlunNew:LeavePlayer(PC)
     local wasRegistered = (self._RidingPlayers and self._RidingPlayers[PC]) or self._JoinedPlayers[PC]
     RideOccupancyManager.UnregisterPlayer(PC, self)
     if not wasRegistered then
-        ugcprint("motianlunNew: LeavePlayer重复请求或玩家不在摩天轮，跳过")
+        --[[ output log disabled ]]
         return
     end
     self._RidingPlayers = self._RidingPlayers or {}
     self._RidingPlayers[PC] = nil
     self._PlayerCount = math.max(0, (self._PlayerCount or 0) - 1)
-    ugcprint(string.format("motianlunNew: LeavePlayer %s 玩家总数=%d", tostring(PC), self._PlayerCount))
+    --[[ output log disabled ]]
     
     -- 恢复该玩家控制
     pcall(function()
@@ -559,7 +559,7 @@ function motianlunNew:StopAllTimers()
     if not WasMotionStarted and not HasJoinedPlayers and not self._SeatLockTimer then
         return
     end
-    ugcprint("motianlunNew: 停止全部")
+    --[[ output log disabled ]]
 
     self:StopSeatLockTimer()
 
@@ -580,7 +580,7 @@ function motianlunNew:StopAllTimers()
                 false, nil, false
             )
         end)
-        ugcprint(string.format("motianlunNew: 主宠物已传送到摩天轮下方: %s", tostring(self._AttachedPet)))
+        --[[ output log disabled ]]
         self._AttachedPet = nil
     end
 
@@ -655,7 +655,7 @@ function motianlunNew:ResetAllMotion()
     if self.PawnAttached or self._AttachedPet then
         self:StopAllTimers()
     end
-    ugcprint("motianlunNew: 已重置到初始状态")
+    --[[ output log disabled ]]
 end
 
 -- ====== 网络同步 ======

@@ -77,17 +77,17 @@ end
 --- 跨天检测：读取 DaylityResetDate 判断是否需要重置每日打工计数
 --- 仅做客户端预判断，实际重置由服务端 RPC 处理（幂等安全）
 function RenWu_1:TryResetDailyWorkCount()
-	ugcprint("【RenWu_1+TryResetDailyWorkCount】=== 开始[跨天检测] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
-		ugcprint("【RenWu_1+TryResetDailyWorkCount】PlayerController为空，跳过")
-		ugcprint("【RenWu_1+TryResetDailyWorkCount】=== [跨天检测]完毕(无Controller) ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return
 	end
 	local PlayerPawn = PlayerController:K2_GetPawn()
 	if not PlayerPawn then
-		ugcprint("【RenWu_1+TryResetDailyWorkCount】PlayerPawn为空，跳过")
-		ugcprint("【RenWu_1+TryResetDailyWorkCount】=== [跨天检测]完毕(无Pawn) ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return
 	end
 	-- 读取上次重置日期（GetGameAttributeValue 双端可用）
@@ -99,20 +99,20 @@ function RenWu_1:TryResetDailyWorkCount()
 	local currentTimestamp = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳。
 	local elapsedSeconds = currentTimestamp - lastResetTimestamp -- 距离上次任务刷新的服务器时间差。
 	local shouldReset = lastResetTimestamp <= 0 or elapsedSeconds >= 86400 -- 首次进入或满24小时才允许刷新。
-	ugcprint(string.format("【RenWu_1+TryResetDailyWorkCount】数据: CurrentTimestamp=%s, LastResetTimestamp=%s, ElapsedSeconds=%s, ShouldReset=%s",
-		tostring(currentTimestamp), tostring(lastResetTimestamp), tostring(elapsedSeconds), tostring(shouldReset)))
+	--[[ output log disabled ]]
+
 	if shouldReset then
-		ugcprint("【RenWu_1+TryResetDailyWorkCount】检测到服务器时间已满24小时，请求服务端重置")
+		--[[ output log disabled ]]
 		UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "KHDRPC_Call", "ServerRPC_ResetDailyWorkCount")
 	else
-		ugcprint("【RenWu_1+TryResetDailyWorkCount】距离上次刷新未满24小时，无需重置")
+		--[[ output log disabled ]]
 	end
-	ugcprint("【RenWu_1+TryResetDailyWorkCount】=== [跨天检测]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 --- 刷新每日任务状态（图标 + 按钮可用性）
 function RenWu_1:RefreshDayWorkState()
-	ugcprint("【RenWu_1+RefreshDayWorkState】=== 开始[刷新每日任务状态] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【RenWu_1+RefreshDayWorkState】错误: PlayerController为空")
@@ -127,27 +127,27 @@ function RenWu_1:RefreshDayWorkState()
 	local DaylityWorkCount = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "DaylityWorkCount") or 0
 	DaylityWorkCount = math.floor(DaylityWorkCount)
 	if DaylityWorkCount >= 9999999 then
-		ugcprint("【RenWu_1+RefreshDayWorkState】已领取过，显示RW7")
+		--[[ output log disabled ]]
 		self:SetImageTexture(self.Image_386, 'TuPian/RenWu/RW7.RW7')
 		self.Button_98:SetIsEnabled(false)
-		ugcprint("【RenWu_1+RefreshDayWorkState】=== [刷新每日任务状态]完毕(已领取) ===")
+		--[[ output log disabled ]]
 		return
 	end
-	ugcprint("【RenWu_1+RefreshDayWorkState】DaylityWorkCount=" .. tostring(DaylityWorkCount))
+	--[[ output log disabled ]]
 	if DaylityWorkCount >= 10 then
-		ugcprint("【RenWu_1+RefreshDayWorkState】已达到10次，显示RW6，按钮可点击")
+		--[[ output log disabled ]]
 		self:SetImageTexture(self.Image_386, 'TuPian/RenWu/RW6.RW6')
 		self.Button_98:SetIsEnabled(true)
 	else
-		ugcprint("【RenWu_1+RefreshDayWorkState】未达到10次（当前" .. tostring(DaylityWorkCount) .. "），显示默认状态")
+		--[[ output log disabled ]]
 		self.Button_98:SetIsEnabled(false)
 	end
-	ugcprint("【RenWu_1+RefreshDayWorkState】=== [刷新每日任务状态]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 --- 每日任务领取按钮 → 通过RPC转到服务端领取奖励
 function RenWu_1:Button_98_OnClicked()
-	ugcprint("【RenWu_1+Button_98_OnClicked】=== 开始[领取每日任务奖励] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【RenWu_1+Button_98_OnClicked】错误: PlayerController为空")
@@ -161,28 +161,28 @@ function RenWu_1:Button_98_OnClicked()
 	-- 客户端检查是否已领取（GetGameAttributeValue 双端可用）
 	local DaylityWorkCount = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "DaylityWorkCount") or 0
 	DaylityWorkCount = math.floor(DaylityWorkCount)
-	ugcprint("【RenWu_1+Button_98_OnClicked】DaylityWorkCount=" .. tostring(DaylityWorkCount))
+	--[[ output log disabled ]]
 	if DaylityWorkCount >= 9999999 then
-		ugcprint("【RenWu_1+Button_98_OnClicked】奖励已领取，跳过")
+		--[[ output log disabled ]]
 		return nil
 	end
 	if DaylityWorkCount < 10 then
-		ugcprint("【RenWu_1+Button_98_OnClicked】每日任务未完成（" .. tostring(DaylityWorkCount) .. "/10），不能领取")
-		ugcprint("【RenWu_1+Button_98_OnClicked】=== [领取每日任务奖励]完毕(未完成) ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return nil
 	end
 	-- 通过RPC调用服务端领取奖励（AddGameAttributeValue/AddItemV2/SetGameAttributeValue均为服务端API）
 	UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "KHDRPC_Call", "ServerRPC_ClaimDayWorkReward")
-	ugcprint("【RenWu_1+Button_98_OnClicked】已发送领取请求到服务端")
+	--[[ output log disabled ]]
 	-- 乐观更新：客户端先切换图片和按钮状态
 	self:SetImageTexture(self.Image_386, 'TuPian/RenWu/RW7.RW7')
 	self.Button_98:SetIsEnabled(false)
-	ugcprint("【RenWu_1+Button_98_OnClicked】=== [领取每日任务奖励]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 
 function RenWu_1:TextBlock_391_Text(ReturnValue)
-	LimitedLog.Print(self, "TextBlock_391_Text_Entry", "【RenWu_1+TextBlock_391_Text】=== 开始[读取每日任务进度] ===")
+	--[[ output log disabled ]]
 	local DaylityWorkCount = 0
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
@@ -198,8 +198,8 @@ function RenWu_1:TextBlock_391_Text(ReturnValue)
 	LimitedLog.UpdateState(self, "TextBlock_391_Text_Entry", DaylityWorkCount)
 	LimitedLog.UpdateState(self, "TextBlock_391_Text_Data", DaylityWorkCount)
 	LimitedLog.UpdateState(self, "TextBlock_391_Text_Exit", DaylityWorkCount)
-	LimitedLog.Print(self, "TextBlock_391_Text_Data", "【RenWu_1+TextBlock_391_Text】DaylityWorkCount=" .. tostring(DaylityWorkCount))
-	LimitedLog.Print(self, "TextBlock_391_Text_Exit", "【RenWu_1+TextBlock_391_Text】=== [读取每日任务进度]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return string.format("(%d / 10)", DaylityWorkCount)
 end
 

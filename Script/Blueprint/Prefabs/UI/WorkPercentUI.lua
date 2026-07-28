@@ -39,7 +39,7 @@ function WorkPercentUI:ProgressBar_149_Percent(ReturnValue)
     if pet then
         local val = UGCAttributeSystem.GetGameAttributeValue(pet, "WorkingPercent") or 0
         self.Percent = 0.5
-        ugcprint(string.format("【Pet+EnsureWorkPercentWidget】WorkingPercent属性值=%.3f", self.Percent))
+        --[[ output log disabled ]]
         return val
         -- ugcprint(string.format("【Pet+EnsureWorkPercentWidget】WorkingPercent属性值=%.3f", val))
         -- return val
@@ -48,7 +48,7 @@ function WorkPercentUI:ProgressBar_149_Percent(ReturnValue)
 end
 
 function WorkPercentUI:Destruct()
-    ugcprint("【Pet+EnsureWorkPercentWidget】WorkPercentUI销毁")
+    --[[ output log disabled ]]
 end
 
 -- [Editor Generated Lua] function define Begin:

@@ -184,79 +184,79 @@ end
 --- @return nil 无返回值
 function TianFu:HandleTalentUpgrade(attrName)
 	local funcName = "HandleTalentUpgrade" -- 当前函数名，用于统一日志前缀
-	ugcprint(string.format("【TianFu+%s】=== 开始[天赋升级处理] ===", funcName))
+	--[[ output log disabled ]]
 	local hasAuthority = self.HasAuthority and self:HasAuthority() or false -- 当前天赋UI对象的端侧权威状态
-	ugcprint(string.format("【TianFu+%s】数据层: self=%s, HasAuthority=%s, attrName=%s, PlayerPawn=%s, PlayerController=%s",
-		funcName, tostring(self), tostring(hasAuthority), tostring(attrName), tostring(self.PlayerPawn), tostring(self.PlayerController)))
+	--[[ output log disabled ]]
+
 
 	if not self.PlayerPawn then
-		ugcprint(string.format("【TianFu+%s】分支: PlayerPawn为空，取消客户端升级请求", funcName))
+		--[[ output log disabled ]]
 		ugcprint(string.format("【TianFu+%s】错误: PlayerPawn为空，不可升级", funcName))
 		ugcprint(string.format("【TianFu+%s】=== [天赋升级处理]完毕：失败原因=PlayerPawn为空 ===", funcName))
 		return nil
 	else
-		ugcprint(string.format("【TianFu+%s】分支: PlayerPawn有效，继续校验天赋配置", funcName))
+		--[[ output log disabled ]]
 	end
 
 	local config = TALENT_CONFIG[attrName] -- 当前待升级天赋的客户端配置
 	if not config then
-		ugcprint(string.format("【TianFu+%s】分支: 未找到天赋配置，attrName=%s", funcName, tostring(attrName)))
+		--[[ output log disabled ]]
 		ugcprint(string.format("【TianFu+%s】错误: 未知天赋属性 %s", funcName, tostring(attrName)))
 		ugcprint(string.format("【TianFu+%s】=== [天赋升级处理]完毕：失败原因=未知天赋属性 ===", funcName))
 		return nil
 	else
-		ugcprint(string.format("【TianFu+%s】分支: 找到天赋配置，config=%s", funcName, tostring(config)))
+		--[[ output log disabled ]]
 	end
 
 	local currentValue = UGCAttributeSystem.GetGameAttributeValue(self.PlayerPawn, attrName) or config.initialValue -- 当前天赋属性值
-	ugcprint(string.format("【TianFu+%s】当前%s=%s", funcName, attrName, tostring(currentValue)))
+	--[[ output log disabled ]]
 
 	if config.maxLimit then
-		ugcprint(string.format("【TianFu+%s】分支: 当前天赋存在上限，maxLimit=%s", funcName, tostring(config.maxLimit)))
+		--[[ output log disabled ]]
 		local nextValue = currentValue + config.increment -- 本次升级后的预期天赋属性值
 		if nextValue > config.maxLimit then
-			ugcprint(string.format("【TianFu+%s】分支: 下一属性值超过上限，nextValue=%s", funcName, tostring(nextValue)))
-			ugcprint(string.format("【TianFu+%s】%s已达上限%s，不可继续升级", funcName, attrName, tostring(config.maxLimit)))
+			--[[ output log disabled ]]
+			--[[ output log disabled ]]
 			ugcprint(string.format("【TianFu+%s】=== [天赋升级处理]完毕：失败原因=已达上限 ===", funcName))
 			return nil
 		else
-			ugcprint(string.format("【TianFu+%s】分支: 下一属性值未超过上限，nextValue=%s", funcName, tostring(nextValue)))
+			--[[ output log disabled ]]
 		end
 	else
-		ugcprint(string.format("【TianFu+%s】分支: 当前天赋无等级上限", funcName))
+		--[[ output log disabled ]]
 	end
 
 	local level = math.floor((currentValue - config.initialValue) / config.increment + 0.5) -- 当前天赋等级
-	ugcprint(string.format("【TianFu+%s】当前等级=%s", funcName, tostring(level)))
+	--[[ output log disabled ]]
 
 	local basePrice = config.basePrice or BASE_PRICE -- 当前天赋的基础升级价格，缩短打工时间天赋单独从1000000金币起步
 	local price = math.floor(basePrice * (1.1 ^ level)) -- 当前等级本次升级所需金币
-	ugcprint(string.format("【TianFu+%s】升级价格=%s（等级%s）", funcName, tostring(price), tostring(level)))
+	--[[ output log disabled ]]
 
 	local currentGold = UGCAttributeSystem.GetGameAttributeValue(self.PlayerPawn, "Gold") or 0 -- 玩家当前持有金币
-	ugcprint(string.format("【TianFu+%s】当前金币=%s, 需要=%s", funcName, tostring(currentGold), tostring(price)))
+	--[[ output log disabled ]]
 	if currentGold < price then
-		ugcprint(string.format("【TianFu+%s】分支: 当前金币不足，取消升级", funcName))
-		ugcprint(string.format("【TianFu+%s】金币不足，升级取消", funcName))
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		if self.PlayerController then
-			ugcprint(string.format("【TianFu+%s】分支: PlayerController有效，显示金币不足提示", funcName))
+			--[[ output log disabled ]]
 			CF_FWDRPC("ClientShowTiShi", self.PlayerController, "金币不足")
 		else
-			ugcprint(string.format("【TianFu+%s】分支: PlayerController为空，无法显示金币不足提示", funcName))
+			--[[ output log disabled ]]
 		end
 		ugcprint(string.format("【TianFu+%s】=== [天赋升级处理]完毕：失败原因=金币不足 ===", funcName))
 		return nil
 	else
-		ugcprint(string.format("【TianFu+%s】分支: 当前金币充足，继续发送服务端升级请求", funcName))
+		--[[ output log disabled ]]
 	end
 
 	if not self.PlayerController then
-		ugcprint(string.format("【TianFu+%s】分支: PlayerController为空，取消RPC请求", funcName))
+		--[[ output log disabled ]]
 		ugcprint(string.format("【TianFu+%s】错误: PlayerController为空", funcName))
 		ugcprint(string.format("【TianFu+%s】=== [天赋升级处理]完毕：失败原因=PlayerController为空 ===", funcName))
 		return nil
 	else
-		ugcprint(string.format("【TianFu+%s】分支: PlayerController有效，准备调用KHDRPC_Call", funcName))
+		--[[ output log disabled ]]
 	end
 
 	local rpcCallOk, rpcResult = pcall(function() -- RPC保护调用结果与CallUnrealRPC返回值或错误信息
@@ -264,17 +264,17 @@ function TianFu:HandleTalentUpgrade(attrName)
 			"KHDRPC_Call", "ServerRPC_UpgradeTalent", attrName)
 	end)
 	if rpcCallOk then
-		ugcprint(string.format("【TianFu+%s】分支: RPC请求发送完成，rpcResult=%s", funcName, tostring(rpcResult)))
+		--[[ output log disabled ]]
 	else
 		ugcprint(string.format("【TianFu+%s】错误: %s", funcName, tostring(rpcResult)))
 		ugcprint(string.format("【TianFu+%s】=== [天赋升级处理]完毕：失败原因=RPC调用异常 ===", funcName))
 		return nil
 	end
 
-	ugcprint(string.format("【TianFu+%s】分支: RPC发送后保留本地乐观缓存，等待服务端属性复制，避免旧Pawn值覆盖新等级", funcName))
+	--[[ output log disabled ]]
 
 	if self.TalentCache then
-		ugcprint(string.format("【TianFu+%s】分支: TalentCache有效，执行客户端乐观缓存更新", funcName))
+		--[[ output log disabled ]]
 		local newLevel = level + 1 -- 乐观更新后的天赋等级
 		local newValue = currentValue + config.increment -- 乐观更新后的天赋属性值
 		local newPrice = math.floor(basePrice * (1.1 ^ newLevel)) -- 下一级升级所需金币
@@ -284,19 +284,19 @@ function TianFu:HandleTalentUpgrade(attrName)
 			price = newPrice,
 			isMaxed = isNewMaxed,
 		}
-		ugcprint(string.format("【TianFu+%s】乐观更新缓存: %s level=%s price=%s isMaxed=%s",funcName, attrName, tostring(newLevel), tostring(newPrice), tostring(isNewMaxed)))
+		--[[ output log disabled ]]
 	else
-		ugcprint(string.format("【TianFu+%s】分支: TalentCache为空，跳过客户端乐观缓存更新", funcName))
+		--[[ output log disabled ]]
 	end
 
 	if attrName == "PetWorkTimeReduceTotal" then
-		ugcprint(string.format("【TianFu+%s】分支: 当前为缩短打工时间天赋，刷新上限状态", funcName))
+		--[[ output log disabled ]]
 		self:CheckPetWorkTimeMaxState()
 	else
-		ugcprint(string.format("【TianFu+%s】分支: 当前不是缩短打工时间天赋，无需刷新其上限状态", funcName))
+		--[[ output log disabled ]]
 	end
 
-	ugcprint(string.format("【TianFu+%s】=== [天赋升级处理]完毕：RPC请求已发送 ===", funcName))
+	--[[ output log disabled ]]
 	return nil
 end
 
@@ -307,23 +307,23 @@ function TianFu:CheckPetWorkTimeMaxState()
 	local funcName = "CheckPetWorkTimeMaxState" -- 当前函数名，用于统一日志前缀
 	local hasAuthority = self.HasAuthority and self:HasAuthority() or false -- 当前天赋界面对象的端侧权威状态
 	local checkOk, checkResult = false, false -- 上限检测保护调用结果与业务结果
-	ugcprint(string.format("【TianFu+%s】=== 开始[检测打工用时缩减上限] ===", funcName))
-	ugcprint(string.format("【TianFu+%s】数据层: self=%s, HasAuthority=%s, PlayerPawn=%s", funcName, tostring(self), tostring(hasAuthority), tostring(self.PlayerPawn)))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	checkOk, checkResult = pcall(function() -- 上限检测及界面状态判断的保护执行结果
 		if not self.PlayerPawn then
-			ugcprint(string.format("【TianFu+%s】分支: PlayerPawn为空，无法检测打工用时缩减上限", funcName))
+			--[[ output log disabled ]]
 			return false
 		else
-			ugcprint(string.format("【TianFu+%s】分支: PlayerPawn有效，读取打工用时缩减属性", funcName))
+			--[[ output log disabled ]]
 		end
 
 		local currentValue = UGCAttributeSystem.GetGameAttributeValue(self.PlayerPawn, "PetWorkTimeReduceTotal") or 0 -- 当前打工用时缩减天赋值
 		local maxLimit = 55 -- 打工用时缩减天赋上限
-		ugcprint(string.format("【TianFu+%s】数据层: currentValue=%s, maxLimit=%s", funcName, tostring(currentValue), tostring(maxLimit)))
+		--[[ output log disabled ]]
 		if currentValue >= maxLimit then
-			ugcprint(string.format("【TianFu+%s】分支: 当前值已达上限，currentValue=%s", funcName, tostring(currentValue)))
+			--[[ output log disabled ]]
 		else
-			ugcprint(string.format("【TianFu+%s】分支: 当前值未达上限，currentValue=%s", funcName, tostring(currentValue)))
+			--[[ output log disabled ]]
 		end
 		return true
 	end)
@@ -331,7 +331,7 @@ function TianFu:CheckPetWorkTimeMaxState()
 		ugcprint(string.format("【TianFu+%s】错误: %s", funcName, tostring(checkResult)))
 		ugcprint(string.format("【TianFu+%s】=== [检测打工用时缩减上限]完毕：失败原因=保护调用异常 ===", funcName))
 	elseif checkResult then
-		ugcprint(string.format("【TianFu+%s】=== [检测打工用时缩减上限]完毕：成功 ===", funcName))
+		--[[ output log disabled ]]
 	else
 		ugcprint(string.format("【TianFu+%s】=== [检测打工用时缩减上限]完毕：失败原因=PlayerPawn为空 ===", funcName))
 	end
@@ -345,23 +345,23 @@ end
 function TianFu:RefreshTalentDisplay()
 	local funcName = "RefreshTalentDisplay" -- 当前函数名，用于统一日志前缀
 	local hasAuthority = self.HasAuthority and self:HasAuthority() or false -- 当前天赋UI对象的端侧权威状态
-	ugcprint(string.format("【TianFu+%s】=== 开始[刷新天赋显示] ===", funcName))
-	ugcprint(string.format("【TianFu+%s】数据层: self=%s, HasAuthority=%s, PlayerPawn=%s, TalentCache=%s",
-		funcName, tostring(self), tostring(hasAuthority), tostring(self.PlayerPawn), tostring(self.TalentCache)))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
 
 	local refreshOk, refreshResult = pcall(function() -- 天赋显示读取与缓存刷新保护执行结果
 		if not self.PlayerPawn then
-			ugcprint(string.format("【TianFu+%s】分支: PlayerPawn为空，无法读取天赋属性", funcName))
+			--[[ output log disabled ]]
 			return false
 		else
-			ugcprint(string.format("【TianFu+%s】分支: PlayerPawn有效，开始刷新天赋缓存", funcName))
+			--[[ output log disabled ]]
 		end
 
 		if not self.TalentCache then
-			ugcprint(string.format("【TianFu+%s】分支: TalentCache为空，创建缓存表", funcName))
+			--[[ output log disabled ]]
 			self.TalentCache = {}
 		else
-			ugcprint(string.format("【TianFu+%s】分支: TalentCache已存在，复用当前缓存表", funcName))
+			--[[ output log disabled ]]
 		end
 
 		for attrName, config in pairs(TALENT_CONFIG) do -- attrName为天赋属性名，config为对应的客户端天赋配置
@@ -371,12 +371,12 @@ function TianFu:RefreshTalentDisplay()
 			local price = math.floor(basePrice * (1.1 ^ level)) -- 当前遍历天赋本次升级所需金币
 			local isMaxed = false -- 当前遍历天赋是否已达到属性上限
 			if config.maxLimit and currentValue >= config.maxLimit then
-				ugcprint(string.format("【TianFu+%s】分支: attrName=%s已达上限，currentValue=%s, maxLimit=%s",
-					funcName, tostring(attrName), tostring(currentValue), tostring(config.maxLimit)))
+				--[[ output log disabled ]]
+
 				isMaxed = true
 			else
-				ugcprint(string.format("【TianFu+%s】分支: attrName=%s未达上限或无上限，currentValue=%s, maxLimit=%s",
-					funcName, tostring(attrName), tostring(currentValue), tostring(config.maxLimit)))
+				--[[ output log disabled ]]
+
 			end
 
 			self.TalentCache[attrName] = {
@@ -384,8 +384,8 @@ function TianFu:RefreshTalentDisplay()
 				price = price,
 				isMaxed = isMaxed,
 			}
-			ugcprint(string.format("【TianFu+%s】数据层: attrName=%s, currentValue=%s, level=%s, basePrice=%s, price=%s, isMaxed=%s",
-				funcName, tostring(attrName), tostring(currentValue), tostring(level), tostring(basePrice), tostring(price), tostring(isMaxed)))
+			--[[ output log disabled ]]
+
 		end
 		return true
 	end)
@@ -393,7 +393,7 @@ function TianFu:RefreshTalentDisplay()
 		ugcprint(string.format("【TianFu+%s】错误: %s", funcName, tostring(refreshResult)))
 		ugcprint(string.format("【TianFu+%s】=== [刷新天赋显示]完毕：失败原因=保护调用异常 ===", funcName))
 	elseif refreshResult then
-		ugcprint(string.format("【TianFu+%s】=== [刷新天赋显示]完毕：成功 ===", funcName))
+		--[[ output log disabled ]]
 	else
 		ugcprint(string.format("【TianFu+%s】=== [刷新天赋显示]完毕：失败原因=PlayerPawn为空 ===", funcName))
 	end
@@ -408,25 +408,25 @@ function TianFu:SelectTalent(imageName)
 	local funcName = "SelectTalent" -- 当前函数名，用于统一日志前缀
 	local hasAuthority = self.HasAuthority and self:HasAuthority() or false -- 当前天赋UI对象的端侧权威状态
 	local talentInfo = TALENT_ROW_DATA[imageName] -- 当前图片名称对应的天赋详情配置
-	ugcprint(string.format("【TianFu+%s】=== 开始[选择天赋] ===", funcName))
-	ugcprint(string.format("【TianFu+%s】数据层: self=%s, HasAuthority=%s, imageName=%s, talentInfo=%s, oldSelectedTalentImageName=%s, TalentCache=%s",
-		funcName, tostring(self), tostring(hasAuthority), tostring(imageName), tostring(talentInfo),
-		tostring(self.SelectedTalentImageName), tostring(self.TalentCache)))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+
 
 	local selectOk, selectResult = pcall(function() -- 选择天赋保护执行结果与业务结果
 		if talentInfo then
-			ugcprint(string.format("【TianFu+%s】分支: 找到天赋数据，更新当前选中信息", funcName))
+			--[[ output log disabled ]]
 			self.SelectedTalentImageName = imageName
 			self.SelectedTalentInfo = talentInfo
 			if self.TalentCache then
-				ugcprint(string.format("【TianFu+%s】分支: TalentCache有效，保留现有缓存，避免属性复制前的旧Pawn值覆盖升级等级", funcName))
+				--[[ output log disabled ]]
 			else
-				ugcprint(string.format("【TianFu+%s】分支: TalentCache为空，执行首次天赋显示刷新", funcName))
+				--[[ output log disabled ]]
 				self:RefreshTalentDisplay()
 			end
 			return true
 		else
-			ugcprint(string.format("【TianFu+%s】分支: 未找到天赋数据，imageName=%s", funcName, tostring(imageName)))
+			--[[ output log disabled ]]
 			return false
 		end
 	end)
@@ -435,9 +435,9 @@ function TianFu:SelectTalent(imageName)
 		ugcprint(string.format("【TianFu+%s】错误: %s", funcName, tostring(selectResult)))
 		ugcprint(string.format("【TianFu+%s】=== [选择天赋]完毕：失败原因=保护调用异常 ===", funcName))
 	elseif selectResult then
-		ugcprint(string.format("【TianFu+%s】数据层: newSelectedTalentImageName=%s, SelectedTalentInfo=%s",
-			funcName, tostring(self.SelectedTalentImageName), tostring(self.SelectedTalentInfo)))
-		ugcprint(string.format("【TianFu+%s】=== [选择天赋]完毕：成功 ===", funcName))
+		--[[ output log disabled ]]
+
+		--[[ output log disabled ]]
 	else
 		ugcprint(string.format("【TianFu+%s】错误: 未找到天赋数据，imageName=%s", funcName, tostring(imageName)))
 		ugcprint(string.format("【TianFu+%s】=== [选择天赋]完毕：失败原因=未知天赋 ===", funcName))
@@ -650,17 +650,17 @@ end
 
 
 function TianFu:Image_118_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint(string.format("【TianFu+Image_118_OnMouseButtonDownEvent】=== 开始[提升当前选中天赋] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
+	--[[ output log disabled ]]
 	local selectedInfo = self.SelectedTalentInfo
 	local attrName = selectedInfo and selectedInfo.PropertyName or nil
-	ugcprint(string.format("【TianFu+Image_118_OnMouseButtonDownEvent】数据层: SelectedTalentImageName=%s, selectedInfo=%s, attrName=%s", tostring(self.SelectedTalentImageName), tostring(selectedInfo), tostring(attrName)))
+	--[[ output log disabled ]]
 	if attrName and attrName ~= "" then
-		ugcprint("【TianFu+Image_118_OnMouseButtonDownEvent】分支: 已选中天赋，执行升级")
+		--[[ output log disabled ]]
 		self:HandleTalentUpgrade(attrName)
 	else
-		ugcprint("【TianFu+Image_118_OnMouseButtonDownEvent】分支: 未选中有效天赋，取消升级")
+		--[[ output log disabled ]]
 	end
-	ugcprint("【TianFu+Image_118_OnMouseButtonDownEvent】=== [提升当前选中天赋]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 

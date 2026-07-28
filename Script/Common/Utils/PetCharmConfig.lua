@@ -14,44 +14,44 @@ local petPathTypeCache = nil -- 宠物蓝图路径到宠物货币类型的缓存
 --- @param petType string 宠物类型，取值Gold或Oasis
 --- @return nil 无返回值
 local function CachePoolPetTypes(poolNames, petType)
-    ugcprint("【PetCharmConfig+CachePoolPetTypes】=== 开始[缓存宠物池类型] ===")
-    ugcprint("【PetCharmConfig+CachePoolPetTypes】数据: poolNames=" .. tostring(poolNames) .. ", petType=" .. tostring(petType))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     for _, poolName in ipairs(poolNames) do -- poolName为当前读取的宠物池名称
         local tablePath = UGCGameSystem.GetUGCResourcesFullPath("Asset/Data/Table/Customized/PetPool/" .. poolName .. "." .. poolName) -- 当前宠物池完整资源路径
         local rowCount = UGCGameSystem.GetTableCount(tablePath) or 0 -- 当前宠物池数据行数
-        ugcprint("【PetCharmConfig+CachePoolPetTypes】数据: poolName=" .. tostring(poolName) .. ", tablePath=" .. tostring(tablePath) .. ", rowCount=" .. tostring(rowCount))
+        --[[ output log disabled ]]
         if rowCount > 0 then
-            ugcprint("【PetCharmConfig+CachePoolPetTypes】分支: 宠物池有效，开始缓存宠物路径")
+            --[[ output log disabled ]]
             for rowIndex = 1, rowCount do -- rowIndex为当前宠物池数据行号
                 local rowData = UGCGameSystem.GetTableDataByRowName(tablePath, rowIndex) -- 当前宠物池行数据
                 if rowData and rowData.PetPath and rowData.PetPath ~= "" then
-                    ugcprint("【PetCharmConfig+CachePoolPetTypes】分支: 行数据包含PetPath，写入类型缓存")
+                    --[[ output log disabled ]]
                     petPathTypeCache[rowData.PetPath] = petType
                 else
-                    ugcprint("【PetCharmConfig+CachePoolPetTypes】分支: 行数据为空或缺少PetPath，rowIndex=" .. tostring(rowIndex))
+                    --[[ output log disabled ]]
                 end
             end
         else
-            ugcprint("【PetCharmConfig+CachePoolPetTypes】分支: 宠物池为空或路径无效，poolName=" .. tostring(poolName))
+            --[[ output log disabled ]]
         end
     end
-    ugcprint("【PetCharmConfig+CachePoolPetTypes】=== [缓存宠物池类型]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 --- 构建宠物路径类型缓存
 --- @return nil 无返回值
 local function EnsurePetTypeCache()
-    ugcprint("【PetCharmConfig+EnsurePetTypeCache】=== 开始[构建宠物类型缓存] ===")
-    ugcprint("【PetCharmConfig+EnsurePetTypeCache】数据: petPathTypeCache=" .. tostring(petPathTypeCache))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if petPathTypeCache then
-        ugcprint("【PetCharmConfig+EnsurePetTypeCache】分支: 缓存已存在，无需重复构建")
+        --[[ output log disabled ]]
     else
-        ugcprint("【PetCharmConfig+EnsurePetTypeCache】分支: 缓存不存在，开始读取全部宠物池")
+        --[[ output log disabled ]]
         petPathTypeCache = {}
         CachePoolPetTypes(GOLD_POOL_NAMES, "Gold")
         CachePoolPetTypes(OASIS_POOL_NAMES, "Oasis")
     end
-    ugcprint("【PetCharmConfig+EnsurePetTypeCache】=== [构建宠物类型缓存]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 --- 获取宠物路径对应的魅力成长规则
@@ -60,17 +60,17 @@ end
 --- @return number levelCharm 每提升1级增加的魅力
 --- @return string petType 宠物类型
 function PetCharmConfig.GetCharmRule(petPath)
-    ugcprint("【PetCharmConfig+GetCharmRule】=== 开始[获取宠物魅力规则] ===")
+    --[[ output log disabled ]]
     EnsurePetTypeCache()
     local petType = petPathTypeCache[petPath] or "Gold" -- 当前宠物路径对应的货币类型，未知旧数据保守按金币宠物处理
-    ugcprint("【PetCharmConfig+GetCharmRule】数据: petPath=" .. tostring(petPath) .. ", petType=" .. tostring(petType))
+    --[[ output log disabled ]]
     if petType == "Oasis" then
-        ugcprint("【PetCharmConfig+GetCharmRule】分支: 使用绿洲币宠物魅力规则")
-        ugcprint("【PetCharmConfig+GetCharmRule】=== [获取宠物魅力规则]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return OASIS_BASE_CHARM, OASIS_LEVEL_CHARM, petType
     else
-        ugcprint("【PetCharmConfig+GetCharmRule】分支: 使用金币宠物魅力规则")
-        ugcprint("【PetCharmConfig+GetCharmRule】=== [获取宠物魅力规则]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return GOLD_BASE_CHARM, GOLD_LEVEL_CHARM, petType
     end
 end
@@ -80,12 +80,12 @@ end
 --- @param level number 宠物当前等级
 --- @return number minimumCharm 当前等级最低魅力
 function PetCharmConfig.GetMinimumCharm(petPath, level)
-    ugcprint("【PetCharmConfig+GetMinimumCharm】=== 开始[计算宠物最低魅力] ===")
+    --[[ output log disabled ]]
     local baseCharm, levelCharm, petType = PetCharmConfig.GetCharmRule(petPath) -- 当前宠物的基础魅力、成长值和类型
     local safeLevel = math.max(1, math.floor(tonumber(level) or 1)) -- 经过保护的宠物等级
     local minimumCharm = baseCharm + (safeLevel - 1) * levelCharm -- 当前等级按规则计算的最低魅力
-    ugcprint("【PetCharmConfig+GetMinimumCharm】数据: petPath=" .. tostring(petPath) .. ", petType=" .. tostring(petType) .. ", level=" .. tostring(safeLevel) .. ", baseCharm=" .. tostring(baseCharm) .. ", levelCharm=" .. tostring(levelCharm) .. ", minimumCharm=" .. tostring(minimumCharm))
-    ugcprint("【PetCharmConfig+GetMinimumCharm】=== [计算宠物最低魅力]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return minimumCharm
 end
 

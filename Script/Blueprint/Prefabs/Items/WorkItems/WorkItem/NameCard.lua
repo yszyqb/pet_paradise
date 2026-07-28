@@ -38,29 +38,29 @@ local LevelExperinceCard_Small = {}
 ---@param NewItemCount number 新物品数量
 ---@param OldItemCount number 旧物品数量
 function LevelExperinceCard_Small:OnUpdateItemCountV2(NewItemCount, OldItemCount)
-    ugcprint("【NameCard+OnUpdateItemCountV2】=== 开始[改名卡数量变更] ===, NewItemCount=" .. tostring(NewItemCount) .. ", OldItemCount=" .. tostring(OldItemCount))
+    --[[ output log disabled ]]
     LevelExperinceCard_Small.SuperClass.OnUpdateItemCountV2(self, NewItemCount, OldItemCount)
     if UGCGameSystem.IsServer() and NewItemCount > OldItemCount then
-        ugcprint("【NameCard+OnUpdateItemCountV2】物品新增，自动使用")
+        --[[ output log disabled ]]
         local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self)
         local PlayerController = OwnBackpackComponent:GetOwner()
-        ugcprint("【NameCard+OnUpdateItemCountV2】PlayerController=" .. tostring(PlayerController))
+        --[[ output log disabled ]]
         local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
         if PlayerPawn then
             local currentNameCount = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "NameCount") or 0
-            ugcprint("【NameCard+OnUpdateItemCountV2】当前玩家NameCount=" .. tostring(currentNameCount))
+            --[[ output log disabled ]]
             UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "NameCount", currentNameCount + 1)
-            ugcprint("【NameCard+OnUpdateItemCountV2】玩家NameCount已+1, 现值为" .. tostring(currentNameCount + 1))
+            --[[ output log disabled ]]
             -- 从背包移除改名卡
             UGCBackpackSystemV2.RemoveItemV2(PlayerPawn, 8310056, 1)
-            ugcprint("【NameCard+OnUpdateItemCountV2】已从背包移除改名卡")
+            --[[ output log disabled ]]
         else
             ugcprint("【NameCard+OnUpdateItemCountV2】错误: 无法获取PlayerPawn")
         end
     else
-        ugcprint("【NameCard+OnUpdateItemCountV2】非新增场景，跳过: IsServer=" .. tostring(UGCGameSystem.IsServer()))
+        --[[ output log disabled ]]
     end
-    ugcprint("【NameCard+OnUpdateItemCountV2】=== [改名卡数量变更]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- func 能否使用物品，可重载并自定义(服务端生效)
@@ -82,29 +82,29 @@ end
 --- func 当物品开始使用时回调，可重载并自定义(服务端生效)
 --- 手动从背包使用改名卡：不弹UI，直接给玩家NameCount属性+1并销毁物品
 function LevelExperinceCard_Small:UGC_OnStartUse()
-    ugcprint("【NameCard+UGC_OnStartUse】=== 开始[使用改名卡] ===")
+    --[[ output log disabled ]]
     LevelExperinceCard_Small.SuperClass.UGC_OnStartUse(self)
     if UGCGameSystem.IsServer() then
-        ugcprint("【NameCard+UGC_OnStartUse】服务端执行")
+        --[[ output log disabled ]]
         local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self)
         local PlayerController = OwnBackpackComponent:GetOwner()
-        ugcprint("【NameCard+UGC_OnStartUse】PlayerController=" .. tostring(PlayerController))
+        --[[ output log disabled ]]
         local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
         if PlayerPawn then
             local currentNameCount = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "NameCount") or 0
-            ugcprint("【NameCard+UGC_OnStartUse】当前玩家NameCount=" .. tostring(currentNameCount))
+            --[[ output log disabled ]]
             UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "NameCount", currentNameCount + 1)
-            ugcprint("【NameCard+UGC_OnStartUse】玩家NameCount已+1, 现值为" .. tostring(currentNameCount + 1))
+            --[[ output log disabled ]]
             -- 从背包移除改名卡
             UGCBackpackSystemV2.RemoveItemV2(PlayerPawn, 8310056, 1)
-            ugcprint("【NameCard+UGC_OnStartUse】已从背包移除改名卡")
+            --[[ output log disabled ]]
         else
             ugcprint("【NameCard+UGC_OnStartUse】错误: 无法获取PlayerPawn")
         end
     else
-        ugcprint("【NameCard+UGC_OnStartUse】客户端跳过")
+        --[[ output log disabled ]]
     end
-    ugcprint("【NameCard+UGC_OnStartUse】=== [使用改名卡]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- func 当物品停止使用时回调，可重载并自定义(服务端生效)，在OnUseV2后调用

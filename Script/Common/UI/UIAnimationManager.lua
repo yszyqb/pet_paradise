@@ -815,7 +815,7 @@ function AnimationInstance:InitState()
     self.strategy = EffectStrategies[effectType]
     
     if not self.strategy then
-        ugcprint("UIAnimationManager:InitState - Unknown effect type: " .. effectType)
+        --[[ output log disabled ]]
         self.strategy = EffectStrategies.Pulse
     end
     
@@ -947,7 +947,7 @@ end
 
 function UIAnimationManager:Create(ownerWidget, targetWidget, config)
     if not ownerWidget or not targetWidget then
-        ugcprint("UIAnimationManager:Create - ownerWidget or targetWidget is nil")
+        --[[ output log disabled ]]
         return nil
     end
     
@@ -966,7 +966,7 @@ end
 
 function UIAnimationManager:Apply(ownerWidget, targetWidget, presetOrConfig)
     if not ownerWidget or not targetWidget then
-        ugcprint("UIAnimationManager:Apply - ownerWidget or targetWidget is nil")
+        --[[ output log disabled ]]
         return nil
     end
     
@@ -982,7 +982,7 @@ end
 
 function UIAnimationManager:ApplyToAll(ownerWidget, targetWidgets, presetOrConfig)
     if not ownerWidget or not targetWidgets then
-        ugcprint("UIAnimationManager:ApplyToAll - ownerWidget or targetWidgets is nil")
+        --[[ output log disabled ]]
         return {}
     end
     
@@ -1074,7 +1074,7 @@ end
 
 function UIAnimationManager:RegisterPreset(name, config)
     if not name or not config then
-        ugcprint("UIAnimationManager:RegisterPreset - name or config is nil")
+        --[[ output log disabled ]]
         return false
     end
     
@@ -1084,12 +1084,12 @@ end
 
 function UIAnimationManager:RegisterEffectType(name, strategy)
     if not name or not strategy then
-        ugcprint("UIAnimationManager:RegisterEffectType - name or strategy is nil")
+        --[[ output log disabled ]]
         return false
     end
     
     if not strategy.InitState or not strategy.Update or not strategy.Reset then
-        ugcprint("UIAnimationManager:RegisterEffectType - strategy must have InitState, Update, and Reset methods")
+        --[[ output log disabled ]]
         return false
     end
     

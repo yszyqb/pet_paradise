@@ -42,7 +42,7 @@ end
 function TimeUtils.AddTimeOffset(delta)
     delta = tonumber(delta) or 0
     TimeUtils.TimeOffset = TimeUtils.TimeOffset + delta
-    ugcprint(string.format("【TimeUtils+AddTimeOffset】时间偏移累加 %s 秒，当前偏移=%s 秒", tostring(delta), tostring(TimeUtils.TimeOffset)))
+    --[[ output log disabled ]]
 end
 
 ---设置模拟时间偏移量
@@ -51,13 +51,13 @@ end
 function TimeUtils.SetTimeOffset(offset)
     offset = tonumber(offset) or 0
     TimeUtils.TimeOffset = offset
-    ugcprint(string.format("【TimeUtils+SetTimeOffset】时间偏移已设置为: %s 秒", tostring(offset)))
+    --[[ output log disabled ]]
 end
 
 ---重置模拟时间偏移量为0
 function TimeUtils.ResetTimeOffset()
     TimeUtils.TimeOffset = 0
-    ugcprint("【TimeUtils+ResetTimeOffset】时间偏移已重置为0")
+    --[[ output log disabled ]]
 end
 
 ---获取当前时间偏移量
@@ -72,12 +72,12 @@ function TimeUtils.DebugPrintTimeInfo()
     local offsetTime = rawTime + TimeUtils.TimeOffset
     local offset = TimeUtils.TimeOffset
 
-    ugcprint(string.format("【TimeUtils+DebugPrintTimeInfo】原始服务器时间=%s, 偏移量=%s, 偏移后时间=%s, 偏移后天数=%s",
-        tostring(rawTime),
-        tostring(offset),
-        tostring(offsetTime),
-        tostring(math.floor(offsetTime / 86400))
-    ))
+    --[[ output log disabled ]]
+
+
+
+
+
 end
 
 return TimeUtils
