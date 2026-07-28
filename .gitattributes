@@ -13,4 +13,4 @@
 *.bin binary
 
 # Force merge conflicts for every tracked path modified on both sides
-* merge=conflict
+* -merge
