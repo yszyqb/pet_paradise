@@ -2,10 +2,12 @@
 ---@field TextBlock_101 UTextBlock
 ---@field TextBlock_227 UTextBlock
 ---@field TextBlock_228 UTextBlock
+---@field TextBlock_DropRate UTextBlock
 ---@field UTRichTextBlock_34 UUTRichTextBlock
 --Edit Below--
 local Work_C = { bInitDoOnce = false, TargetWorkArea = nil }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local WorkRewardConfig = require("Script.Common.Utils.WorkRewardConfig") -- 打工区碎片掉落配置
 
 --- 打工区 3DUI 最大显示距离（厘米）
 --- 必须写到 ParamInfo.MaxShowDistance，这是 ObjectPositionWidget 真正的显示距离字段
@@ -145,6 +147,96 @@ local function RefreshWorkTexts(self)
 	--ugcprint("【Work+RefreshWorkTexts】=== [刷新打工区文本]完毕：成功 ===")
 end
 
+--- 根据打工区等级生成完整碎片掉落说明。
+--- @param self Work_C 当前 3DUI 实例。
+--- @param level number|string 打工区等级。
+--- @return string 掉落物、数量和概率展示文本。
+local function BuildDropRateText(self, level)
+	local normalizedLevel = tonumber(level) or 0 -- 归一化后的打工区等级
+	local rewards = WorkRewardConfig[normalizedLevel] -- 当前等级的掉落配置
+	local dropParts = {} -- 完整掉落文本片段列表
+
+	ugcprint("【Work+BuildDropRateText】入口: self=" .. tostring(self)
+		.. ", level=" .. tostring(level)
+		.. ", normalizedLevel=" .. tostring(normalizedLevel))
+
+	if not rewards then
+		ugcprint("【Work+BuildDropRateText】分支: 没有对应掉落配置，返回占位文本")
+		return "掉落：--"
+	end
+
+	-- 遍历当前等级的每个掉落项，使用同一份奖励配置展示物品、数量和概率。
+	for rewardIndex, reward in ipairs(rewards) do
+		local itemId = tonumber(reward[1]) -- 当前掉落项的碎片物品 ID
+		local minCount = tonumber(reward[2]) -- 当前掉落项的最小数量
+		local maxCount = tonumber(reward[3]) -- 当前掉落项的最大数量
+		local rate = tonumber(reward[4]) -- 当前掉落项的概率百分比
+		local itemName = itemId and WorkRewardConfig.ItemNames[itemId] or nil -- 当前掉落项的碎片名称
+		if itemName and minCount and maxCount and rate then
+			local countText = "" -- 当前掉落项的数量展示文本
+			if minCount == maxCount then
+				countText = tostring(minCount) .. "个"
+			else
+				countText = tostring(minCount) .. "-" .. tostring(maxCount) .. "个"
+			end
+
+			local prefix = rewardIndex == 1 and "掉落：" or "" -- 首行掉落说明前缀
+			dropParts[#dropParts + 1] = prefix .. itemName .. " " .. countText .. "，概率" .. tostring(rate) .. "%"
+		else
+			ugcprint("【Work+BuildDropRateText】错误: 掉落项展示数据无效，rewardIndex="
+				.. tostring(rewardIndex)
+				.. ", itemId=" .. tostring(itemId)
+				.. ", minCount=" .. tostring(minCount)
+				.. ", maxCount=" .. tostring(maxCount)
+				.. ", rate=" .. tostring(rate)
+				.. ", itemName=" .. tostring(itemName))
+		end
+	end
+
+	if #dropParts == 0 then
+		ugcprint("【Work+BuildDropRateText】分支: 没有可展示的掉落项，返回占位文本")
+		return "掉落：--"
+	end
+
+	local result = table.concat(dropParts, "\n") -- 多掉落项使用换行，保持 3DUI 右侧文本不拥挤
+	ugcprint("【Work+BuildDropRateText】出口: result=" .. result)
+	return result
+end
+
+--- 刷新打工区 3DUI 中经验下方的完整碎片掉落说明。
+--- @param self Work_C 当前 3DUI 实例。
+--- @return boolean 是否刷新成功。
+local function RefreshDropRateText(self)
+	ugcprint("【Work+RefreshDropRateText】入口: self=" .. tostring(self)
+		.. ", TargetWorkArea=" .. tostring(self and self.TargetWorkArea))
+
+	if not self then
+		ugcprint("【Work+RefreshDropRateText】错误: self 为空，停止刷新")
+		return false
+	end
+	if not self.TextBlock_DropRate then
+		ugcprint("【Work+RefreshDropRateText】错误: TextBlock_DropRate 为空，停止刷新")
+		return false
+	end
+
+	local targetActor = self.TargetWorkArea -- 当前绑定的打工区 Actor
+	local level = targetActor and targetActor.WorkingLevel or 0 -- 当前打工区等级
+	local dropRateText = BuildDropRateText(self, level) -- 根据等级生成的完整掉落说明文本
+	local ok, err = pcall(function()
+		self.TextBlock_DropRate:SetText(dropRateText)
+	end)
+	if not ok then
+		ugcprint("【Work+RefreshDropRateText】错误: 设置掉落说明文本失败，err=" .. tostring(err)
+			.. ", level=" .. tostring(level)
+			.. ", dropRateText=" .. tostring(dropRateText))
+		return false
+	end
+
+	ugcprint("【Work+RefreshDropRateText】出口: level=" .. tostring(level)
+		.. ", dropRateText=" .. tostring(dropRateText))
+	return true
+end
+
 function Work_C:Construct()
 	-- ugcprint("【Work+Construct】=== 开始[Work 3DUI Construct] ===")
 	-- ugcprint("【Work+Construct】数据: self=" .. tostring(self)
@@ -179,6 +271,7 @@ function Work_C:Event_InitParamEnd()
 		-- 	.. ", MaxShowDistance=" .. tostring(self.ParamInfo and self.ParamInfo.MaxShowDistance)
 		-- 	.. ", DistanceToPlayer=" .. tostring(self.DistanceToPlayer))
 		RefreshWorkTexts(self)
+		RefreshDropRateText(self)
 	end)
 
 	if not ok then
@@ -208,6 +301,7 @@ function Work_C:Tick(MyGeometry, InDeltaTime)
 		end
 		if self.TargetWorkArea then
 			RefreshWorkTexts(self)
+			RefreshDropRateText(self)
 		else
 			-- ugcprint("【Work+Tick】分支: TargetWorkArea 仍为空，等待下次")
 		end

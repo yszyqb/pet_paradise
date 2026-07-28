@@ -140,7 +140,7 @@ function WorkIncomeCalculator.Calculate(ownerPawn, targetPet, options)
         end
     end
 
-    local levelBonusRate = math.max((tonumber(level) or 1) - 1, 0) * 0.01
+    local levelBonusRate = math.max((tonumber(level) or 1) - 1, 0) * 0.02
     local levelGoldBonus = baseGold * levelBonusRate
 
     local incomeCardBonus = 0

@@ -78,7 +78,7 @@ local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
 -- maxLimit: 属性上限（nil表示无上限）
 local TALENT_CONFIG = {
 	PetSizeAddRate			= { increment = 0.01, initialValue = 0,   maxLimit = nil },
-	PetWorkIncomeRateAdd	= { increment = 0.01, initialValue = 0,   maxLimit = nil },
+	PetWorkIncomeRateAdd	= { increment = 0.05, initialValue = 0,   maxLimit = nil },
 	PetHealthMaxAdd			= { increment = 1,    initialValue = 100, maxLimit = nil },
 	PetHungerMaxAdd			= { increment = 1,    initialValue = 100, maxLimit = nil },
 	PetMoodMaxAdd			= { increment = 1,    initialValue = 100, maxLimit = nil },
@@ -92,7 +92,7 @@ local BASE_PRICE = 10000
 
 local TALENT_ROW_DATA = {
 	TX = { Name = "神兽体魄", Introduction = "每一等级宠物体型提升1%", PropertyName = "PetSizeAddRate" },
-	DGSY = { Name = "勤劳努力", Introduction = "每一等级宠物打工收益提升1%", PropertyName = "PetWorkIncomeRateAdd" },
+	DGSY = { Name = "勤劳努力", Introduction = "每一等级宠物打工收益提升10%", PropertyName = "PetWorkIncomeRateAdd" },
 	JK = { Name = "强健体质", Introduction = "所有每一等级宠物健康上限提升1", PropertyName = "PetHealthMaxAdd" },
 	JE = { Name = "饱腹储备", Introduction = "所有每一等级宠物饥饿提升1", PropertyName = "PetHungerMaxAdd" },
 	XQ = { Name = "欢乐心境", Introduction = "所有每一等级宠物心情提升1", PropertyName = "PetMoodMaxAdd" },

@@ -2498,7 +2498,7 @@ function CF_KHDRPC.ServerRPC_UpgradeTalent(self, attrName)
             ugcprint(string.format("【CF_KHDRPC+%s】分支: PlayerPawn有效，读取天赋配置", funcName))
             local talentConfig = { -- 服务端天赋升级配置，负责校验增量、初始值、上限和独立基础价格
                 PetSizeAddRate          = { increment = 0.01, initialValue = 0,   maxLimit = nil },
-                PetWorkIncomeRateAdd    = { increment = 0.01, initialValue = 0,   maxLimit = nil },
+                PetWorkIncomeRateAdd    = { increment = 0.05, initialValue = 0,   maxLimit = nil },
                 PetHealthMaxAdd         = { increment = 1,    initialValue = 100, maxLimit = nil, currentAttribute = "HP" },
                 PetHungerMaxAdd         = { increment = 1,    initialValue = 100, maxLimit = nil, currentAttribute = "Hunger" },
                 PetMoodMaxAdd           = { increment = 1,    initialValue = 100, maxLimit = nil, currentAttribute = "Mood" },

@@ -6,21 +6,8 @@ local PlayerController = nil
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
 local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
 -- 等级掉落配置：1~10 级，每个等级对应一组物品
--- 物品格式：{物品ID, 最小数量, 最大数量}  ID为字符串"random_rare"表示随机稀有道具
-local level_rewards = {
-    [1] = { { 8310016, 1, 2, 10 } },                        -- 基础干粮碎片 1-2个，概率10%
-    [2] = { { 8310017, 1, 2, 10 } },                        -- 便捷毛刷碎片 1-2个，概率10%
-    [3] = { { 8310016, 1, 2, 15 } },                        -- 基础干粮碎片 1-2个，概率15%
-    [4] = { { 8310017, 1, 1, 15 } },                        -- 便捷毛刷碎片 1个，概率15%
-    [5] = { { 8310028, 1, 1, 3 }, { 8310018, 1, 2, 5 } },   -- 精致罐头碎片 1-2个,概率5%.和经验卡小碎片 1个,概率5%
-    [6] = { { 8310025, 1, 1, 6 }, { 8310018, 1, 2, 7 } },   -- 精致罐头碎片 1-2个,概率7%,和打工翻倍卡碎片 1个,概率6%
-    [7] = { { 8310025, 1, 2, 9 }, { 8310018, 1, 2, 10 } },  -- 精致罐头碎片 1-2个,概率10%,和打工翻倍卡碎片 1-2个,概率9%
-    [8] = { { 8310025, 1, 2, 12 }, { 8310028, 1, 2, 13 } }, -- 经验卡小碎片 1-2个,概率13%,和打工翻倍卡碎片 1-2个,概率12%
-    [9] = { { 8310024, 1, 2, 15 }, { 8310028, 1, 2, 16 } }, -- 经验卡小碎片 1-2个,概率16%,和基础托管卡碎片 1-2个,概率15%
-    [10] = {                                                -- 基础托管卡碎片 2个,概率15%，和打工翻倍卡碎片 2个,概率16%
-        { 8310024, 2, 2, 15 }, { 8310025, 2, 2, 16 }
-    }
-}
+-- 物品格式：{物品ID, 最小数量, 最大数量, 概率百分比}  ID为字符串"random_rare"表示随机稀有道具
+local level_rewards = require("Script.Common.Utils.WorkRewardConfig") -- 统一的等级掉落配置
 
 -- 随机稀有道具池（请替换为实际ID）
 local rare_pool = { 10001, 10002, 10003, 10004, 10005 }
@@ -303,7 +290,7 @@ function WorkGold:Execute(...)
 
     -- B1. 等级加成
     -- ugcprint("[WorkGold] 开始计算乘区B1-等级加成")
-    local levelBonus = (level - 1) * 0.01
+    local levelBonus = (level - 1) * 0.02
     otherGoldRate = otherGoldRate + levelBonus
     otherExpRate = otherExpRate + levelBonus
     -- ugcprint("[WorkGold] 乘区B1-等级加成: levelBonus=" .. tostring(levelBonus) .. ", otherGoldRate=" .. tostring(otherGoldRate))
