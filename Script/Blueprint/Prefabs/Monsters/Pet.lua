@@ -53,15 +53,123 @@ local FOLLOW_REFRESH_RETRY_DELAY = 0.5
 local FOLLOW_REFRESH_MAX_RETRIES = 1
 local PET_BEHAVIOR_TREE_PATH = "/Game/UGC/UGCGame/NPC/Mob_Base/BehaviorTree/BT_UGC_GenericMob_MainTree.BT_UGC_GenericMob_MainTree"
 local PET_PARTICLE_EFFECT_PATHS = {
-    Feed = "/Game/Arts_Effect/ParticleSystems/Share/P_dan_djf01.P_dan_djf01",
-    LevelUp = "/Game/Arts_Effect/ParticleSystems/Share/P_levelup_01.P_levelup_01",
-    Clean = "/Game/Arts_Effect/ParticleSystems/Share/P_Water_down_01.P_Water_down_01",
-    Work = "/Game/Arts_Effect/ParticleSystems/Share/lobbyRoleEffect/P_Team_Season.P_Team_Season",
+    Feed = "Asset/Particles/Eat.Eat",
+    LevelUp = "Asset/Particles/LevelUP.LevelUP",
+    Clean = "Asset/Particles/Clean.Clean",
+    Work = "Asset/Particles/Work.Work",
 }
 local PET_BEHAVIOR_PARTICLE_EFFECT_MAP = {
     [4] = "Feed",
     [5] = "Clean",
 }
+
+-- 旧宠物（鸡、马、兔、羊、牛、猫、羊驼）没有使用新宠物的通用打工 Montage，
+-- 它们的打工动作保存在各自的 AnimSequence 中。优先使用对应序列，避免只按
+-- GenericCharacterAnim.ExtendAnim 查找时因旧蓝图动画映射失效而完全不播放。
+local LEGACY_WORK_ANIMATION_PATHS = {
+    chicken_C = "animals/chike/chicken/Chicken_Anim_Attack.Chicken_Anim_Attack",
+    chickA_C = "animals/chike/chickA/Chick_Anim_Attack.Chick_Anim_Attack",
+    horseA_C = "animals/horse/horseA/Horse_Anim_Attack.Horse_Anim_Attack",
+    horseB_C = "animals/horse/horseB/HorseB_Anim_Attack.HorseB_Anim_Attack",
+    rabbitA_C = "animals/rabbit/rabbitA/Rabbit_Anim_Attack.Rabbit_Anim_Attack",
+    sheepA_C = "animals/sheep/sheepA/Sheep_Anim_Attack.Sheep_Anim_Attack",
+    sheepC_C = "animals/sheep/sheepC/SheepC_Anim_Attack.SheepC_Anim_Attack",
+    COW_C = "animals/COW/COW/Cow_Anim_Attack.Cow_Anim_Attack",
+    CatA_C = "animals/cat/catA/Cat_Anim_Attack.Cat_Anim_Attack",
+    CatB_C = "animals/cat/catB/CatB_Anim_Attack.CatB_Anim_Attack",
+    AlpaceA_C = "animals/Alpaca/alpacaA/Alpaca_Anim_Attack.Alpaca_Anim_Attack",
+    AlpaceB_C = "animals/Alpaca/alpacaB/AlpacaB_Anim_Attack.AlpacaB_Anim_Attack",
+}
+
+local function GetPetClassName(petActor)
+    local className = nil
+    pcall(function()
+        className = petActor:GetClass():GetName()
+    end)
+    return className
+end
+
+local function GetLegacyWorkAnimationPath(className)
+    if not className then
+        return nil
+    end
+    local exactPath = LEGACY_WORK_ANIMATION_PATHS[className]
+    if exactPath then
+        return exactPath
+    end
+    for classPrefix, animationPath in pairs(LEGACY_WORK_ANIMATION_PATHS) do
+        if string.find(className, classPrefix, 1, true) == 1 then
+            return animationPath
+        end
+    end
+    return nil
+end
+
+-- 播放打工动作：旧宠物走专属 AnimSequence，新宠物继续走通用 Montage 标签。
+function Pet:PlayWorkAnimation()
+    local SkeletalMesh = self.Mesh or self.SkeletalMesh
+    if not SkeletalMesh then
+        return false, "SkeletalMesh为空"
+    end
+
+    local className = GetPetClassName(self)
+    local legacyPath = GetLegacyWorkAnimationPath(className)
+    if legacyPath then
+        local fullPath = UGCGameSystem.GetUGCResourcesFullPath(legacyPath)
+        local AnimAsset = fullPath and UGCObjectUtility.LoadObject(fullPath) or nil
+        if AnimAsset then
+            if self._WorkAnimationOriginalMode == nil then
+                local modeOk, originalMode = pcall(function()
+                    return SkeletalMesh:GetAnimationMode()
+                end)
+                if modeOk then
+                    self._WorkAnimationOriginalMode = originalMode
+                end
+            end
+            local playOk, playError = pcall(function()
+                SkeletalMesh:PlayAnimation(AnimAsset, false)
+            end)
+            if playOk then
+                return true, "legacy_sequence:" .. tostring(className)
+            end
+            ugcprint("【Pet+PlayWorkAnimation】旧宠物序列播放失败，class=" .. tostring(className) .. ", error=" .. tostring(playError))
+        else
+            ugcprint("【Pet+PlayWorkAnimation】旧宠物序列加载失败，class=" .. tostring(className) .. ", path=" .. tostring(fullPath))
+        end
+    end
+
+    local tagNames = { "GenericCharacterAnim.ExtendAnim", "GenericCharacterAnim.ExtendAnim.x" }
+    for _, tagName in ipairs(tagNames) do
+        local tagOk, tag = pcall(function()
+            return UGCGameplayTagSystem.RequestGameplayTag(tagName)
+        end)
+        if tagOk and tag then
+            local playOk, playError = pcall(function()
+                UGCGenericCharacterSystem.PlayAnimMontageByTag(self, tag, 2)
+            end)
+            if playOk then
+                return true, "montage_tag:" .. tagName
+            end
+            ugcprint("【Pet+PlayWorkAnimation】Montage播放失败，tag=" .. tostring(tagName) .. ", error=" .. tostring(playError))
+        end
+    end
+    return false, "no_work_animation"
+end
+
+function Pet:StopWorkAnimation()
+    local SkeletalMesh = self.Mesh or self.SkeletalMesh
+    if not SkeletalMesh then
+        self._WorkAnimationOriginalMode = nil
+        return
+    end
+    pcall(function() SkeletalMesh:Stop() end)
+    local originalMode = self._WorkAnimationOriginalMode
+    if originalMode == nil then
+        originalMode = 0
+    end
+    pcall(function() SkeletalMesh:SetAnimationMode(originalMode) end)
+    self._WorkAnimationOriginalMode = nil
+end
 
 local function IsValidActor(actor)
     if not actor then
@@ -407,22 +515,22 @@ function Pet:GetWorkProgress()
     return self._WorkProgress or 0
 end
 
--- 客户端加载宠物粒子资源；优先使用用户提供的 /Game 全路径，兼容 UGC 资源转换路径。
+-- 客户端加载 Asset/Particles 下的原生 UParticleSystem，优先使用 UGC 完整资源路径。
 function Pet:LoadPetParticleSystem(effectType)
     local assetPath = PET_PARTICLE_EFFECT_PATHS[effectType]
     if not assetPath then
         return nil
     end
 
-    local candidatePaths = { assetPath }
-    local relativePath = string.gsub(assetPath, "^/Game/", "")
+    local candidatePaths = {}
     local fullPath = nil
     pcall(function()
-        fullPath = UGCGameSystem.GetUGCResourcesFullPath(relativePath)
+        fullPath = UGCGameSystem.GetUGCResourcesFullPath(assetPath)
     end)
-    if fullPath and fullPath ~= assetPath then
+    if fullPath then
         table.insert(candidatePaths, fullPath)
     end
+    table.insert(candidatePaths, assetPath)
 
     for _, candidatePath in ipairs(candidatePaths) do
         local loadOk, particleSystem = pcall(function()
@@ -440,11 +548,49 @@ end
 
 -- 停止客户端当前持续护理粒子。
 function Pet:StopBehaviorParticleEffect()
+    if self._BehaviorParticleEffectRestartDelegate then
+        pcall(function() ObjectExtend.DestroyDelegate(self._BehaviorParticleEffectRestartDelegate) end)
+        self._BehaviorParticleEffectRestartDelegate = nil
+    end
     local component = self._BehaviorParticleEffectComponent
     self._BehaviorParticleEffectComponent = nil
     self._BehaviorParticleEffectType = nil
     if component then
         pcall(function() component:DestroyComponent(false) end)
+    end
+end
+
+-- 持续粒子资源本身未设置 Looping 时，按资源实际时长重新激活，保持蓝图原始发射数量和缩放。
+function Pet:ScheduleBehaviorParticleRestart(effectType, emitterComponent)
+    local duration = 0
+    pcall(function()
+        duration = tonumber(emitterComponent:GetDuration()) or 0
+    end)
+    if duration <= 0 then
+        duration = 1.0
+    end
+
+    local restartDelegate = nil
+    restartDelegate = ObjectExtend.CreateDelegate(self, function()
+        ObjectExtend.DestroyDelegate(restartDelegate)
+        self._BehaviorParticleEffectRestartDelegate = nil
+        if self._BehaviorParticleEffectComponent ~= emitterComponent
+            or self._BehaviorParticleEffectType ~= effectType then
+            return
+        end
+        self:StopBehaviorParticleEffect()
+        self:PlayPetParticleEffect(effectType, true)
+    end)
+    self._BehaviorParticleEffectRestartDelegate = restartDelegate
+    local timerOk, timerError = pcall(function()
+        KismetSystemLibrary.K2_SetTimerDelegateForLua(restartDelegate, self, duration, false)
+    end)
+    if not timerOk then
+        pcall(function() ObjectExtend.DestroyDelegate(restartDelegate) end)
+        self._BehaviorParticleEffectRestartDelegate = nil
+        ugcprint("【Pet+ScheduleBehaviorParticleRestart】持续粒子重播定时器创建失败，effectType=" .. tostring(effectType) .. ", error=" .. tostring(timerError))
+    else
+        ugcprint("【Pet+ScheduleBehaviorParticleRestart】已安排持续粒子重播，effectType=" .. tostring(effectType) .. ", duration=" .. tostring(duration))
     end
 end
 
@@ -476,7 +622,8 @@ function Pet:PlayPetParticleEffect(effectType, bPersistent)
             { X = 0, Y = 0, Z = 0 },
             { X = 0, Y = 0, Z = 0 },
             { X = 1, Y = 1, Z = 1 },
-            0
+            0,
+            not bPersistent
         )
     end)
     if not spawnOk or not emitterComponent then
@@ -488,6 +635,7 @@ function Pet:PlayPetParticleEffect(effectType, bPersistent)
         self:StopBehaviorParticleEffect()
         self._BehaviorParticleEffectComponent = emitterComponent
         self._BehaviorParticleEffectType = effectType
+        self:ScheduleBehaviorParticleRestart(effectType, emitterComponent)
     end
     --[[ output log disabled ]]
     return true
@@ -1168,9 +1316,10 @@ function Pet:RPC_StartWork(bool)
     -- 客户端需要同步打工状态，体型变化重建头顶 UI 时才能恢复进度条。
     self.IsWorking = bool == true or bool == 1 or tostring(bool) == "true"
     self.AnimTimer = UGCGameSystem.SetTimer(self, function()
-        local CritTag = UGCGameplayTagSystem.RequestGameplayTag("GenericCharacterAnim.ExtendAnim")
-        UGCGenericCharacterSystem.PlayAnimMontageByTag(self, CritTag, 2)
-        ugcprint("[Pet+RPC_StartWork] 动画播放完成")
+        local playOk, playResult = self:PlayWorkAnimation()
+        if not playOk then
+            ugcprint("[Pet+RPC_StartWork] 动画播放失败: " .. tostring(playResult))
+        end
     end, 3, true)
     pcall(function() table.insert(self.RuntimeTimerHandles, self.AnimTimer) end)
     -- ugcprint("[Pet+RPC_StartWork] 完成, AnimTimer=" .. tostring(self.AnimTimer))
@@ -2155,9 +2304,9 @@ function Pet:EndWork()
 
         -- 传送宠物回出生点（与仓库手动终止保持一致）
         local TeleportLocation = {
-            X = 4920.0,
-            Y = -8690.0,
-            Z = 450.0
+            X = 22477.068359,
+            Y = 33969.707031,
+            Z = -802.678345
         }
         pcall(function()
             self:K2_SetActorLocation(TeleportLocation, false, false, false)
@@ -2223,6 +2372,7 @@ function Pet:RPC_EndAnimer()
             self.AnimTimer = nil
             --[[ output log disabled ]]
         end
+        self:StopWorkAnimation()
     end)
     -- 清理打工进度 3DUI 和进度模拟定时器
     pcall(function()

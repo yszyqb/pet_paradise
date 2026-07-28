@@ -1084,11 +1084,12 @@ function CF_FWDRPC.ClientNotifyWorkEnd(self, PetActor)
     return nil
 end
 
---- 客户端：播放喂食动画（在玩家角色骨骼网格上播放WSDH动画）
---- 服务端在喂食护理成功后通过FWDRPC调用此函数
+--- 客户端：播放护理动画（Feed使用WSDH，Clean使用DDDZ）
+--- 服务端在喂食/清洁护理成功后通过FWDRPC调用此函数
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 宠物Actor（保留参数，实际动画在玩家角色上播放）
-function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor)
+--- @param CareType string 护理类型：Feed/Clean
+function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor, CareType)
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     if self:HasAuthority() then
@@ -1115,11 +1116,15 @@ function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor)
             ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 玩家角色没有SkeletalMesh/Mesh组件")
             return
         end
-        local AnimPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/PwanDH/WSDH.WSDH')
+        local careType = tostring(CareType or "Feed")
+        local careAnimationPath = careType == "Clean"
+            and 'Asset/Blueprint/PwanDH/DDDZ.DDDZ'
+            or 'Asset/Blueprint/PwanDH/WSDH.WSDH'
+        local AnimPath = UGCGameSystem.GetUGCResourcesFullPath(careAnimationPath)
         --[[ output log disabled ]]
         local AnimAsset = UGCObjectUtility.LoadObject(AnimPath)
         if not AnimAsset then
-            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 无法加载WSDH动画资源")
+            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 无法加载护理动画资源, CareType=" .. careType .. ", path=" .. tostring(AnimPath))
             return
         end
         local bGetModeOk, OriginalAnimationMode = pcall(function() return SkeletalMesh:GetAnimationMode() end) -- 播放前缓存玩家角色原动画模式
@@ -1141,8 +1146,8 @@ function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor)
     --[[ output log disabled ]]
 end
 
---- 客户端：停止喂食动画（在玩家角色骨骼网格上停止动画）
---- 服务端在停止喂食护理时通过FWDRPC调用此函数
+--- 客户端：停止护理动画（在玩家角色骨骼网格上停止动画）
+--- 服务端在停止喂食/清洁护理时通过FWDRPC调用此函数
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 宠物Actor（保留参数，实际动画在玩家角色上停止）
 function CF_FWDRPC.ClientStopFeedAnimation(self, PetActor)
@@ -1209,11 +1214,12 @@ function CF_FWDRPC.ClientStopFeedAnimation(self, PetActor)
     --[[ output log disabled ]]
 end
 
---- 客户端：播放宠物打工动作（喂食时播放一次）
---- 服务端在喂食护理成功后通过FWDRPC调用此函数
+--- 客户端：播放宠物护理动作（喂食/清洁时播放一次）
+--- 服务端在喂食/清洁护理成功后通过FWDRPC调用此函数
 --- @param self UGCPlayerController_C 控制器实例
---- @param PetActor AActor 宠物Actor，在其骨骼网格上播放打工动画
-function CF_FWDRPC.ClientPlayPetWorkAnimation(self, PetActor)
+--- @param PetActor AActor 宠物Actor，在其骨骼网格上播放护理动作
+--- @param CareType string 护理类型：Feed/Clean
+function CF_FWDRPC.ClientPlayPetWorkAnimation(self, PetActor, CareType)
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     if self:HasAuthority() then
@@ -1225,25 +1231,34 @@ function CF_FWDRPC.ClientPlayPetWorkAnimation(self, PetActor)
             ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: PetActor为空")
             return
         end
-        -- 喂食开始时将叫声绑定到宠物Actor，声音位置会随宠物移动。
-        local SoundPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/WwiseEvent/dogjiaochuan.dogjiaochuan')
-        local SoundEvent = SoundPath and UGCObjectUtility.LoadObject(SoundPath) or nil
-        if SoundEvent then
-            local soundOk, soundResult = pcall(function()
-                return UGCSoundManagerSystem.PlaySoundAttachActor(SoundEvent, PetActor, true)
-            end)
-            --[[ output log disabled ]]
+        local careType = tostring(CareType or "Feed")
+        if careType == "Feed" then
+            -- 喂食开始时将叫声绑定到宠物Actor，声音位置会随宠物移动。
+            local SoundPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/WwiseEvent/dogjiaochuan.dogjiaochuan')
+            local SoundEvent = SoundPath and UGCObjectUtility.LoadObject(SoundPath) or nil
+            if SoundEvent then
+                local soundOk, soundResult = pcall(function()
+                    return UGCSoundManagerSystem.PlaySoundAttachActor(SoundEvent, PetActor, true)
+                end)
+                --[[ output log disabled ]]
 
-        else
-            ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: 无法加载喂食音效, SoundPath=" .. tostring(SoundPath))
+            else
+                ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: 无法加载喂食音效, SoundPath=" .. tostring(SoundPath))
+            end
         end
-        local CritTag = UGCGameplayTagSystem.RequestGameplayTag("GenericCharacterAnim.ExtendAnim")
-        --[[ output log disabled ]]
-        if CritTag then
-            UGCGenericCharacterSystem.PlayAnimMontageByTag(PetActor, CritTag, 2)
-            --[[ output log disabled ]]
+        local playOk, playResult = false, nil
+        if PetActor.PlayWorkAnimation then
+            playOk, playResult = PetActor:PlayWorkAnimation()
         else
-            ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: 无法获取GenericCharacterAnim.ExtendAnim标签")
+            local CritTag = UGCGameplayTagSystem.RequestGameplayTag("GenericCharacterAnim.ExtendAnim")
+            if CritTag then
+                playOk, playResult = pcall(function()
+                    return UGCGenericCharacterSystem.PlayAnimMontageByTag(PetActor, CritTag, 2)
+                end)
+            end
+        end
+        if not playOk then
+            ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: 宠物打工动画播放失败, result=" .. tostring(playResult))
         end
     end)
     if not bOk then

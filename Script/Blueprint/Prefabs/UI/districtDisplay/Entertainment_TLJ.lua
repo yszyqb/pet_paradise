@@ -5,7 +5,7 @@
 local Entertainment_TLJ_C = { bInitDoOnce = false }
 
 --- 娱乐区-跳楼机 3DUI 最大显示距离（厘米），与打工区一致
-local UI_MAX_SHOW_DISTANCE = 3000 -- 娱乐区提示最大显示距离（厘米），覆盖当前地图启动距离
+local UI_MAX_SHOW_DISTANCE = 2000 -- 娱乐区提示最大显示距离（厘米），覆盖当前地图启动距离
 
 --- 写入 ObjectPositionWidget 显示距离参数（不改文本内容）
 --- @param self Entertainment_TLJ_C
