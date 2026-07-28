@@ -17,8 +17,8 @@ end
 
 -- 触发器激活时执行
 function VirtualItem1036ToPet:Execute(...)
-    ugcprint("【VirtualItem1036ToPet+Execute】=== 开始[注册虚拟物品1036监听] ===")
-    ugcprint("【VirtualItem1036ToPet+Execute】self.PlayerKey=" .. tostring(self.PlayerKey))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 
     local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(self.PlayerKey)
     if not PlayerController then
@@ -26,8 +26,8 @@ function VirtualItem1036ToPet:Execute(...)
         ugcprint("【VirtualItem1036ToPet+Execute】=== [注册虚拟物品1036监听]完毕(错误) ===")
         return false
     end
-    ugcprint("【VirtualItem1036ToPet+Execute】PlayerController=" .. tostring(PlayerController) ..
-        ", HasAuthority=" .. tostring(UGCGameSystem.IsServer()))
+    --[[ output log disabled ]]
+
 
     -- 注册虚拟物品添加回调（服务端+客户端双端触发）
     local VIMgr = GetVirtualItemManager()
@@ -37,9 +37,9 @@ function VirtualItem1036ToPet:Execute(...)
         return false
     end
     VIMgr.AddItemResultDelegate:Add(self.OnAddVirtualItem1036, self)
-    ugcprint("【VirtualItem1036ToPet+Execute】已成功注册AddItemResultDelegate回调, key=" .. LISTENER_KEY)
+    --[[ output log disabled ]]
 
-    ugcprint("【VirtualItem1036ToPet+Execute】=== [注册虚拟物品1036监听]完毕(成功) ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -52,12 +52,12 @@ end
 ---   - RequestMark string 发起添加物品请求的标记
 ---   - Source EVirtualItemAddItemSource 添加物品的来源
 function VirtualItem1036ToPet:OnAddVirtualItem1036(Result)
-    ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】=== 开始[虚拟物品添加回调] ===")
-    ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】bSucceeded=" .. tostring(Result.bSucceeded) ..
-        ", PlayerKey=" .. tostring(Result.PlayerKey) ..
-        ", RequestMark=" .. tostring(Result.RequestMark) ..
-        ", Source=" .. tostring(Result.Source) ..
-        ", ItemList=" .. tostring(Result.ItemList))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
+
 
     -- 校验添加是否成功
     if not Result.bSucceeded then
@@ -71,24 +71,24 @@ function VirtualItem1036ToPet:OnAddVirtualItem1036(Result)
     if Result.ItemList then
         itemCount = Result.ItemList[1036] or 0
     end
-    ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】虚拟物品1036数量=" .. tostring(itemCount))
+    --[[ output log disabled ]]
     if itemCount <= 0 then
-        ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】不含虚拟物品1036，跳过处理")
-        ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】=== [虚拟物品添加回调]完毕(跳过) ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     end
 
     -- 过滤：只处理配置的PlayerKey
     if Result.PlayerKey ~= self.PlayerKey then
-        ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】PlayerKey不匹配:" ..
-            " 期望=" .. tostring(self.PlayerKey) .. ", 实际=" .. tostring(Result.PlayerKey) .. ", 跳过")
-        ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】=== [虚拟物品添加回调]完毕(跳过) ===")
+        --[[ output log disabled ]]
+
+        --[[ output log disabled ]]
         return
     end
 
     -- 仅在服务端执行宠物创建逻辑
     if UGCGameSystem.IsServer() then
-        ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】服务端处理: 开始赠送宠物")
+        --[[ output log disabled ]]
         local success, err = pcall(function()
             self:GivePetFromCSCWDPool(Result.PlayerKey)
         end)
@@ -96,19 +96,19 @@ function VirtualItem1036ToPet:OnAddVirtualItem1036(Result)
             ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】错误: 赠送宠物过程异常: " .. tostring(err))
         end
     else
-        ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】客户端收到回调，不处理宠物创建")
+        --[[ output log disabled ]]
     end
 
-    ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】=== [虚拟物品添加回调]完毕(成功) ===")
+    --[[ output log disabled ]]
 end
 
 --- 从CSCWD仓鼠宠物池随机抽取一只未拥有的宠物，生成宠物Actor并通知客户端
 --- 逻辑参照 UGCPlayerController:ServerRPC_BuyPetFromPool
 --- @param PlayerKey number 玩家PlayerKey
 function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】=== 开始[从CSCWD池赠送宠物] ===")
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】PlayerKey=" .. tostring(PlayerKey) ..
-        ", IsServer=" .. tostring(UGCGameSystem.IsServer()))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
 
     -- 获取玩家Controller和PlayerState
     local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(PlayerKey)
@@ -123,19 +123,19 @@ function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
         ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】=== [从CSCWD池赠送宠物]完毕(错误) ===")
         return
     end
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】PlayerController=" .. tostring(PlayerController) ..
-        ", PlayerState=" .. tostring(PlayerState))
+    --[[ output log disabled ]]
+
 
     -- 构建CSCWD宠物池DataTable完整路径
     -- 表结构: UGCTemplateRowStruct_GJCWD (含 Name/Id/Texture/ModelName/PetPath)
     local PET_POOL_TABLE_NAME = "CSCWD"
     local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath(
         'Asset/Data/Table/Customized/PetPool/' .. PET_POOL_TABLE_NAME .. '.' .. PET_POOL_TABLE_NAME)
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】宠物池表路径=" .. tostring(petPoolTablePath))
+    --[[ output log disabled ]]
 
     -- 获取宠物池行数
     local rowCount = UGCGameSystem.GetTableCount(petPoolTablePath) or 0
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】宠物池行数=" .. tostring(rowCount))
+    --[[ output log disabled ]]
     if rowCount <= 0 then
         ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】错误: CSCWD宠物池为空或无法读取")
         ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】=== [从CSCWD池赠送宠物]完毕(错误) ===")
@@ -144,8 +144,8 @@ function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
 
     -- 获取玩家已拥有的宠物Id集合（从PlayerController读取）
     PlayerController._ownedPetIds = PlayerController._ownedPetIds or {}
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】当前已拥有宠物Id数量=" ..
-        tostring(#PlayerController._ownedPetIds))
+    --[[ output log disabled ]]
+
 
     -- 遍历宠物池所有行，筛选出未拥有的宠物
     local availablePets = {}
@@ -157,15 +157,15 @@ function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
             for _, ownedId in ipairs(PlayerController._ownedPetIds) do
                 if ownedId == rowData.Id then
                     bOwned = true
-                    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】Id=" ..
-                        tostring(rowData.Id) .. "(" .. tostring(rowData.Name) .. ") 已拥有，跳过")
+                    --[[ output log disabled ]]
+
                     break
                 end
             end
             if not bOwned then
                 table.insert(availablePets, rowData)
-                ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】Id=" ..
-                    tostring(rowData.Id) .. "(" .. tostring(rowData.Name) .. ") 可用")
+                --[[ output log disabled ]]
+
             end
         else
             ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】警告: 第" ..
@@ -175,8 +175,8 @@ function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
 
     -- 检查是否有可用宠物
     if #availablePets <= 0 then
-        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】提示: 所有宠物已拥有，无法重复赠送")
-        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】=== [从CSCWD池赠送宠物]完毕(全部拥有) ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     end
 
@@ -184,11 +184,11 @@ function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
     math.randomseed(UGCGameSystem.GetServerTimeSec())
     local randomIndex = math.random(1, #availablePets)
     local selectedPet = availablePets[randomIndex]
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】选中宠物: Id=" .. tostring(selectedPet.Id) ..
-        ", Name=" .. tostring(selectedPet.Name) ..
-        ", PetPath=" .. tostring(selectedPet.PetPath) ..
-        ", Texture=" .. tostring(selectedPet.Texture) ..
-        ", ModelName=" .. tostring(selectedPet.ModelName))
+    --[[ output log disabled ]]
+
+
+
+
 
     -- 提取宠物关键属性
     local petPath = selectedPet.PetPath or ""
@@ -197,36 +197,36 @@ function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
     local modelName = selectedPet.ModelName or ""
     -- CSCWD暂未配置魅力值（参照ServerRPC_BuyPetFromPool中CSCWD的处理方式）
     local charmValue = 0
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】宠物数据提取完成: " ..
-        "petPath=" .. tostring(petPath) ..
-        ", iconTexture=" .. tostring(iconTexture) ..
-        ", petName=" .. tostring(petName) ..
-        ", modelName=" .. tostring(modelName) ..
-        ", charmValue=" .. tostring(charmValue))
+    --[[ output log disabled ]]
+
+
+
+
+
 
     -- 生成宠物Actor（参照商店购买流程 UGCPlayerState:SpawnPet）
     PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 },
         petName, iconTexture, charmValue, modelName)
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】SpawnPet调用完成, modelName=" .. tostring(modelName))
+    --[[ output log disabled ]]
 
     -- 将Id加入已拥有列表，防止重复赠送
     table.insert(PlayerController._ownedPetIds, selectedPet.Id)
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】Id=" .. tostring(selectedPet.Id) ..
-        " 已加入已拥有列表，当前共" .. tostring(#PlayerController._ownedPetIds) .. "个")
+    --[[ output log disabled ]]
+
 
     -- 通知客户端打开抽取UI（传入modelName和petName）
     if modelName and modelName ~= "" then
         local rpcResult = UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController,
             "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName)
-        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】已通知客户端打开抽取UI, " ..
-            "modelName=" .. tostring(modelName) ..
-            ", petName=" .. tostring(petName) ..
-            ", rpcResult=" .. tostring(rpcResult))
+        --[[ output log disabled ]]
+
+
+
     else
-        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】modelName为空，跳过打开抽取UI")
+        --[[ output log disabled ]]
     end
 
-    ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】=== [从CSCWD池赠送宠物]完毕(成功) ===")
+    --[[ output log disabled ]]
 end
 
 return VirtualItem1036ToPet

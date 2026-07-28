@@ -67,7 +67,7 @@ end
 -- 获取玩家金币属性值
 function ShanDian_FL:JinBi_Text(ReturnValue)
 	local ugcprint = LimitedLog.CreatePrinter(self, "JinBi_Text") -- 当前文本返回日志共计最多输出三条
-	ugcprint("【ShanDian_FL+JinBi_Text】=== 开始[读取金币属性] ===")
+	--[[ output log disabled ]]
 	local Gold = 0
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
@@ -76,10 +76,10 @@ function ShanDian_FL:JinBi_Text(ReturnValue)
 			Gold = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "Gold") or 0
 		end
 	end
-	ugcprint("【ShanDian_FL+JinBi_Text】Gold=" .. tostring(Gold))
+	--[[ output log disabled ]]
 	local GoldText = CurrencyFormatter.FormatGold(Gold)
-	ugcprint("【ShanDian_FL+JinBi_Text】数据层: GoldText=" .. tostring(GoldText))
-	ugcprint("【ShanDian_FL+JinBi_Text】=== [读取金币属性]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return GoldText
 end
 
@@ -105,7 +105,7 @@ end
 
 -- 宠物按钮 → 跳转宠物页 ShanDian_CW
 function ShanDian_FL:ChonWuButton_173_OnClicked()
-	ugcprint("【ShanDian_FL+ChonWuButton_173_OnClicked】=== 开始[跳转宠物页] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_FL+ChonWuButton_173_OnClicked】错误: PlayerController为空")
@@ -122,16 +122,16 @@ function ShanDian_FL:ChonWuButton_173_OnClicked()
 		return nil
 	end
 	CWUI:AddToViewport(500)
-	ugcprint("【ShanDian_FL+ChonWuButton_173_OnClicked】宠物页已打开，关闭当前页")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_FL+ChonWuButton_173_OnClicked】=== [跳转宠物页]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 
 -- 道具按钮 → 跳转道具页 ShanDian_DJ
 function ShanDian_FL:DaoJuButton_174_OnClicked()
-	ugcprint("【ShanDian_FL+DaoJuButton_174_OnClicked】=== 开始[跳转道具页] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_FL+DaoJuButton_174_OnClicked】错误: PlayerController为空")
@@ -148,22 +148,22 @@ function ShanDian_FL:DaoJuButton_174_OnClicked()
 		return nil
 	end
 	DJUI:AddToViewport(500)
-	ugcprint("【ShanDian_FL+DaoJuButton_174_OnClicked】道具页已打开，关闭当前页")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_FL+DaoJuButton_174_OnClicked】=== [跳转道具页]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 
 -- 福利按钮（已在当前页，不跳转）
 function ShanDian_FL:FuLiButton_175_OnClicked()
-	ugcprint("【ShanDian_FL+FuLiButton_175_OnClicked】已在福利页，忽略跳转")
+	--[[ output log disabled ]]
 	return nil
 end
 
 --- 月卡购买按钮 → 使用绿洲币购买月卡（ProductID=9000017）
 function ShanDian_FL:Image_528_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】=== 开始[购买月卡] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】错误: PlayerController为空")
@@ -175,25 +175,25 @@ function ShanDian_FL:Image_528_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 	if PlayerKey then
 		MyTicket = UGCCommoditySystem.GetTicket(PlayerKey) or 0
 	end
-	ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】PlayerKey=" .. tostring(PlayerKey) .. ", 当前绿洲币=" .. tostring(MyTicket))
+	--[[ output log disabled ]]
 	if MyTicket < 300 then
-		ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】绿洲币不足，需要300，当前" .. tostring(MyTicket))
-		ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】=== [购买月卡]完毕(余额不足) ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return nil
 	end
 	-- 发起购买（客户端接口，回调由PlayerGetMSCard.OnBuyMonthOrSeasonCard处理）
 	local ItemIcon = '/pet_paradise/Asset/PhotoUI/CardOfReward/MonthCard.MonthCard'
 	local ItemDesc = '所有打工区域基础收益永久 + 20%，打工经验永久 + 30%每日可免费领取 1 次全能营养剂'
 	UGCCommoditySystem.BuyUGCCommodity2(9000017, ItemIcon, ItemDesc, 1)
-	ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】购买月卡请求已发送")
+	--[[ output log disabled ]]
 	-- 打开月卡弹窗UI
-	ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】=== [购买月卡]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 
 --- 季卡购买按钮 → 使用绿洲币购买季卡（ProductID=9000018）
 function ShanDian_FL:Image_582_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】=== 开始[购买季卡] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】错误: PlayerController为空")
@@ -205,18 +205,18 @@ function ShanDian_FL:Image_582_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 	if PlayerKey then
 		MyTicket = UGCCommoditySystem.GetTicket(PlayerKey) or 0
 	end
-	ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】PlayerKey=" .. tostring(PlayerKey) .. ", 当前绿洲币=" .. tostring(MyTicket))
+	--[[ output log disabled ]]
 	if MyTicket < 880 then
-		ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】绿洲币不足，需要880，当前" .. tostring(MyTicket))
-		ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】=== [购买季卡]完毕(余额不足) ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return nil
 	end
 	-- 发起购买（客户端接口，回调由PlayerGetMSCard.OnBuyMonthOrSeasonCard处理）
 	local ItemIcon = '/pet_paradise/Asset/PhotoUI/CardOfReward/SeasonCard.SeasonCard'
 	local ItemDesc = '打工收益卡 1 张 + 高级托管卡 1 张；所有打工区域基础收益永久 + 50%，打工经验永久 + 60%'
 	UGCCommoditySystem.BuyUGCCommodity2(9000018, ItemIcon, ItemDesc, 1)
-	ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】购买季卡请求已发送")
-	ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】=== [购买季卡]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return nil
 end
 
@@ -245,7 +245,7 @@ end
 -- 获取玩家月卡天数（属性MonthlyCard），整数+天
 function ShanDian_FL:TextBlock_230_Text(ReturnValue)
 	local ugcprint = LimitedLog.CreatePrinter(self, "TextBlock_230_Text") -- 当前文本返回日志共计最多输出三条
-	ugcprint("【ShanDian_FL+TextBlock_230_Text】=== 开始[读取月卡天数] ===")
+	--[[ output log disabled ]]
 	local MonthlyCard = 0
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
@@ -255,15 +255,15 @@ function ShanDian_FL:TextBlock_230_Text(ReturnValue)
 		end
 	end
 	MonthlyCard = math.floor(MonthlyCard)
-	ugcprint("【ShanDian_FL+TextBlock_230_Text】月卡天数=" .. tostring(MonthlyCard))
-	ugcprint("【ShanDian_FL+TextBlock_230_Text】=== [读取月卡天数]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return tostring(MonthlyCard) .. "天"
 end
 
 -- 获取玩家季卡天数（属性SeasonalCard），整数+天
 function ShanDian_FL:TextBlock_314_Text(ReturnValue)
 	local ugcprint = LimitedLog.CreatePrinter(self, "TextBlock_314_Text") -- 当前文本返回日志共计最多输出三条
-	ugcprint("【ShanDian_FL+TextBlock_314_Text】=== 开始[读取季卡天数] ===")
+	--[[ output log disabled ]]
 	local SeasonalCard = 0
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
@@ -273,8 +273,8 @@ function ShanDian_FL:TextBlock_314_Text(ReturnValue)
 		end
 	end
 	SeasonalCard = math.floor(SeasonalCard)
-	ugcprint("【ShanDian_FL+TextBlock_314_Text】季卡天数=" .. tostring(SeasonalCard))
-	ugcprint("【ShanDian_FL+TextBlock_314_Text】=== [读取季卡天数]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return tostring(SeasonalCard) .. "天"
 end
 

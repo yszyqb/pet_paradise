@@ -19,7 +19,7 @@ local function ResolvePlayerContext(otherActor)
 
     local uid = UGCGameSystem.GetUIDByPlayerController(playerController)
     if not uid or uid <= 0 then
-        ugcprint(string.format("[%s] player context invalid uid=%s", ACTION_NAME, tostring(uid)))
+        --[[ output log disabled ]]
         return nil
     end
 
@@ -73,7 +73,7 @@ function WorkTrigger:LuaInit()
     self.bInitDoOnce = true
 
     if not self.CollisionComponent then
-        ugcprint(string.format("[%s] missing CollisionComponent", ACTION_NAME))
+        --[[ output log disabled ]]
         return
     end
 
@@ -102,8 +102,8 @@ function WorkTrigger:CollisionComponent_OnComponentBeginOverlap(OverlappedCompon
     end
 
     SetWorkDistrictDisplayVisible(playerController, GROUP_ID, true)
-    ugcprint(string.format("[%s] enter uid=%s count=%d", ACTION_NAME, tostring(uid),
-        self.OverlappingPlayerUIDs[uid]))
+    --[[ output log disabled ]]
+
 end
 
 function WorkTrigger:CollisionComponent_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
@@ -131,7 +131,7 @@ function WorkTrigger:CollisionComponent_OnComponentEndOverlap(OverlappedComponen
 
     self.OverlappingPlayerUIDs[uid] = nil
     SetWorkDistrictDisplayVisible(playerController, GROUP_ID, false)
-    ugcprint(string.format("[%s] leave uid=%s", ACTION_NAME, tostring(uid)))
+    --[[ output log disabled ]]
 end
 
 return WorkTrigger

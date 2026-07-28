@@ -180,7 +180,7 @@ local function ApplyInitialAttributes(petActor, initialAttributes)
             if not statusChangeOk or statusChangeResult == false then
                 ugcprint("【OwnedPetHelper+ApplyInitialAttributes】错误: 通过StatusChange初始化宠物属性失败, Attribute=" .. tostring(attributeName) .. ", Error=" .. tostring(statusChangeResult))
             else
-                ugcprint("【OwnedPetHelper+ApplyInitialAttributes】分支: 已通过StatusChange初始化宠物属性, Attribute=" .. tostring(attributeName) .. ", Result=" .. tostring(statusChangeResult))
+                --[[ output log disabled ]]
             end
         else
             TryCall(function()

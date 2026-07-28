@@ -50,7 +50,7 @@ function PowerCharmManager.IsBoosted(petActor)
     end
     local petKey = PowerCharmManager.GetPetKey(petActor)
     if _G._SessionBoostData and _G._SessionBoostData[petKey] and next(_G._SessionBoostData[petKey]) then
-        ugcprint("[助力] IsBoosted=true pet=" .. petKey)
+        --[[ output log disabled ]]
         return true
     end
     return false
@@ -83,7 +83,7 @@ function PowerCharmManager.CanBoost(petActor, playerController)
     if playerPawn then
         local boostNum = UGCAttributeSystem.GetGameAttributeValue(playerPawn, "BoostNum") or 0
         if boostNum <= 0 then
-            ugcprint("[助力] CanBoost=false 原因BoostNum=" .. tostring(boostNum) .. " <= 0")
+            --[[ output log disabled ]]
             return false
         end
     end
@@ -117,12 +117,12 @@ function PowerCharmManager.BoostPet(petActor, playerController)
     local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(playerController)
     if playerPawn then
         local currentNum = UGCAttributeSystem.GetGameAttributeValue(playerPawn, "BoostNum") or 0
-        ugcprint("[助力] BoostPet BoostNum扣除前=" .. tostring(currentNum))
+        --[[ output log disabled ]]
         if currentNum > 0 then
             UGCAttributeSystem.SetGameAttributeValue(playerPawn, "BoostNum", currentNum - 1)
             -- 读取验证
             local verifyNum = UGCAttributeSystem.GetGameAttributeValue(playerPawn, "BoostNum") or -1
-            ugcprint("[助力] BoostPet BoostNum设置后验证=" .. tostring(verifyNum))
+            --[[ output log disabled ]]
         end
     end
 

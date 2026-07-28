@@ -16,13 +16,13 @@ function GoldCommands.S_GoldSetValue(self, param, PC)
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     if not PlayerCharacter then
-        ugcprint(string.format("[S_GoldSetValue] 找不到玩家角色 PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
 
     local OldValue = AttributeHelper.getValue(PlayerCharacter, "Gold")
     AttributeHelper.setValue(PlayerCharacter, "Gold", GoldValue)
-    ugcprint(string.format("[S_GoldSetValue] Gold已设置为 %s（旧值=%s）", GoldValue, OldValue))
+    --[[ output log disabled ]]
 end
 
 function GoldCommands.S_GoldAddValue(self, param, PC)
@@ -37,13 +37,13 @@ function GoldCommands.S_GoldAddValue(self, param, PC)
     end
 
     if Delta == 0 then
-        ugcprint("[S_GoldAddValue] Delta=0，跳过")
+        --[[ output log disabled ]]
         return
     end
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     if not PlayerCharacter then
-        ugcprint(string.format("[S_GoldAddValue] 找不到玩家角色 PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
 
@@ -51,7 +51,7 @@ function GoldCommands.S_GoldAddValue(self, param, PC)
     AttributeHelper.addValue(PlayerCharacter, "Gold", Delta)
     local NewValue = AttributeHelper.getValue(PlayerCharacter, "Gold")
     local DeltaStr = Delta > 0 and string.format("+%s", Delta) or tostring(Delta)
-    ugcprint(string.format("[S_GoldAddValue] Delta=%s 当前Gold=%s（旧值=%s）", DeltaStr, NewValue, OldValue))
+    --[[ output log disabled ]]
 end
 
 function GoldCommands.S_GoldViewValue(self, param, PC)
@@ -61,7 +61,7 @@ function GoldCommands.S_GoldViewValue(self, param, PC)
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     local CurrentGold = AttributeHelper.getValue(PlayerCharacter, "Gold")
-    ugcprint(string.format("[S_GoldViewValue] 当前Gold=%s", CurrentGold))
+    --[[ output log disabled ]]
 end
 
 function GoldCommands.S_GoldTestAll(self, param, PC)
@@ -79,20 +79,20 @@ function GoldCommands.S_GoldTestAll(self, param, PC)
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     if not PlayerCharacter then
-        ugcprint(string.format("[S_GoldTestAll] 找不到玩家角色 PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
 
-    ugcprint("S_GoldTestAll 1")
-    ugcprint("InitialGold: " .. tostring(InitialGold))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     AttributeHelper.setValue(PlayerCharacter, "Gold", InitialGold)
 
-    ugcprint("S_GoldTestAll 2")
+    --[[ output log disabled ]]
 
     AttributeHelper.addValue(PlayerCharacter, "Gold", AddGold)
     local FinalGold = AttributeHelper.getValue(PlayerCharacter, "Gold")
     local DeltaStr = AddGold > 0 and string.format("+%s", AddGold) or tostring(AddGold)
-    ugcprint(string.format("[S_GoldTestAll] 基准=%s Delta=%s → 最终Gold=%s", InitialGold, DeltaStr, FinalGold))
+    --[[ output log disabled ]]
 
     local GlobalActor = Context.GetGlobalActor()
     if GlobalActor then
@@ -101,13 +101,13 @@ function GoldCommands.S_GoldTestAll(self, param, PC)
         for RankID = 1, 3 do
             local PlayerRankData = GlobalActor:GetPlayerRankData(CurrentUID, RankID, 0)
             if PlayerRankData then
-                ugcprint(string.format("[S_GoldTestAll] %s(RankID=%d) 排名=%d 分数=%d", RankNames[RankID], RankID, PlayerRankData.Rank or -1, PlayerRankData.Score or 0))
+                --[[ output log disabled ]]
             else
-                ugcprint(string.format("[S_GoldTestAll] %s(RankID=%d) 无数据", RankNames[RankID], RankID))
+                --[[ output log disabled ]]
             end
         end
     else
-        ugcprint("[S_GoldTestAll] 排行榜管理器未加载，跳过三榜查询")
+        --[[ output log disabled ]]
     end
 end
 

@@ -24,7 +24,7 @@ function MotianlunTrigger:ReceiveBeginPlay()
             local Actors = UGCActorComponentUtility.GetAllActorsOfClass(self, MotianlunClass)
             if Actors and #Actors > 0 then
                 self.MotianlunActor = Actors[1]
-                ugcprint("[MotianlunTrigger] 运行时找到摩天轮Actor: " .. tostring(self.MotianlunActor))
+                --[[ output log disabled ]]
             end
         end
     end
@@ -86,7 +86,7 @@ function MotianlunTrigger:Box_OnComponentBeginOverlap(OverlappedComponent, Other
 	end
 
 	-- 检查摩天轮是否在运行中（读取Actor复制属性）
-	ugcprint(string.format("[MotianlunTrigger] isRunning检查: _MotionStarted=%s, bIsRunning=%s", tostring(self.MotianlunActor and self.MotianlunActor._MotionStarted), tostring(self.MotianlunActor and self.MotianlunActor.bIsRunning)))
+	--[[ output log disabled ]]
 	if self.MotianlunActor and (self.MotianlunActor._MotionStarted or self.MotianlunActor.bIsRunning) then
 		-- 运行中：显示冷却UI（设备运行中/冷却中）
 		local FullPath = UGCGameSystem.GetUGCResourcesFullPath(EQUIPMENT_COOLING_PATH)
@@ -97,7 +97,7 @@ function MotianlunTrigger:Box_OnComponentBeginOverlap(OverlappedComponent, Other
 				if self.CoolingUI then
 					self.CoolingUI:AddToViewport(1000)
 					self.CoolingUI.TriggerOwner = self
-					ugcprint("[MotianlunTrigger] 摩天轮运行中，显示冷却UI")
+					--[[ output log disabled ]]
 				end
 			end
 		end
@@ -112,7 +112,7 @@ function MotianlunTrigger:Box_OnComponentBeginOverlap(OverlappedComponent, Other
 
 	local UIClass = UGCObjectUtility.LoadClass(FullPath)
 	if not UIClass then
-		ugcprint("[MotianlunTrigger] 无法加载UI类: " .. tostring(FullPath))
+		--[[ output log disabled ]]
 		return
 	end
 
@@ -121,7 +121,7 @@ function MotianlunTrigger:Box_OnComponentBeginOverlap(OverlappedComponent, Other
 		self.PlayUI:AddToViewport(1000)
 		self.PlayUI.MotianlunActor = self.MotianlunActor
 		self.PlayUI.TriggerOwner = self  -- 持有触发盒引用，供PlayCloseUI注册
-		ugcprint("[MotianlunTrigger] 摩天轮开启UI已显示, MotianlunActor=" .. tostring(self.MotianlunActor))
+		--[[ output log disabled ]]
 	end
 
 	-- 打开宠物选择 UI（摩天轮要求选宠后才能启动）
@@ -131,13 +131,13 @@ function MotianlunTrigger:Box_OnComponentBeginOverlap(OverlappedComponent, Other
 			PetWidget.RideType = "FerrisWheel"
 			PetWidget.RideActor = self.MotianlunActor
 			PetWidget.TriggerOwner = self
-			ugcprint("[MotianlunTrigger] 宠物选择UI已打开，已传入RideType=FerrisWheel")
+			--[[ output log disabled ]]
 		end
 	end
 end
 
 function MotianlunTrigger:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-ugcprint("Box_OnComponentEndOverlap")
+--[[ output log disabled ]]
 if self:HasAuthority() then
 		return
 	end
@@ -154,7 +154,7 @@ if self:HasAuthority() then
 
 	-- 如果关闭UI存在（摩天轮运行中），保留UI
 	if self.CloseUI then
-		ugcprint("[MotianlunTrigger] 摩天轮运行中，保留关闭UI")
+		--[[ output log disabled ]]
 		return
 	end
 
@@ -171,13 +171,13 @@ if self:HasAuthority() then
 		UGCWidgetManagerSystem.HideWidget(self.PlayUI)
 		UGCWidgetManagerSystem.DestroyWidget(self.PlayUI)
 		self.PlayUI = nil
-		ugcprint("[MotianlunTrigger] 摩天轮开启UI已关闭")
+		--[[ output log disabled ]]
 	end
 
 	-- 关闭宠物选择 UI
 	RidePetSelector.ClosePetChoiceUI()
 	RidePetSelector.ClearSelection()
-	ugcprint("[MotianlunTrigger] 宠物选择UI已关闭（离开触发区）")
+	--[[ output log disabled ]]
 end
 
 -- [Editor Generated Lua] function define End;

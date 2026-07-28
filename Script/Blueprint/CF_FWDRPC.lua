@@ -17,25 +17,25 @@ local CF_FWDRPC = {}
 --- @param reason string 断开原因
 --- @return nil 无返回值
 function CF_FWDRPC.ClientDisconnectForGameEnd(self, reason)
-    ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】=== 开始[断开正常结束客户端连接] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
     local disconnectReason = tostring(reason or "DSCloseNotify") -- 本次客户端断开原因
-    ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", reason=" .. disconnectReason)
+    --[[ output log disabled ]]
     if hasAuthority == false then
-        ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】分支: 客户端调用DisconnectClient")
+        --[[ output log disabled ]]
         local disconnectOk, disconnectError = pcall(function() -- 客户端断开连接执行结果及错误信息
             UGCGameSystem.DisconnectClient()
         end)
         if disconnectOk then
-            ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】分支: DisconnectClient调用成功")
-            ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】=== [断开正常结束客户端连接]完毕：成功 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】错误: " .. tostring(disconnectError))
             ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】=== [断开正常结束客户端连接]完毕：失败 ===")
         end
     else
-        ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】分支: 服务端不执行客户端DisconnectClient")
-        ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】=== [断开正常结束客户端连接]完毕：非客户端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     end
     return nil
 end
@@ -45,34 +45,34 @@ end
 --- @param WorkArea AActor 打工区域
 --- @param UIPath string UI路径（可选）
 function CF_FWDRPC.ClientOpenWorkingAreaUI(self, WorkArea, UIPath)
-    ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】=== 开始[打开打工区UI] ===")
-    ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", WorkArea=" .. tostring(WorkArea) .. ", UIPath=" .. tostring(UIPath) .. ", CurrentWorkingAreaBtn=" .. tostring(self.CurrentWorkingAreaBtn))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if self:HasAuthority() == true then
-            ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】分支: 服务端不创建客户端UI")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】分支: 客户端创建打工区UI")
+            --[[ output log disabled ]]
             local TargetUIPath = UIPath or "Asset/Blueprint/Prefabs/UI/DKDGQ.DKDGQ_C"
             local Path = UGCGameSystem.GetUGCResourcesFullPath(TargetUIPath)
-            ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】数据: TargetUIPath=" .. tostring(TargetUIPath) .. ", Path=" .. tostring(Path))
+            --[[ output log disabled ]]
             local Class = UGCObjectUtility.LoadClass(Path)
-            ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】数据: Class=" .. tostring(Class))
+            --[[ output log disabled ]]
             if Class then
-                ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】分支: UI类有效，准备创建Widget")
+                --[[ output log disabled ]]
                 if self.CurrentWorkingAreaBtn then
-                    ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】分支: 已存在打工区UI，先隐藏并销毁旧实例")
+                    --[[ output log disabled ]]
                     UGCWidgetManagerSystem.HideWidget(self.CurrentWorkingAreaBtn)
                     UGCWidgetManagerSystem.DestroyWidget(self.CurrentWorkingAreaBtn)
                     self.CurrentWorkingAreaBtn = nil
                 else
-                    ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】分支: 当前没有已缓存打工区UI")
+                    --[[ output log disabled ]]
                 end
                 self.CurrentWorkingAreaBtn = UserWidget.NewWidgetObjectBP(self, Class)
-                ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】数据: CurrentWorkingAreaBtn=" .. tostring(self.CurrentWorkingAreaBtn))
+                --[[ output log disabled ]]
                 if self.CurrentWorkingAreaBtn then
                     self.CurrentWorkingAreaBtn:AddToViewport(50)
                     self:SetWorkArea(WorkArea)
-                    ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】分支: 打工区UI创建并添加视口成功")
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】错误: 打工区UI创建失败")
                 end
@@ -83,11 +83,11 @@ function CF_FWDRPC.ClientOpenWorkingAreaUI(self, WorkArea, UIPath)
     end)
     ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】分支: 打开打工区UI流程执行成功")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】=== [打开打工区UI]完毕 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -95,30 +95,30 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @param WorkArea AActor 打工区域
 function CF_FWDRPC.ClientCloseWorkingAreaUI(self, WorkArea)
-    ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】=== 开始[关闭打工区UI] ===")
-    ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", WorkArea=" .. tostring(WorkArea) .. ", CurrentWorkingAreaBtn=" .. tostring(self.CurrentWorkingAreaBtn))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if self:HasAuthority() == true then
-            ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】分支: 服务端不关闭客户端UI")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】分支: 客户端关闭打工区UI")
+            --[[ output log disabled ]]
             if self.CurrentWorkingAreaBtn then
                 UGCWidgetManagerSystem.HideWidget(self.CurrentWorkingAreaBtn)
                 UGCWidgetManagerSystem.DestroyWidget(self.CurrentWorkingAreaBtn)
                 self.CurrentWorkingAreaBtn = nil
-                ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】分支: 打工区UI已隐藏并销毁")
+                --[[ output log disabled ]]
             else
-                ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】分支: CurrentWorkingAreaBtn为空，无需销毁")
+                --[[ output log disabled ]]
             end
         end
     end)
     ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】分支: 关闭打工区UI流程执行成功")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientCloseWorkingAreaUI】=== [关闭打工区UI]完毕 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -127,19 +127,19 @@ end
 --- @param groupId int 工作组ID
 --- @param visible boolean 是否可见
 function CF_FWDRPC.ClientSetWorkDistrictDisplayVisible(self, groupId, visible)
-    ugcprint("【CF_FWDRPC+ClientSetWorkDistrictDisplayVisible】=== 开始[设置打工区3DUI可见性] ===")
-    ugcprint("【CF_FWDRPC+ClientSetWorkDistrictDisplayVisible】数据: self=" .. tostring(self)
-        .. ", HasAuthority=" .. tostring(self and self.HasAuthority and self:HasAuthority())
-        .. ", groupId=" .. tostring(groupId)
-        .. ", visible=" .. tostring(visible))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
     if visible == true then
-        ugcprint("【CF_FWDRPC+ClientSetWorkDistrictDisplayVisible】分支: 显示分组 groupId=" .. tostring(groupId))
+        --[[ output log disabled ]]
         WorkDistrictDisplayRegistry.ShowGroup(groupId)
     else
-        ugcprint("【CF_FWDRPC+ClientSetWorkDistrictDisplayVisible】分支: 隐藏分组 groupId=" .. tostring(groupId))
+        --[[ output log disabled ]]
         WorkDistrictDisplayRegistry.HideGroup(groupId)
     end
-    ugcprint("【CF_FWDRPC+ClientSetWorkDistrictDisplayVisible】=== [设置打工区3DUI可见性]完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：为指定Pawn应用专属称号
@@ -163,10 +163,10 @@ end
 --- @param ServerInventoryCount number 服务端在开始使用时读取的库存数量
 --- @return nil 无返回值
 function CF_FWDRPC.ClientOpenUseItem(self, ItemType, ServerInventoryCount)
-    ugcprint("【CF_FWDRPC+ClientOpenUseItem】=== 开始[打开批量使用道具UI] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() == true -- 当前控制器是否具有服务端权限
     local itemConfig = BatchUseItemConfig.GetConfig(ItemType) -- 当前道具批量使用配置
-    ugcprint("【CF_FWDRPC+ClientOpenUseItem】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", ItemType=" .. tostring(ItemType) .. ", ItemConfig=" .. tostring(itemConfig))
+    --[[ output log disabled ]]
     if hasAuthority then
         ugcprint("【CF_FWDRPC+ClientOpenUseItem】错误: 当前为服务端，拒绝打开客户端道具UI")
         ugcprint("【CF_FWDRPC+ClientOpenUseItem】=== [打开批量使用道具UI]完毕：端侧错误 ===")
@@ -174,7 +174,7 @@ function CF_FWDRPC.ClientOpenUseItem(self, ItemType, ServerInventoryCount)
     end
     if not itemConfig then
         ugcprint("【CF_FWDRPC+ClientOpenUseItem】错误: 未找到道具配置, ItemType=" .. tostring(ItemType))
-        ugcprint("【CF_FWDRPC+ClientOpenUseItem】=== [打开批量使用道具UI]完毕：配置缺失 ===")
+        --[[ output log disabled ]]
         return nil
     end
 
@@ -195,16 +195,16 @@ function CF_FWDRPC.ClientOpenUseItem(self, ItemType, ServerInventoryCount)
     local inventoryCount = serverInventoryNumber and math.max(0, math.floor(serverInventoryNumber)) or clientInventoryCount -- UI使用的权威优先库存
     local displayInventoryCount = math.max(1, inventoryCount) -- 客户端库存同步延迟时仍允许打开选择界面
     local maxSelectableCount = BatchUseItemConfig.GetMaxSelectableCount(ItemType, displayInventoryCount) -- 客户端数量选择器上限
-    ugcprint("【CF_FWDRPC+ClientOpenUseItem】数据: ItemID=" .. tostring(itemConfig.ItemID) .. ", InventoryCallOk=" .. tostring(inventoryCallOk) .. ", ClientInventoryCount=" .. tostring(clientInventoryCount) .. ", ServerInventoryCount=" .. tostring(ServerInventoryCount) .. ", InventoryCount=" .. tostring(inventoryCount) .. ", AllowBatch=" .. tostring(itemConfig.AllowBatch) .. ", MaxSelectableCount=" .. tostring(maxSelectableCount))
+    --[[ output log disabled ]]
     if not inventoryCallOk then
         ugcprint("【CF_FWDRPC+ClientOpenUseItem】错误: 客户端库存查询异常, Error=" .. tostring(inventoryResult))
     end
     if itemConfig.AllowBatch ~= true then
         maxSelectableCount = 1
-        ugcprint("【CF_FWDRPC+ClientOpenUseItem】分支: 单次道具按1个初始化UI，实际库存由服务端结算校验")
+        --[[ output log disabled ]]
     elseif maxSelectableCount <= 0 then
         maxSelectableCount = 1
-        ugcprint("【CF_FWDRPC+ClientOpenUseItem】分支: 库存同步未完成，按1个打开批量UI，实际库存由服务端结算校验")
+        --[[ output log disabled ]]
     end
 
     UGCBackpackSystemV2.CloseBackpackPanel()
@@ -216,12 +216,12 @@ function CF_FWDRPC.ClientOpenUseItem(self, ItemType, ServerInventoryCount)
     end
     if useItemUI.InitBatchUseData then
         useItemUI:InitBatchUseData(ItemType, maxSelectableCount, itemConfig.AllowBatch == true)
-        ugcprint("【CF_FWDRPC+ClientOpenUseItem】分支: 已初始化数量选择器")
+        --[[ output log disabled ]]
     else
         useItemUI.TextBlock_134:SetText(ItemType)
         ugcprint("【CF_FWDRPC+ClientOpenUseItem】错误: UI缺少InitBatchUseData，已回退为单个使用显示")
     end
-    ugcprint("【CF_FWDRPC+ClientOpenUseItem】=== [打开批量使用道具UI]完毕：成功 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -236,7 +236,7 @@ function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName)
     local UI = UIUtils:LoadUI(self, "ChongWuChouQu", "ShanDian/QueRen", 1000)
     if UI and modelName and UI.SetModelName then
         UI:SetModelName(modelName, petName)
-        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】modelName=" .. tostring(modelName) .. ", petName=" .. tostring(petName) .. " 已传给UI，等待结果预览关闭后启动新手引导")
+        --[[ output log disabled ]]
     end
 end
 
@@ -244,14 +244,14 @@ end
 --- 玩家登录时若FirstAdoptPet为true，服务端调用此RPC展示UI
 --- @param self UGCPlayerController_C 控制器实例
 function CF_FWDRPC.ClientOpenFirstAdoptPet(self)
-    ugcprint("【CF_FWDRPC+ClientOpenFirstAdoptPet】=== 开始[打开首次领养UI] === self:", self, "HasAuthority:", self:HasAuthority())
+    --[[ output log disabled ]]
     if self:HasAuthority() == true then
-        ugcprint("【CF_FWDRPC+ClientOpenFirstAdoptPet】分支: 服务端收到RPC，跳过客户端首次领养UI")
+        --[[ output log disabled ]]
     else
     local bOk, ErrorMessage = pcall(function()
         -- 加载FirstAdoptPet UI
         local UIPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/FirstAdoptPet.FirstAdoptPet_C')
-        ugcprint("【CF_FWDRPC+ClientOpenFirstAdoptPet】UIPath=" .. tostring(UIPath))
+        --[[ output log disabled ]]
         if not UIPath then
             ugcprint("【CF_FWDRPC+ClientOpenFirstAdoptPet】错误: 无法获取UI路径")
             return
@@ -271,7 +271,7 @@ function CF_FWDRPC.ClientOpenFirstAdoptPet(self)
             if not tutorialOk then
                 ugcprint("【CF_FWDRPC+ClientOpenFirstAdoptPet】错误: 标记首次领养引导候选失败，error=" .. tostring(tutorialError))
             end
-            ugcprint("【CF_FWDRPC+ClientOpenFirstAdoptPet】UI已添加到视口")
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_FWDRPC+ClientOpenFirstAdoptPet】错误: UI创建失败")
         end
@@ -279,7 +279,7 @@ function CF_FWDRPC.ClientOpenFirstAdoptPet(self)
     if not bOk then
         ugcprint("【CF_FWDRPC+ClientOpenFirstAdoptPet】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientOpenFirstAdoptPet】=== [打开首次领养UI]完毕 ===")
+    --[[ output log disabled ]]
     end
 end
 
@@ -288,9 +288,9 @@ end
 --- @param careType string 护理类型
 --- @return nil 无返回值
 function CF_FWDRPC.ClientTutorialCareCompleted(self, careType)
-    ugcprint("【CF_FWDRPC+ClientTutorialCareCompleted】=== 开始[同步护理引导进度] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
-    ugcprint("【CF_FWDRPC+ClientTutorialCareCompleted】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", careType=" .. tostring(careType))
+    --[[ output log disabled ]]
     if hasAuthority then
         ugcprint("【CF_FWDRPC+ClientTutorialCareCompleted】分支: 异常服务端端侧，禁止访问客户端引导UI")
     else
@@ -302,7 +302,7 @@ function CF_FWDRPC.ClientTutorialCareCompleted(self, careType)
             ugcprint("【CF_FWDRPC+ClientTutorialCareCompleted】错误: 处理护理引导进度失败，error=" .. tostring(tutorialError))
         end
     end
-    ugcprint("【CF_FWDRPC+ClientTutorialCareCompleted】=== [同步护理引导进度]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：区域护理停止或自动完成后恢复入口UI并清理停止按钮。
@@ -313,14 +313,14 @@ function CF_FWDRPC.ClientAreaCareStopped(self, careType)
     local hasAuthority = self and self:HasAuthority() == true -- 当前控制器是否具有服务端权限
     local entryButton = self and self.CurrentAreaEntryButtonWidget or nil -- 当前区域入口按钮
     local stopButton = self and self.CurrentAreaStopButtonWidget or nil -- 当前区域停止按钮
-    ugcprint("【CF_FWDRPC+ClientAreaCareStopped】=== 开始[清理区域护理客户端状态] ===")
-    ugcprint("【CF_FWDRPC+ClientAreaCareStopped】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", CareType=" .. tostring(careType) .. ", EntryButton=" .. tostring(entryButton) .. ", StopButton=" .. tostring(stopButton))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not self then
         ugcprint("【CF_FWDRPC+ClientAreaCareStopped】错误: self为空，无法清理客户端区域护理状态")
         return
     end
     if hasAuthority then
-        ugcprint("【CF_FWDRPC+ClientAreaCareStopped】分支: 服务端收到客户端回调，跳过客户端UI操作")
+        --[[ output log disabled ]]
         return
     end
 
@@ -330,7 +330,7 @@ function CF_FWDRPC.ClientAreaCareStopped(self, careType)
             local destroyOk, destroyError = pcall(function() UGCWidgetManagerSystem.DestroyWidget(stopButton) end) -- 停止按钮销毁结果
             ugcprint("【CF_FWDRPC+ClientAreaCareStopped】数据: StopButtonHideOk=" .. tostring(hideOk) .. ", StopButtonHideError=" .. tostring(hideError) .. ", StopButtonDestroyOk=" .. tostring(destroyOk) .. ", StopButtonDestroyError=" .. tostring(destroyError))
         else
-            ugcprint("【CF_FWDRPC+ClientAreaCareStopped】分支: 当前没有停止按钮，符合喂食/清洁自动完成路径")
+            --[[ output log disabled ]]
         end
         if entryButton then
             local showOk, showError = pcall(function()
@@ -342,7 +342,7 @@ function CF_FWDRPC.ClientAreaCareStopped(self, careType)
             end) -- 区域入口按钮恢复结果
             ugcprint("【CF_FWDRPC+ClientAreaCareStopped】数据: EntryButtonShowOk=" .. tostring(showOk) .. ", EntryButtonShowError=" .. tostring(showError))
         else
-            ugcprint("【CF_FWDRPC+ClientAreaCareStopped】分支: 当前无入口按钮缓存，跳过入口UI恢复")
+            --[[ output log disabled ]]
         end
         UGCGameSystem.SetMouseCursorShowState(false)
         self.CurrentAreaStopButtonWidget = nil
@@ -354,19 +354,19 @@ function CF_FWDRPC.ClientAreaCareStopped(self, careType)
     if not bOk then
         ugcprint("【CF_FWDRPC+ClientAreaCareStopped】错误: " .. tostring(errorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientAreaCareStopped】=== [清理区域护理客户端状态]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：新手引导传送完成后恢复玩家移动输入和移动组件。
 --- @param wasInRide boolean 传送前是否处于娱乐设施，仅用于诊断日志
 function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide)
-    ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】=== 开始[恢复传送后玩家移动] wasInRide=" .. tostring(wasInRide) .. " ===")
+    --[[ output log disabled ]]
     if not self then
         ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】错误: self为空")
         return
     end
     if self:HasAuthority() then
-        ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】服务端收到客户端RPC，跳过客户端逻辑")
+        --[[ output log disabled ]]
         return
     end
 
@@ -385,11 +385,11 @@ function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide)
             if PlayerPawn.bUseControllerRotationYaw ~= nil then
                 PlayerPawn.bUseControllerRotationYaw = false
             end
-            ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】已恢复MovementMode=1和镜头朝向配置，wasInRide=" .. tostring(wasInRide))
+            --[[ output log disabled ]]
         elseif PlayerPawn then
-            ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】CharacterMovement为空，仅恢复输入")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】PlayerPawn为空，仅恢复输入")
+            --[[ output log disabled ]]
         end
 
         -- 传送会直接打断喂食/清洁动作，需要停止骨骼动画并恢复原动画模式。
@@ -420,7 +420,7 @@ function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide)
     if not bOk then
         ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】=== [恢复传送后玩家移动]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：在指定宠物上播放一次性升级/打工完成粒子。
@@ -432,7 +432,7 @@ function CF_FWDRPC.ClientPlayPetParticleEffect(self, PetActor, effectType)
         return
     end
     if not PetActor then
-        ugcprint("【CF_FWDRPC+ClientPlayPetParticleEffect】目标宠物为空，跳过，effectType=" .. tostring(effectType))
+        --[[ output log disabled ]]
         return
     end
     local playOk, playError = pcall(function()
@@ -447,9 +447,9 @@ end
 --- @param self UGCPlayerController_C 当前玩家控制器
 --- @return nil 无返回值
 function CF_FWDRPC.ClientTutorialWorkStarted(self)
-    ugcprint("【CF_FWDRPC+ClientTutorialWorkStarted】=== 开始[同步打工开始引导] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
-    ugcprint("【CF_FWDRPC+ClientTutorialWorkStarted】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if hasAuthority then
         ugcprint("【CF_FWDRPC+ClientTutorialWorkStarted】分支: 异常服务端端侧，禁止访问客户端引导UI")
     else
@@ -461,7 +461,7 @@ function CF_FWDRPC.ClientTutorialWorkStarted(self)
             ugcprint("【CF_FWDRPC+ClientTutorialWorkStarted】错误: 处理打工开始引导失败，error=" .. tostring(tutorialError))
         end
     end
-    ugcprint("【CF_FWDRPC+ClientTutorialWorkStarted】=== [同步打工开始引导]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：显示 TiShi 提示 UI。
@@ -469,15 +469,15 @@ end
 --- @param TipText string 提示文本
 --- @return nil
 function CF_FWDRPC.ClientShowTiShi(self, TipText)
-    ugcprint("【CF_FWDRPC+ClientShowTiShi】=== 开始[显示提示UI] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() -- 当前控制器是否具有服务端权限
     local tipMessage = tostring(TipText or "") -- 需要显示的提示文本
-    ugcprint("【CF_FWDRPC+ClientShowTiShi】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", TipText=" .. tipMessage)
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【CF_FWDRPC+ClientShowTiShi】分支: 当前为服务端，不显示客户端TiShi提示UI")
-        ugcprint("【CF_FWDRPC+ClientShowTiShi】=== [显示提示UI]完毕：非客户端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     else
-        ugcprint("【CF_FWDRPC+ClientShowTiShi】分支: 当前为客户端，加载TiShi提示UI，层级=100000")
+        --[[ output log disabled ]]
         local loadOk, uiOrError = pcall(function()
             return UIUtils:LoadUI(self, "TiShi", nil, 100000)
         end) -- 加载提示UI是否成功及返回的UI或错误信息
@@ -485,20 +485,20 @@ function CF_FWDRPC.ClientShowTiShi(self, TipText)
             ugcprint("【CF_FWDRPC+ClientShowTiShi】错误: " .. tostring(uiOrError))
             ugcprint("【CF_FWDRPC+ClientShowTiShi】=== [显示提示UI]完毕：加载失败 ===")
         elseif uiOrError then
-            ugcprint("【CF_FWDRPC+ClientShowTiShi】分支: TiShi提示UI加载成功，初始化提示文本")
+            --[[ output log disabled ]]
             local initOk, initError = pcall(function()
                 uiOrError:InitUI(tipMessage)
             end) -- 提示UI初始化是否成功及错误信息
             if initOk then
-                ugcprint("【CF_FWDRPC+ClientShowTiShi】分支: TiShi提示UI初始化成功")
-                ugcprint("【CF_FWDRPC+ClientShowTiShi】=== [显示提示UI]完毕：成功 ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_FWDRPC+ClientShowTiShi】错误: " .. tostring(initError))
                 ugcprint("【CF_FWDRPC+ClientShowTiShi】=== [显示提示UI]完毕：初始化失败 ===")
             end
         else
-            ugcprint("【CF_FWDRPC+ClientShowTiShi】分支: TiShi提示UI加载结果为空")
-            ugcprint("【CF_FWDRPC+ClientShowTiShi】=== [显示提示UI]完毕：UI为空 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
         end
     end
 end
@@ -510,7 +510,7 @@ function CF_FWDRPC.ClientSyncPetEggPurchaseFlags(self, flags)
     if self:HasAuthority() then
         return
     end
-    ugcprint("【CF_FWDRPC+ClientSyncPetEggPurchaseFlags】flags=" .. tostring(flags))
+    --[[ output log disabled ]]
     self._petEggPurchaseFlags = flags
 end
 
@@ -519,17 +519,17 @@ end
 --- @param flags number 三只宠物的购买标记位
 --- @return nil 无返回值
 function CF_FWDRPC.ClientSyncOasisPetPurchaseFlags(self, flags)
-    ugcprint("【CF_FWDRPC+ClientSyncOasisPetPurchaseFlags】=== 开始[同步绿洲币宠物售罄状态] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否错误运行在服务端
     local safeFlags = tonumber(flags) or 0 -- 归一化后的三宠购买标记位
-    ugcprint("【CF_FWDRPC+ClientSyncOasisPetPurchaseFlags】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", flags=" .. tostring(safeFlags))
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【CF_FWDRPC+ClientSyncOasisPetPurchaseFlags】分支: 服务端不写客户端售罄缓存")
+        --[[ output log disabled ]]
     else
         self._oasisPetPurchaseFlags = safeFlags
-        ugcprint("【CF_FWDRPC+ClientSyncOasisPetPurchaseFlags】分支: 客户端售罄缓存已更新")
+        --[[ output log disabled ]]
     end
-    ugcprint("【CF_FWDRPC+ClientSyncOasisPetPurchaseFlags】=== [同步绿洲币宠物售罄状态]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：显示离线打工收益汇总 UI 和金币提示。
@@ -548,41 +548,41 @@ function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSet
     local settledValue = math.floor(tonumber(totalSettledCount) or 0) -- 归一化后的结算次数
     local remainingValue = math.max(tonumber(remainingOfflineHours) or 0, 0) -- 归一化后的剩余离线时长
     local petValue = math.max(math.floor(tonumber(petCount) or 0), 0) -- 归一化后的宠物数量
-    ugcprint("【CF_FWDRPC+" .. funcName .. "】=== 开始[显示离线收益汇总] ===")
-    ugcprint("【CF_FWDRPC+" .. funcName .. "】数据: self=" .. tostring(self)
-        .. ", HasAuthority=" .. tostring(hasAuthority)
-        .. ", totalGold=" .. tostring(goldValue)
-        .. ", totalExp=" .. tostring(expValue)
-        .. ", settledCount=" .. tostring(settledValue)
-        .. ", remainingHours=" .. tostring(remainingValue)
-        .. ", petCount=" .. tostring(petValue))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
+
+
+
     if hasAuthority then
         ugcprint("【CF_FWDRPC+" .. funcName .. "】分支: 异常服务端端侧，禁止访问客户端 UI API")
     else
         local uiOk, uiError = pcall(function() -- 客户端离线收益 UI 调用保护结果及错误信息
             local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前玩家 Pawn
-            ugcprint("【CF_FWDRPC+" .. funcName .. "】数据: playerPawn=" .. tostring(playerPawn))
+            --[[ output log disabled ]]
             if playerPawn and playerPawn.RevueUIShow then
                 playerPawn:RevueUIShow(goldValue, expValue, settledValue, remainingValue, petValue)
-                ugcprint("【CF_FWDRPC+" .. funcName .. "】分支: 已调用 Pawn.RevueUIShow 更新离线收益 UI")
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_FWDRPC+" .. funcName .. "】错误: playerPawn 为空或缺少 RevueUIShow")
             end
             if goldValue > 0 then
                 TipsPopupHelper.Show(self, "离线打工总收益：+" .. tostring(goldValue) .. " 金币", 3)
-                ugcprint("【CF_FWDRPC+" .. funcName .. "】分支: 金币提示已显示")
+                --[[ output log disabled ]]
             else
-                ugcprint("【CF_FWDRPC+" .. funcName .. "】分支: 金币收益为0，跳过金币提示但保留汇总UI")
+                --[[ output log disabled ]]
             end
         end)
         ugcprint("【CF_FWDRPC+" .. funcName .. "】数据: uiOk=" .. tostring(uiOk) .. ", error=" .. tostring(uiError))
         if uiOk then
-            ugcprint("【CF_FWDRPC+" .. funcName .. "】分支: 客户端离线收益汇总处理成功")
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_FWDRPC+" .. funcName .. "】错误: 客户端离线收益汇总处理异常, error=" .. tostring(uiError))
         end
     end
-    ugcprint("【CF_FWDRPC+" .. funcName .. "】=== [显示离线收益汇总]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：同步调试用时间偏移量
@@ -592,7 +592,7 @@ function CF_FWDRPC.C_SyncTimeOffsetForDebug(self, offset)
     local TimeUtils = require("Script.Common.Utils.TimeUtils")
     TimeUtils.SetTimeOffset(offset)
     TimeUtils.DebugPrintTimeInfo()
-    ugcprint("【CF_FWDRPC+C_SyncTimeOffsetForDebug】客户端时间偏移已同步: " .. tostring(offset) .. " 秒")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：接收服务端同步的 DS 剩余时间，并写入 OpenShop UI。
@@ -658,20 +658,20 @@ end
 --- @param modelName string 3D模型资源名称
 --- @return AActor|nil 创建成功的本地预览 Actor
 function CF_FWDRPC.ClientCreatePreviewModel(self, modelName)
-    ugcprint("【CF_FWDRPC+ClientCreatePreviewModel】=== 开始[客户端创建3D预览模型] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
-    ugcprint("【CF_FWDRPC+ClientCreatePreviewModel】数据: self=" .. tostring(self) ..
-        ", HasAuthority=" .. tostring(hasAuthority) .. ", modelName=" .. tostring(modelName))
+    --[[ output log disabled ]]
+
     if hasAuthority == false then
-        ugcprint("【CF_FWDRPC+ClientCreatePreviewModel】分支: 客户端本地创建预览模型")
+        --[[ output log disabled ]]
         local ownerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 本地预览空间的定位 Pawn 与 Actor Owner
         local Pet3DDisplayManager = require("Script.Pet3D.Pet3DDisplayManager") -- 客户端3D预览模型管理模块
         local createOk, modelActor = pcall(function() -- 本地预览 Actor 创建结果及异常信息
             return Pet3DDisplayManager.SpawnPreviewModel(self, ownerPawn, modelName)
         end)
         if createOk and modelActor then
-            ugcprint("【CF_FWDRPC+ClientCreatePreviewModel】分支: 本地预览模型创建成功, modelActor=" .. tostring(modelActor))
-            ugcprint("【CF_FWDRPC+ClientCreatePreviewModel】=== [客户端创建3D预览模型]完毕：成功 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
             return modelActor
         elseif createOk then
             ugcprint("【CF_FWDRPC+ClientCreatePreviewModel】错误: 管理器返回空modelActor, modelName=" .. tostring(modelName))
@@ -683,8 +683,8 @@ function CF_FWDRPC.ClientCreatePreviewModel(self, modelName)
             return nil
         end
     else
-        ugcprint("【CF_FWDRPC+ClientCreatePreviewModel】分支: 服务端不执行客户端本地预览创建")
-        ugcprint("【CF_FWDRPC+ClientCreatePreviewModel】=== [客户端创建3D预览模型]完毕：非客户端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return nil
     end
 end
@@ -693,19 +693,19 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @return boolean 是否成功销毁
 function CF_FWDRPC.ClientDestroyPreviewModel(self)
-    ugcprint("【CF_FWDRPC+ClientDestroyPreviewModel】=== 开始[客户端销毁3D预览模型] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
-    ugcprint("【CF_FWDRPC+ClientDestroyPreviewModel】数据: self=" .. tostring(self) ..
-        ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
+
     if hasAuthority == false then
-        ugcprint("【CF_FWDRPC+ClientDestroyPreviewModel】分支: 客户端本地销毁预览模型")
+        --[[ output log disabled ]]
         local Pet3DDisplayManager = require("Script.Pet3D.Pet3DDisplayManager") -- 客户端3D预览模型管理模块
         local destroyOk, destroyResult = pcall(function() -- 本地预览 Actor 销毁结果及异常信息
             return Pet3DDisplayManager.DestroyPreviewModel(self)
         end)
         if destroyOk then
-            ugcprint("【CF_FWDRPC+ClientDestroyPreviewModel】分支: 管理器销毁调用完成, destroyResult=" .. tostring(destroyResult))
-            ugcprint("【CF_FWDRPC+ClientDestroyPreviewModel】=== [客户端销毁3D预览模型]完毕：成功 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
             return destroyResult == true
         else
             ugcprint("【CF_FWDRPC+ClientDestroyPreviewModel】错误: " .. tostring(destroyResult))
@@ -713,8 +713,8 @@ function CF_FWDRPC.ClientDestroyPreviewModel(self)
             return false
         end
     else
-        ugcprint("【CF_FWDRPC+ClientDestroyPreviewModel】分支: 服务端不执行客户端本地预览销毁")
-        ugcprint("【CF_FWDRPC+ClientDestroyPreviewModel】=== [客户端销毁3D预览模型]完毕：非客户端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return false
     end
 end
@@ -724,19 +724,19 @@ end
 --- @param yawDelta number 偏航角度增量
 --- @return boolean 是否成功旋转
 function CF_FWDRPC.ClientRotatePreviewModel(self, yawDelta)
-    ugcprint("【CF_FWDRPC+ClientRotatePreviewModel】=== 开始[客户端旋转3D预览模型] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
-    ugcprint("【CF_FWDRPC+ClientRotatePreviewModel】数据: self=" .. tostring(self) ..
-        ", HasAuthority=" .. tostring(hasAuthority) .. ", yawDelta=" .. tostring(yawDelta))
+    --[[ output log disabled ]]
+
     if hasAuthority == false then
-        ugcprint("【CF_FWDRPC+ClientRotatePreviewModel】分支: 客户端本地旋转预览模型")
+        --[[ output log disabled ]]
         local Pet3DDisplayManager = require("Script.Pet3D.Pet3DDisplayManager") -- 客户端3D预览模型管理模块
         local rotateOk, rotateResult = pcall(function() -- 本地预览 Actor 旋转结果及异常信息
             return Pet3DDisplayManager.RotatePreviewModel(self, yawDelta)
         end)
         if rotateOk then
-            ugcprint("【CF_FWDRPC+ClientRotatePreviewModel】分支: 管理器旋转调用完成, rotateResult=" .. tostring(rotateResult))
-            ugcprint("【CF_FWDRPC+ClientRotatePreviewModel】=== [客户端旋转3D预览模型]完毕：成功 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
             return rotateResult == true
         else
             ugcprint("【CF_FWDRPC+ClientRotatePreviewModel】错误: " .. tostring(rotateResult))
@@ -744,8 +744,8 @@ function CF_FWDRPC.ClientRotatePreviewModel(self, yawDelta)
             return false
         end
     else
-        ugcprint("【CF_FWDRPC+ClientRotatePreviewModel】分支: 服务端不执行客户端本地预览旋转")
-        ugcprint("【CF_FWDRPC+ClientRotatePreviewModel】=== [客户端旋转3D预览模型]完毕：非客户端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return false
     end
 end
@@ -754,26 +754,26 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @param ui3dName string 3D模型资源名称
 function CF_FWDRPC.ClientUpdateUI3D(self, ui3dName)
-    ugcprint("【CF_FWDRPC+ClientUpdateUI3D】=== 开始[客户端更新3D展示模型] ===")
+    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
-    ugcprint("【CF_FWDRPC+ClientUpdateUI3D】数据: self=" .. tostring(self) ..
-        ", HasAuthority=" .. tostring(hasAuthority) .. ", ui3dName=" .. tostring(ui3dName))
+    --[[ output log disabled ]]
+
     if hasAuthority then
-        ugcprint("【CF_FWDRPC+ClientUpdateUI3D】分支: 服务端不执行客户端3D展示更新")
-        ugcprint("【CF_FWDRPC+ClientUpdateUI3D】=== [客户端更新3D展示模型]完毕：非客户端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     elseif not ui3dName or ui3dName == "" then
-        ugcprint("【CF_FWDRPC+ClientUpdateUI3D】分支: ui3dName为空，不创建预览模型")
+        --[[ output log disabled ]]
         ugcprint("【CF_FWDRPC+ClientUpdateUI3D】=== [客户端更新3D展示模型]完毕：失败(模型名为空) ===")
     else
-        ugcprint("【CF_FWDRPC+ClientUpdateUI3D】分支: 客户端先销毁旧预览，再加载新预览")
+        --[[ output log disabled ]]
         local destroyResult = CF_FWDRPC.ClientDestroyPreviewModel(self) -- 旧客户端本地预览模型销毁结果
         local warehouseUI = UIUtils.LoadedUIWidgets["text1"] -- 当前已打开的仓库 UI 实例
-        ugcprint("【CF_FWDRPC+ClientUpdateUI3D】数据: destroyResult=" .. tostring(destroyResult) ..
-            ", warehouseUI=" .. tostring(warehouseUI))
+        --[[ output log disabled ]]
+
         if warehouseUI and warehouseUI.UI3D and warehouseUI.UI3D.SetModelName then
-            ugcprint("【CF_FWDRPC+ClientUpdateUI3D】分支: 仓库UI及UI3D有效，设置新模型")
+            --[[ output log disabled ]]
             warehouseUI.UI3D:SetModelName(ui3dName)
-            ugcprint("【CF_FWDRPC+ClientUpdateUI3D】=== [客户端更新3D展示模型]完毕：成功 ===")
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_FWDRPC+ClientUpdateUI3D】错误: 仓库UI、UI3D或SetModelName无效")
             ugcprint("【CF_FWDRPC+ClientUpdateUI3D】=== [客户端更新3D展示模型]完毕：失败(UI无效) ===")
@@ -838,13 +838,13 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 宠物Actor
 function CF_FWDRPC.ClientOpenPowerCharm(self, PetActor)
-    ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】被调用 PetActor=" .. tostring(PetActor))
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】是服务端，跳过")
+        --[[ output log disabled ]]
         return
     end
     if not PetActor then
-        ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】PetActor为空")
+        --[[ output log disabled ]]
         return
     end
     -- RPC 可能因传送/重叠事件乱序到达，客户端再次验证完整业务条件。
@@ -852,7 +852,7 @@ function CF_FWDRPC.ClientOpenPowerCharm(self, PetActor)
     local canBoost = localPC and PetActor.IsWorking == true
         and PowerCharmManager.CanBoost(PetActor, localPC) or false
     if not canBoost then
-        ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】分支: 当前不可助力，拒绝打开按钮")
+        --[[ output log disabled ]]
         CF_FWDRPC.ClientClosePowerCharm(self)
         return
     end
@@ -863,21 +863,21 @@ function CF_FWDRPC.ClientOpenPowerCharm(self, PetActor)
         _G._PowerCharmWidget = nil
     end
     _G._PowerCharmCurrentPet = PetActor
-    ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】设置 _G._PowerCharmCurrentPet=" .. tostring(PetActor))
+    --[[ output log disabled ]]
     local path = UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/PowerCharm/PawnPower.PawnPower_C")
-    ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】资源路径=" .. tostring(path))
+    --[[ output log disabled ]]
     local PawnPowerClass = UE.LoadClass(path)
     if not PawnPowerClass then
-        ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】无法加载PawnPower UI类")
+        --[[ output log disabled ]]
         return
     end
-    ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】类加载成功")
+    --[[ output log disabled ]]
     local PawnPowerWidget = UserWidget.NewWidgetObjectBP(self, PawnPowerClass)
     if PawnPowerWidget then
-        ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】Widget创建成功")
+        --[[ output log disabled ]]
         PawnPowerWidget:AddToViewport(10001)
         _G._PowerCharmWidget = PawnPowerWidget
-        ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】Widget已添加到视口")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_FWDRPC+ClientOpenPowerCharm】Widget创建失败")
     end
@@ -947,31 +947,31 @@ end
 --- @param petName string 宠物名称
 --- @return nil 无返回值
 function CF_FWDRPC.ClientShowAllPetUIs(self, PetActor, bIsWorking, petName)
-    ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】=== 开始[显示宠物全部头顶UI] ===")
-    ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PetActor=" .. tostring(PetActor) .. ", bIsWorking=" .. tostring(bIsWorking) .. ", petName=" .. tostring(petName))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if self:HasAuthority() then
-            ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 服务端不执行客户端头顶UI逻辑")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 客户端开始显示宠物头顶UI")
+            --[[ output log disabled ]]
             if PetActor then
                 local bAlreadyInUIRange = PetActor._bLocalPlayerInUIRange or false -- 记录本地玩家进入前是否已在UI范围。
                 PetActor._bLocalPlayerInUIRange = true -- 标记本地玩家已进入该宠物UI范围。
                 local cachedPetName = petName or "" -- 缓存到宠物Actor的名称文本。
                 PetActor._CachedPetName = cachedPetName
-                ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】数据: bAlreadyInUIRange=" .. tostring(bAlreadyInUIRange) .. ", bLocalPlayerInUIRange=" .. tostring(PetActor._bLocalPlayerInUIRange) .. ", cachedPetName=" .. tostring(cachedPetName))
+                --[[ output log disabled ]]
                 if not bAlreadyInUIRange then
-                    ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 首次进入UI范围，确保名称和等级头顶UI存在")
+                    --[[ output log disabled ]]
                     PetActor:EnsureHeadDisplayWidget()
                     PetActor:EnsurePetDisplayWidget()
                 else
-                    ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 已在UI范围内，跳过重复创建名称和等级头顶UI")
+                    --[[ output log disabled ]]
                 end
                 if cachedPetName ~= "" then
-                    ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 发送PetNameUpdated事件")
+                    --[[ output log disabled ]]
                     UGCEventSystem:SendEvent("PetNameUpdated", PetActor, cachedPetName)
                 else
-                    ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 宠物名称为空，跳过PetNameUpdated事件")
+                    --[[ output log disabled ]]
                 end
                 if bIsWorking then
                     local localPC = UGCGameSystem.GetLocalPlayerController() -- 当前客户端的本地玩家控制器。
@@ -979,26 +979,26 @@ function CF_FWDRPC.ClientShowAllPetUIs(self, PetActor, bIsWorking, petName)
                     local canBoost = localPC and PowerCharmManager.CanBoost(PetActor, localPC) or false -- 本地玩家是否可助力该宠物。
                     -- 同步打工状态到客户端 Actor，供 PetPowerUI 业务判断
                     PetActor.IsWorking = true
-                    ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】数据: localPC=" .. tostring(localPC)
-                        .. ", hasBoosted=" .. tostring(hasBoosted)
-                        .. ", canBoost=" .. tostring(canBoost)
-                        .. ", IsWorking=" .. tostring(PetActor.IsWorking))
+                    --[[ output log disabled ]]
+
+
+
                     if not hasBoosted and canBoost then
                         PetActor._bPendingShowPowerUI = true
                         PetActor:EnsurePowerCharmWidget()
                         UGCEventSystem:SendEvent("ShowPetPowerUI", PetActor)
-                        ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 打工中且可助力，已请求显示助力UI")
+                        --[[ output log disabled ]]
                     else
                         -- 不满足业务条件时确保隐藏/卸载
                         UGCEventSystem:SendEvent("HidePetPowerUI", PetActor)
                         CF_FWDRPC.ClientClosePowerCharm(self)
-                        ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 不满足助力条件，隐藏助力UI")
+                        --[[ output log disabled ]]
                     end
                 else
                     PetActor.IsWorking = false
                     UGCEventSystem:SendEvent("HidePetPowerUI", PetActor)
                     CF_FWDRPC.ClientClosePowerCharm(self)
-                    ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 宠物未打工，强制隐藏助力UI")
+                    --[[ output log disabled ]]
                 end
             else
                 ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】错误: PetActor无效，无法显示宠物头顶UI")
@@ -1007,11 +1007,11 @@ function CF_FWDRPC.ClientShowAllPetUIs(self, PetActor, bIsWorking, petName)
     end)
     ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】分支: 显示宠物全部头顶UI流程执行完成")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientShowAllPetUIs】=== [显示宠物全部头顶UI]完毕：成功 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -1020,20 +1020,20 @@ end
 --- @param PetActor AActor 宠物Actor
 --- @return nil 无返回值
 function CF_FWDRPC.ClientHideAllPetUIs(self, PetActor)
-    ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】=== 开始[隐藏宠物全部头顶UI] ===")
-    ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PetActor=" .. tostring(PetActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if self:HasAuthority() then
-            ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】分支: 服务端不执行客户端头顶UI移除逻辑")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】分支: 客户端开始隐藏宠物头顶UI")
+            --[[ output log disabled ]]
             if PetActor then
                 PetActor._bLocalPlayerInUIRange = false -- 标记本地玩家已离开该宠物UI范围。
-                ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】数据: bLocalPlayerInUIRange=" .. tostring(PetActor._bLocalPlayerInUIRange))
+                --[[ output log disabled ]]
                 PetActor:RemoveHeadDisplayWidget()
                 PetActor:RemovePetDisplayWidget()
                 PetActor:RemovePowerCharmWidget()
-                ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】分支: 已移除称号、名称和助力头顶UI")
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】错误: PetActor无效，无法隐藏宠物头顶UI")
             end
@@ -1041,11 +1041,11 @@ function CF_FWDRPC.ClientHideAllPetUIs(self, PetActor)
     end)
     ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】分支: 隐藏宠物全部头顶UI流程执行完成")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientHideAllPetUIs】=== [隐藏宠物全部头顶UI]完毕：成功 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -1054,13 +1054,13 @@ end
 --- @param PetActor AActor 宠物Actor
 --- @return nil 无返回值
 function CF_FWDRPC.ClientNotifyWorkEnd(self, PetActor)
-    ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】=== 开始[处理宠物结束打工] ===")
-    ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PetActor=" .. tostring(PetActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if self:HasAuthority() then
-            ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】分支: 服务端不执行客户端助力UI隐藏逻辑")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】分支: 客户端开始隐藏助力UI并保留名称和等级UI")
+            --[[ output log disabled ]]
             if PetActor then
                 PetActor.IsWorking = false
                 PetActor._bPendingShowPowerUI = nil
@@ -1068,7 +1068,7 @@ function CF_FWDRPC.ClientNotifyWorkEnd(self, PetActor)
                 if PetActor.RemovePowerCharmWidget then
                     PetActor:RemovePowerCharmWidget()
                 end
-                ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】分支: 已清打工标记、隐藏并卸载助力UI，保留名称和称号")
+                --[[ output log disabled ]]
             else
                 ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】错误: PetActor无效，无法隐藏助力UI")
             end
@@ -1076,11 +1076,11 @@ function CF_FWDRPC.ClientNotifyWorkEnd(self, PetActor)
     end)
     ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】分支: 处理宠物结束打工流程执行完成")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】=== [处理宠物结束打工]完毕：成功 ===")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -1089,10 +1089,10 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 宠物Actor（保留参数，实际动画在玩家角色上播放）
 function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor)
-    ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】=== 开始[播放喂食动画] ===")
-    ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PetActor=" .. tostring(PetActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】分支: 服务端收到RPC，跳过")
+        --[[ output log disabled ]]
         return
     end
     local bOk, ErrorMessage = pcall(function()
@@ -1101,7 +1101,7 @@ function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor)
         if not PlayerPawn then
             PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
         end
-        ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】数据: PlayerPawn=" .. tostring(PlayerPawn))
+        --[[ output log disabled ]]
         if not PlayerPawn then
             ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 无法获取玩家角色")
             return
@@ -1116,29 +1116,29 @@ function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor)
             return
         end
         local AnimPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/PwanDH/WSDH.WSDH')
-        ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】数据: AnimPath=" .. tostring(AnimPath))
+        --[[ output log disabled ]]
         local AnimAsset = UGCObjectUtility.LoadObject(AnimPath)
         if not AnimAsset then
             ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 无法加载WSDH动画资源")
             return
         end
         local bGetModeOk, OriginalAnimationMode = pcall(function() return SkeletalMesh:GetAnimationMode() end) -- 播放前缓存玩家角色原动画模式
-        ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】数据: bGetModeOk=" .. tostring(bGetModeOk) .. ", OriginalAnimationMode=" .. tostring(OriginalAnimationMode))
+        --[[ output log disabled ]]
         if bGetModeOk then
-            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】分支: 原动画模式缓存成功")
+            --[[ output log disabled ]]
             self._FeedAnimationOriginalMode = OriginalAnimationMode
         else
             ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】分支: 原动画模式缓存失败，停止时使用AnimationBlueprint模式0兜底恢复")
             self._FeedAnimationOriginalMode = nil
         end
-        ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】分支: 动画资源加载成功，开始播放")
+        --[[ output log disabled ]]
         SkeletalMesh:PlayAnimation(AnimAsset, false)
-        ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】分支: 动画播放指令已执行")
+        --[[ output log disabled ]]
     end)
     if not bOk then
         ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】=== [播放喂食动画]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：停止喂食动画（在玩家角色骨骼网格上停止动画）
@@ -1146,10 +1146,10 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 宠物Actor（保留参数，实际动画在玩家角色上停止）
 function CF_FWDRPC.ClientStopFeedAnimation(self, PetActor)
-    ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】=== 开始[停止喂食动画] ===")
-    ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PetActor=" .. tostring(PetActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: 服务端收到RPC，跳过")
+        --[[ output log disabled ]]
         return
     end
     local bOk, ErrorMessage = pcall(function()
@@ -1158,17 +1158,17 @@ function CF_FWDRPC.ClientStopFeedAnimation(self, PetActor)
         if not PlayerPawn then
             PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
         end
-        ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】数据: PlayerPawn=" .. tostring(PlayerPawn))
+        --[[ output log disabled ]]
         self:SetIgnoreMoveInput(false)
-        ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: 已调用SetIgnoreMoveInput(false)恢复玩家移动输入")
+        --[[ output log disabled ]]
         if PlayerPawn and PlayerPawn.CharacterMovement then
-            ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: CharacterMovement有效，准备设置MovementMode=1")
+            --[[ output log disabled ]]
             PlayerPawn.CharacterMovement:SetMovementMode(1)
-            ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: 已设置MovementMode=1恢复玩家行动")
+            --[[ output log disabled ]]
         elseif PlayerPawn then
-            ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: CharacterMovement为空，仅恢复移动输入")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: PlayerPawn为空，仅恢复移动输入")
+            --[[ output log disabled ]]
         end
         if not PlayerPawn then
             ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】错误: 无法获取玩家角色")
@@ -1184,29 +1184,29 @@ function CF_FWDRPC.ClientStopFeedAnimation(self, PetActor)
             return
         end
         SkeletalMesh:Stop()
-        ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: 动画已停止")
+        --[[ output log disabled ]]
         local RestoreAnimationMode = self._FeedAnimationOriginalMode -- 播放喂食动画前缓存的玩家原动画模式
-        ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】数据: RestoreAnimationMode=" .. tostring(RestoreAnimationMode))
+        --[[ output log disabled ]]
         if RestoreAnimationMode == nil then
-            ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: 未缓存原动画模式，使用AnimationBlueprint模式0兜底恢复")
+            --[[ output log disabled ]]
             RestoreAnimationMode = 0
         else
-            ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: 使用缓存的原动画模式恢复")
+            --[[ output log disabled ]]
         end
         local bRestoreOk, RestoreErrorMessage = pcall(function() SkeletalMesh:SetAnimationMode(RestoreAnimationMode) end) -- 恢复动画模式执行结果
         ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】数据: bRestoreOk=" .. tostring(bRestoreOk) .. ", RestoreErrorMessage=" .. tostring(RestoreErrorMessage))
         if bRestoreOk then
-            ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: 动画模式已恢复，玩家原本动作蓝图应恢复")
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】错误: " .. tostring(RestoreErrorMessage))
         end
         self._FeedAnimationOriginalMode = nil
-        ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】分支: 已清空喂食动画原模式缓存")
+        --[[ output log disabled ]]
     end)
     if not bOk then
         ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】=== [停止喂食动画]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：播放宠物打工动作（喂食时播放一次）
@@ -1214,10 +1214,10 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 宠物Actor，在其骨骼网格上播放打工动画
 function CF_FWDRPC.ClientPlayPetWorkAnimation(self, PetActor)
-    ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】=== 开始[播放宠物打工动画] ===")
-    ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PetActor=" .. tostring(PetActor))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】分支: 服务端收到RPC，跳过")
+        --[[ output log disabled ]]
         return
     end
     local bOk, ErrorMessage = pcall(function()
@@ -1232,16 +1232,16 @@ function CF_FWDRPC.ClientPlayPetWorkAnimation(self, PetActor)
             local soundOk, soundResult = pcall(function()
                 return UGCSoundManagerSystem.PlaySoundAttachActor(SoundEvent, PetActor, true)
             end)
-            ugcprint(string.format("【CF_FWDRPC+ClientPlayPetWorkAnimation】喂食音效播放: SoundPath=%s, PetActor=%s, soundOk=%s, SoundID=%s",
-                tostring(SoundPath), tostring(PetActor), tostring(soundOk), tostring(soundResult)))
+            --[[ output log disabled ]]
+
         else
             ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: 无法加载喂食音效, SoundPath=" .. tostring(SoundPath))
         end
         local CritTag = UGCGameplayTagSystem.RequestGameplayTag("GenericCharacterAnim.ExtendAnim")
-        ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】数据: CritTag=" .. tostring(CritTag))
+        --[[ output log disabled ]]
         if CritTag then
             UGCGenericCharacterSystem.PlayAnimMontageByTag(PetActor, CritTag, 2)
-            ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】分支: 宠物打工动画已播放")
+            --[[ output log disabled ]]
         else
             ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: 无法获取GenericCharacterAnim.ExtendAnim标签")
         end
@@ -1249,16 +1249,16 @@ function CF_FWDRPC.ClientPlayPetWorkAnimation(self, PetActor)
     if not bOk then
         ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】=== [播放宠物打工动画]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 客户端：弹出等级不足或通用提示 UI，在短延迟后自动销毁
 --- @param self UGCPlayerController_C 控制器实例
 --- @param num number 提示类型，1 表示等级不足 UI，其他值表示通用提示 UI
 function CF_FWDRPC.ClientDengjibuzou(self, num)
-    ugcprint("【CF_FWDRPC+ClientDengjibuzou】=== 开始[等级不足提示] === self:", self, "HasAuthority:", self:HasAuthority())
+    --[[ output log disabled ]]
     if self:HasAuthority() == true then
-        ugcprint("【CF_FWDRPC+ClientDengjibuzou】分支: 服务端收到RPC，跳过客户端UI")
+        --[[ output log disabled ]]
         return
     end
     local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
@@ -1283,7 +1283,7 @@ function CF_FWDRPC.ClientDengjibuzou(self, num)
         UGCWidgetManagerSystem.DestroyWidget(PetStateUI)
     end)
     KismetSystemLibrary.K2_SetTimerDelegateForLua(OBTimerDelegate, self, 2, false)
-    ugcprint("【CF_FWDRPC+ClientDengjibuzou】=== [等级不足提示]完毕 === ")
+    --[[ output log disabled ]]
 end
 
 --- 客户端跳楼机附着失败时恢复玩家输入、移动和碰撞
@@ -1361,16 +1361,16 @@ end
 --- @param roll number 座椅世界旋转 Roll
 --- @return nil 无返回值
 function CF_FWDRPC.ClientAttachDropTowerPawn(self, DropTowerActor, seatIndex, worldX, worldY, worldZ, pitch, yaw, roll)
-    ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】=== 开始[客户端附着玩家到跳楼机] ===")
-    ugcprint(string.format("【CF_FWDRPC+ClientAttachDropTowerPawn】数据: self=%s HasAuthority=%s DropTowerActor=%s seatIndex=%s WorldLoc=(%s,%s,%s) WorldRot=(%s,%s,%s)",
-        tostring(self), tostring(self and self:HasAuthority()), tostring(DropTowerActor), tostring(seatIndex),
-        tostring(worldX), tostring(worldY), tostring(worldZ), tostring(pitch), tostring(yaw), tostring(roll)))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
     if self:HasAuthority() then
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 服务端不执行客户端本地附着")
+        --[[ output log disabled ]]
         ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】=== [客户端附着玩家到跳楼机]完毕：失败-非客户端 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 客户端执行本地玩家附着")
+        --[[ output log disabled ]]
     end
     if not DropTowerActor or not seatIndex or worldX == nil or worldY == nil or worldZ == nil then
         ugcprint(string.format("【CF_FWDRPC+ClientAttachDropTowerPawn】错误: 参数不足 DropTowerActor=%s seatIndex=%s worldX=%s worldY=%s worldZ=%s",
@@ -1378,7 +1378,7 @@ function CF_FWDRPC.ClientAttachDropTowerPawn(self, DropTowerActor, seatIndex, wo
         ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】=== [客户端附着玩家到跳楼机]完毕：失败-参数不足 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 参数有效，继续获取本地Pawn")
+        --[[ output log disabled ]]
     end
 
     local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前客户端需要附着到跳楼机的本地玩家 Pawn
@@ -1387,23 +1387,23 @@ function CF_FWDRPC.ClientAttachDropTowerPawn(self, DropTowerActor, seatIndex, wo
         ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】=== [客户端附着玩家到跳楼机]完毕：失败-Pawn为空 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 本地Pawn有效 Pawn=" .. tostring(Pawn))
+        --[[ output log disabled ]]
     end
 
     local worldLoc = { X = worldX, Y = worldY, Z = worldZ } -- 服务端下发的座椅世界坐标
     local worldRot = { Pitch = pitch or 0, Yaw = yaw or 0, Roll = roll or 0 } -- 服务端下发的座椅世界旋转
     local attachOk, attachError = pcall(function() -- 客户端本地附着执行结果与错误信息
         self:ResetIgnoreLookInput()
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 已重置本地视角输入锁定栈，保持视角输入开启")
+        --[[ output log disabled ]]
         self:SetIgnoreMoveInput(true)
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 禁用本地玩家移动输入")
+        --[[ output log disabled ]]
         if Pawn.CharacterMovement then
-            ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 禁用本地Pawn移动组件")
+            --[[ output log disabled ]]
             Pawn.CharacterMovement:SetMovementMode(0)
             Pawn.CharacterMovement.GravityScale = 0
             Pawn.CharacterMovement.bOrientRotationToMovement = false
         else
-            ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 本地Pawn无CharacterMovement，跳过移动组件设置")
+            --[[ output log disabled ]]
         end
         Pawn:SetActorEnableCollision(false)
         Pawn:K2_DetachFromActor(1, 1, 1)
@@ -1417,7 +1417,7 @@ function CF_FWDRPC.ClientAttachDropTowerPawn(self, DropTowerActor, seatIndex, wo
         ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】=== [客户端附着玩家到跳楼机]完毕：失败-pcall异常 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 客户端本地附着调用完成")
+        --[[ output log disabled ]]
     end
 
     local parentQueryOk, attachParentOrError = pcall(function() -- 客户端附着父级回读结果与父级/错误信息
@@ -1432,9 +1432,9 @@ function CF_FWDRPC.ClientAttachDropTowerPawn(self, DropTowerActor, seatIndex, wo
         DropTowerActor._ClientAttachedSeatIndex = seatIndex
         DropTowerActor._ClientSeatSyncActive = true
         self._DropTowerActor = DropTowerActor
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 已启用客户端本地Pawn逐帧座位同步")
+        --[[ output log disabled ]]
         ugcprint(string.format("【CF_FWDRPC+ClientAttachDropTowerPawn】分支: 客户端真实附着父级验证成功 AttachParent=%s seatIndex=%s", tostring(attachParentOrError), tostring(seatIndex)))
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPawn】=== [客户端附着玩家到跳楼机]完毕：成功 ===")
+        --[[ output log disabled ]]
     else
         ugcprint(string.format("【CF_FWDRPC+ClientAttachDropTowerPawn】错误: 客户端附着父级不一致 AttachParent=%s ExpectedParent=%s", tostring(attachParentOrError), tostring(DropTowerActor)))
         RestoreDropTowerClientPawnAfterAttachFailure(self, Pawn)
@@ -1456,16 +1456,16 @@ end
 --- @param roll number 宠物世界旋转 Roll
 --- @return nil 无返回值
 function CF_FWDRPC.ClientAttachDropTowerPet(self, DropTowerActor, PetActor, seatIndex, worldX, worldY, worldZ, pitch, yaw, roll)
-    ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】=== 开始[客户端附着宠物到跳楼机] ===")
-    ugcprint(string.format("【CF_FWDRPC+ClientAttachDropTowerPet】数据: self=%s HasAuthority=%s DropTowerActor=%s PetActor=%s seatIndex=%s WorldLoc=(%s,%s,%s) WorldRot=(%s,%s,%s)",
-        tostring(self), tostring(self and self:HasAuthority()), tostring(DropTowerActor), tostring(PetActor), tostring(seatIndex),
-        tostring(worldX), tostring(worldY), tostring(worldZ), tostring(pitch), tostring(yaw), tostring(roll)))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
     if self:HasAuthority() then
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】分支: 服务端不执行客户端宠物附着")
+        --[[ output log disabled ]]
         ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】=== [客户端附着宠物到跳楼机]完毕：失败-非客户端 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】分支: 客户端执行宠物附着")
+        --[[ output log disabled ]]
     end
     if not DropTowerActor or not PetActor or not seatIndex or worldX == nil or worldY == nil or worldZ == nil then
         ugcprint(string.format("【CF_FWDRPC+ClientAttachDropTowerPet】错误: 参数不足 DropTowerActor=%s PetActor=%s seatIndex=%s worldX=%s worldY=%s worldZ=%s",
@@ -1473,7 +1473,7 @@ function CF_FWDRPC.ClientAttachDropTowerPet(self, DropTowerActor, PetActor, seat
         ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】=== [客户端附着宠物到跳楼机]完毕：失败-参数不足 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】分支: 参数有效，开始客户端宠物附着")
+        --[[ output log disabled ]]
     end
 
     local petWorldLoc = { X = worldX, Y = worldY, Z = worldZ } -- 服务端下发的宠物世界坐标
@@ -1482,12 +1482,12 @@ function CF_FWDRPC.ClientAttachDropTowerPet(self, DropTowerActor, PetActor, seat
         PetActor:K2_DetachFromActor(1, 1, 1)
         PetActor:SetActorEnableCollision(false)
         if PetActor.CharacterMovement then
-            ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】分支: 冻结客户端宠物CharacterMovement")
+            --[[ output log disabled ]]
             PetActor.CharacterMovement:SetMovementMode(0)
             PetActor.CharacterMovement.GravityScale = 0
             PetActor.CharacterMovement.bOrientRotationToMovement = false
         else
-            ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】分支: 宠物无CharacterMovement，跳过客户端移动组件冻结")
+            --[[ output log disabled ]]
         end
         PetActor:K2_SetActorLocation(petWorldLoc, false, nil, true)
         PetActor:K2_SetActorRotation(petWorldRot, true)
@@ -1499,7 +1499,7 @@ function CF_FWDRPC.ClientAttachDropTowerPet(self, DropTowerActor, PetActor, seat
         ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】=== [客户端附着宠物到跳楼机]完毕：失败-pcall异常 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】分支: 客户端宠物附着调用完成")
+        --[[ output log disabled ]]
     end
 
     local parentQueryOk, attachParentOrError = pcall(function() -- 客户端宠物附着父级回读结果与父级/错误信息
@@ -1515,9 +1515,9 @@ function CF_FWDRPC.ClientAttachDropTowerPet(self, DropTowerActor, PetActor, seat
         DropTowerActor._ClientPetWorldRot = petWorldRot
         DropTowerActor._ClientPetSeatSyncActive = true
         self._DropTowerActor = DropTowerActor
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】分支: 已启用客户端宠物逐帧座位同步")
+        --[[ output log disabled ]]
         ugcprint(string.format("【CF_FWDRPC+ClientAttachDropTowerPet】分支: 客户端宠物真实附着父级验证成功 AttachParent=%s seatIndex=%s", tostring(attachParentOrError), tostring(seatIndex)))
-        ugcprint("【CF_FWDRPC+ClientAttachDropTowerPet】=== [客户端附着宠物到跳楼机]完毕：成功 ===")
+        --[[ output log disabled ]]
     else
         ugcprint(string.format("【CF_FWDRPC+ClientAttachDropTowerPet】错误: 宠物附着父级不一致 AttachParent=%s ExpectedParent=%s", tostring(attachParentOrError), tostring(DropTowerActor)))
         RestoreDropTowerClientPetAfterAttachFailure(PetActor)
@@ -1623,22 +1623,22 @@ end
 --- @param worldZ number 下车世界坐标 Z
 --- @return nil 无返回值
 function CF_FWDRPC.ClientDetachDropTowerPawn(self, worldX, worldY, worldZ)
-    ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】=== 开始[客户端解除跳楼机附着] ===")
-    ugcprint(string.format("【CF_FWDRPC+ClientDetachDropTowerPawn】数据: self=%s HasAuthority=%s DismountLoc=(%s,%s,%s)",
-        tostring(self), tostring(self and self:HasAuthority()), tostring(worldX), tostring(worldY), tostring(worldZ)))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
     if self:HasAuthority() then
-        ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 服务端不执行客户端本地分离")
+        --[[ output log disabled ]]
         ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】=== [客户端解除跳楼机附着]完毕：失败-非客户端 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 客户端执行本地玩家分离")
+        --[[ output log disabled ]]
     end
     if worldX == nil or worldY == nil or worldZ == nil then
         ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】错误: 下车坐标参数不足")
         ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】=== [客户端解除跳楼机附着]完毕：失败-参数不足 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 下车坐标有效，继续获取本地Pawn")
+        --[[ output log disabled ]]
     end
 
     local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前客户端需要解除附着的本地玩家 Pawn
@@ -1647,30 +1647,30 @@ function CF_FWDRPC.ClientDetachDropTowerPawn(self, worldX, worldY, worldZ)
         ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】=== [客户端解除跳楼机附着]完毕：失败-Pawn为空 ===")
         return nil
     else
-        ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 本地Pawn有效 Pawn=" .. tostring(Pawn))
+        --[[ output log disabled ]]
     end
 
     local dismountLoc = { X = worldX, Y = worldY, Z = worldZ } -- 服务端下发的下车世界坐标
     local detachOk, detachError = pcall(function() -- 客户端本地分离执行结果与错误信息
         local DropTowerActor = self._DropTowerActor -- 当前客户端缓存的跳楼机 Actor
         if DropTowerActor then
-            ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 清理客户端本地Pawn逐帧座位同步状态")
+            --[[ output log disabled ]]
             local ClientPetActor = DropTowerActor._ClientAttachedPet -- 当前客户端缓存的跳楼机宠物 Actor
             if ClientPetActor then
-                ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 分离并恢复客户端宠物")
+                --[[ output log disabled ]]
                 ClientPetActor:K2_DetachFromActor(1, 1, 1)
                 if ClientPetActor.CharacterMovement then
-                    ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 恢复客户端宠物CharacterMovement")
+                    --[[ output log disabled ]]
                     ClientPetActor.CharacterMovement:SetMovementMode(1)
                     ClientPetActor.CharacterMovement.GravityScale = 1
                     ClientPetActor.CharacterMovement.bOrientRotationToMovement = true
                 else
-                    ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 宠物无CharacterMovement，跳过客户端移动组件恢复")
+                    --[[ output log disabled ]]
                 end
                 ClientPetActor:SetActorEnableCollision(true)
                 ClientPetActor:K2_SetActorLocation(dismountLoc, false, nil, false)
             else
-                ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 无客户端宠物缓存，跳过宠物分离")
+                --[[ output log disabled ]]
             end
             DropTowerActor._ClientSeatSyncActive = false
             DropTowerActor._ClientAttachedPawn = nil
@@ -1681,13 +1681,13 @@ function CF_FWDRPC.ClientDetachDropTowerPawn(self, worldX, worldY, worldZ)
             DropTowerActor._ClientPetWorldRot = nil
             self._DropTowerActor = nil
         else
-            ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 无客户端跳楼机缓存，跳过座位同步状态清理")
+            --[[ output log disabled ]]
         end
         self:ResetIgnoreLookInput()
         self:SetIgnoreMoveInput(false)
         Pawn:K2_DetachFromActor(1, 1, 1)
         if Pawn.CharacterMovement then
-            ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 恢复本地Pawn移动组件")
+            --[[ output log disabled ]]
             Pawn.CharacterMovement:SetMovementMode(1)
             Pawn.CharacterMovement.GravityScale = 1
             Pawn.CharacterMovement.bOrientRotationToMovement = false
@@ -1696,14 +1696,14 @@ function CF_FWDRPC.ClientDetachDropTowerPawn(self, worldX, worldY, worldZ)
                 Pawn.bUseControllerRotationYaw = false
             end
         else
-            ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 本地Pawn无CharacterMovement，跳过移动组件恢复")
+            --[[ output log disabled ]]
         end
         Pawn:SetActorEnableCollision(true)
         Pawn:K2_SetActorLocation(dismountLoc, false, nil, false)
     end)
     if detachOk then
-        ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】分支: 客户端本地分离和移动恢复成功")
-        ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】=== [客户端解除跳楼机附着]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】错误: " .. tostring(detachError))
         ugcprint("【CF_FWDRPC+ClientDetachDropTowerPawn】=== [客户端解除跳楼机附着]完毕：失败-pcall异常 ===")
@@ -1718,7 +1718,7 @@ end
 --- @param finalExp number 获得经验数
 function CF_FWDRPC.ClientNotifyWorkReward(self, petName, finalGold, finalExp)
     if self:HasAuthority() then
-        ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】分支: 当前为服务端，禁止执行客户端收益提示和新手引导UI")
+        --[[ output log disabled ]]
         return
     end
     local tutorialOk, tutorialError = pcall(function() -- 打工收益到账后的新手引导完成处理保护
@@ -1728,7 +1728,7 @@ function CF_FWDRPC.ClientNotifyWorkReward(self, petName, finalGold, finalExp)
     if not tutorialOk then
         ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】错误: 处理新手引导完成状态失败，error=" .. tostring(tutorialError))
     end
-    ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】petName=" .. tostring(petName) .. ", gold=" .. tostring(finalGold) .. ", exp=" .. tostring(finalExp))
+    --[[ output log disabled ]]
     -- 直接创建 TipsUI 显示打工收益，不依赖 OpenShop
     local message = "【" .. tostring(petName) .. "】完成一次打工，获得" .. tostring(finalGold) .. "金币，" .. tostring(finalExp) .. "经验"
     local ok, tipsUI = pcall(function()
@@ -1748,14 +1748,14 @@ function CF_FWDRPC.ClientNotifyWorkReward(self, petName, finalGold, finalExp)
             local viewportSize = WidgetLayoutLibrary.GetViewportSize(ui)
             local posX = (viewportSize and viewportSize.X or 1920) * 0.1
             local posY = (viewportSize and viewportSize.Y or 1080) * 0.067
-            ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】数据: posX=" .. tostring(posX) .. ", posY=" .. tostring(posY))    
+            --[[ output log disabled ]]
             ui:SetRenderTranslation({ X = posX, Y = posY })
         end, 0.05, false)
         return ui
     end)
     if ok and tipsUI then
         tipsUI:Show(message, 2.0, nil)
-        ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】=== [显示收益提示]完毕 === ")
+        --[[ output log disabled ]]
     else
         ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】错误: TipsUI 创建/显示失败")
     end
@@ -1780,7 +1780,7 @@ setmetatable(CF_FWDRPC, {
         if fn then
             fn(...)
         else
-            ugcprint("[CF_FWDRPC] 未知函数: " .. tostring(funcName))
+            --[[ output log disabled ]]
         end
     end
 })

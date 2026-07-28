@@ -133,7 +133,7 @@ local function BuildSeatData(rawSeat, towerOrigin, seatYaw)
     return seatData
 end
 function CG014:ReceiveBeginPlay()
-    ugcprint("【CG014_跳楼机+ReceiveBeginPlay】=== 开始初始化跳楼机 ===")
+    --[[ output log disabled ]]
     self.Phase = PHASE_IDLE
     self.PhaseElapsed = 0
     self._LastPhaseValue = PHASE_IDLE
@@ -142,7 +142,7 @@ function CG014:ReceiveBeginPlay()
     self._SeatWorldBaseZ = BeginTowerLoc.Z
     self:SetReplicateMovement(false)
 
-    ugcprint(string.format("【CG014_跳楼机+ReceiveBeginPlay】OriginZ=%.1f", self.OriginZ))
+    --[[ output log disabled ]]
     -- ====== 初始化跳楼机多人座椅系统 ======
     self.PawnAttached = false
     self.AttachedPawn = nil
@@ -163,12 +163,12 @@ function CG014:ReceiveBeginPlay()
         local wp = SEAT_WORLD_POSITIONS[i]
         local seatData = BuildSeatData(wp, BeginTowerLoc, SEAT_WORLD_YAWS[i])
         self._SeatPositions[i] = seatData
-        ugcprint(string.format("【CG014_跳楼机+ReceiveBeginPlay】座椅%d WorldLoc=(%.1f,%.1f,%.1f) RelLocFromTower=(%.1f,%.1f,%.1f) Yaw=%.1f Angle=%.2f",
-            i, seatData.WorldLoc.X, seatData.WorldLoc.Y, seatData.WorldLoc.Z, seatData.RelLoc.X, seatData.RelLoc.Y, seatData.RelLoc.Z, seatData.Yaw, seatData.Angle))
+        --[[ output log disabled ]]
+
     end
     -- 确认座椅表非空
-    ugcprint(string.format("【CG014_跳楼机+ReceiveBeginPlay】=== 初始化完毕：起始Z=%.1f，共%d个座椅，_SeatPositions[1]=%s ===",
-        self.OriginZ, SEAT_COUNT, tostring(self._SeatPositions[1])))
+    --[[ output log disabled ]]
+
 end
 --- 获取座椅世界坐标，参数为运行时座椅数据，返回绝对世界坐标并叠加跳楼机运行时高度差
 ---@param seat table 座椅运行时数据
@@ -187,13 +187,13 @@ function CG014:_GetSeatWorldLocation(seat)
     end
     if self._SeatWorldLocationLogCount < 8 then
         self._SeatWorldLocationLogCount = self._SeatWorldLocationLogCount + 1
-        ugcprint("【CG014_跳楼机+_GetSeatWorldLocation】=== 开始计算座椅世界坐标 ===")
-        ugcprint(string.format("【CG014_跳楼机+_GetSeatWorldLocation】数据: self=%s HasAuthority=%s TowerLoc=(%.1f,%.1f,%.1f) BaseZ=%.1f DeltaZ=%.1f SeatWorldBase=(%.1f,%.1f,%.1f) WorldLoc=(%.1f,%.1f,%.1f)",
-            tostring(self), tostring(self:HasAuthority()), TowerLoc.X, TowerLoc.Y, TowerLoc.Z, baseZ, deltaZ, seat.WorldLoc.X, seat.WorldLoc.Y, seat.WorldLoc.Z,
-            worldLoc.X, worldLoc.Y, worldLoc.Z))
-        ugcprint("【CG014_跳楼机+_GetSeatWorldLocation】=== 计算座椅世界坐标完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
+
+
+        --[[ output log disabled ]]
     else
-        ugcprint("【CG014_跳楼机+_GetSeatWorldLocation】分支: 已达到详细日志上限，仅返回计算结果")
+        --[[ output log disabled ]]
     end
     return worldLoc
 end
@@ -210,12 +210,12 @@ function CG014:_GetSeatWorldRotation(seat)
     end
     if self._SeatWorldRotationLogCount < 8 then
         self._SeatWorldRotationLogCount = self._SeatWorldRotationLogCount + 1
-        ugcprint("【CG014_跳楼机+_GetSeatWorldRotation】=== 开始计算座椅世界旋转 ===")
-        ugcprint(string.format("【CG014_跳楼机+_GetSeatWorldRotation】数据: self=%s HasAuthority=%s TowerYaw=%.1f SeatYaw=%.1f YawOffset=%.1f WorldYaw=%.1f FixedAxis=true",
-            tostring(self), tostring(self:HasAuthority()), TowerRot.Yaw or 0, seat.Yaw, SEAT_WORLD_YAW_OFFSET, worldRot.Yaw))
-        ugcprint("【CG014_跳楼机+_GetSeatWorldRotation】=== 计算座椅世界旋转完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
+
+        --[[ output log disabled ]]
     else
-        ugcprint("【CG014_跳楼机+_GetSeatWorldRotation】分支: 已达到详细日志上限，仅返回计算结果")
+        --[[ output log disabled ]]
     end
     return worldRot
 end
@@ -223,22 +223,22 @@ end
 ---@param Pawn AActor 玩家角色
 ---@return table 旧朝向参数缓存
 function CG014:_ApplyPawnRideFacingLock(Pawn)
-    ugcprint(string.format("【CG014_跳楼机+_ApplyPawnRideFacingLock】=== 开始设置玩家朝向保护 Pawn=%s ===", tostring(Pawn)))
-    ugcprint(string.format("【CG014_跳楼机+_ApplyPawnRideFacingLock】数据: self=%s HasAuthority=%s", tostring(self), tostring(self:HasAuthority())))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local oldValues = {}
     if Pawn then
-        ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: Pawn有效")
+        --[[ output log disabled ]]
         oldValues.UseTurniinPlace = Pawn.UseTurniinPlace
         oldValues.bShouldDisableFaceRotation = Pawn.bShouldDisableFaceRotation
         oldValues.SmoothRotateMeshYawSpeed = Pawn.SmoothRotateMeshYawSpeed
         oldValues.bIsSkipCheckMeshRotate = Pawn.bIsSkipCheckMeshRotate
-        if Pawn.UseTurniinPlace ~= nil then Pawn.UseTurniinPlace = false; ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: 禁用UseTurniinPlace") else ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: 无UseTurniinPlace") end
-        if Pawn.bShouldDisableFaceRotation ~= nil then Pawn.bShouldDisableFaceRotation = true; ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: 禁用FaceRotation") else ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: 无FaceRotation字段") end
-        if Pawn.SmoothRotateMeshYawSpeed ~= nil then Pawn.SmoothRotateMeshYawSpeed = 0; ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: 关闭平滑转向") else ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: 无平滑转向字段") end
-        if Pawn.bIsSkipCheckMeshRotate ~= nil then Pawn.bIsSkipCheckMeshRotate = true; ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: 跳过Mesh旋转检查") else ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: 无Mesh旋转检查字段") end
-        ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】=== 设置玩家朝向保护完毕：成功 ===")
+        if Pawn.UseTurniinPlace ~= nil then Pawn.UseTurniinPlace = false; --[[ output log disabled ]] else --[[ output log disabled ]] end
+        if Pawn.bShouldDisableFaceRotation ~= nil then Pawn.bShouldDisableFaceRotation = true; --[[ output log disabled ]] else --[[ output log disabled ]] end
+        if Pawn.SmoothRotateMeshYawSpeed ~= nil then Pawn.SmoothRotateMeshYawSpeed = 0; --[[ output log disabled ]] else --[[ output log disabled ]] end
+        if Pawn.bIsSkipCheckMeshRotate ~= nil then Pawn.bIsSkipCheckMeshRotate = true; --[[ output log disabled ]] else --[[ output log disabled ]] end
+        --[[ output log disabled ]]
     else
-        ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】分支: Pawn为空")
+        --[[ output log disabled ]]
         ugcprint("【CG014_跳楼机+_ApplyPawnRideFacingLock】=== 设置玩家朝向保护完毕：失败-Pawn为空 ===")
     end
     return oldValues
@@ -247,73 +247,73 @@ end
 ---@param Pawn AActor 玩家角色
 ---@param oldValues table 旧朝向参数缓存
 function CG014:_RestorePawnRideFacingLock(Pawn, oldValues)
-    ugcprint(string.format("【CG014_跳楼机+_RestorePawnRideFacingLock】=== 开始恢复玩家朝向保护 Pawn=%s oldValues=%s ===", tostring(Pawn), tostring(oldValues)))
-    ugcprint(string.format("【CG014_跳楼机+_RestorePawnRideFacingLock】数据: self=%s HasAuthority=%s", tostring(self), tostring(self:HasAuthority())))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if Pawn and oldValues then
-        ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: Pawn和缓存有效")
-        if oldValues.UseTurniinPlace ~= nil then Pawn.UseTurniinPlace = oldValues.UseTurniinPlace; ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: 恢复UseTurniinPlace") else ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: 无UseTurniinPlace旧值") end
-        if oldValues.bShouldDisableFaceRotation ~= nil then Pawn.bShouldDisableFaceRotation = oldValues.bShouldDisableFaceRotation; ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: 恢复FaceRotation") else ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: 无FaceRotation旧值") end
-        if oldValues.SmoothRotateMeshYawSpeed ~= nil then Pawn.SmoothRotateMeshYawSpeed = oldValues.SmoothRotateMeshYawSpeed; ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: 恢复平滑转向") else ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: 无平滑转向旧值") end
-        if oldValues.bIsSkipCheckMeshRotate ~= nil then Pawn.bIsSkipCheckMeshRotate = oldValues.bIsSkipCheckMeshRotate; ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: 恢复Mesh旋转检查") else ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: 无Mesh旋转检查旧值") end
-        ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】=== 恢复玩家朝向保护完毕：成功 ===")
+        --[[ output log disabled ]]
+        if oldValues.UseTurniinPlace ~= nil then Pawn.UseTurniinPlace = oldValues.UseTurniinPlace; --[[ output log disabled ]] else --[[ output log disabled ]] end
+        if oldValues.bShouldDisableFaceRotation ~= nil then Pawn.bShouldDisableFaceRotation = oldValues.bShouldDisableFaceRotation; --[[ output log disabled ]] else --[[ output log disabled ]] end
+        if oldValues.SmoothRotateMeshYawSpeed ~= nil then Pawn.SmoothRotateMeshYawSpeed = oldValues.SmoothRotateMeshYawSpeed; --[[ output log disabled ]] else --[[ output log disabled ]] end
+        if oldValues.bIsSkipCheckMeshRotate ~= nil then Pawn.bIsSkipCheckMeshRotate = oldValues.bIsSkipCheckMeshRotate; --[[ output log disabled ]] else --[[ output log disabled ]] end
+        --[[ output log disabled ]]
     else
-        ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】分支: Pawn或缓存无效")
-        ugcprint("【CG014_跳楼机+_RestorePawnRideFacingLock】=== 恢复玩家朝向保护完毕：跳过 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     end
 end
 --- 立即同步所有已上座玩家和宠物到当前跳楼机高度，无参数，无返回值
 function CG014:SyncSeatLockedActors()
-    ugcprint(string.format("【CG014_跳楼机+SyncSeatLockedActors】=== 开始同步座位锁定 Actor self=%s HasAuthority=%s ===", tostring(self), tostring(self:HasAuthority())))
+    --[[ output log disabled ]]
     if self:HasAuthority() then
-        ugcprint("【CG014_跳楼机+SyncSeatLockedActors】分支: 服务端使用Attach跟随跳楼机，跳过逐帧位置纠偏")
+        --[[ output log disabled ]]
         for PC, seatIndex in pairs(self._PlayerSeat or {}) do
             local seat = self._SeatPositions and self._SeatPositions[seatIndex]
             if seat then
                 local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
                 if Pawn then
-                    ugcprint(string.format("【CG014_跳楼机+SyncSeatLockedActors】数据: 玩家已由Attach跟随 PC=%s Seat=%d Pawn=%s", tostring(PC), seatIndex, tostring(Pawn)))
+                    --[[ output log disabled ]]
                 else
-                    ugcprint(string.format("【CG014_跳楼机+SyncSeatLockedActors】分支: 玩家Pawn为空 PC=%s Seat=%s", tostring(PC), tostring(seatIndex)))
+                    --[[ output log disabled ]]
                 end
             else
-                ugcprint(string.format("【CG014_跳楼机+SyncSeatLockedActors】分支: 座椅数据为空 PC=%s Seat=%s", tostring(PC), tostring(seatIndex)))
+                --[[ output log disabled ]]
             end
         end
         for PC, seatIndex in pairs(self._PlayerPetSeat or {}) do
             local PetActor = self._PlayerPetActor and self._PlayerPetActor[PC]
             local seat = self._SeatPositions and self._SeatPositions[seatIndex]
             if PetActor and seat and seat.WorldLoc and seat.RelLoc then
-                ugcprint(string.format("【CG014_跳楼机+SyncSeatLockedActors】数据: 宠物已由Attach跟随 PC=%s Seat=%d PetActor=%s 不设置宠物旋转", tostring(PC), seatIndex, tostring(PetActor)))
+                --[[ output log disabled ]]
             else
-                ugcprint(string.format("【CG014_跳楼机+SyncSeatLockedActors】分支: 宠物或座椅数据无效 PC=%s Seat=%s PetActor=%s", tostring(PC), tostring(seatIndex), tostring(PetActor)))
+                --[[ output log disabled ]]
             end
         end
     else
-        ugcprint("【CG014_跳楼机+SyncSeatLockedActors】分支: 客户端不执行服务端座位同步")
+        --[[ output log disabled ]]
     end
-    ugcprint("【CG014_跳楼机+SyncSeatLockedActors】=== 同步座位锁定 Actor 完毕 ===")
+    --[[ output log disabled ]]
 end
 --- 清理跳楼机自动重启相关定时器，无参数，无返回值
 function CG014:ClearAutoRestartTimers()
-    ugcprint("【CG014_跳楼机+ClearAutoRestartTimers】=== 开始清理自动重启定时器 ===")
-    ugcprint(string.format("【CG014_跳楼机+ClearAutoRestartTimers】数据: self=%s HasAuthority=%s AutoRestartTimer=%s StartDelayTimer=%s",
-        tostring(self), tostring(self:HasAuthority()), tostring(self._OnFlowEndAutoRestartTimer), tostring(self._StartDelayTimer)))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
     if self._OnFlowEndAutoRestartTimer then
-        ugcprint("【CG014_跳楼机+ClearAutoRestartTimers】分支: 清理_OnFlowEndAutoRestartTimer")
+        --[[ output log disabled ]]
         UGCGameSystem.ClearTimer(self, self._OnFlowEndAutoRestartTimer)
         self._OnFlowEndAutoRestartTimer = nil
     else
-        ugcprint("【CG014_跳楼机+ClearAutoRestartTimers】分支: 无_OnFlowEndAutoRestartTimer")
+        --[[ output log disabled ]]
     end
     if self._StartDelayTimer then
-        ugcprint("【CG014_跳楼机+ClearAutoRestartTimers】分支: 清理_StartDelayTimer")
+        --[[ output log disabled ]]
         UGCGameSystem.ClearTimer(self, self._StartDelayTimer)
         self._StartDelayTimer = nil
     else
-        ugcprint("【CG014_跳楼机+ClearAutoRestartTimers】分支: 无_StartDelayTimer")
+        --[[ output log disabled ]]
     end
     self._Prepping = false
-    ugcprint("【CG014_跳楼机+ClearAutoRestartTimers】=== 清理自动重启定时器完毕：成功 ===")
+    --[[ output log disabled ]]
 end
 -- ====== 座椅占用管理 ======
 --- 标记座椅已占用
@@ -345,24 +345,24 @@ function CG014:_GetRandomUnoccupiedSeat()
 end
 -- ====== 位置锁定定时器 ======
 function CG014:StartSeatLockTimer()
-    ugcprint("【CG014_跳楼机+StartSeatLockTimer】=== 开始启动座位锁定定时器 ===")
+    --[[ output log disabled ]]
     if self._SeatLockTimer then
         UGCGameSystem.ClearTimer(self, self._SeatLockTimer)
         self._SeatLockTimer = nil
-        ugcprint("【CG014_跳楼机+StartSeatLockTimer】已清除旧定时器")
+        --[[ output log disabled ]]
     end
     self._SeatLockTimer = nil
-    ugcprint("【CG014_跳楼机+StartSeatLockTimer】分支: 已关闭0.05秒循环纠偏，避免与ReceiveTick同帧同步竞争导致上下抽搐")
-    ugcprint("【CG014_跳楼机+StartSeatLockTimer】=== 座位锁定定时器处理完毕：使用ReceiveTick同步 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 end
 function CG014:StopSeatLockTimer()
-    ugcprint("【CG014_跳楼机+StopSeatLockTimer】=== 开始停止座位锁定定时器 ===")
+    --[[ output log disabled ]]
     if self._SeatLockTimer then
         UGCGameSystem.ClearTimer(self, self._SeatLockTimer)
         self._SeatLockTimer = nil
-        ugcprint("【CG014_跳楼机+StopSeatLockTimer】=== 座位锁定定时器已停止 ===")
+        --[[ output log disabled ]]
     else
-        ugcprint("【CG014_跳楼机+StopSeatLockTimer】分支：无活跃定时器，跳过")
+        --[[ output log disabled ]]
     end
 end
 --- 根据 PhaseElapsed 推算当前阶段（0-based）
@@ -404,14 +404,14 @@ end
 ---@param PC UGCPlayerController 玩家控制器
 ---@param seatIndex number 可选，指定座椅序号，nil时随机分配
 function CG014:_AttachPawn(PC, seatIndex)
-    ugcprint(string.format("【CG014_跳楼机+_AttachPawn】=== 开始附着玩家 PC=%s seatIndex=%s ===", tostring(PC), tostring(seatIndex)))
+    --[[ output log disabled ]]
     if not PC then
         ugcprint("【CG014_跳楼机+_AttachPawn】错误: PC为nil，无法附着")
         return
     end
     -- ====== 惰性初始化：如果 _SeatPositions 为空（ReceiveBeginPlay 未执行），立即填充 ======
     if not self._SeatPositions or #self._SeatPositions == 0 then
-        ugcprint("【CG014_跳楼机+_AttachPawn】_SeatPositions 为空，执行惰性初始化")
+        --[[ output log disabled ]]
         self._SeatPositions = {}
         local LazyTowerLoc = self:K2_GetActorLocation()
         if not self._SeatWorldBaseZ then
@@ -421,17 +421,17 @@ function CG014:_AttachPawn(PC, seatIndex)
             local wp = SEAT_WORLD_POSITIONS[i]
             local seatData = BuildSeatData(wp, LazyTowerLoc, SEAT_WORLD_YAWS[i])
             self._SeatPositions[i] = seatData
-            ugcprint(string.format("【CG014_跳楼机+_AttachPawn】惰性初始化 座椅%d WorldLoc=(%.1f,%.1f,%.1f) RelLocFromTower=(%.1f,%.1f,%.1f) Yaw=%.1f",
-                i, seatData.WorldLoc.X, seatData.WorldLoc.Y, seatData.WorldLoc.Z, seatData.RelLoc.X, seatData.RelLoc.Y, seatData.RelLoc.Z, seatData.Yaw))
+            --[[ output log disabled ]]
+
         end
-        ugcprint(string.format("【CG014_跳楼机+_AttachPawn】惰性初始化完毕，共%d个座椅", SEAT_COUNT))
+        --[[ output log disabled ]]
     end
     local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
     if not Pawn then
         ugcprint("【CG014_跳楼机+_AttachPawn】错误: Pawn为nil，无法附着")
         return
     end
-    ugcprint(string.format("【CG014_跳楼机+_AttachPawn】Pawn=%s", tostring(Pawn)))
+    --[[ output log disabled ]]
     -- 分配座椅
     if not seatIndex then
         seatIndex = self:_GetRandomUnoccupiedSeat()
@@ -443,7 +443,7 @@ function CG014:_AttachPawn(PC, seatIndex)
         if self._SeatPositions then
             for k, _ in pairs(self._SeatPositions) do seatCount = seatCount + 1 end
         end
-        ugcprint(string.format("【CG014_跳楼机+_AttachPawn】调试: _SeatPositions 表条目数=%d", seatCount))
+        --[[ output log disabled ]]
         return
     end
     local seat = self._SeatPositions[seatIndex]
@@ -453,34 +453,34 @@ function CG014:_AttachPawn(PC, seatIndex)
         -- 打印所有 _SeatPositions 键
         if self._SeatPositions then
             for k, v in pairs(self._SeatPositions) do
-                ugcprint(string.format("【CG014_跳楼机+_AttachPawn】调试: _SeatPositions[%s] = %s", tostring(k), tostring(v)))
+                --[[ output log disabled ]]
             end
         end
         return
     end
-    ugcprint(string.format("【CG014_跳楼机+_AttachPawn】分配到第%d号座椅 WorldLoc=(%.1f,%.1f,%.1f) RelLocFromTower=(%.1f,%.1f,%.1f) Yaw=%.1f",
-        seatIndex, seat.WorldLoc.X, seat.WorldLoc.Y, seat.WorldLoc.Z, seat.RelLoc.X, seat.RelLoc.Y, seat.RelLoc.Z, seat.Yaw))
+    --[[ output log disabled ]]
+
     -- 首个玩家记录到单玩家引用
     if not self.PawnAttached then
         self.AttachedPC = PC
         self.AttachedPawn = Pawn
-        ugcprint(string.format("【CG014_跳楼机+_AttachPawn】记录为首个玩家 PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
     end
     self._PlayerCount = (self._PlayerCount or 0) + 1
-    ugcprint(string.format("【CG014_跳楼机+_AttachPawn】当前玩家总数=%d", self._PlayerCount))
+    --[[ output log disabled ]]
     -- 骑乘期间允许玩家自由转动视角，只禁用角色移动输入。
     PC:ResetIgnoreLookInput()
-    ugcprint("【CG014_跳楼机+_AttachPawn】分支: 已重置视角输入锁定栈，保持玩家视角输入开启")
+    --[[ output log disabled ]]
     PC:SetIgnoreMoveInput(true)
-    ugcprint("【CG014_跳楼机+_AttachPawn】分支: 禁用玩家移动输入")
+    --[[ output log disabled ]]
     -- 禁用移动组件
     if Pawn.CharacterMovement then
         Pawn.CharacterMovement:SetMovementMode(0)
         Pawn.CharacterMovement.GravityScale = 0
         Pawn.CharacterMovement.bOrientRotationToMovement = false
-        ugcprint("【CG014_跳楼机+_AttachPawn】已禁用Pawn移动组件")
+        --[[ output log disabled ]]
     else
-        ugcprint("【CG014_跳楼机+_AttachPawn】分支: Pawn无CharacterMovement，跳过移动组件设置")
+        --[[ output log disabled ]]
     end
     self._PlayerFacingOldValues = self._PlayerFacingOldValues or {}
     self._PlayerFacingOldValues[PC] = self:_ApplyPawnRideFacingLock(Pawn)
@@ -488,16 +488,16 @@ function CG014:_AttachPawn(PC, seatIndex)
     local worldLoc = self:_GetSeatWorldLocation(seat)
     Pawn:SetActorEnableCollision(false)
     -- 保持移动复制开启，让 AttachmentReplication 能把新父级同步到客户端；附着后不会再独立复制移动。
-    ugcprint("【CG014_跳楼机+_AttachPawn】分支: 开启Pawn移动复制以同步AttachmentReplication，附着后由父级带动")
+    --[[ output log disabled ]]
     Pawn:SetReplicateMovement(true)
     Pawn:K2_DetachFromActor(1, 1, 1)
     Pawn:K2_SetActorLocation(worldLoc, false, nil, true)
     local worldRot = self:_GetSeatWorldRotation(seat) -- 玩家座椅对应的世界旋转，用于服务端与所属客户端保持一致
     Pawn:K2_SetActorRotation(worldRot, true)
     Pawn:K2_AttachToActor(self, nil, 1, 1, 1, true)
-    ugcprint("【CG014_跳楼机+_AttachPawn】分支: 玩家已KeepWorld附着到跳楼机，后续由父Actor自然带动升降")
-    ugcprint(string.format("【CG014_跳楼机+_AttachPawn】玩家已锁定到世界座椅 WorldLoc=(%.1f,%.1f,%.1f) SeatWorldBase=(%.1f,%.1f,%.1f) Yaw=%.1f",
-        worldLoc.X, worldLoc.Y, worldLoc.Z, seat.WorldLoc.X, seat.WorldLoc.Y, seat.WorldLoc.Z, seat.Yaw))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
     -- 记录座椅占用
     self:_MarkSeatOccupied(seatIndex)
     self._PlayerSeat[PC] = seatIndex
@@ -511,7 +511,7 @@ function CG014:_AttachPawn(PC, seatIndex)
             self, seatIndex, worldLoc.X, worldLoc.Y, worldLoc.Z, worldRot.Pitch or 0, worldRot.Yaw or 0, worldRot.Roll or 0)
     end)
     if clientAttachRpcOk then
-        ugcprint(string.format("【CG014_跳楼机+_AttachPawn】分支: ClientAttachDropTowerPawn发送成功 PC=%s seatIndex=%d", tostring(PC), seatIndex))
+        --[[ output log disabled ]]
     else
         ugcprint("【CG014_跳楼机+_AttachPawn】错误: ClientAttachDropTowerPawn发送失败 ErrorMessage=" .. tostring(clientAttachRpcError))
     end
@@ -545,21 +545,21 @@ function CG014:_AttachPawn(PC, seatIndex)
             PetActor:K2_DetachFromActor(1, 1, 1)
             PetActor:SetActorEnableCollision(false)
             if PetActor.CharacterMovement then
-                ugcprint("【CG014_跳楼机+_AttachPawn】分支: 服务端冻结宠物CharacterMovement")
+                --[[ output log disabled ]]
                 PetActor.CharacterMovement:SetMovementMode(0)
                 PetActor.CharacterMovement.GravityScale = 0
                 PetActor.CharacterMovement.bOrientRotationToMovement = false
             else
-                ugcprint("【CG014_跳楼机+_AttachPawn】分支: 宠物无CharacterMovement，跳过服务端移动组件冻结")
+                --[[ output log disabled ]]
             end
             -- 与玩家一致保持复制开启，确保宠物的新 AttachParent 能同步到客户端。
-            ugcprint("【CG014_跳楼机+_AttachPawn】分支: 开启宠物移动复制以同步AttachmentReplication，附着后由父级带动")
+            --[[ output log disabled ]]
             PetActor:SetReplicateMovement(true)
             PetActor:K2_SetActorLocation(petWorldLoc, false, nil, true)
             PetActor:K2_SetActorRotation(petWorldRot, true)
-            ugcprint(string.format("【CG014_跳楼机+_AttachPawn】分支: 宠物朝向已设置为与玩家一致 WorldYaw=%.1f", petWorldRot.Yaw or 0))
+            --[[ output log disabled ]]
             PetActor:K2_AttachToActor(self, nil, 1, 1, 1, true)
-            ugcprint("【CG014_跳楼机+_AttachPawn】分支: 宠物已KeepWorld附着到跳楼机，后续由父Actor自然带动升降并保持玩家同向")
+            --[[ output log disabled ]]
         end)
         if ok then
             self._PlayerPetSeat[PC] = seatIndex
@@ -573,35 +573,35 @@ function CG014:_AttachPawn(PC, seatIndex)
                     petWorldRot.Pitch or 0, petWorldRot.Yaw or 0, petWorldRot.Roll or 0)
             end)
             if clientPetAttachRpcOk then
-                ugcprint(string.format("【CG014_跳楼机+_AttachPawn】分支: ClientAttachDropTowerPet发送成功 PC=%s PetActor=%s seatIndex=%d", tostring(PC), tostring(PetActor), seatIndex))
+                --[[ output log disabled ]]
             else
                 ugcprint("【CG014_跳楼机+_AttachPawn】错误: ClientAttachDropTowerPet发送失败 ErrorMessage=" .. tostring(clientPetAttachRpcError))
             end
-            ugcprint(string.format("【CG014_跳楼机+_AttachPawn】宠物已锁定到世界座椅 座椅%d WorldLoc=(%.1f,%.1f,%.1f) RelLoc=(%.1f,%.1f,%.1f)",
-                seatIndex, petWorldLoc.X, petWorldLoc.Y, petWorldLoc.Z, petRelLoc.X, petRelLoc.Y, petRelLoc.Z))
+            --[[ output log disabled ]]
+
         else
             ugcprint("【CG014_跳楼机+_AttachPawn】错误: " .. tostring(errorMessage))
         end
     else
-        ugcprint("【CG014_跳楼机+_AttachPawn】未找到已选宠物，跳过宠物附着")
+        --[[ output log disabled ]]
     end
-    ugcprint(string.format("【CG014_跳楼机+_AttachPawn】=== 附着完毕 PC=%s 座椅=%d ===", tostring(PC), seatIndex))
+    --[[ output log disabled ]]
 end
 --- 将指定玩家从跳楼机分离
 ---@param PC UGCPlayerController 可选，不传则分离所有玩家
 function CG014:_DetachPawn(PC)
-    ugcprint(string.format("【CG014_跳楼机+_DetachPawn】=== 开始分离玩家 PC=%s ===", tostring(PC)))
+    --[[ output log disabled ]]
     if PC then
         -- 分离指定玩家
         local localPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
         if not localPawn then
-            ugcprint("【CG014_跳楼机+_DetachPawn】Pawn为nil，跳过分离")
+            --[[ output log disabled ]]
             return
         end
 
         local DismountLoc = RidePetSelector.GetDismountLocation("DropTower")
-        ugcprint(string.format("【CG014_跳楼机+_DetachPawn】下马位置 (%.1f,%.1f,%.1f)",
-            DismountLoc.X, DismountLoc.Y, DismountLoc.Z))
+        --[[ output log disabled ]]
+
 
         PC:ResetIgnoreLookInput()
         PC:SetIgnoreMoveInput(false)
@@ -615,20 +615,20 @@ function CG014:_DetachPawn(PC)
                 localPawn.bUseControllerRotationYaw = false
             end
         else
-            ugcprint("【CG014_跳楼机+_DetachPawn】分支: Pawn无CharacterMovement，跳过移动组件恢复")
+            --[[ output log disabled ]]
         end
         self:_RestorePawnRideFacingLock(localPawn, self._PlayerFacingOldValues and self._PlayerFacingOldValues[PC])
         localPawn:SetActorEnableCollision(true)
         localPawn:SetReplicateMovement(true)
         localPawn:K2_SetActorLocation(DismountLoc, false, nil, false)
-        ugcprint(string.format("【CG014_跳楼机+_DetachPawn】玩家 %s 已下跳楼机", tostring(PC)))
+        --[[ output log disabled ]]
 
         local clientDetachRpcOk, clientDetachRpcError = pcall(function() -- 客户端显式解除附着 RPC 的发送结果与错误信息
             UnrealNetwork.CallUnrealRPC(PC, PC, "FWDRPC_Call", "ClientDetachDropTowerPawn",
                 DismountLoc.X, DismountLoc.Y, DismountLoc.Z)
         end)
         if clientDetachRpcOk then
-            ugcprint(string.format("【CG014_跳楼机+_DetachPawn】分支: ClientDetachDropTowerPawn发送成功 PC=%s", tostring(PC)))
+            --[[ output log disabled ]]
         else
             ugcprint("【CG014_跳楼机+_DetachPawn】错误: ClientDetachDropTowerPawn发送失败 ErrorMessage=" .. tostring(clientDetachRpcError))
         end
@@ -638,17 +638,17 @@ function CG014:_DetachPawn(PC)
         if PetActor then
             RidePetSelector.DetachPet(PetActor)
             if PetActor.CharacterMovement then
-                ugcprint("【CG014_跳楼机+_DetachPawn】分支: 恢复服务端宠物CharacterMovement")
+                --[[ output log disabled ]]
                 PetActor.CharacterMovement:SetMovementMode(1)
                 PetActor.CharacterMovement.GravityScale = 1
                 PetActor.CharacterMovement.bOrientRotationToMovement = true
             else
-                ugcprint("【CG014_跳楼机+_DetachPawn】分支: 宠物无CharacterMovement，跳过服务端移动组件恢复")
+                --[[ output log disabled ]]
             end
             PetActor:K2_SetActorLocation(DismountLoc, false, nil, false)
-            ugcprint(string.format("【CG014_跳楼机+_DetachPawn】宠物已传送至下马位置 %s", tostring(PetActor)))
+            --[[ output log disabled ]]
         else
-            ugcprint("【CG014_跳楼机+_DetachPawn】无缓存宠物，跳过宠物分离")
+            --[[ output log disabled ]]
         end
         
         -- 清理座椅占用
@@ -659,9 +659,9 @@ function CG014:_DetachPawn(PC)
         self._PlayerPetActor[PC] = nil
         if self._PlayerFacingOldValues then
             self._PlayerFacingOldValues[PC] = nil
-            ugcprint("【CG014_跳楼机+_DetachPawn】分支: 已清理玩家朝向缓存")
+            --[[ output log disabled ]]
         else
-            ugcprint("【CG014_跳楼机+_DetachPawn】分支: 无玩家朝向缓存表")
+            --[[ output log disabled ]]
         end
         
         -- 如果是首个玩家，清理单玩家引用
@@ -670,14 +670,14 @@ function CG014:_DetachPawn(PC)
             self.AttachedPawn = nil
             self.AttachedPC = nil
             self._AttachedPet = nil
-            ugcprint("【CG014_跳楼机+_DetachPawn】已清理首个玩家引用")
+            --[[ output log disabled ]]
         end
-        ugcprint(string.format("【CG014_跳楼机+_DetachPawn】=== 分离完毕 PC=%s ===", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
     
     -- 不传PC：分离所有玩家（流程结束时调用）
-    ugcprint("【CG014_跳楼机+_DetachPawn】分支：分离所有玩家")
+    --[[ output log disabled ]]
     for detachPC, _ in pairs(self._PlayerSeat or {}) do
         self:_DetachPawn(detachPC)
     end
@@ -686,21 +686,21 @@ function CG014:_DetachPawn(PC)
     self.AttachedPawn = nil
     self.AttachedPC = nil
     self._AttachedPet = nil
-    ugcprint("【CG014_跳楼机+_DetachPawn】=== 所有玩家分离完毕 ===")
+    --[[ output log disabled ]]
 end
 --- 启动一个运动流程（不负责附着玩家，玩家已在 StartAllTimers/JoinPlayer 中附着）
 function CG014:_StartFlow(runPhase, resetOrigin)
-    ugcprint(string.format("【CG014_跳楼机+_StartFlow】=== 开始运动流程 runPhase=%s resetOrigin=%s ===",
-        tostring(runPhase), tostring(resetOrigin)))
-    ugcprint(string.format("【CG014_跳楼机+_StartFlow】数据: self=%s HasAuthority=%s PlayerCount=%d", tostring(self), tostring(self:HasAuthority()), self._PlayerCount or 0))
+    --[[ output log disabled ]]
+
+    --[[ output log disabled ]]
     if not self._PlayerCount or self._PlayerCount <= 0 then
-        ugcprint("【CG014_跳楼机+_StartFlow】分支: 无玩家在座位上，取消启动运动流程")
+        --[[ output log disabled ]]
         self._MotionStarted = false
         self.bIsRunning = false
         ugcprint("【CG014_跳楼机+_StartFlow】=== 运动流程完毕：失败-无玩家 ===")
         return
     else
-        ugcprint("【CG014_跳楼机+_StartFlow】分支: 有玩家在座位上，允许启动运动流程")
+        --[[ output log disabled ]]
     end
     self._RunCounter = (self._RunCounter or 0) + 1
     self.Phase = runPhase .. "_" .. self._RunCounter
@@ -710,18 +710,18 @@ function CG014:_StartFlow(runPhase, resetOrigin)
     if self._SyncTimer then
         UGCGameSystem.ClearTimer(self, self._SyncTimer)
         self._SyncTimer = nil
-        ugcprint("【CG014_跳楼机+_StartFlow】已清除旧同步定时器")
+        --[[ output log disabled ]]
     else
-        ugcprint("【CG014_跳楼机+_StartFlow】分支: 无旧同步定时器")
+        --[[ output log disabled ]]
     end
     if resetOrigin then
         local Loc = self:K2_GetActorLocation()
         self:K2_SetActorLocation({X=Loc.X, Y=Loc.Y, Z=self.OriginZ}, false, nil, false)
-        ugcprint(string.format("【CG014_跳楼机+_StartFlow】已重置到初始高度 Z=%.1f", self.OriginZ))
+        --[[ output log disabled ]]
     else
-        ugcprint("【CG014_跳楼机+_StartFlow】分支: 不重置初始高度")
+        --[[ output log disabled ]]
     end
-    ugcprint(string.format("【CG014_跳楼机+_StartFlow】=== 运动流程已启动 Phase=%s PlayerCount=%d ===", self.Phase, self._PlayerCount or 0))
+    --[[ output log disabled ]]
 end
 --- 获取当前流程类型
 function CG014:_GetFlowType()
@@ -730,54 +730,54 @@ function CG014:_GetFlowType()
 end
 --- 流程结束时（自然结束：一圈运动做完，自动循环下一轮）
 function CG014:_OnFlowEnd()
-    ugcprint(string.format("【CG014_跳楼机+_OnFlowEnd】=== 流程自然结束 Z=%.1f ===", self:K2_GetActorLocation().Z))
+    --[[ output log disabled ]]
     self.Phase = PHASE_IDLE
-    ugcprint(string.format("【CG014_跳楼机+_OnFlowEnd】流程结束，玩家继续留在座位上 _PlayerCount=%d HasAuthority=%s", self._PlayerCount or 0, tostring(self:HasAuthority())))
+    --[[ output log disabled ]]
     if self._PlayerCount and self._PlayerCount > 0 then
-        ugcprint("【CG014_跳楼机+_OnFlowEnd】分支: 有玩家在座位上，2s后自动重启下一轮")
+        --[[ output log disabled ]]
         if self:HasAuthority() then
-            ugcprint("【CG014_跳楼机+_OnFlowEnd】分支: 服务端设置自动重启定时器")
+            --[[ output log disabled ]]
             self._OnFlowEndAutoRestartTimer = UGCGameSystem.SetTimer(self, function()
                 self._OnFlowEndAutoRestartTimer = nil
                 if not self._PlayerCount or self._PlayerCount <= 0 then
-                    ugcprint("【CG014_跳楼机+_OnFlowEnd】自动重启取消：座位上已无玩家")
+                    --[[ output log disabled ]]
                     return
                 else
-                    ugcprint("【CG014_跳楼机+_OnFlowEnd】分支: 座位上仍有玩家，继续自动重启")
+                    --[[ output log disabled ]]
                 end
-                ugcprint("【CG014_跳楼机+_OnFlowEnd】自动重启下一轮")
+                --[[ output log disabled ]]
                 local Loc = self:K2_GetActorLocation()
                 self:K2_SetActorLocation({X=Loc.X, Y=Loc.Y, Z=self.OriginZ}, false, nil, false)
                 UGCGameSystem.ClearTimer(self, self._StartDelayTimer)
                 self._StartDelayTimer = UGCGameSystem.SetTimer(self, function()
                     self._StartDelayTimer = nil
                     if not self._PlayerCount or self._PlayerCount <= 0 then
-                        ugcprint("【CG014_跳楼机+_OnFlowEnd】3s延迟启动取消：座位上已无玩家")
+                        --[[ output log disabled ]]
                         return
                     else
-                        ugcprint("【CG014_跳楼机+_OnFlowEnd】分支: 3s延迟后座位上仍有玩家，启动下一轮")
+                        --[[ output log disabled ]]
                     end
                     self:_StartFlow(PHASE_RUNNING, false)
                 end, 3.0, false)
-                ugcprint("【CG014_跳楼机+_OnFlowEnd】3s后开始下一轮升空")
+                --[[ output log disabled ]]
             end, 2.0, false)
         else
-            ugcprint("【CG014_跳楼机+_OnFlowEnd】分支: 客户端不设置自动重启定时器")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【CG014_跳楼机+_OnFlowEnd】分支: 无玩家在座位上，不自动重启")
+        --[[ output log disabled ]]
     end
     if self:HasAuthority() then
-        ugcprint("【CG014_跳楼机+_OnFlowEnd】分支: 服务端设置同步定时器")
+        --[[ output log disabled ]]
         self._SyncTimer = UGCGameSystem.SetTimer(self, function()
             self:SetReplicateMovement(true)
             self._SyncTimer = nil
-            ugcprint("【CG014_跳楼机+_OnFlowEnd】开启复制同步，修正客户端位置")
+            --[[ output log disabled ]]
         end, 1.0, false)
     else
-        ugcprint("【CG014_跳楼机+_OnFlowEnd】分支: 客户端不设置同步定时器")
+        --[[ output log disabled ]]
     end
-    ugcprint("【CG014_跳楼机+_OnFlowEnd】=== 流程结束完毕：自动循环模式 ===")
+    --[[ output log disabled ]]
 end
 function CG014:ReceiveTick(DeltaTime)
     LimitedLog.UpdateState(self, "ReceiveTick_ServerSeatSync", self.Phase)
@@ -833,16 +833,16 @@ function CG014:ReceiveTick(DeltaTime)
                 clientPawn:K2_SetActorLocation(clientWorldLoc, false, nil, true)
             end)
             if clientSyncOk then
-                LimitedLog.Print(self, "ReceiveTick_ClientPawnSeatSync", string.format(
-                    "【CG014_跳楼机+ReceiveTick】分支: 客户端本地Pawn座位同步成功 Seat=%d WorldLoc=(%.1f,%.1f,%.1f)",
-                    clientSeatIndex, clientWorldLoc.X, clientWorldLoc.Y, clientWorldLoc.Z))
+                --[[ output log disabled ]]
+
+
             else
                 LimitedLog.Print(self, "ReceiveTick_ClientPawnSeatSync", "【CG014_跳楼机+ReceiveTick】错误: 客户端本地Pawn座位同步失败 ErrorMessage=" .. tostring(clientSyncError))
             end
         else
-            LimitedLog.Print(self, "ReceiveTick_ClientPawnSeatSync", string.format(
-                "【CG014_跳楼机+ReceiveTick】分支: 客户端无有效本地座位同步状态 Active=%s Pawn=%s SeatIndex=%s Seat=%s",
-                tostring(self._ClientSeatSyncActive), tostring(clientPawn), tostring(clientSeatIndex), tostring(clientSeat)))
+            --[[ output log disabled ]]
+
+
         end
 
         local clientPet = self._ClientAttachedPet -- 客户端需要持续锁定到座位的宠物 Actor
@@ -862,20 +862,20 @@ function CG014:ReceiveTick(DeltaTime)
                 clientPet:K2_SetActorRotation(clientPetWorldRot, true)
             end)
             if clientPetSyncOk then
-                LimitedLog.Print(self, "ReceiveTick_ClientPetSeatSync", string.format(
-                    "【CG014_跳楼机+ReceiveTick】分支: 客户端宠物座位同步成功 PetActor=%s WorldLoc=(%.1f,%.1f,%.1f) Yaw=%.1f",
-                    tostring(clientPet), clientPetWorldLoc.X, clientPetWorldLoc.Y, clientPetWorldLoc.Z, clientPetWorldRot.Yaw or 0))
+                --[[ output log disabled ]]
+
+
             else
                 LimitedLog.Print(self, "ReceiveTick_ClientPetSeatSync", "【CG014_跳楼机+ReceiveTick】错误: 客户端宠物座位同步失败 ErrorMessage=" .. tostring(clientPetSyncError))
             end
         else
-            LimitedLog.Print(self, "ReceiveTick_ClientPetSeatSync", string.format(
-                "【CG014_跳楼机+ReceiveTick】分支: 客户端无有效宠物座位同步状态 Active=%s PetActor=%s BaseWorldLoc=%s WorldRot=%s",
-                tostring(self._ClientPetSeatSyncActive), tostring(clientPet), tostring(clientPetBaseWorldLoc), tostring(clientPetWorldRot)))
+            --[[ output log disabled ]]
+
+
         end
     else
         if self._ReceiveTickLogCount % SEAT_SYNC_DETAIL_LOG_INTERVAL == 0 then
-            LimitedLog.Print(self, "ReceiveTick_ClientPawnSeatSync", "【CG014_跳楼机+ReceiveTick】分支: 服务端不执行客户端本地Pawn座位同步")
+            --[[ output log disabled ]]
         end
     end
     local flowType = self:_GetFlowType()
@@ -935,16 +935,16 @@ function CG014:ReceiveTick(DeltaTime)
     end
     self:K2_SetActorLocation({X=CurrentLoc.X, Y=CurrentLoc.Y, Z=NewZ}, false, nil, false)
     if self:HasAuthority() then
-        LimitedLog.Print(self, "ReceiveTick_ServerSeatSync", "【CG014_跳楼机+ReceiveTick】分支: 服务端同步玩家和宠物座位位置")
+        --[[ output log disabled ]]
         self:SyncSeatLockedActors()
     else
         if self._ReceiveTickLogCount % SEAT_SYNC_DETAIL_LOG_INTERVAL == 0 then
-            LimitedLog.Print(self, "ReceiveTick_ClientSeatSync", "【CG014_跳楼机+ReceiveTick】分支: 客户端完成塔身运动并执行本地Pawn座位兜底同步")
+            --[[ output log disabled ]]
         end
     end
     if self._LastPhaseInTick ~= phaseIdx then
         self._LastPhaseInTick = phaseIdx
-        ugcprint(string.format("CG014_跳楼机: 阶段%d: %s (%.1fs) elapsed=%.1f Z=%.1f", phaseIdx, PHASE_NAMES[phaseIdx + 1], duration, totalElapsed, NewZ))
+        --[[ output log disabled ]]
     end
     if isSingle then
         if inPhaseElapsed >= duration then
@@ -960,13 +960,13 @@ function CG014:ReceiveTick(DeltaTime)
 end
 -- ====== 预准备：附着玩家并在3s后启动运动（供 StartAllTimers 使用） ======
 function CG014:_PrepTeleportAndHover(PC)
-    ugcprint(string.format("【CG014_跳楼机+_PrepTeleportAndHover】=== 开始预准备 PC=%s ===", tostring(PC)))
+    --[[ output log disabled ]]
     if self._Prepping then
-        ugcprint("【CG014_跳楼机+_PrepTeleportAndHover】分支: 已在预准备中，跳过重复设置")
-        ugcprint("【CG014_跳楼机+_PrepTeleportAndHover】=== 预准备完毕：重复调用跳过 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     else
-        ugcprint("【CG014_跳楼机+_PrepTeleportAndHover】分支: 当前未在预准备，允许设置延迟启动")
+        --[[ output log disabled ]]
     end
     self._Prepping = true
     if not PC then
@@ -975,45 +975,45 @@ function CG014:_PrepTeleportAndHover(PC)
         ugcprint("【CG014_跳楼机+_PrepTeleportAndHover】=== 预准备完毕：失败-PC为空 ===")
         return
     else
-        ugcprint("【CG014_跳楼机+_PrepTeleportAndHover】分支: PC有效")
+        --[[ output log disabled ]]
     end
     UGCGameSystem.ClearTimer(self, self._StartDelayTimer)
     self._StartDelayTimer = UGCGameSystem.SetTimer(self, function()
         self._Prepping = false
         self._StartDelayTimer = nil
         if not self._PlayerCount or self._PlayerCount <= 0 then
-            ugcprint("【CG014_跳楼机+_PrepTeleportAndHover】3s延迟启动取消：座位上已无玩家")
+            --[[ output log disabled ]]
             return
         else
-            ugcprint("【CG014_跳楼机+_PrepTeleportAndHover】分支: 3s延迟后座位上仍有玩家")
+            --[[ output log disabled ]]
         end
-        ugcprint("【CG014_跳楼机+_PrepTeleportAndHover】3s延迟完毕，启动运动流程")
+        --[[ output log disabled ]]
         self:_StartFlow(PHASE_RUNNING, true)
     end, 3.0, false)
-    ugcprint("【CG014_跳楼机+_PrepTeleportAndHover】=== 预准备完毕：3s后启动运动 ===")
+    --[[ output log disabled ]]
 end
 -- ====== Server RPC 入口 ======
 --- 验证玩家 Pawn 是否真实附着到当前跳楼机
 ---@param PC UGCPlayerController 玩家控制器
 ---@return boolean 是否真实附着到当前跳楼机
 function CG014:_IsPawnAttachedToTower(PC)
-    ugcprint(string.format("【CG014_跳楼机+_IsPawnAttachedToTower】=== 开始验证玩家附着关系 PC=%s ===", tostring(PC)))
-    ugcprint(string.format("【CG014_跳楼机+_IsPawnAttachedToTower】数据: self=%s HasAuthority=%s PC=%s", tostring(self), tostring(self:HasAuthority()), tostring(PC)))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not PC then
-        ugcprint("【CG014_跳楼机+_IsPawnAttachedToTower】分支: PC为空，无法验证附着关系")
+        --[[ output log disabled ]]
         ugcprint("【CG014_跳楼机+_IsPawnAttachedToTower】=== 验证玩家附着关系完毕：失败-PC为空 ===")
         return false
     else
-        ugcprint("【CG014_跳楼机+_IsPawnAttachedToTower】分支: PC有效，继续读取Pawn")
+        --[[ output log disabled ]]
     end
 
     local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC) -- 当前需要验证附着关系的玩家 Pawn
     if not Pawn then
-        ugcprint("【CG014_跳楼机+_IsPawnAttachedToTower】分支: Pawn为空，无法验证附着关系")
+        --[[ output log disabled ]]
         ugcprint("【CG014_跳楼机+_IsPawnAttachedToTower】=== 验证玩家附着关系完毕：失败-Pawn为空 ===")
         return false
     else
-        ugcprint(string.format("【CG014_跳楼机+_IsPawnAttachedToTower】分支: Pawn有效 Pawn=%s", tostring(Pawn)))
+        --[[ output log disabled ]]
     end
 
     local queryOk, attachParentOrError = pcall(function() -- 查询附着父级的保护调用结果和父级/错误信息
@@ -1029,8 +1029,8 @@ function CG014:_IsPawnAttachedToTower(PC)
 
     local isAttached = attachParentOrError == self -- 玩家 Pawn 是否真实附着到当前跳楼机
     if isAttached then
-        ugcprint("【CG014_跳楼机+_IsPawnAttachedToTower】分支: 玩家真实附着父级为当前跳楼机")
-        ugcprint("【CG014_跳楼机+_IsPawnAttachedToTower】=== 验证玩家附着关系完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     else
         ugcprint(string.format("【CG014_跳楼机+_IsPawnAttachedToTower】分支: 玩家未附着到当前跳楼机 AttachParent=%s ExpectedParent=%s", tostring(attachParentOrError), tostring(self)))
         ugcprint("【CG014_跳楼机+_IsPawnAttachedToTower】=== 验证玩家附着关系完毕：失败-父级不一致 ===")
@@ -1043,21 +1043,21 @@ end
 ---@param seatIndex number 原座椅序号
 ---@return boolean 是否重新附着成功
 function CG014:_ForceReattachPawnToSeat(PC, seatIndex)
-    ugcprint(string.format("【CG014_跳楼机+_ForceReattachPawnToSeat】=== 开始强制重新附着玩家 PC=%s seatIndex=%s ===", tostring(PC), tostring(seatIndex)))
-    ugcprint(string.format("【CG014_跳楼机+_ForceReattachPawnToSeat】数据: self=%s HasAuthority=%s PlayerCount=%d", tostring(self), tostring(self:HasAuthority()), self._PlayerCount or 0))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not self:HasAuthority() then
-        ugcprint("【CG014_跳楼机+_ForceReattachPawnToSeat】分支: 客户端不执行服务端附着逻辑")
+        --[[ output log disabled ]]
         ugcprint("【CG014_跳楼机+_ForceReattachPawnToSeat】=== 强制重新附着玩家完毕：失败-非服务端 ===")
         return false
     else
-        ugcprint("【CG014_跳楼机+_ForceReattachPawnToSeat】分支: 服务端执行强制重新附着")
+        --[[ output log disabled ]]
     end
     if not PC or not seatIndex then
-        ugcprint(string.format("【CG014_跳楼机+_ForceReattachPawnToSeat】分支: 参数无效 PC=%s seatIndex=%s", tostring(PC), tostring(seatIndex)))
+        --[[ output log disabled ]]
         ugcprint("【CG014_跳楼机+_ForceReattachPawnToSeat】=== 强制重新附着玩家完毕：失败-参数无效 ===")
         return false
     else
-        ugcprint("【CG014_跳楼机+_ForceReattachPawnToSeat】分支: 参数有效，开始清理旧附着会话")
+        --[[ output log disabled ]]
     end
 
     local playerCountBefore = self._PlayerCount or 0 -- 强制重附着前的有效玩家数量，用于避免重复计数
@@ -1071,13 +1071,13 @@ function CG014:_ForceReattachPawnToSeat(PC, seatIndex)
         ugcprint("【CG014_跳楼机+_ForceReattachPawnToSeat】=== 强制重新附着玩家完毕：失败-pcall异常 ===")
         return false
     else
-        ugcprint(string.format("【CG014_跳楼机+_ForceReattachPawnToSeat】分支: 强制重新附着调用完成 PlayerCountBefore=%d PlayerCountAfter=%d", playerCountBefore, self._PlayerCount or 0))
+        --[[ output log disabled ]]
     end
 
     local isAttached = self:_IsPawnAttachedToTower(PC) -- 强制重附着后的真实父级验证结果
     if isAttached and self._PlayerSeat and self._PlayerSeat[PC] == seatIndex then
-        ugcprint(string.format("【CG014_跳楼机+_ForceReattachPawnToSeat】分支: 玩家已重新附着到原座位%d", seatIndex))
-        ugcprint("【CG014_跳楼机+_ForceReattachPawnToSeat】=== 强制重新附着玩家完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return true
     else
         ugcprint(string.format("【CG014_跳楼机+_ForceReattachPawnToSeat】错误: 重附着验证失败 isAttached=%s CurrentSeat=%s ExpectedSeat=%s", tostring(isAttached), tostring(self._PlayerSeat and self._PlayerSeat[PC]), tostring(seatIndex)))
@@ -1090,27 +1090,27 @@ end
 ---@param PC UGCPlayerController 玩家控制器
 ---@return nil
 function CG014:StartAllTimers(PC)
-    ugcprint(string.format("【CG014_跳楼机+StartAllTimers】=== 开始启动跳楼机 PC=%s ===", tostring(PC)))
-    ugcprint(string.format("【CG014_跳楼机+StartAllTimers】数据: self=%s HasAuthority=%s Phase=%s PlayerCount=%d", tostring(self), tostring(self:HasAuthority()), tostring(self.Phase), self._PlayerCount or 0))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not self:HasAuthority() then
-        ugcprint("【CG014_跳楼机+StartAllTimers】分支: 客户端不执行服务端手动上车逻辑")
+        --[[ output log disabled ]]
         ugcprint("【CG014_跳楼机+StartAllTimers】=== 启动跳楼机完毕：失败-非服务端 ===")
         return
     else
-        ugcprint("【CG014_跳楼机+StartAllTimers】分支: 服务端处理手动上车")
+        --[[ output log disabled ]]
     end
     if not PC then
         ugcprint("【CG014_跳楼机+StartAllTimers】错误: PC为空，无法手动上车")
         ugcprint("【CG014_跳楼机+StartAllTimers】=== 启动跳楼机完毕：失败-PC为空 ===")
         return
     else
-        ugcprint("【CG014_跳楼机+StartAllTimers】分支: PC有效")
+        --[[ output log disabled ]]
     end
     
     -- 玩家已有座位记录时也必须重做实际附着，不能只依赖缓存直接重启。
     if self._PlayerSeat and self._PlayerSeat[PC] then
         local existingSeatIndex = self._PlayerSeat[PC] -- 玩家手动上车前缓存的原座椅序号
-        ugcprint(string.format("【CG014_跳楼机+StartAllTimers】分支: 玩家已有座位%d记录，强制重新附着到原座位", existingSeatIndex))
+        --[[ output log disabled ]]
         self:ClearAutoRestartTimers()
         self:ClearReturnTimer()
         local reattachSucceeded = self:_ForceReattachPawnToSeat(PC, existingSeatIndex) -- 玩家原座位强制重附着结果
@@ -1121,7 +1121,7 @@ function CG014:StartAllTimers(PC)
             ugcprint("【CG014_跳楼机+StartAllTimers】=== 启动跳楼机完毕：失败-重新附着失败 ===")
             return
         else
-            ugcprint(string.format("【CG014_跳楼机+StartAllTimers】分支: 玩家已确认重新附着到原座位%d", existingSeatIndex))
+            --[[ output log disabled ]]
         end
         self._MotionStarted = true
         self.bIsRunning = true
@@ -1129,34 +1129,34 @@ function CG014:StartAllTimers(PC)
         local Loc = self:K2_GetActorLocation() -- 重新启动前的跳楼机世界坐标
         self:K2_SetActorLocation({X=Loc.X, Y=Loc.Y, Z=self.OriginZ}, false, nil, false)
         self:_PrepTeleportAndHover(PC)
-        ugcprint(string.format("【CG014_跳楼机+StartAllTimers】=== 启动跳楼机完毕：成功-原座位重新附着 PC=%s seatIndex=%d ===", tostring(PC), existingSeatIndex))
+        --[[ output log disabled ]]
         return
     else
-        ugcprint("【CG014_跳楼机+StartAllTimers】分支: 玩家无旧座位记录，执行首次附着")
+        --[[ output log disabled ]]
     end
     
     -- 已在运行中且玩家不在座位上？转为加入模式
     if self._MotionStarted or self.bIsRunning then
-        ugcprint(string.format("【CG014_跳楼机+StartAllTimers】分支：已在运行中，转为JoinPlayer _MotionStarted=%s bIsRunning=%s",
-            tostring(self._MotionStarted), tostring(self.bIsRunning)))
+        --[[ output log disabled ]]
+
         self:JoinPlayer(PC)
         local joinedAttached = self:_IsPawnAttachedToTower(PC) -- 运行中手动加入后的真实附着验证结果
         if joinedAttached then
-            ugcprint("【CG014_跳楼机+StartAllTimers】分支: 运行中手动加入后附着验证成功")
-            ugcprint("【CG014_跳楼机+StartAllTimers】=== 启动跳楼机完毕：成功-运行中加入 ===")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
         else
             ugcprint("【CG014_跳楼机+StartAllTimers】错误: 运行中手动加入后附着验证失败")
             ugcprint("【CG014_跳楼机+StartAllTimers】=== 启动跳楼机完毕：失败-运行中加入未附着 ===")
         end
         return
     else
-        ugcprint("【CG014_跳楼机+StartAllTimers】分支: 跳楼机未运行，按首个玩家启动")
+        --[[ output log disabled ]]
     end
     
     -- 首个玩家启动
     self._MotionStarted = true
     self.bIsRunning = true
-    ugcprint("【CG014_跳楼机+StartAllTimers】首个玩家启动，标记_MotionStarted=true bIsRunning=true")
+    --[[ output log disabled ]]
     
     -- 附着玩家到座椅（先附着，再延迟启动运动）
     self:_AttachPawn(PC)
@@ -1169,7 +1169,7 @@ function CG014:StartAllTimers(PC)
         ugcprint("【CG014_跳楼机+StartAllTimers】=== 启动跳楼机完毕：失败-未获得座椅 ===")
         return
     else
-        ugcprint(string.format("【CG014_跳楼机+StartAllTimers】分支: 玩家已获得座椅%d，继续验证真实附着父级", self._PlayerSeat[PC]))
+        --[[ output log disabled ]]
     end
     local firstAttachSucceeded = self:_IsPawnAttachedToTower(PC) -- 首次手动上车后的真实附着验证结果
     if not firstAttachSucceeded then
@@ -1179,14 +1179,14 @@ function CG014:StartAllTimers(PC)
         ugcprint("【CG014_跳楼机+StartAllTimers】=== 启动跳楼机完毕：失败-附着父级验证失败 ===")
         return
     else
-        ugcprint("【CG014_跳楼机+StartAllTimers】分支: 首次手动上车真实附着父级验证成功")
+        --[[ output log disabled ]]
     end
-    ugcprint(string.format("【CG014_跳楼机+StartAllTimers】玩家已附着到座椅%d", self._PlayerSeat[PC]))
-    ugcprint("【CG014_跳楼机+StartAllTimers】玩家已附着，开始3s预准备")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     
     -- 3s 延时后启动运动流程
     self:_PrepTeleportAndHover(PC)
-    ugcprint(string.format("【CG014_跳楼机+StartAllTimers】=== 启动跳楼机完毕：成功 PC=%s seatIndex=%d ===", tostring(PC), self._PlayerSeat[PC]))
+    --[[ output log disabled ]]
 end
 function CG014:StartRise()
     self:_StartFlow(PHASE_RISING, true)
@@ -1195,8 +1195,8 @@ function CG014:StartFall()
     self:_StartFlow(PHASE_FALLING, false)
 end
 function CG014:ReturnToOrigin()
-    ugcprint("【CG014_跳楼机+ReturnToOrigin】=== 开始返回初始位置 ===")
-    ugcprint(string.format("【CG014_跳楼机+ReturnToOrigin】数据: self=%s HasAuthority=%s PlayerCount=%d", tostring(self), tostring(self:HasAuthority()), self._PlayerCount or 0))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     self:ClearAutoRestartTimers()
     self:StopSeatLockTimer()
     self:_DetachPawn()
@@ -1207,38 +1207,38 @@ function CG014:ReturnToOrigin()
     self._PlayerCount = 0
     local Loc = self:K2_GetActorLocation()
     self:K2_SetActorLocation({X=Loc.X, Y=Loc.Y, Z=self.OriginZ}, false, nil, false)
-    ugcprint(string.format("【CG014_跳楼机+ReturnToOrigin】数据: 已设置位置 X=%.1f Y=%.1f Z=%.1f", Loc.X, Loc.Y, self.OriginZ))
-    ugcprint("【CG014_跳楼机+ReturnToOrigin】=== 返回初始位置完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 end
 function CG014:StartSingleMotion(MotionIndex)
-    ugcprint(string.format("【CG014_跳楼机+StartSingleMotion】=== 单阶段%d: %s ===", MotionIndex, PHASE_NAMES[MotionIndex + 1]))
+    --[[ output log disabled ]]
     if MotionIndex < 0 or MotionIndex >= TOTAL_PHASES then
         ugcprint(string.format("【CG014_跳楼机+StartSingleMotion】错误: 无效阶段 %d", MotionIndex))
         return
     end
     self._SinglePhase = MotionIndex
     self:_StartFlow(PHASE_SINGLE, false)
-    ugcprint("【CG014_跳楼机+StartSingleMotion】=== 单阶段启动完毕 ===")
+    --[[ output log disabled ]]
 end
 function CG014:StopAllTimers()
     for PC, _ in pairs(self._RidingPlayers or {}) do
         RideOccupancyManager.UnregisterPlayer(PC, self)
     end
-    ugcprint(string.format("【CG014_跳楼机+StopAllTimers】=== 开始停止运动 Phase=%s ===", tostring(self.Phase)))
-    ugcprint(string.format("【CG014_跳楼机+StopAllTimers】数据: self=%s HasAuthority=%s PlayerCount=%d", tostring(self), tostring(self:HasAuthority()), self._PlayerCount or 0))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     self:ClearAutoRestartTimers()
     if self.Phase == PHASE_IDLE or self.Phase == PHASE_RETURNING then
-        ugcprint(string.format("【CG014_跳楼机+StopAllTimers】分支: 当前为空闲或回归状态，清理残留运行会话 _MotionStarted=%s bIsRunning=%s PlayerCount=%d",
-            tostring(self._MotionStarted), tostring(self.bIsRunning), self._PlayerCount or 0))
+        --[[ output log disabled ]]
+
         self._MotionStarted = false
         self.bIsRunning = false
         self:StopSeatLockTimer()
         self:_DetachPawn()
         self._PlayerCount = 0
-        ugcprint("【CG014_跳楼机+StopAllTimers】=== 停止运动完毕：已清理空闲状态残留 ===")
+        --[[ output log disabled ]]
         return
     else
-        ugcprint("【CG014_跳楼机+StopAllTimers】分支: 正在运行，进入回归流程")
+        --[[ output log disabled ]]
     end
     self.Phase = PHASE_RETURNING
     self._MotionStarted = false
@@ -1250,7 +1250,7 @@ function CG014:StopAllTimers()
     self.ReturnStartZ = CurrentLoc.Z
     self.ReturnElapsed = 0
     self:StartReturnTimer()
-    ugcprint(string.format("【CG014_跳楼机+StopAllTimers】=== 停止运动完毕：已切换到回归 ReturnStartZ=%.1f ===", self.ReturnStartZ))
+    --[[ output log disabled ]]
 end
 function CG014:StartReturnTimer()
     self:ClearReturnTimer()
@@ -1267,7 +1267,7 @@ function CG014:ReturnTick()
         self:ClearReturnTimer()
         self.Phase = PHASE_IDLE
         self.bIsRunning = false
-        ugcprint("CG014_跳楼机: 已回归原点")
+        --[[ output log disabled ]]
     end
 end
 function CG014:ClearReturnTimer()
@@ -1284,23 +1284,23 @@ function CG014:GetAvailableServerRPCs()
 end
 --- 后续玩家加入跳楼机（使用座椅系统，随机分配空闲座椅）
 function CG014:JoinPlayer(PC)
-    ugcprint(string.format("【CG014_跳楼机+JoinPlayer】=== 玩家加入 PC=%s ===", tostring(PC)))
+    --[[ output log disabled ]]
     if not PC then
         ugcprint("【CG014_跳楼机+JoinPlayer】错误: PC为nil")
         return
     end
     -- 安全检查：跳楼机必须已在运行中才允许加入
     if not self._MotionStarted and not self.bIsRunning then
-        ugcprint(string.format("【CG014_跳楼机+JoinPlayer】跳楼机未运行，拒绝加入 _MotionStarted=%s bIsRunning=%s",
-            tostring(self._MotionStarted), tostring(self.bIsRunning)))
+        --[[ output log disabled ]]
+
         return
     end
     self:_AttachPawn(PC)
-    ugcprint(string.format("【CG014_跳楼机+JoinPlayer】=== 加入完毕 PC=%s 玩家总数=%d ===", tostring(PC), self._PlayerCount))
+    --[[ output log disabled ]]
 end
 --- 玩家离开跳楼机（释放座椅）
 function CG014:LeavePlayer(PC)
-    ugcprint(string.format("【CG014_跳楼机+LeavePlayer】=== 玩家离开 PC=%s ===", tostring(PC)))
+    --[[ output log disabled ]]
     if not PC then
         ugcprint("【CG014_跳楼机+LeavePlayer】错误: PC为nil")
         return
@@ -1308,33 +1308,33 @@ function CG014:LeavePlayer(PC)
     local wasRegistered = (self._RidingPlayers and self._RidingPlayers[PC]) or (self._PlayerSeat and self._PlayerSeat[PC])
     RideOccupancyManager.UnregisterPlayer(PC, self)
     if not wasRegistered then
-        ugcprint("【CG014_跳楼机+LeavePlayer】重复请求或玩家不在跳楼机，跳过")
+        --[[ output log disabled ]]
         return
     end
     self._RidingPlayers = self._RidingPlayers or {}
     self._RidingPlayers[PC] = nil
     self._PlayerCount = math.max(0, (self._PlayerCount or 0) - 1)
-    ugcprint(string.format("【CG014_跳楼机+LeavePlayer】剩余玩家数=%d HasAuthority=%s", self._PlayerCount, tostring(self:HasAuthority())))
+    --[[ output log disabled ]]
     
     -- 服务端分离指定玩家
     if self:HasAuthority() then
         self:_DetachPawn(PC)
-        ugcprint(string.format("【CG014_跳楼机+LeavePlayer】服务端已分离玩家 %s", tostring(PC)))
+        --[[ output log disabled ]]
     else
-        ugcprint("【CG014_跳楼机+LeavePlayer】客户端不执行分离逻辑")
+        --[[ output log disabled ]]
     end
     
     -- 没有玩家了→停止跳楼机
     if self._PlayerCount <= 0 then
-        ugcprint("【CG014_跳楼机+LeavePlayer】所有玩家已离开，停止跳楼机")
+        --[[ output log disabled ]]
         if self:HasAuthority() then
             self:ClearAutoRestartTimers()
             self:StopSeatLockTimer()
             self:StopAllTimers()
         else
-            ugcprint("【CG014_跳楼机+LeavePlayer】客户端不执行停止跳楼机逻辑")
+            --[[ output log disabled ]]
         end
     end
-    ugcprint(string.format("【CG014_跳楼机+LeavePlayer】=== 离开完毕 PC=%s ===", tostring(PC)))
+    --[[ output log disabled ]]
 end
 return CG014

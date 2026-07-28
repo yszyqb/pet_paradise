@@ -177,8 +177,8 @@ function CareZoneSkillHelper.ResolvePlayerContextByActor(otherActor, actionName)
     local uid = UGCGameSystem.GetUIDByPlayerController(playerController)
     if not playerPawn or not uid or uid <= 0 then
         if actionName then
-            ugcprint(string.format("[%s] player context invalid uid=%s pawn=%s", actionName, tostring(uid),
-                tostring(playerPawn)))
+            --[[ output log disabled ]]
+
         end
         return nil
     end

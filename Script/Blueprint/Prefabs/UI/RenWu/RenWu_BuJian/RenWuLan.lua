@@ -40,10 +40,10 @@ end
 
 --- 点击跳转到任务页面1 RenWu_1
 function RenWuLan:Image_122_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【RenWuLan+Image_122_OnMouseButtonDownEvent】=== 开始[跳转任务页1] ===")
+	--[[ output log disabled ]]
 	-- 关闭父UI（引用由RenWu_1/RenWu_2在LuaInit时注入）
 	if self.ParentWidget then
-		ugcprint("【RenWuLan+Image_122_OnMouseButtonDownEvent】关闭父UI")
+		--[[ output log disabled ]]
 		UGCWidgetManagerSystem.HideWidget(self.ParentWidget)
 		UGCWidgetManagerSystem.DestroyWidget(self.ParentWidget)
 		self.ParentWidget = nil
@@ -64,16 +64,16 @@ function RenWuLan:Image_122_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 		return nil
 	end
 	RWUI:AddToViewport(500)
-	ugcprint("【RenWuLan+Image_122_OnMouseButtonDownEvent】=== [跳转任务页1]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 
 --- 点击跳转到任务页面2 RenWu_2
 function RenWuLan:Image_123_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【RenWuLan+Image_123_OnMouseButtonDownEvent】=== 开始[跳转任务页2] ===")
+	--[[ output log disabled ]]
 	-- 关闭父UI（引用由RenWu_1/RenWu_2在LuaInit时注入）
 	if self.ParentWidget then
-		ugcprint("【RenWuLan+Image_123_OnMouseButtonDownEvent】关闭父UI")
+		--[[ output log disabled ]]
 		UGCWidgetManagerSystem.HideWidget(self.ParentWidget)
 		UGCWidgetManagerSystem.DestroyWidget(self.ParentWidget)
 		self.ParentWidget = nil
@@ -94,7 +94,7 @@ function RenWuLan:Image_123_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 		return nil
 	end
 	RWUI:AddToViewport(500)
-	ugcprint("【RenWuLan+Image_123_OnMouseButtonDownEvent】=== [跳转任务页2]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 

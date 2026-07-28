@@ -29,13 +29,13 @@ function WorkingArea:ReceiveBeginPlay()
 			--   UGCGameSystem.SendModeCustomEvent( "WorkGold", self, self)
 			--   ugcprint("WorkGold")
 			if self:HasAuthority() == true then
-				ugcprint("【WorkingArea_2+ReceiveBeginPlay】分支: 服务端初始化WorkingLevel")
+				--[[ output log disabled ]]
 				UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", 2)
 			else
 				PlayerController = UGCGameSystem.GetLocalPlayerController();
-				ugcprint(tostring(PlayerController) .. "PlayerController")
+				--[[ output log disabled ]]
 				PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController);
-				ugcprint(tostring(PlayerPawn) .. "PlayerPawn")
+				--[[ output log disabled ]]
 			end
 		end
 	)
@@ -89,23 +89,23 @@ end
 function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep,
 												 SweepResult)
 	if PlayerPawn == OtherActor then
-		ugcprint("PlayerPawn is OtherActor")
+		--[[ output log disabled ]]
 	else
 		return
 	end
 	if self:HasAuthority() == true then
 	else
 		local Path = UGCGameSystem.GetUGCResourcesFullPath(WorkingUIPath)
-		ugcprint("ui创建前" .. Path)
+		--[[ output log disabled ]]
 		local Class = UGCObjectUtility.LoadClass(Path)
 		if not Class then
 			ugcprint("[UGCPlayerState] 错误: 无法加载UI类: " .. tostring(Path))
 			return
 		end
 		WorkingBtn = UserWidget.NewWidgetObjectBP(PlayerController, Class)
-		ugcprint("ui创建 " .. tostring(Path))
+		--[[ output log disabled ]]
 		WorkingBtn:AddToViewport(50)
-		ugcprint("ui创建成功 " .. tostring(Path))
+		--[[ output log disabled ]]
 		PlayerController:SetWorkArea(self)
 		if not WorkingBtn then
 			ugcprint("[WorkingArea] 错误: 无法加载PetChoice类")
@@ -117,7 +117,7 @@ end
 function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
 	if self:HasAuthority() == true then
 	else
-		ugcprint("出")
+		--[[ output log disabled ]]
 		if WorkingBtn then
 			UGCWidgetManagerSystem.HideWidget(WorkingBtn)
 			UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)

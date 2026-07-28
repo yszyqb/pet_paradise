@@ -7,16 +7,16 @@ local ChenHaoCommands = {}
 --- @param param string 格式: 属性名,值（如 YueKa,true / PaiHangBan,false）
 --- @param PC userdata 玩家控制器
 function ChenHaoCommands.S_ChenHaoSetBool(self, param, PC)
-	ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】=== 开始[设置称号属性] ===")
+	--[[ output log disabled ]]
 	if not UGCGameSystem.IsServer() then
-		ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】当前不是服务器端，跳过")
-		ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】=== [设置称号属性]完毕(非服务端) ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return
 	end
 
 	if not PC then
 		ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】错误: PC为空")
-		ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】=== [设置称号属性]完毕(PC为空) ===")
+		--[[ output log disabled ]]
 		return
 	end
 
@@ -28,7 +28,7 @@ function ChenHaoCommands.S_ChenHaoSetBool(self, param, PC)
 	end
 	AttrName = AttrName:match("^%s*(.-)%s*$") -- trim空格
 	ValueStr = ValueStr:match("^%s*(.-)%s*$")
-	ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】AttrName=" .. AttrName .. ", ValueStr=" .. ValueStr)
+	--[[ output log disabled ]]
 
 	local Value = nil
 	if ValueStr == "true" or ValueStr == "1" then
@@ -37,22 +37,22 @@ function ChenHaoCommands.S_ChenHaoSetBool(self, param, PC)
 		Value = false
 	else
 		ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】错误: Value格式无效，期望 true/false/1/0，实际=" .. ValueStr)
-		ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】=== [设置称号属性]完毕(值格式无效) ===")
+		--[[ output log disabled ]]
 		return
 	end
 
 	-- 确保ChenHaoShuJu存在
 	if not PC.ChenHaoShuJu then
 		ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】错误: ChenHaoShuJu为空")
-		ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】=== [设置称号属性]完毕(ChenHaoShuJu为空) ===")
+		--[[ output log disabled ]]
 		return
 	end
 
 	local OldValue = PC.ChenHaoShuJu[AttrName]
 	PC.ChenHaoShuJu[AttrName] = Value
 	local NewValue = PC.ChenHaoShuJu[AttrName]
-	ugcprint(string.format("【ChenHaoCommands+S_ChenHaoSetBool】%s: %s → %s", AttrName, tostring(OldValue), tostring(NewValue)))
-	ugcprint("【ChenHaoCommands+S_ChenHaoSetBool】=== [设置称号属性]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 --- 服务端：查看当前ChenHaoShuJu所有属性
@@ -60,30 +60,30 @@ end
 --- @param param string|nil 参数（当前未使用）
 --- @param PC userdata 玩家控制器
 function ChenHaoCommands.S_ChenHaoViewAll(self, param, PC)
-	ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】=== 开始[查看称号属性] ===")
+	--[[ output log disabled ]]
 	if not UGCGameSystem.IsServer() then
-		ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】当前不是服务器端，跳过")
-		ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】=== [查看称号属性]完毕(非服务端) ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return
 	end
 
 	if not PC then
 		ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】错误: PC为空")
-		ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】=== [查看称号属性]完毕(PC为空) ===")
+		--[[ output log disabled ]]
 		return
 	end
 
 	if not PC.ChenHaoShuJu then
 		ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】错误: ChenHaoShuJu为空")
-		ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】=== [查看称号属性]完毕(ChenHaoShuJu为空) ===")
+		--[[ output log disabled ]]
 		return
 	end
 
-	ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】====== ChenHaoShuJu属性列表 ======")
-	ugcprint(string.format("【ChenHaoCommands+S_ChenHaoViewAll】  YueKa       = %s", tostring(PC.ChenHaoShuJu.YueKa)))
-	ugcprint(string.format("【ChenHaoCommands+S_ChenHaoViewAll】  PaiHangBan  = %s", tostring(PC.ChenHaoShuJu.PaiHangBan)))
-	ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】====== 属性列表结束 ======")
-	ugcprint("【ChenHaoCommands+S_ChenHaoViewAll】=== [查看称号属性]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 return ChenHaoCommands

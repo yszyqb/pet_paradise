@@ -7,7 +7,7 @@ local Pet_Child = {}
 setmetatable(Pet_Child, { __index = Pet })
 function Pet_Child:ReceiveBeginPlay()
     Pet_Child.SuperClass.ReceiveBeginPlay(self)
-    ugcprint("Pet_Child:ReceiveBeginPlay"..tostring(self.Name))
+    --[[ output log disabled ]]
     self:StartWork()
 end
 

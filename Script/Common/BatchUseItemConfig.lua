@@ -26,11 +26,11 @@ local ITEM_CONFIGS = { -- 支持打开宠物选择界面的可使用道具配置
 ---@param itemType string 道具显示名称
 ---@return table|nil config 道具配置，不支持时返回nil
 function BatchUseItemConfig.GetConfig(itemType)
-    ugcprint("【BatchUseItemConfig+GetConfig】=== 开始[查询批量使用配置] ===")
+    --[[ output log disabled ]]
     local normalizedType = tostring(itemType or "") -- 规范化后的道具显示名称
     local config = ITEM_CONFIGS[normalizedType] -- 当前道具对应的批量使用配置
-    ugcprint("【BatchUseItemConfig+GetConfig】数据: ItemType=" .. tostring(itemType) .. ", NormalizedType=" .. tostring(normalizedType) .. ", Config=" .. tostring(config))
-    ugcprint("【BatchUseItemConfig+GetConfig】=== [查询批量使用配置]完毕：" .. tostring(config and "成功" or "未找到") .. " ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return config
 end
 
@@ -39,22 +39,22 @@ end
 ---@param inventoryCount number 当前库存数量
 ---@return number maxSelectableCount 最大可选数量
 function BatchUseItemConfig.GetMaxSelectableCount(itemType, inventoryCount)
-    ugcprint("【BatchUseItemConfig+GetMaxSelectableCount】=== 开始[计算最大可选数量] ===")
+    --[[ output log disabled ]]
     local config = BatchUseItemConfig.GetConfig(itemType) -- 当前道具配置
     local normalizedInventoryCount = math.max(0, math.floor(tonumber(inventoryCount) or 0)) -- 规范化后的库存数量
     if not config then
         ugcprint("【BatchUseItemConfig+GetMaxSelectableCount】错误: 道具配置不存在, ItemType=" .. tostring(itemType))
-        ugcprint("【BatchUseItemConfig+GetMaxSelectableCount】=== [计算最大可选数量]完毕：配置缺失 ===")
+        --[[ output log disabled ]]
         return 0
     end
     if config.AllowBatch == true then
-        ugcprint("【BatchUseItemConfig+GetMaxSelectableCount】分支: 允许批量使用, MaxSelectableCount=" .. tostring(normalizedInventoryCount))
-        ugcprint("【BatchUseItemConfig+GetMaxSelectableCount】=== [计算最大可选数量]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return normalizedInventoryCount
     end
     local maxSelectableCount = math.min(1, normalizedInventoryCount) -- 不允许批量时的最大可选数量
-    ugcprint("【BatchUseItemConfig+GetMaxSelectableCount】分支: 仅允许单个使用, MaxSelectableCount=" .. tostring(maxSelectableCount))
-    ugcprint("【BatchUseItemConfig+GetMaxSelectableCount】=== [计算最大可选数量]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return maxSelectableCount
 end
 
@@ -64,12 +64,12 @@ end
 ---@param inventoryCount number 服务端实时库存数量
 ---@return number actualCount 服务端允许使用的实际数量
 function BatchUseItemConfig.ClampUseCount(itemType, requestedCount, inventoryCount)
-    ugcprint("【BatchUseItemConfig+ClampUseCount】=== 开始[限制服务端使用数量] ===")
+    --[[ output log disabled ]]
     local maxSelectableCount = BatchUseItemConfig.GetMaxSelectableCount(itemType, inventoryCount) -- 服务端允许使用的最大数量
     local normalizedRequestedCount = math.max(1, math.floor(tonumber(requestedCount) or 1)) -- 规范化后的请求数量
     local actualCount = math.min(normalizedRequestedCount, maxSelectableCount) -- 服务端最终允许使用数量
-    ugcprint("【BatchUseItemConfig+ClampUseCount】数据: ItemType=" .. tostring(itemType) .. ", RequestedCount=" .. tostring(requestedCount) .. ", InventoryCount=" .. tostring(inventoryCount) .. ", MaxSelectableCount=" .. tostring(maxSelectableCount) .. ", ActualCount=" .. tostring(actualCount))
-    ugcprint("【BatchUseItemConfig+ClampUseCount】=== [限制服务端使用数量]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return actualCount
 end
 

@@ -5,7 +5,7 @@ local GoldIncrease = {
 
 -- 触发器激活时，将执行Action的Execute 
 function GoldIncrease:Execute(...)
-    ugcprint("GoldIncrease:Execute"..tostring(self.GoldIncrease))
+    --[[ output log disabled ]]
     local Gold = "Gold"
      local NewGold = UGCAttributeSystem.GetGameAttributeValue(self.Player, Gold) + self.GoldIncrease  
         UGCAttributeSystem.SetGameAttributeValue(self.Player, Gold, NewGold) 

@@ -156,12 +156,12 @@ local function BuildDropRateText(self, level)
 	local rewards = WorkRewardConfig[normalizedLevel] -- 当前等级的掉落配置
 	local dropParts = {} -- 完整掉落文本片段列表
 
-	ugcprint("【Work+BuildDropRateText】入口: self=" .. tostring(self)
-		.. ", level=" .. tostring(level)
-		.. ", normalizedLevel=" .. tostring(normalizedLevel))
+	--[[ output log disabled ]]
+
+
 
 	if not rewards then
-		ugcprint("【Work+BuildDropRateText】分支: 没有对应掉落配置，返回占位文本")
+		--[[ output log disabled ]]
 		return "掉落：--"
 	end
 
@@ -194,12 +194,12 @@ local function BuildDropRateText(self, level)
 	end
 
 	if #dropParts == 0 then
-		ugcprint("【Work+BuildDropRateText】分支: 没有可展示的掉落项，返回占位文本")
+		--[[ output log disabled ]]
 		return "掉落：--"
 	end
 
 	local result = table.concat(dropParts, "\n") -- 多掉落项使用换行，保持 3DUI 右侧文本不拥挤
-	ugcprint("【Work+BuildDropRateText】出口: result=" .. result)
+	--[[ output log disabled ]]
 	return result
 end
 
@@ -207,8 +207,8 @@ end
 --- @param self Work_C 当前 3DUI 实例。
 --- @return boolean 是否刷新成功。
 local function RefreshDropRateText(self)
-	ugcprint("【Work+RefreshDropRateText】入口: self=" .. tostring(self)
-		.. ", TargetWorkArea=" .. tostring(self and self.TargetWorkArea))
+	--[[ output log disabled ]]
+
 
 	if not self then
 		ugcprint("【Work+RefreshDropRateText】错误: self 为空，停止刷新")
@@ -232,8 +232,8 @@ local function RefreshDropRateText(self)
 		return false
 	end
 
-	ugcprint("【Work+RefreshDropRateText】出口: level=" .. tostring(level)
-		.. ", dropRateText=" .. tostring(dropRateText))
+	--[[ output log disabled ]]
+
 	return true
 end
 

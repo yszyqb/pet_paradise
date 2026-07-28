@@ -47,14 +47,14 @@ end
 local function GrantPetSkillItem(PC, ItemID, Count, ActionName)
     local PlayerPawn = Context.GetPlayerPawnByPC(PC)
     if not PlayerPawn then
-        ugcprint(string.format("[%s] 找不到玩家角色 PC=%s", ActionName, tostring(PC)))
+        --[[ output log disabled ]]
         return false
     end
 
     UGCBackpackSystemV2.AddItemV2(PlayerPawn, ItemID, Count)
 
     local UID = UGCGameSystem.GetUIDByPlayerController(PC)
-    ugcprint(string.format("[%s] 已向 UID=%s 发放 ItemID=%d Count=%d", ActionName, tostring(UID), ItemID, Count))
+    --[[ output log disabled ]]
     return true
 end
 
@@ -67,7 +67,7 @@ function ItemCommands.S_GrantAllPetSkillItems(self, param, PC)
         GrantPetSkillItem(PC, PET_SKILL_ITEM_IDS[ItemConfig.Key], 1, ItemConfig.ActionName)
     end
 
-    ugcprint("[S_GrantAllPetSkillItems] 已向当前玩家发放全部技能道具各1个")
+    --[[ output log disabled ]]
 end
 
 function ItemCommands.S_GrantCleanItem(self, param, PC)
@@ -125,24 +125,24 @@ function ItemCommands.S_PrintEquipSlots(self, param, PC)
 
     local playerPawn = Context.GetPlayerPawnByPC(PC)
     if not playerPawn then
-        ugcprint(string.format("[S_PrintEquipSlots] 找不到玩家 Pawn, PC=%s", tostring(PC)))
+        --[[ output log disabled ]]
         return
     end
 
     local equipSlots = UGCBackpackSystemV2.GetEquipSlots(playerPawn)
     local slotCount = GetArrayCount(equipSlots)
     if slotCount <= 0 then
-        ugcprint("[S_PrintEquipSlots] 当前玩家没有可用装备槽位")
+        --[[ output log disabled ]]
         return
     end
 
     local uid = UGCGameSystem.GetUIDByPlayerController(PC)
-    ugcprint(string.format("[S_PrintEquipSlots] uid=%s slot_count=%d", tostring(uid), slotCount))
+    --[[ output log disabled ]]
 
     for index = 1, slotCount do
         local slotName = tostring(equipSlots[index])
         local displayName = tostring(UGCBackpackSystemV2.GetSlotDisplayName(playerPawn, slotName))
-        ugcprint(string.format("[S_PrintEquipSlots] slot[%d]=%s display=%s", index, slotName, displayName))
+        --[[ output log disabled ]]
     end
 end
 

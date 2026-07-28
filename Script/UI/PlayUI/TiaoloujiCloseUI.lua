@@ -6,13 +6,13 @@ local TiaoloujiCloseUI = { bInitDoOnce = false }
 local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 
 function TiaoloujiCloseUI:Construct()
-	ugcprint("[TiaoloujiCloseUI] Construct被调用")
+	--[[ output log disabled ]]
 
 	self:LuaInit();
 
 	-- 绑定关闭按钮
 	self.CloseBtn.OnClicked:Add(self.OnCloseBtnClicked, self);
-	ugcprint("[TiaoloujiCloseUI] 按钮事件已绑定")
+	--[[ output log disabled ]]
 
 	-- 标记运行中，离开触发区域时保留UI
 	self.bWheelActive = true
@@ -20,7 +20,7 @@ function TiaoloujiCloseUI:Construct()
 	-- 向触发盒注册自己
 	if self.TriggerOwner then
 		self.TriggerOwner.CloseUI = self
-		ugcprint("[TiaoloujiCloseUI] 已向触发盒注册")
+		--[[ output log disabled ]]
 	end
 end
 
@@ -42,7 +42,7 @@ function TiaoloujiCloseUI:GetPlayerController()
 end
 
 function TiaoloujiCloseUI:OnCloseBtnClicked()
-	ugcprint("[TiaoloujiCloseUI] OnCloseBtnClicked")
+	--[[ output log disabled ]]
 	local PC = self:GetPlayerController()
 	if not PC then
 		ugcprint("[TiaoloujiCloseUI] 获取PlayerController失败")
@@ -54,23 +54,23 @@ function TiaoloujiCloseUI:OnCloseBtnClicked()
 		self.TriggerOwner.CloseUI = nil
 		self.TriggerOwner.PlayUI = nil
 		self.TriggerOwner = nil
-		ugcprint("[TiaoloujiCloseUI] 已清理TriggerOwner引用")
+		--[[ output log disabled ]]
 	end
 
 	-- 清理宠物选择
-	ugcprint(string.format("[TiaoloujiCloseUI] 清理宠物选择 - 当前已选: %s", tostring(_G._RideSelectedPet)))
+	--[[ output log disabled ]]
 	RidePetSelector.ClearSelection()
 	RidePetSelector.ClosePetChoiceUI()
-	ugcprint("[TiaoloujiCloseUI] 宠物选择已清理")
+	--[[ output log disabled ]]
 
 	-- 调用RPC离开跳楼机（减计数）
 	UnrealNetwork.CallUnrealRPC(PC, PC, "KHDRPC_Call", "ServerRPC_LeaveTiaolouji")
-	ugcprint("[TiaoloujiCloseUI] 已调用ServerRPC_LeaveTiaolouji")
+	--[[ output log disabled ]]
 
 	-- 销毁自身UI
 	self:RemoveFromParent()
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("[TiaoloujiCloseUI] UI已销毁")
+	--[[ output log disabled ]]
 	return nil
 end
 

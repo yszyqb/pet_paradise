@@ -9,26 +9,26 @@ local WorkingLevelUP = {
 -- 触发器激活时，将执行Action的Execute
 function WorkingLevelUP:Execute(...)
     local pet = self.Pet
-    ugcprint("WorkingLevelUP: pet = " .. tostring(pet))
+    --[[ output log disabled ]]
     local PlayerPawn = UGCActorComponentUtility.GetOwner(pet)
-    ugcprint("WorkingLevelUP: player pawn = " .. tostring(PlayerPawn))
+    --[[ output log disabled ]]
     local WorkingLevelUP = self.Number
-    ugcprint("WorkingLevelUP: new working level up = " .. tostring(WorkingLevelUP))
+    --[[ output log disabled ]]
     UGCAttributeSystem.SetGameAttributeValue(pet, "WorkingLevelUP", WorkingLevelUP)
-    ugcprint("WorkingLevelUP: set pet working level up to " .. tostring(WorkingLevelUP))
+    --[[ output log disabled ]]
     local WorkingLevel = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "WorkingLevel")
-    ugcprint("WorkingLevelUP: current working level = " .. tostring(WorkingLevel))
-    ugcprint( tostring(UGCAttributeSystem.GetGameAttributeValue(self, "WorkingLevel")))
-    ugcprint("WorkingLevelUP: printed self working level")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if WorkingLevel < WorkingLevelUP then
-        ugcprint("WorkingLevelUP: working level < working level up, triggering event")
+        --[[ output log disabled ]]
         UGCGameSystem.SendModeCustomEvent( "WorkingAreaGenenate", PlayerPawn, math.floor(OriginalValue))
-        ugcprint("WorkingLevelUP: sent mode custom event WorkingAreaGenenate")
-        ugcprint("WorkingLevelup")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     else
-        ugcprint("WorkingLevelUP: no level up needed")
+        --[[ output log disabled ]]
     end
-    ugcprint("WorkingLevelUP: Execute finished, return true")
+    --[[ output log disabled ]]
     return true
 end
 

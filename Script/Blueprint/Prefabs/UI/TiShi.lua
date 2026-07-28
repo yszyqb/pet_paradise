@@ -13,7 +13,7 @@ function TiShi:Construct()
 	self.CloseTimer = Timer.InsertTimer(
 		2,
 		function()
-			ugcprint("【TiShi+Construct】定时器触发，自动关闭提示UI")
+			--[[ output log disabled ]]
 			self:CloseSelf()
 		end,
 		false,
@@ -62,16 +62,16 @@ end
 
 -- 关闭自身UI（移除定时器并隐藏）
 function TiShi:CloseSelf()
-	ugcprint("【TiShi+CloseSelf】=== 开始关闭自身 ===")
+	--[[ output log disabled ]]
 	-- 移除定时器
 	if self.CloseTimer ~= nil then
 		Timer.RemoveTimer(self.CloseTimer)
 		self.CloseTimer = nil
-		ugcprint("【TiShi+CloseSelf】定时器已移除")
+		--[[ output log disabled ]]
 	end
 	-- 隐藏自身
 	self:SetVisibility(ESlateVisibility.Collapsed)
-	ugcprint("【TiShi+CloseSelf】=== 关闭自身完毕 ===")
+	--[[ output log disabled ]]
 end
 
 -- 外部调用设置提示文本并显示
@@ -86,7 +86,7 @@ function TiShi:InitUI(TipText)
 	self.CloseTimer = Timer.InsertTimer(
 		2,
 		function()
-			ugcprint("【TiShi+InitUI】定时器触发，自动关闭提示UI")
+			--[[ output log disabled ]]
 			self:CloseSelf()
 		end,
 		false,

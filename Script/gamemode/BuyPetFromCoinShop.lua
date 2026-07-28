@@ -35,13 +35,13 @@ end
 ---@param UID number 玩家UID
 ---@param ProductID number 商品ID（即BuyUGCCommodity2传入的ProductID=ItemID）
 function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, CommodityID, Count, UID, ProductID)
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】=== 开始[宠物池购买回调] ===")
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】数据层: bSucceeded=" .. tostring(bSucceeded) ..
-        ", PlayerKey=" .. tostring(PlayerKey) ..
-        ", CommodityID=" .. tostring(CommodityID) ..
-        ", Count=" .. tostring(Count) ..
-        ", UID=" .. tostring(UID) ..
-        ", ProductID=" .. tostring(ProductID))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
+
+
 
     if not bSucceeded then
         ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】购买失败，直接返回")
@@ -51,11 +51,11 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
 
     -- 只在服务端执行宠物池逻辑
     if not UGCGameSystem.IsServer() then
-        ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】非服务端，跳过执行")
-        ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】=== [宠物池购买回调]完毕(客户端跳过) ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     end
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】服务端开始处理")
+    --[[ output log disabled ]]
 
     -- 获取PlayerController
     local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(PlayerKey)
@@ -63,7 +63,7 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
         ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】错误: 无法获取PlayerController, PlayerKey=" .. tostring(PlayerKey))
         return
     end
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】PlayerController=" .. tostring(PlayerController))
+    --[[ output log disabled ]]
 
     -- 根据ProductID获取宠物池表名
     local petPoolTableName = PetPoolProductMap[ProductID]
@@ -74,15 +74,15 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
         ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】错误: 无法找到ProductID=" .. tostring(ProductID) .. "对应的宠物池表名，请配置PetPoolProductMap")
         return
     end
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】ProductID=" .. tostring(ProductID) .. " → 宠物池表=" .. tostring(petPoolTableName))
+    --[[ output log disabled ]]
 
     -- 构建宠物池表路径
     local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath('Data/Table/Customized/PetPool/' .. petPoolTableName .. '.' .. petPoolTableName)
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】宠物池表路径=" .. tostring(petPoolTablePath))
+    --[[ output log disabled ]]
 
     -- 获取宠物池表格行数
     local rowCount = UGCGameSystem.GetTableCount(petPoolTablePath) or 0
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】宠物池行数=" .. tostring(rowCount))
+    --[[ output log disabled ]]
     if rowCount <= 0 then
         ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】错误: 宠物池为空")
         return
@@ -90,7 +90,7 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
 
     -- 获取玩家已拥有的宠物Id集合（存储在PlayerController上）
     PlayerController._ownedPetIds = PlayerController._ownedPetIds or {}
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】已拥有Id数量=" .. tostring(#PlayerController._ownedPetIds))
+    --[[ output log disabled ]]
 
     -- 遍历宠物池，筛选出未拥有的宠物
     local availablePets = {}
@@ -102,15 +102,15 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
             for _, ownedId in ipairs(PlayerController._ownedPetIds) do
                 if ownedId == rowData.Id then
                     owned = true
-                    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】Id=" .. tostring(rowData.Id) ..
-                        "(" .. tostring(rowData.Name) .. ") 已拥有，跳过")
+                    --[[ output log disabled ]]
+
                     break
                 end
             end
             if not owned then
                 table.insert(availablePets, rowData)
-                ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】Id=" .. tostring(rowData.Id) ..
-                    "(" .. tostring(rowData.Name) .. ") 可用")
+                --[[ output log disabled ]]
+
             end
         end
     end
@@ -119,7 +119,7 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
     if #availablePets <= 0 then
         ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】所有宠物已拥有，购买失败")
         UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientShowTiShi", "这个宠物蛋中所有已拥有")
-        ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】=== [宠物池购买回调]完毕(无可用宠物) ===")
+        --[[ output log disabled ]]
         return
     end
 
@@ -127,9 +127,9 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
     math.randomseed(UGCGameSystem.GetServerTimeSec())
     local randomIndex = math.random(1, #availablePets)
     local selectedPet = availablePets[randomIndex]
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】选中宠物: Id=" .. tostring(selectedPet.Id) ..
-        ", Name=" .. tostring(selectedPet.Name) ..
-        ", Texture=" .. tostring(selectedPet.Texture))
+    --[[ output log disabled ]]
+
+
 
     -- （去除原金币扣除逻辑：此处不扣金币，绿洲币已在BuyUGCCommodity2中扣除）
 
@@ -138,8 +138,8 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
     local iconTexture = selectedPet.Texture  -- PetPool表中Texture为字符串路径
     local petName = selectedPet.Name or ""
     local modelName = selectedPet.ModelName or ""
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】宠物池数据: PetPath=" .. tostring(petPath) ..
-        ", Texture=" .. tostring(iconTexture) .. ", Name=" .. tostring(petName) .. ", ModelName=" .. tostring(modelName))
+    --[[ output log disabled ]]
+
 
     -- 生成宠物
     local PlayerState = UGCGameSystem.GetPlayerStateByPlayerKey(PlayerKey)
@@ -149,18 +149,18 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
     end
     PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 },
         petName, iconTexture)
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】宠物生成完成")
+    --[[ output log disabled ]]
 
     -- 将Id加入已拥有列表
     table.insert(PlayerController._ownedPetIds, selectedPet.Id)
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】Id=" .. tostring(selectedPet.Id) ..
-        " 已加入已拥有列表，当前共" .. tostring(#PlayerController._ownedPetIds) .. "个")
+    --[[ output log disabled ]]
+
 
     -- 通知客户端打开抽取UI并传入modelName和petName
     UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName)
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】已通知客户端打开抽取UI, modelName=" .. tostring(modelName) .. ", petName=" .. tostring(petName))
+    --[[ output log disabled ]]
 
-    ugcprint("【BuyPetFromCoinShop+OnBuyPetFromCoinShop】=== [宠物池购买回调]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 return BuyPetFromCoinShop

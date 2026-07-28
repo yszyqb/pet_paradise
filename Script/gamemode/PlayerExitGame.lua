@@ -32,10 +32,10 @@ PlayerExitGame.PlayerAttributeNames = PlayerAttributeNames -- 导出统一名单
 --- @param attrName string 属性名
 --- @return number 业务默认值
 function PlayerExitGame.GetPlayerAttributeDefaultValue(attrName)
-    ugcprint("【PlayerExitGame+GetPlayerAttributeDefaultValue】=== 开始[读取玩家属性默认值] ===")
+    --[[ output log disabled ]]
     local defaultValue = PlayerAttributeDefaultValueMap[attrName] or 0 -- 当前属性的业务默认值
-    ugcprint("【PlayerExitGame+GetPlayerAttributeDefaultValue】数据: attrName=" .. tostring(attrName) .. ", defaultValue=" .. tostring(defaultValue))
-    ugcprint("【PlayerExitGame+GetPlayerAttributeDefaultValue】=== [读取玩家属性默认值]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return defaultValue
 end
 
@@ -45,24 +45,24 @@ end
 --- @return number|nil 成功时的属性数值
 --- @return string|nil 失败原因
 function PlayerExitGame.TryGetAttr(owner, attrName)
-    ugcprint("【PlayerExitGame+TryGetAttr】=== 开始[尝试读取玩家属性] ===")
-    ugcprint("【PlayerExitGame+TryGetAttr】数据: owner=" .. tostring(owner) .. ", attrName=" .. tostring(attrName))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if owner and attrName then
-        ugcprint("【PlayerExitGame+TryGetAttr】分支: 参数有效，尝试读取属性")
+        --[[ output log disabled ]]
         local readOk, valueOrError = pcall(function() -- 属性读取执行结果及属性值或错误信息
             if UE.IsValid(owner) then
-                ugcprint("【PlayerExitGame+TryGetAttr】分支: 属性持有者有效，调用属性系统")
+                --[[ output log disabled ]]
                 return UGCAttributeSystem.GetGameAttributeValue(owner, attrName)
             else
-                ugcprint("【PlayerExitGame+TryGetAttr】分支: 属性持有者已失效")
+                --[[ output log disabled ]]
                 return nil
             end
         end)
         if readOk and valueOrError ~= nil then
             local attributeValue = tonumber(valueOrError) -- 转换后的属性数值
             if attributeValue ~= nil then
-                ugcprint("【PlayerExitGame+TryGetAttr】数据: attributeValue=" .. tostring(attributeValue))
-                ugcprint("【PlayerExitGame+TryGetAttr】=== [尝试读取玩家属性]完毕：成功 ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
                 return attributeValue, nil
             else
                 ugcprint("【PlayerExitGame+TryGetAttr】分支: 属性值无法转换为数字, raw=" .. tostring(valueOrError))
@@ -74,12 +74,12 @@ function PlayerExitGame.TryGetAttr(owner, attrName)
             ugcprint("【PlayerExitGame+TryGetAttr】=== [尝试读取玩家属性]完毕：失败 ===")
             return nil, tostring(valueOrError)
         else
-            ugcprint("【PlayerExitGame+TryGetAttr】分支: 属性系统返回空值")
+            --[[ output log disabled ]]
             ugcprint("【PlayerExitGame+TryGetAttr】=== [尝试读取玩家属性]完毕：失败 ===")
             return nil, "属性系统返回空值"
         end
     else
-        ugcprint("【PlayerExitGame+TryGetAttr】分支: owner或attrName无效")
+        --[[ output log disabled ]]
         ugcprint("【PlayerExitGame+TryGetAttr】=== [尝试读取玩家属性]完毕：失败 ===")
         return nil, "owner或attrName无效"
     end
@@ -92,17 +92,17 @@ end
 --- @param defaultValue number 默认值
 --- @return number 属性值
 function PlayerExitGame.GetAttrSafe(owner, attrName, defaultValue)
-    ugcprint("【PlayerExitGame+GetAttrSafe】=== 开始[安全读取玩家属性] ===")
+    --[[ output log disabled ]]
     local fallbackValue = tonumber(defaultValue) or 0 -- 属性读取失败时使用的默认数值
-    ugcprint("【PlayerExitGame+GetAttrSafe】数据: owner=" .. tostring(owner) .. ", attrName=" .. tostring(attrName) .. ", defaultValue=" .. tostring(fallbackValue))
+    --[[ output log disabled ]]
     local attributeValue, readError = PlayerExitGame.TryGetAttr(owner, attrName) -- 尝试读取到的真实属性值
     if attributeValue ~= nil then
-        ugcprint("【PlayerExitGame+GetAttrSafe】数据: attributeValue=" .. tostring(attributeValue))
-        ugcprint("【PlayerExitGame+GetAttrSafe】=== [安全读取玩家属性]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return attributeValue
     else
         ugcprint("【PlayerExitGame+GetAttrSafe】分支: 读取失败，使用默认值, reason=" .. tostring(readError))
-        ugcprint("【PlayerExitGame+GetAttrSafe】=== [安全读取玩家属性]完毕：使用默认值 ===")
+        --[[ output log disabled ]]
         return fallbackValue
     end
 end
@@ -113,22 +113,22 @@ end
 --- @param value number 属性值
 --- @return boolean 是否写入成功
 function PlayerExitGame.SetCachedPlayerAttribute(playerUID, attrName, value)
-    ugcprint("【PlayerExitGame+SetCachedPlayerAttribute】=== 开始[写入玩家属性缓存] ===")
-    ugcprint("【PlayerExitGame+SetCachedPlayerAttribute】数据: playerUID=" .. tostring(playerUID) .. ", attrName=" .. tostring(attrName) .. ", value=" .. tostring(value))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if playerUID and attrName then
         local uidKey = tostring(playerUID) -- 统一后的 UID 字符串键
-        ugcprint("【PlayerExitGame+SetCachedPlayerAttribute】分支: 参数有效，uidKey=" .. tostring(uidKey))
+        --[[ output log disabled ]]
         if PlayerAttributeCache[uidKey] then
-            ugcprint("【PlayerExitGame+SetCachedPlayerAttribute】分支: 已存在属性缓存表")
+            --[[ output log disabled ]]
         else
             PlayerAttributeCache[uidKey] = {}
-            ugcprint("【PlayerExitGame+SetCachedPlayerAttribute】分支: 新建属性缓存表")
+            --[[ output log disabled ]]
         end
         PlayerAttributeCache[uidKey][attrName] = value
-        ugcprint("【PlayerExitGame+SetCachedPlayerAttribute】=== [写入玩家属性缓存]完毕：成功 ===")
+        --[[ output log disabled ]]
         return true
     else
-        ugcprint("【PlayerExitGame+SetCachedPlayerAttribute】分支: playerUID或attrName无效，不写入缓存")
+        --[[ output log disabled ]]
         ugcprint("【PlayerExitGame+SetCachedPlayerAttribute】=== [写入玩家属性缓存]完毕：失败 ===")
         return false
     end
@@ -138,20 +138,20 @@ end
 --- @param playerUID number|string 玩家 UID
 --- @return table|nil 属性缓存
 function PlayerExitGame.GetCachedPlayerAttributes(playerUID)
-    ugcprint("【PlayerExitGame+GetCachedPlayerAttributes】=== 开始[读取玩家属性缓存] ===")
-    ugcprint("【PlayerExitGame+GetCachedPlayerAttributes】数据: playerUID=" .. tostring(playerUID))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if playerUID then
         local uidKey = tostring(playerUID) -- 统一后的 UID 字符串键
         local cachedAttributes = PlayerAttributeCache[uidKey] -- 当前 UID 的属性缓存
         if cachedAttributes then
-            ugcprint("【PlayerExitGame+GetCachedPlayerAttributes】分支: 找到属性缓存")
+            --[[ output log disabled ]]
         else
-            ugcprint("【PlayerExitGame+GetCachedPlayerAttributes】分支: 未找到属性缓存")
+            --[[ output log disabled ]]
         end
-        ugcprint("【PlayerExitGame+GetCachedPlayerAttributes】=== [读取玩家属性缓存]完毕：成功 ===")
+        --[[ output log disabled ]]
         return cachedAttributes
     else
-        ugcprint("【PlayerExitGame+GetCachedPlayerAttributes】分支: playerUID无效")
+        --[[ output log disabled ]]
         ugcprint("【PlayerExitGame+GetCachedPlayerAttributes】=== [读取玩家属性缓存]完毕：失败 ===")
         return nil
     end
@@ -161,16 +161,16 @@ end
 --- @param playerUID number|string 玩家 UID
 --- @return boolean 是否完成清理
 function PlayerExitGame.ClearCachedPlayerAttributes(playerUID)
-    ugcprint("【PlayerExitGame+ClearCachedPlayerAttributes】=== 开始[清理玩家属性缓存] ===")
-    ugcprint("【PlayerExitGame+ClearCachedPlayerAttributes】数据: playerUID=" .. tostring(playerUID))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if playerUID then
         local uidKey = tostring(playerUID) -- 统一后的 UID 字符串键
         PlayerAttributeCache[uidKey] = nil
-        ugcprint("【PlayerExitGame+ClearCachedPlayerAttributes】分支: 已清理UID属性缓存, uidKey=" .. tostring(uidKey))
-        ugcprint("【PlayerExitGame+ClearCachedPlayerAttributes】=== [清理玩家属性缓存]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return true
     else
-        ugcprint("【PlayerExitGame+ClearCachedPlayerAttributes】分支: playerUID无效，不执行清理")
+        --[[ output log disabled ]]
         ugcprint("【PlayerExitGame+ClearCachedPlayerAttributes】=== [清理玩家属性缓存]完毕：失败 ===")
         return false
     end
@@ -182,13 +182,13 @@ end
 --- @param Reason string 快照原因
 --- @return boolean 是否成功抓取快照
 function PlayerExitGame.CapturePlayerAttributes(PlayerPawn, playerUID, Reason)
-    ugcprint("【PlayerExitGame+CapturePlayerAttributes】=== 开始[抓取玩家属性快照] ===")
+    --[[ output log disabled ]]
     local hasAuthority = PlayerPawn and PlayerPawn:HasAuthority() or false -- Pawn 当前是否具有服务端权限
     local snapshotReason = tostring(Reason or "Unknown") -- 本次属性快照原因
-    ugcprint("【PlayerExitGame+CapturePlayerAttributes】数据: PlayerPawn=" .. tostring(PlayerPawn) .. ", playerUID=" .. tostring(playerUID) .. ", Reason=" .. snapshotReason .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if PlayerPawn then
         if hasAuthority then
-            ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: 服务端开始抓取属性快照")
+            --[[ output log disabled ]]
             if playerUID then
                 local captureOk, captureError = pcall(function() -- 属性快照抓取结果及错误信息
                     local exitTime = TimeUtils.GetCurrentTimeSec() -- 当前服务器退出时间戳
@@ -196,19 +196,19 @@ function PlayerExitGame.CapturePlayerAttributes(PlayerPawn, playerUID, Reason)
                         UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "ExitTime", exitTime)
                     end)
                     if setExitOk then
-                        ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: ExitTime属性写入成功")
+                        --[[ output log disabled ]]
                     else
                         ugcprint("【PlayerExitGame+CapturePlayerAttributes】错误: " .. tostring(setExitError))
                     end
                     local initialExitCacheOk = PlayerExitGame.SetCachedPlayerAttribute(playerUID, "ExitTime", exitTime) -- 属性监听重入前先固定本轮退出时间的缓存写入结果
-                    ugcprint("【PlayerExitGame+CapturePlayerAttributes】数据: initialExitCacheOk=" .. tostring(initialExitCacheOk) .. ", exitTime=" .. tostring(exitTime))
+                    --[[ output log disabled ]]
                     local existingCache = PlayerExitGame.GetCachedPlayerAttributes(playerUID) -- 抓取前既有 UID 级缓存，读失败时优先保留
                     local capturedCount = 0 -- 本轮成功从属性系统抓取并写入缓存的字段数
                     local retainedCount = 0 -- 本轮因读失败而保留既有缓存/不写入默认值的字段数
                     for attributeIndex, attrName in ipairs(PlayerAttributeNames) do
                         local attributeDefaultValue = PlayerExitGame.GetPlayerAttributeDefaultValue(attrName) -- 当前属性业务默认值，仅作日志参考
                         if attrName == "ExitTime" then
-                            ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: ExitTime使用本轮时间戳，跳过属性系统回读, attributeIndex=" .. tostring(attributeIndex) .. ", exitTime=" .. tostring(exitTime))
+                            --[[ output log disabled ]]
                         else
                             local attributeValue, readError = PlayerExitGame.TryGetAttr(PlayerPawn, attrName) -- 仅接受真实读数，失败返回 nil
                             if attributeValue ~= nil then
@@ -216,15 +216,15 @@ function PlayerExitGame.CapturePlayerAttributes(PlayerPawn, playerUID, Reason)
                                 if attributeDefaultValue > 0 and attributeValue <= 0 then
                                     local cachedValue = existingCache and tonumber(existingCache[attrName]) or nil -- 既有缓存中的有效数值
                                     if cachedValue ~= nil and cachedValue > 0 then
-                                        ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: 读数无效但缓存有效，保留缓存, attrName=" .. tostring(attrName) .. ", readValue=" .. tostring(attributeValue) .. ", cachedValue=" .. tostring(cachedValue))
+                                        --[[ output log disabled ]]
                                         retainedCount = retainedCount + 1
                                     else
-                                        ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: 读数与缓存均无效，写入业务默认值, attrName=" .. tostring(attrName) .. ", oldValue=" .. tostring(attributeValue) .. ", defaultValue=" .. tostring(attributeDefaultValue))
+                                        --[[ output log disabled ]]
                                         PlayerExitGame.SetCachedPlayerAttribute(playerUID, attrName, attributeDefaultValue)
                                         capturedCount = capturedCount + 1
                                     end
                                 else
-                                    ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: 属性真实读数有效，写入缓存, attrName=" .. tostring(attrName) .. ", value=" .. tostring(attributeValue) .. ", attributeIndex=" .. tostring(attributeIndex))
+                                    --[[ output log disabled ]]
                                     PlayerExitGame.SetCachedPlayerAttribute(playerUID, attrName, attributeValue)
                                     capturedCount = capturedCount + 1
                                 end
@@ -244,15 +244,15 @@ function PlayerExitGame.CapturePlayerAttributes(PlayerPawn, playerUID, Reason)
                     local cachedAfterCapture = PlayerExitGame.GetCachedPlayerAttributes(playerUID) -- 快照结束前用于校验的完整属性缓存
                     local cachedExitTime = cachedAfterCapture and cachedAfterCapture.ExitTime or nil -- 最终缓存中的退出时间
                     local exitTimeConsistent = tonumber(cachedExitTime) == tonumber(exitTime) -- 缓存退出时间是否与本轮时间戳一致
-                    ugcprint("【PlayerExitGame+CapturePlayerAttributes】数据: finalExitCacheOk=" .. tostring(finalExitCacheOk) .. ", ExitTime=" .. tostring(exitTime) .. ", CachedExitTime=" .. tostring(cachedExitTime) .. ", exitTimeConsistent=" .. tostring(exitTimeConsistent) .. ", capturedCount=" .. tostring(capturedCount) .. ", retainedCount=" .. tostring(retainedCount))
+                    --[[ output log disabled ]]
                     if not exitTimeConsistent then
                         error("ExitTime缓存一致性校验失败, expected=" .. tostring(exitTime) .. ", actual=" .. tostring(cachedExitTime))
                     else
-                        ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: ExitTime缓存一致性校验通过")
+                        --[[ output log disabled ]]
                     end
                 end)
                 if captureOk then
-                    ugcprint("【PlayerExitGame+CapturePlayerAttributes】=== [抓取玩家属性快照]完毕：成功 ===")
+                    --[[ output log disabled ]]
                     return true
                 else
                     ugcprint("【PlayerExitGame+CapturePlayerAttributes】错误: " .. tostring(captureError))
@@ -260,15 +260,15 @@ function PlayerExitGame.CapturePlayerAttributes(PlayerPawn, playerUID, Reason)
                     return false
                 end
             else
-                ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: playerUID无效，无法建立UID级快照")
+                --[[ output log disabled ]]
             end
         else
-            ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: 客户端不执行服务端属性快照")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【PlayerExitGame+CapturePlayerAttributes】分支: PlayerPawn为空，保留既有缓存")
+        --[[ output log disabled ]]
     end
-    ugcprint("【PlayerExitGame+CapturePlayerAttributes】=== [抓取玩家属性快照]完毕：未抓取 ===")
+    --[[ output log disabled ]]
     return false
 end
 
@@ -280,27 +280,27 @@ end
 --- @return boolean 是否合并成功
 --- @return table 合并后的完整存档表
 function PlayerExitGame.MergePlayerAttributes(PlayerData, PlayerPawn, playerUID, Reason)
-    ugcprint("【PlayerExitGame+MergePlayerAttributes】=== 开始[合并玩家属性存档] ===")
+    --[[ output log disabled ]]
     local mergedData = PlayerData or {} -- 本次统一最终存档使用的完整存档表
     local mergeReason = tostring(Reason or "Unknown") -- 本次属性合并原因
     local hasAuthority = PlayerPawn and PlayerPawn:HasAuthority() or nil -- Pawn 权限状态，Pawn 为空时为 nil
-    ugcprint("【PlayerExitGame+MergePlayerAttributes】数据: PlayerData=" .. tostring(PlayerData) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", playerUID=" .. tostring(playerUID) .. ", Reason=" .. mergeReason .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if not playerUID then
-        ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: playerUID无效，无法合并属性")
+        --[[ output log disabled ]]
         ugcprint("【PlayerExitGame+MergePlayerAttributes】=== [合并玩家属性存档]完毕：失败 ===")
         return false, mergedData
     else
-        ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: playerUID有效")
+        --[[ output log disabled ]]
     end
     if PlayerPawn then
         if hasAuthority then
-            ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: 服务端Pawn有效，先刷新属性快照")
+            --[[ output log disabled ]]
             PlayerExitGame.CapturePlayerAttributes(PlayerPawn, playerUID, mergeReason)
         else
-            ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: Pawn位于客户端，不执行服务端属性读取")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: Pawn已销毁，使用UID级缓存或既有存档属性")
+        --[[ output log disabled ]]
     end
     local cachedAttributes = PlayerExitGame.GetCachedPlayerAttributes(playerUID) -- 当前 UID 的最新属性缓存
     local existingAttributes = mergedData["PlayerAttributes"] or {} -- 存档中已有的玩家属性数据
@@ -314,32 +314,32 @@ function PlayerExitGame.MergePlayerAttributes(PlayerData, PlayerPawn, playerUID,
                 local existingNumericValue = tonumber(existingAttributes[attrName]) -- 既有存档数值
                 if existingNumericValue ~= nil and existingNumericValue > 0 then
                     playerAttributes[attrName] = existingNumericValue
-                    ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: 缓存无效，回退既有存档属性, " .. tostring(attrName) .. "=" .. tostring(playerAttributes[attrName]))
+                    --[[ output log disabled ]]
                 else
                     playerAttributes[attrName] = attributeDefaultValue
-                    ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: 缓存与存档均无效，使用业务默认值, " .. tostring(attrName) .. "=" .. tostring(playerAttributes[attrName]))
+                    --[[ output log disabled ]]
                 end
             else
                 playerAttributes[attrName] = cachedNumericValue ~= nil and cachedNumericValue or cachedAttributes[attrName]
-                ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: 使用缓存属性, " .. tostring(attrName) .. "=" .. tostring(playerAttributes[attrName]))
+                --[[ output log disabled ]]
             end
         elseif existingAttributes[attrName] ~= nil then
             local existingNumericValue = tonumber(existingAttributes[attrName]) -- 既有存档数值
             if attributeDefaultValue > 0 and (existingNumericValue == nil or existingNumericValue <= 0) then
                 playerAttributes[attrName] = attributeDefaultValue
-                ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: 既有存档属性无效，使用业务默认值, " .. tostring(attrName) .. "=" .. tostring(playerAttributes[attrName]))
+                --[[ output log disabled ]]
             else
                 playerAttributes[attrName] = existingNumericValue ~= nil and existingNumericValue or existingAttributes[attrName]
-                ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: 使用既有存档属性, " .. tostring(attrName) .. "=" .. tostring(playerAttributes[attrName]))
+                --[[ output log disabled ]]
             end
         else
             playerAttributes[attrName] = attributeDefaultValue
-            ugcprint("【PlayerExitGame+MergePlayerAttributes】分支: 属性无缓存且无旧值，使用业务默认值, attrName=" .. tostring(attrName) .. ", defaultValue=" .. tostring(attributeDefaultValue))
+            --[[ output log disabled ]]
         end
     end
     mergedData["PlayerAttributes"] = playerAttributes
-    ugcprint("【PlayerExitGame+MergePlayerAttributes】数据: Gold=" .. tostring(playerAttributes.Gold) .. ", ExitTime=" .. tostring(playerAttributes.ExitTime) .. ", WorkMaxCount=" .. tostring(playerAttributes.WorkMaxCount) .. ", PetSizeAddRate=" .. tostring(playerAttributes.PetSizeAddRate) .. ", NameCount=" .. tostring(playerAttributes.NameCount))
-    ugcprint("【PlayerExitGame+MergePlayerAttributes】=== [合并玩家属性存档]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return true, mergedData
 end
 
@@ -347,40 +347,40 @@ end
 --- @param ... any 模式事件透传参数
 --- @return boolean 是否成功抓取属性快照
 function PlayerExitGame:Execute(...)
-    ugcprint("【PlayerExitGame+Execute】=== 开始[处理Pawn退出属性快照] ===")
+    --[[ output log disabled ]]
     local PlayerPawn = self.Player -- 模式事件传入的玩家 Pawn
     local hasAuthority = PlayerPawn and PlayerPawn:HasAuthority() or false -- Pawn 当前是否具有服务端权限
-    ugcprint("【PlayerExitGame+Execute】数据: PlayerPawn=" .. tostring(PlayerPawn) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if PlayerPawn then
         if hasAuthority then
-            ugcprint("【PlayerExitGame+Execute】分支: 服务端处理Pawn退出属性快照")
+            --[[ output log disabled ]]
             local playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(PlayerPawn)
             local rideCleanupOk = RideOccupancyManager.RemovePlayerFromAllRides(playerController, "PlayerExitGame")
-            ugcprint("【PlayerExitGame+Execute】数据: rideCleanupOk=" .. tostring(rideCleanupOk))
+            --[[ output log disabled ]]
             local playerUID = UGCGameSystem.GetUIDByPlayerPawn(PlayerPawn) -- 当前 Pawn 对应的玩家 UID
             local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 最终存档状态管理模块
             if ControllerExitGame.IsPlayerArchiveSaved(playerUID) then
-                ugcprint("【PlayerExitGame+Execute】分支: 已最终保存，跳过重复写档与属性快照, UID=" .. tostring(playerUID))
-                ugcprint("【PlayerExitGame+Execute】=== [处理Pawn退出属性快照]完毕：已最终保存 ===")
+                --[[ output log disabled ]]
+                --[[ output log disabled ]]
                 return true
             else
-                ugcprint("【PlayerExitGame+Execute】分支: 尚未最终保存，抓取临时属性快照, UID=" .. tostring(playerUID))
+                --[[ output log disabled ]]
                 local captureResult = PlayerExitGame.CapturePlayerAttributes(PlayerPawn, playerUID, "PawnEndPlay") -- 临时属性快照结果
-                ugcprint("【PlayerExitGame+Execute】数据: captureResult=" .. tostring(captureResult))
+                --[[ output log disabled ]]
                 if captureResult then
-                    ugcprint("【PlayerExitGame+Execute】=== [处理Pawn退出属性快照]完毕：成功 ===")
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【PlayerExitGame+Execute】=== [处理Pawn退出属性快照]完毕：失败 ===")
                 end
                 return captureResult
             end
         else
-            ugcprint("【PlayerExitGame+Execute】分支: 客户端不执行服务端属性快照")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【PlayerExitGame+Execute】分支: PlayerPawn为空，无法抓取属性快照")
+        --[[ output log disabled ]]
     end
-    ugcprint("【PlayerExitGame+Execute】=== [处理Pawn退出属性快照]完毕：未处理 ===")
+    --[[ output log disabled ]]
     return false
 end
 

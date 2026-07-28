@@ -53,29 +53,29 @@ local AVATAR_MAX_ATTEMPTS = 10 -- 玩家头像初始化最大尝试次数
 ---@param WidgetName string 按钮名称（仅日志用）
 ---@return boolean 是否成功隐藏
 local function HideAreaButton(Widget, WidgetName)
-    ugcprint("【OpenShop+HideAreaButton】=== 开始[隐藏区域按钮] ===")
+    --[[ output log disabled ]]
     local TargetName = tostring(WidgetName or "UnknownWidget") -- 待隐藏区域按钮的日志名称。
-    ugcprint("【OpenShop+HideAreaButton】数据: Widget=" .. tostring(Widget) .. ", WidgetName=" .. TargetName)
+    --[[ output log disabled ]]
     if not Widget then
-        ugcprint("【OpenShop+HideAreaButton】分支: Widget为空，无法隐藏")
+        --[[ output log disabled ]]
         ugcprint("【OpenShop+HideAreaButton】=== [隐藏区域按钮]完毕：失败-Widget为空 ===")
         return false
     else
-        ugcprint("【OpenShop+HideAreaButton】分支: Widget有效，开始隐藏")
+        --[[ output log disabled ]]
     end
     local bOk, ErrorMessage = pcall(function() -- 区域按钮隐藏操作结果与错误信息。
         if Widget.SetVisibility then
-            ugcprint("【OpenShop+HideAreaButton】分支: 使用SetVisibility(Collapsed)隐藏")
+            --[[ output log disabled ]]
             Widget:SetVisibility(ESlateVisibility.Collapsed)
         else
-            ugcprint("【OpenShop+HideAreaButton】分支: SetVisibility不可用，使用HideWidget隐藏")
+            --[[ output log disabled ]]
             UGCWidgetManagerSystem.HideWidget(Widget)
         end
     end)
     ugcprint("【OpenShop+HideAreaButton】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【OpenShop+HideAreaButton】分支: 区域按钮隐藏成功")
-        ugcprint("【OpenShop+HideAreaButton】=== [隐藏区域按钮]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     else
         ugcprint("【OpenShop+HideAreaButton】错误: " .. tostring(ErrorMessage))
         ugcprint("【OpenShop+HideAreaButton】=== [隐藏区域按钮]完毕：失败 ===")
@@ -88,29 +88,29 @@ end
 ---@param WidgetName string 按钮名称（仅日志用）
 ---@return boolean 是否成功恢复
 local function ShowAreaButton(Widget, WidgetName)
-    ugcprint("【OpenShop+ShowAreaButton】=== 开始[恢复区域按钮] ===")
+    --[[ output log disabled ]]
     local TargetName = tostring(WidgetName or "UnknownWidget") -- 待恢复区域按钮的日志名称。
-    ugcprint("【OpenShop+ShowAreaButton】数据: Widget=" .. tostring(Widget) .. ", WidgetName=" .. TargetName)
+    --[[ output log disabled ]]
     if not Widget then
-        ugcprint("【OpenShop+ShowAreaButton】分支: Widget为空，无法恢复")
+        --[[ output log disabled ]]
         ugcprint("【OpenShop+ShowAreaButton】=== [恢复区域按钮]完毕：失败-Widget为空 ===")
         return false
     else
-        ugcprint("【OpenShop+ShowAreaButton】分支: Widget有效，开始恢复")
+        --[[ output log disabled ]]
     end
     local bOk, ErrorMessage = pcall(function() -- 区域按钮恢复操作结果与错误信息。
         if Widget.SetVisibility then
-            ugcprint("【OpenShop+ShowAreaButton】分支: 使用SetVisibility(SelfHitTestInvisible)恢复")
+            --[[ output log disabled ]]
             Widget:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
         else
-            ugcprint("【OpenShop+ShowAreaButton】分支: SetVisibility不可用，使用ShowWidget恢复")
+            --[[ output log disabled ]]
             UGCWidgetManagerSystem.ShowWidget(Widget)
         end
     end)
     ugcprint("【OpenShop+ShowAreaButton】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【OpenShop+ShowAreaButton】分支: 区域按钮恢复成功")
-        ugcprint("【OpenShop+ShowAreaButton】=== [恢复区域按钮]完毕：成功 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
     else
         ugcprint("【OpenShop+ShowAreaButton】错误: " .. tostring(ErrorMessage))
         ugcprint("【OpenShop+ShowAreaButton】=== [恢复区域按钮]完毕：失败 ===")
@@ -121,87 +121,87 @@ end
 --- @param AttemptIndex number 当前尝试次数
 --- @return boolean 是否成功初始化头像
 function OpenShop:InitLocalAvatar(AttemptIndex)
-	ugcprint("【OpenShop+InitLocalAvatar】=== 开始初始化本地玩家头像 ===")
+	--[[ output log disabled ]]
 	local CurrentAttempt = tonumber(AttemptIndex) or 1 -- 当前头像初始化尝试次数。
 	local HasAuthority = "不可用" -- 当前 UI 对象的 Authority 状态，用于日志追踪。
 	if self and self.HasAuthority then
 		HasAuthority = self:HasAuthority()
-		ugcprint("【OpenShop+InitLocalAvatar】分支: HasAuthority 可安全调用")
+		--[[ output log disabled ]]
 	else
-		ugcprint("【OpenShop+InitLocalAvatar】分支: HasAuthority 不可用，当前按客户端 UI 流程继续")
+		--[[ output log disabled ]]
 	end
-	ugcprint("【OpenShop+InitLocalAvatar】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", CurrentAttempt=" .. tostring(CurrentAttempt) .. ", MaxAttempts=" .. tostring(AVATAR_MAX_ATTEMPTS))
+	--[[ output log disabled ]]
 	local PlayerController = UGCGameSystem.GetLocalPlayerController() -- 本地玩家控制器，用于获取本地玩家状态。
-	ugcprint("【OpenShop+InitLocalAvatar】数据: PlayerController=" .. tostring(PlayerController))
+	--[[ output log disabled ]]
 	if not PlayerController then
-		ugcprint("【OpenShop+InitLocalAvatar】分支: 本地 PlayerController 不可用")
+		--[[ output log disabled ]]
 		ugcprint("【OpenShop+InitLocalAvatar】=== 初始化本地玩家头像完毕：失败，PlayerController 不可用 ===")
 		return false
 	end
 	local PlayerState = UGCGameSystem.GetPlayerStateByPlayerController(PlayerController) -- 本地玩家状态，提供头像展示数据。
-	ugcprint("【OpenShop+InitLocalAvatar】数据: PlayerState=" .. tostring(PlayerState) .. ", Common_Avatar_BP=" .. tostring(self.Common_Avatar_BP))
+	--[[ output log disabled ]]
 	if not PlayerState then
-		ugcprint("【OpenShop+InitLocalAvatar】分支: PlayerState 不可用")
+		--[[ output log disabled ]]
 		ugcprint("【OpenShop+InitLocalAvatar】=== 初始化本地玩家头像完毕：失败，PlayerState 不可用 ===")
 		return false
 	elseif not self.Common_Avatar_BP then
-		ugcprint("【OpenShop+InitLocalAvatar】分支: Common_Avatar_BP 不可用")
+		--[[ output log disabled ]]
 		ugcprint("【OpenShop+InitLocalAvatar】=== 初始化本地玩家头像完毕：失败，Common_Avatar_BP 不可用 ===")
 		return false
 	else
-		ugcprint("【OpenShop+InitLocalAvatar】分支: PlayerState 与 Common_Avatar_BP 均可用")
+		--[[ output log disabled ]]
 	end
 	local PlayerKey = UGCGameSystem.GetPlayerKeyByPlayerController(PlayerController) -- 本地玩家 PlayerKey，用于换取头像控件要求的 UID。
-	ugcprint("【OpenShop+InitLocalAvatar】数据: APIPlayerKey=" .. tostring(PlayerKey) .. ", PlayerStatePlayerKey=" .. tostring(PlayerState.PlayerKey))
+	--[[ output log disabled ]]
 	if tonumber(PlayerKey) == nil or tonumber(PlayerKey) <= 0 then
-		ugcprint("【OpenShop+InitLocalAvatar】分支: API返回的PlayerKey未就绪，回退读取PlayerState.PlayerKey")
+		--[[ output log disabled ]]
 		PlayerKey = PlayerState.PlayerKey or 0
 	else
-		ugcprint("【OpenShop+InitLocalAvatar】分支: API返回的PlayerKey有效")
+		--[[ output log disabled ]]
 	end
 	local UID = 0 -- 本地玩家平台 UID，默认保持无效值，仅在 PlayerKey 有效且接口调用成功时更新。
 	if tonumber(PlayerKey) ~= nil and tonumber(PlayerKey) > 0 then
-		ugcprint("【OpenShop+InitLocalAvatar】分支: PlayerKey有效，开始安全获取UID")
+		--[[ output log disabled ]]
 		local bUIDSuccess, UIDResult = pcall(function() -- UID接口调用是否成功及其返回结果，用于保护Lua绑定层异常。
 			return UGCGameSystem.GetUIDByPlayerKey(PlayerKey)
 		end)
-		ugcprint("【OpenShop+InitLocalAvatar】数据: bUIDSuccess=" .. tostring(bUIDSuccess) .. ", UIDResult=" .. tostring(UIDResult))
+		--[[ output log disabled ]]
 		if bUIDSuccess then
-			ugcprint("【OpenShop+InitLocalAvatar】分支: UID接口调用成功")
+			--[[ output log disabled ]]
 			UID = UIDResult or 0
 		else
 			ugcprint("【OpenShop+InitLocalAvatar】分支: UID接口调用失败")
 			ugcprint("【OpenShop+InitLocalAvatar】错误: " .. tostring(UIDResult))
 		end
 	else
-		ugcprint("【OpenShop+InitLocalAvatar】分支: PlayerKey无效，不调用GetUIDByPlayerKey")
+		--[[ output log disabled ]]
 	end
 	local IconURL = PlayerState.IconURL or "" -- 玩家平台头像 URL，传入头像控件。
 	local Gender = PlayerState.PlatformGender or 0 -- 玩家平台性别，传入头像控件。
 	local FrameLevel = PlayerState.SegmentLevel or 0 -- 玩家段位等级，传入头像控件。
 	local PlayerLevel = PlayerState.PlayerLevel or 0 -- 玩家等级，传入头像控件。
 	local bPlatformAvatarReady = true -- 平台头像数据是否完整，用于决定初始化后是否继续重试。
-	ugcprint("【OpenShop+InitLocalAvatar】数据: PlayerKey=" .. tostring(PlayerKey) .. ", UID=" .. tostring(UID) .. ", IconURL=" .. tostring(IconURL) .. ", Gender=" .. tostring(Gender) .. ", FrameLevel=" .. tostring(FrameLevel) .. ", PlayerLevel=" .. tostring(PlayerLevel))
+	--[[ output log disabled ]]
 	if tonumber(UID) == nil or tonumber(UID) <= 0 then
 		bPlatformAvatarReady = false
-		ugcprint("【OpenShop+InitLocalAvatar】分支: UID尚未就绪，按个人信息界面现有方式同步当前数据，并保留重试；实际显示待PIE验证")
+		--[[ output log disabled ]]
 	elseif tostring(IconURL) == "" then
 		bPlatformAvatarReady = false
-		ugcprint("【OpenShop+InitLocalAvatar】分支: IconURL尚未就绪，按个人信息界面现有方式同步当前数据，并保留重试；实际显示待PIE验证")
+		--[[ output log disabled ]]
 	else
-		ugcprint("【OpenShop+InitLocalAvatar】分支: UID与IconURL均已就绪")
+		--[[ output log disabled ]]
 	end
 	local bInitSuccess, ErrorMessage = pcall(function() -- 头像控件初始化结果与失败原因，用于保护 UI 调用。
 		self.Common_Avatar_BP:InitView(1, UID, IconURL, Gender, FrameLevel, PlayerLevel, true, true)
 	end)
 	ugcprint("【OpenShop+InitLocalAvatar】数据: bInitSuccess=" .. tostring(bInitSuccess) .. ", bPlatformAvatarReady=" .. tostring(bPlatformAvatarReady) .. ", ErrorMessage=" .. tostring(ErrorMessage))
 	if bInitSuccess and bPlatformAvatarReady then
-		ugcprint("【OpenShop+InitLocalAvatar】分支: Common_Avatar_BP.InitView 调用成功，平台头像数据完整")
-		ugcprint("【OpenShop+InitLocalAvatar】=== 初始化本地玩家头像完毕：成功 ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return true
 	elseif bInitSuccess then
-		ugcprint("【OpenShop+InitLocalAvatar】分支: Common_Avatar_BP.InitView 调用完成，但平台头像数据未就绪，实际显示待PIE验证并继续重试")
-		ugcprint("【OpenShop+InitLocalAvatar】=== 初始化本地玩家头像完毕：已提交当前数据，等待平台数据 ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 		return false
 	else
 		ugcprint("【OpenShop+InitLocalAvatar】分支: Common_Avatar_BP.InitView 调用失败")
@@ -213,57 +213,57 @@ end
 --- 按固定间隔继续尝试初始化头像，成功或达到最大次数后停止。
 --- @return nil 无返回值
 function OpenShop:ScheduleAvatarInitRetry()
-	ugcprint("【OpenShop+ScheduleAvatarInitRetry】=== 开始安排头像初始化重试 ===")
+	--[[ output log disabled ]]
 	local CurrentAttempt = tonumber(self._AvatarInitAttempt) or 0 -- 已执行的头像初始化尝试次数。
-	ugcprint("【OpenShop+ScheduleAvatarInitRetry】数据: self=" .. tostring(self) .. ", CurrentAttempt=" .. tostring(CurrentAttempt) .. ", MaxAttempts=" .. tostring(AVATAR_MAX_ATTEMPTS) .. ", ExistingTimer=" .. tostring(self._AvatarInitRetryTimer))
+	--[[ output log disabled ]]
 	if CurrentAttempt >= AVATAR_MAX_ATTEMPTS then
-		ugcprint("【OpenShop+ScheduleAvatarInitRetry】分支: 已达到最大尝试次数，停止重试")
-		ugcprint("【OpenShop+ScheduleAvatarInitRetry】=== 安排头像初始化重试完毕：达到上限 ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 	elseif self._AvatarInitRetryTimer then
-		ugcprint("【OpenShop+ScheduleAvatarInitRetry】分支: 已存在重试定时器，跳过重复创建")
-		ugcprint("【OpenShop+ScheduleAvatarInitRetry】=== 安排头像初始化重试完毕：定时器已存在 ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 	else
-		ugcprint("【OpenShop+ScheduleAvatarInitRetry】分支: 创建下一次头像初始化定时器")
+		--[[ output log disabled ]]
 		self._AvatarInitRetryTimer = UGCGameSystem.SetTimer(self, function()
-			ugcprint("【OpenShop+ScheduleAvatarInitRetry】=== 开始执行头像初始化重试回调 ===")
+			--[[ output log disabled ]]
 			self._AvatarInitRetryTimer = nil -- 当前头像重试回调已触发，清空定时器句柄。
 			self._AvatarInitAttempt = (tonumber(self._AvatarInitAttempt) or 0) + 1 -- 当前头像初始化尝试次数。
 			local RetrySuccess = self:InitLocalAvatar(self._AvatarInitAttempt) -- 本次头像初始化是否成功。
-			ugcprint("【OpenShop+ScheduleAvatarInitRetry】数据: Attempt=" .. tostring(self._AvatarInitAttempt) .. ", RetrySuccess=" .. tostring(RetrySuccess))
+			--[[ output log disabled ]]
 			if RetrySuccess then
-				ugcprint("【OpenShop+ScheduleAvatarInitRetry】分支: 头像初始化成功，停止后续重试")
-				ugcprint("【OpenShop+ScheduleAvatarInitRetry】=== 执行头像初始化重试回调完毕：成功 ===")
+				--[[ output log disabled ]]
+				--[[ output log disabled ]]
 			elseif self._AvatarInitAttempt < AVATAR_MAX_ATTEMPTS then
-				ugcprint("【OpenShop+ScheduleAvatarInitRetry】分支: 头像数据仍未就绪，安排下一次重试")
+				--[[ output log disabled ]]
 				self:ScheduleAvatarInitRetry()
-				ugcprint("【OpenShop+ScheduleAvatarInitRetry】=== 执行头像初始化重试回调完毕：继续重试 ===")
+				--[[ output log disabled ]]
 			else
-				ugcprint("【OpenShop+ScheduleAvatarInitRetry】分支: 达到最大次数仍未就绪，保留日志供排查")
+				--[[ output log disabled ]]
 				ugcprint("【OpenShop+ScheduleAvatarInitRetry】=== 执行头像初始化重试回调完毕：最终失败 ===")
 			end
 		end, AVATAR_RETRY_INTERVAL, false) -- 下一次头像初始化重试定时器句柄。
-		ugcprint("【OpenShop+ScheduleAvatarInitRetry】数据: NewTimer=" .. tostring(self._AvatarInitRetryTimer) .. ", RetryInterval=" .. tostring(AVATAR_RETRY_INTERVAL))
-		ugcprint("【OpenShop+ScheduleAvatarInitRetry】=== 安排头像初始化重试完毕：成功 ===")
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
 	end
 end
 --- 初始化 OpenShop 界面，并在头像平台数据未就绪时执行有上限的延迟重试。
 --- @return nil 无返回值
 function OpenShop:Construct()
-	ugcprint("【OpenShop+Construct】=== 开始初始化 OpenShop 界面 ===")
+	--[[ output log disabled ]]
 	self._AvatarInitAttempt = 1 -- 当前头像初始化尝试次数，从首次立即尝试开始计数。
 	local AvatarInitSuccess = self:InitLocalAvatar(self._AvatarInitAttempt) -- 首次头像初始化结果。
-	ugcprint("【OpenShop+Construct】数据: AvatarInitAttempt=" .. tostring(self._AvatarInitAttempt) .. ", AvatarInitSuccess=" .. tostring(AvatarInitSuccess))
+	--[[ output log disabled ]]
 	if AvatarInitSuccess then
-		ugcprint("【OpenShop+Construct】分支: 首次头像初始化成功，无需重试")
+		--[[ output log disabled ]]
 	else
-		ugcprint("【OpenShop+Construct】分支: 首次头像数据未就绪，安排有上限的延迟重试")
+		--[[ output log disabled ]]
 		self:ScheduleAvatarInitRetry()
 	end
 	self.ChenHao.OnClicked:Add(self.Button_0_OnClicked, self);
 	local PlayerController = UGCGameSystem.GetLocalPlayerController() -- 本地玩家控制器，用于缓存并隐藏区按钮。
-	ugcprint("【OpenShop+Construct】数据: PlayerController=" .. tostring(PlayerController))
+	--[[ output log disabled ]]
 	if PlayerController then
-		ugcprint("【OpenShop+Construct】分支: 本地 PlayerController 可用，缓存并隐藏区按钮")
+		--[[ output log disabled ]]
 		-- 隐藏所有区按钮，防止盖住OpenShop
 		self._SavedEntryBtn = PlayerController.CurrentAreaEntryButtonWidget
 		self._SavedStopBtn = PlayerController.CurrentAreaStopButtonWidget
@@ -274,58 +274,58 @@ function OpenShop:Construct()
 		HideAreaButton(self._SavedStopBtn, "StopBtn")
 		HideAreaButton(self._SavedWorkBtn, "WorkBtn")
 	else
-		ugcprint("【OpenShop+Construct】分支: 本地 PlayerController 不可用，跳过区按钮缓存与隐藏")
+		--[[ output log disabled ]]
 	end
 	self:LuaInit();
-	ugcprint("【OpenShop+Construct】=== 初始化 OpenShop 界面完毕：成功 ===")
+	--[[ output log disabled ]]
 end
 -- function OpenShop:Tick(MyGeometry, InDeltaTime)
 -- end
 --- 销毁 OpenShop 界面，并清理头像重试定时器及恢复区按钮。
 function OpenShop:Destruct()
-	ugcprint("【OpenShop+Destruct】=== 开始销毁 OpenShop 界面 ===")
-	ugcprint("【OpenShop+Destruct】数据: AvatarInitRetryTimer=" .. tostring(self._AvatarInitRetryTimer))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	if self._AvatarInitRetryTimer then
-		ugcprint("【OpenShop+Destruct】分支: 清理头像初始化重试定时器")
+		--[[ output log disabled ]]
 		UGCGameSystem.ClearTimer(self, self._AvatarInitRetryTimer)
 		self._AvatarInitRetryTimer = nil -- 头像初始化重试定时器句柄，销毁时清空以避免 UI 销毁后回调。
-		ugcprint("【OpenShop+Destruct】数据: AvatarInitRetryTimer 已清空")
+		--[[ output log disabled ]]
 	else
-		ugcprint("【OpenShop+Destruct】分支: 无头像初始化重试定时器需要清理")
+		--[[ output log disabled ]]
 	end
 	self._AvatarInitAttempt = nil -- UI 销毁时清空头像初始化尝试次数。
-	ugcprint("【OpenShop+Destruct】数据: AvatarInitAttempt 已清空")
+	--[[ output log disabled ]]
 	-- 恢复之前隐藏的区按钮
 	local PlayerController = UGCGameSystem.GetLocalPlayerController() -- 本地玩家控制器，用于恢复先前隐藏的区按钮。
-	ugcprint("【OpenShop+Destruct】数据: PlayerController=" .. tostring(PlayerController))
+	--[[ output log disabled ]]
 	if PlayerController then
-		ugcprint("【OpenShop+Destruct】分支: 本地 PlayerController 可用，恢复区按钮")
+		--[[ output log disabled ]]
 		-- 从缓存恢复入口/停止按钮（仅当PlayerController缓存仍指向同一实例时恢复）
 		if self._SavedEntryBtn and PlayerController.CurrentAreaEntryButtonWidget == self._SavedEntryBtn then
-			ugcprint("【OpenShop+Destruct】分支: 恢复 EntryBtn")
+			--[[ output log disabled ]]
 			ShowAreaButton(self._SavedEntryBtn, "EntryBtn")
 		else
-			ugcprint("【OpenShop+Destruct】分支: EntryBtn 无需恢复")
+			--[[ output log disabled ]]
 		end
 		if self._SavedStopBtn and PlayerController.CurrentAreaStopButtonWidget == self._SavedStopBtn then
-			ugcprint("【OpenShop+Destruct】分支: 恢复 StopBtn")
+			--[[ output log disabled ]]
 			ShowAreaButton(self._SavedStopBtn, "StopBtn")
 		else
-			ugcprint("【OpenShop+Destruct】分支: StopBtn 无需恢复")
+			--[[ output log disabled ]]
 		end
 		if self._SavedWorkBtn and PlayerController.CurrentWorkingAreaBtn == self._SavedWorkBtn then
-			ugcprint("【OpenShop+Destruct】分支: 恢复 WorkBtn")
+			--[[ output log disabled ]]
 			ShowAreaButton(self._SavedWorkBtn, "WorkBtn")
 		else
-			ugcprint("【OpenShop+Destruct】分支: WorkBtn 无需恢复")
+			--[[ output log disabled ]]
 		end
 	else
-		ugcprint("【OpenShop+Destruct】分支: 本地 PlayerController 不可用，跳过区按钮恢复")
+		--[[ output log disabled ]]
 	end
 	self._SavedEntryBtn = nil
 	self._SavedStopBtn = nil
 	self._SavedWorkBtn = nil
-	ugcprint("【OpenShop+Destruct】=== 销毁 OpenShop 界面完毕：成功 ===")
+	--[[ output log disabled ]]
 end
 -- [Editor Generated Lua] function define Begin:
 function OpenShop:LuaInit()
@@ -620,42 +620,42 @@ function OpenShop:TextBlock_0_Text(ReturnValue)
 	return "今日剩余助力次数："..BoostNumText;
 end
 function OpenShop:Image_69_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【OpenShop+Button_0_OnClicked】开始打开玩家属性详情界面")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self) -- 当前玩家控制器
-	ugcprint("【OpenShop+Button_0_OnClicked】PlayerController=" .. tostring(PlayerController))
+	--[[ output log disabled ]]
 	if not PlayerController then
 		ugcprint("【OpenShop+Button_0_OnClicked】错误：PlayerController为空，无法创建界面")
 		ugcprint("【OpenShop+Button_0_OnClicked】结束：打开失败")
 		return nil
 	else
-		ugcprint("【OpenShop+Button_0_OnClicked】PlayerController有效，继续加载界面类")
+		--[[ output log disabled ]]
 	end
 	local UIClassPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/PlayerAttributeDetail/PlayerAttributeDetailUI.PlayerAttributeDetailUI_C') -- 玩家属性详情界面类路径
-	ugcprint("【OpenShop+Button_0_OnClicked】UIClassPath=" .. tostring(UIClassPath))
+	--[[ output log disabled ]]
 	local UIClass = UE.LoadClass(UIClassPath) -- 玩家属性详情界面类
-	ugcprint("【OpenShop+Button_0_OnClicked】UIClass=" .. tostring(UIClass))
+	--[[ output log disabled ]]
 	if not UIClass then
 		ugcprint("【OpenShop+Button_0_OnClicked】错误：无法加载玩家属性详情界面类")
 		ugcprint("【OpenShop+Button_0_OnClicked】结束：打开失败")
 		return nil
 	else
-		ugcprint("【OpenShop+Button_0_OnClicked】界面类加载成功，继续创建实例")
+		--[[ output log disabled ]]
 	end
 	local UI = UserWidget.NewWidgetObjectBP(PlayerController, UIClass) -- 玩家属性详情界面实例
-	ugcprint("【OpenShop+Button_0_OnClicked】UI=" .. tostring(UI))
+	--[[ output log disabled ]]
 	if not UI then
 		ugcprint("【OpenShop+Button_0_OnClicked】错误：无法创建玩家属性详情界面实例")
 		ugcprint("【OpenShop+Button_0_OnClicked】结束：打开失败")
 		return nil
 	else
-		ugcprint("【OpenShop+Button_0_OnClicked】界面实例创建成功，继续添加到视口")
+		--[[ output log disabled ]]
 	end
 	local bAdded, AddError = pcall(function() -- 添加界面到视口并捕获引擎异常
 		UI:AddToViewport(1000)
 	end)
 	ugcprint("【OpenShop+Button_0_OnClicked】AddToViewport结果=" .. tostring(bAdded) .. ", AddError=" .. tostring(AddError))
 	if bAdded then
-		ugcprint("【OpenShop+Button_0_OnClicked】结束：玩家属性详情界面打开成功")
+		--[[ output log disabled ]]
 	else
 		ugcprint("【OpenShop+Button_0_OnClicked】错误：玩家属性详情界面添加到视口失败")
 		ugcprint("【OpenShop+Button_0_OnClicked】结束：打开失败")
@@ -663,14 +663,14 @@ function OpenShop:Image_69_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Return
 	return nil;
 end
 function OpenShop:HelpBtn_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【OpenShop+HelpBtn】点击帮助按钮")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【OpenShop+HelpBtn】错误: PlayerController为空")
 		return nil
 	end
 	local fullPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/HelpUI/MainHelpUI.MainHelpUI_C')
-	ugcprint("【OpenShop+HelpBtn】路径: " .. tostring(fullPath))
+	--[[ output log disabled ]]
 	local HelpUIClass = UE.LoadClass(fullPath)
 	if not HelpUIClass then
 		ugcprint("【OpenShop+HelpBtn】错误: 无法加载MainHelpUI类")
@@ -682,7 +682,7 @@ function OpenShop:HelpBtn_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnV
 		return nil
 	end
 	HelpUI:AddToViewport(1000)
-	ugcprint("【OpenShop+HelpBtn】成功: MainHelpUI已添加到视口")
+	--[[ output log disabled ]]
 	return nil
 end
 
@@ -693,8 +693,8 @@ function OpenShop:TextBlock_177_Text(ReturnValue)
 	local remainingSeconds = tonumber(self.ServerRemainingSeconds) -- 客户端收到的服务端剩余秒数。
 	if not remainingSeconds then
 		if not self._ServerRemainingTimeWaitLogged then
-			ugcprint("【OpenShop+TextBlock_177_Text】入口: self=" .. tostring(self) .. ", ReturnValue=" .. tostring(ReturnValue) .. ", ServerRemainingSeconds=nil")
-			ugcprint("【OpenShop+TextBlock_177_Text】分支: 等待服务端剩余时间同步")
+			--[[ output log disabled ]]
+			--[[ output log disabled ]]
 			self._ServerRemainingTimeWaitLogged = true -- 等待状态只记录一次，避免绑定刷新刷屏。
 		end
 		return "服务器剩余时间：获取中";
@@ -713,7 +713,7 @@ function OpenShop:TextBlock_177_Text(ReturnValue)
 	end
 
 	if self._LastServerRemainingText ~= remainingText then
-		ugcprint("【OpenShop+TextBlock_177_Text】关键数据: RemainingSeconds=" .. tostring(remainingSeconds) .. ", RemainingText=" .. remainingText)
+		--[[ output log disabled ]]
 		self._LastServerRemainingText = remainingText -- 仅在显示文本变化时记录日志。
 	end
 	return remainingText;
@@ -722,7 +722,7 @@ end
 --- 获取当前玩家正在执行的宠物区域行为类型。
 --- @return string|nil 当前行为类型，支持 Feed、Clean、Play；无行为时返回 nil
 local function GetOpenShopCurrentAreaCareType(WidgetSelf)
-	ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】=== 开始获取当前宠物区域行为 ===")
+	--[[ output log disabled ]]
 	local BindingSelf = WidgetSelf -- 当前绑定回调所属控件
 	local PlayerController = nil -- 本地玩家控制器
 	local CurrentAreaCareType = nil -- 当前区域行为类型
@@ -734,10 +734,10 @@ local function GetOpenShopCurrentAreaCareType(WidgetSelf)
 			if PlayerController.HasAuthority then
 				HasAuthority = PlayerController:HasAuthority()
 			else
-				ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】分支: PlayerController.HasAuthority不可用，仅读取区域行为状态")
+				--[[ output log disabled ]]
 			end
 		else
-			ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】分支: 本地PlayerController不可用")
+			--[[ output log disabled ]]
 		end
 	end)
 	ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】数据: self=" .. tostring(BindingSelf) .. ", PlayerController=" .. tostring(PlayerController) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", CurrentAreaCareType=" .. tostring(CurrentAreaCareType) .. ", bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
@@ -745,9 +745,9 @@ local function GetOpenShopCurrentAreaCareType(WidgetSelf)
 		ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】错误: 获取当前区域行为失败, Error=" .. tostring(ErrorMessage))
 		CurrentAreaCareType = nil
 	else
-		ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】分支: 当前区域行为读取完成")
+		--[[ output log disabled ]]
 	end
-	ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】=== 获取当前宠物区域行为完毕 ===")
+	--[[ output log disabled ]]
 	return CurrentAreaCareType
 end
 
@@ -755,11 +755,11 @@ end
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return ESlateVisibility 图片可视性
 function OpenShop:Image_203_Visibility(ReturnValue)
-	ugcprint("【OpenShop+Image_203_Visibility】=== 开始更新喂食中图片可视性 ===")
+	--[[ output log disabled ]]
 	local CurrentAreaCareType = GetOpenShopCurrentAreaCareType(self) -- 当前区域行为类型
 	local Visibility = CurrentAreaCareType == "Feed" and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Hidden -- 喂食状态显示，否则隐藏
-	ugcprint("【OpenShop+Image_203_Visibility】数据: self=" .. tostring(self) .. ", CurrentAreaCareType=" .. tostring(CurrentAreaCareType) .. ", Visibility=" .. tostring(Visibility))
-	ugcprint("【OpenShop+Image_203_Visibility】=== 喂食中图片可视性更新完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return Visibility;
 end
 
@@ -767,11 +767,11 @@ end
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return ESlateVisibility 图片可视性
 function OpenShop:Image_380_Visibility(ReturnValue)
-	ugcprint("【OpenShop+Image_380_Visibility】=== 开始更新清洗中图片可视性 ===")
+	--[[ output log disabled ]]
 	local CurrentAreaCareType = GetOpenShopCurrentAreaCareType(self) -- 当前区域行为类型
 	local Visibility = CurrentAreaCareType == "Clean" and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Hidden -- 清洗状态显示，否则隐藏
-	ugcprint("【OpenShop+Image_380_Visibility】数据: self=" .. tostring(self) .. ", CurrentAreaCareType=" .. tostring(CurrentAreaCareType) .. ", Visibility=" .. tostring(Visibility))
-	ugcprint("【OpenShop+Image_380_Visibility】=== 清洗中图片可视性更新完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return Visibility;
 end
 
@@ -779,11 +779,11 @@ end
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return ESlateVisibility 图片可视性
 function OpenShop:Image_314_Visibility(ReturnValue)
-	ugcprint("【OpenShop+Image_314_Visibility】=== 开始更新娱乐中图片可视性 ===")
+	--[[ output log disabled ]]
 	local CurrentAreaCareType = GetOpenShopCurrentAreaCareType(self) -- 当前区域行为类型
 	local Visibility = CurrentAreaCareType == "Play" and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Hidden -- 娱乐状态显示，否则隐藏
-	ugcprint("【OpenShop+Image_314_Visibility】数据: self=" .. tostring(self) .. ", CurrentAreaCareType=" .. tostring(CurrentAreaCareType) .. ", Visibility=" .. tostring(Visibility))
-	ugcprint("【OpenShop+Image_314_Visibility】=== 娱乐中图片可视性更新完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return Visibility;
 end
 
@@ -791,12 +791,12 @@ end
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return ESlateVisibility 文本可视性
 function OpenShop:TextBlock_234_Visibility(ReturnValue)
-	ugcprint("【OpenShop+TextBlock_234_Visibility】=== 开始更新宠物当前行为文本可视性 ===")
+	--[[ output log disabled ]]
 	local CurrentAreaCareType = GetOpenShopCurrentAreaCareType(self) -- 当前区域行为类型
 	local bIsAreaCareActive = CurrentAreaCareType == "Feed" or CurrentAreaCareType == "Clean" or CurrentAreaCareType == "Play" -- 是否处于有效区域行为
 	local Visibility = bIsAreaCareActive and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Hidden -- 有效行为显示，否则隐藏
-	ugcprint("【OpenShop+TextBlock_234_Visibility】数据: self=" .. tostring(self) .. ", CurrentAreaCareType=" .. tostring(CurrentAreaCareType) .. ", bIsAreaCareActive=" .. tostring(bIsAreaCareActive) .. ", Visibility=" .. tostring(Visibility))
-	ugcprint("【OpenShop+TextBlock_234_Visibility】=== 宠物当前行为文本可视性更新完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return Visibility;
 end
 
@@ -804,15 +804,15 @@ end
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return string 宠物当前行为文本
 function OpenShop:TextBlock_234_Text(ReturnValue)
-	ugcprint("【OpenShop+TextBlock_234_Text】=== 开始更新宠物当前行为文本 ===")
+	--[[ output log disabled ]]
 	local CurrentAreaCareType = GetOpenShopCurrentAreaCareType(self) -- 当前区域行为类型
 	local BehaviorText = "" -- 当前行为显示文本
 	if CurrentAreaCareType == "Feed" then
 		BehaviorText = "宠物喂食中"
-		ugcprint("【OpenShop+TextBlock_234_Text】分支: 当前为喂食行为")
+		--[[ output log disabled ]]
 	elseif CurrentAreaCareType == "Clean" then
 		BehaviorText = "宠物清洗中"
-		ugcprint("【OpenShop+TextBlock_234_Text】分支: 当前为清洗行为")
+		--[[ output log disabled ]]
 	elseif CurrentAreaCareType == "Play" then
 		local PlayerController = UGCGameSystem.GetLocalPlayerController() -- 当前本地玩家控制器。
 		local PlayerPawn = PlayerController and UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController) or nil -- 当前本地玩家Pawn。
@@ -822,16 +822,16 @@ function OpenShop:TextBlock_234_Text(ReturnValue)
 		local moodMax = moodMaxAdd and moodMaxAdd > 0 and moodMaxAdd or 100 -- 当前宠物心情上限。
 		if currentMood and currentMood >= moodMax then
 			BehaviorText = "宠物心情已回满"
-			ugcprint("【OpenShop+TextBlock_234_Text】分支: 娱乐区宠物心情已回满, Mood=" .. tostring(currentMood) .. ", MoodMax=" .. tostring(moodMax))
+			--[[ output log disabled ]]
 		else
 			BehaviorText = "宠物娱乐中"
-			ugcprint("【OpenShop+TextBlock_234_Text】分支: 当前为娱乐行为且心情未满, Mood=" .. tostring(currentMood) .. ", MoodMax=" .. tostring(moodMax))
+			--[[ output log disabled ]]
 		end
 	else
-		ugcprint("【OpenShop+TextBlock_234_Text】分支: 当前无有效区域行为，返回空文本")
+		--[[ output log disabled ]]
 	end
-	ugcprint("【OpenShop+TextBlock_234_Text】数据: self=" .. tostring(self) .. ", CurrentAreaCareType=" .. tostring(CurrentAreaCareType) .. ", BehaviorText=" .. BehaviorText)
-	ugcprint("【OpenShop+TextBlock_234_Text】=== 宠物当前行为文本更新完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return BehaviorText;
 end
 -- [Editor Generated Lua] function define End;

@@ -4,14 +4,14 @@
 local EquipmentCooling = { bInitDoOnce = false } 
 
 function EquipmentCooling:Construct()
-	ugcprint("[EquipmentCooling] Construct 冷却UI显示")
+	--[[ output log disabled ]]
 	self:_InitCheckTimer()
 	self:LuaInit();
 
 	-- 向触发盒注册
 	if self.TriggerOwner then
 		self.TriggerOwner.CoolingUI = self
-		ugcprint("[EquipmentCooling] 已向触发盒注册")
+		--[[ output log disabled ]]
 	end
 end
 
@@ -29,7 +29,7 @@ function EquipmentCooling:_InitCheckTimer()
 		local actor = getRideActor(self.TriggerOwner)
 		if not actor then
 			-- 没有Actor引用，等待3秒后销毁
-			ugcprint("[EquipmentCooling] 无Actor引用，3秒后销毁")
+			--[[ output log disabled ]]
 			self._CheckTimer = nil
 			self:DestroySelf()
 			return
@@ -43,7 +43,7 @@ function EquipmentCooling:_InitCheckTimer()
 			self:DestroySelf()
 		end
 	end, 0.5, true)
-	ugcprint("[EquipmentCooling] Phase检查定时器已启动")
+	--[[ output log disabled ]]
 end
 
 function EquipmentCooling:DestroySelf()
@@ -54,7 +54,7 @@ function EquipmentCooling:DestroySelf()
 	self._CheckTimer = nil
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("[EquipmentCooling] 冷却UI已销毁")
+	--[[ output log disabled ]]
 end
 
 -- [Editor Generated Lua] function define Begin:

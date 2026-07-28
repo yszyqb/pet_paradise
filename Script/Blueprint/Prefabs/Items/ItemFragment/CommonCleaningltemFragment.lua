@@ -46,32 +46,32 @@ end
 --- 宠物清理卡开始使用时打开宠物选择界面。
 ---@return nil 无返回值
 function CommonFoodFragment:UGC_OnStartUse()
-    ugcprint("【CommonCleaningltemFragment+UGC_OnStartUse】=== 开始[使用宠物清理卡] ===")
+    --[[ output log disabled ]]
     CommonFoodFragment.SuperClass.UGC_OnStartUse(self)
     local callbackOk, callbackError = pcall(function() -- 保护物品句柄与RPC调用
         local itemId = self and self.DefineID and self.DefineID.TypeSpecificID or nil -- 当前物品ID
         local ownBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self) -- 当前物品所属背包组件
         local playerController = ownBackpackComponent and ownBackpackComponent:GetOwner() or nil -- 当前玩家控制器
         local isServer = UGCGameSystem.IsServer() == true -- 当前回调是否在服务端
-        ugcprint("【CommonCleaningltemFragment+UGC_OnStartUse】数据: self=" .. tostring(self) .. ", ItemID=" .. tostring(itemId) .. ", PlayerController=" .. tostring(playerController) .. ", IsServer=" .. tostring(isServer))
+        --[[ output log disabled ]]
         if isServer and itemId == 8310014 and playerController then
             local countReadOk, countResult = pcall(function() -- 服务端库存读取保护
                 return UGCBackpackSystemV2.GetItemCountV2(playerController, itemId)
             end)
             local serverInventoryCount = countReadOk and tonumber(countResult) or 0 -- 开始使用时的服务端库存
             UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientOpenUseItem", "宠物清理卡", serverInventoryCount)
-            ugcprint("【CommonCleaningltemFragment+UGC_OnStartUse】数据: ServerInventoryCount=" .. tostring(serverInventoryCount) .. ", CountReadOk=" .. tostring(countReadOk))
-            ugcprint("【CommonCleaningltemFragment+UGC_OnStartUse】分支: 已发送宠物清理卡选择界面RPC")
+            --[[ output log disabled ]]
+            --[[ output log disabled ]]
         elseif not isServer then
-            ugcprint("【CommonCleaningltemFragment+UGC_OnStartUse】分支: 客户端不发送服务端RPC")
+            --[[ output log disabled ]]
         elseif itemId ~= 8310014 then
-            ugcprint("【CommonCleaningltemFragment+UGC_OnStartUse】分支: 当前物品不是宠物清理卡，跳过, ItemID=" .. tostring(itemId))
+            --[[ output log disabled ]]
         else
             ugcprint("【CommonCleaningltemFragment+UGC_OnStartUse】错误: 玩家控制器为空，无法发送选择界面RPC")
         end
     end)
     ugcprint("【CommonCleaningltemFragment+UGC_OnStartUse】数据: CallbackOk=" .. tostring(callbackOk) .. ", CallbackError=" .. tostring(callbackError))
-    ugcprint("【CommonCleaningltemFragment+UGC_OnStartUse】=== [使用宠物清理卡]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 function CommonFoodFragment:CanUseV2()
@@ -88,10 +88,10 @@ function CommonFoodFragment:OnUseV2()
     local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self) --获取背包组件
     local PlayerController = OwnBackpackComponent:GetOwner()
     local ItemCount = UGCBackpackSystemV2.GetItemCountV2(PlayerController, FragmentId)
-    ugcprint("ItemCount:"..tostring(ItemCount)) --获取玩家自身PlayerController的数量
+    --[[ output log disabled ]] --获取玩家自身PlayerController的数量
     if ItemCount >= ExchangeRate then
         local UseCount = math.floor(ItemCount / ExchangeRate)
-        ugcprint("UseCount:"..tostring(UseCount))
+        --[[ output log disabled ]]
         UGCBackpackSystemV2.AddItemV2(PlayerController, ItemId, UseCount)
         UGCBackpackSystemV2.RemoveItemV2(PlayerController, FragmentId, UseCount * ExchangeRate)
     end

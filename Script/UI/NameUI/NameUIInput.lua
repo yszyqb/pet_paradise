@@ -43,29 +43,29 @@ end
 
 --- 确认改名按钮：限制宠物名最少1个字符，最多7个字符
 function NameUIInput:Button_54_OnClicked()
-	ugcprint("【NameUIInput+Button_54_OnClicked】=== 开始[确认改名] ===")
+	--[[ output log disabled ]]
 	PlayerControllers = UGCGameSystem.GetLocalPlayerController();
 	local nameLen = self.PetName and #self.PetName or 0
-	ugcprint("【NameUIInput+Button_54_OnClicked】宠物名=" .. tostring(self.PetName) .. ", 长度=" .. tostring(nameLen))
+	--[[ output log disabled ]]
 	if nameLen < 1 then
 		ugcprint("【NameUIInput+Button_54_OnClicked】错误: 宠物名不能为空")
 		CF_FWDRPC("ClientShowTiShi", PlayerControllers, "请输入宠物名")
-		ugcprint("【NameUIInput+Button_54_OnClicked】=== [确认改名]完毕(长度不足) ===")
+		--[[ output log disabled ]]
 		return nil
 	end
 	if nameLen > 7 then
 		ugcprint("【NameUIInput+Button_54_OnClicked】错误: 宠物名过长(" .. tostring(nameLen) .. "字)，最大允许7个字符")
 		CF_FWDRPC("ClientShowTiShi", PlayerControllers, "宠物名最多7个字符")
-		ugcprint("【NameUIInput+Button_54_OnClicked】=== [确认改名]完毕(超出长度) ===")
+		--[[ output log disabled ]]
 		return nil
 	end
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "PetNameChange", self.PetName,
         PlayerControllers.PetStateUI.PetActor, false)
-	ugcprint("【NameUIInput+Button_54_OnClicked】确认改名成功，关闭UI")
-	ugcprint("关闭改名卡ui")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【NameUIInput+Button_54_OnClicked】=== [确认改名]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 
@@ -73,7 +73,7 @@ end
 function NameUIInput:TextBox_OnTextCommitted(Text, CommitMethod)
 	self.PetName = Text;
     self.TextBox:SetText(self.PetName);
-	ugcprint("【NameUIInput+TextBox_OnTextCommitted】输入的宠物名: " .. tostring(self.PetName) .. ", 长度=" .. tostring(#Text))
+	--[[ output log disabled ]]
     return nil;
 end
 
@@ -83,7 +83,7 @@ function NameUIInput:TextBox_Text(ReturnValue)
 end
 
 function NameUIInput:CloseBtn_OnClicked()
-ugcprint("关闭改名卡ui")
+--[[ output log disabled ]]
 UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;

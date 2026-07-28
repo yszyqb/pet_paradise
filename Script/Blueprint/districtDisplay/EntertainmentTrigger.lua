@@ -31,7 +31,7 @@ function EntertainmentTrigger:LuaInit()
     self.bInitDoOnce = true
 
     if not self.CollisionComponent then
-        ugcprint(string.format("[%s] missing CollisionComponent", ACTION_NAME))
+        --[[ output log disabled ]]
         return
     end
 
@@ -60,8 +60,8 @@ function EntertainmentTrigger:CollisionComponent_OnComponentBeginOverlap(Overlap
     end
 
     playerController:EnterCareZone(CARE_TYPE)
-    ugcprint(string.format("[%s] enter uid=%s count=%d", ACTION_NAME, tostring(uid),
-        self.OverlappingPlayerUIDs[uid]))
+    --[[ output log disabled ]]
+
 end
 
 function EntertainmentTrigger:CollisionComponent_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp,
@@ -90,7 +90,7 @@ function EntertainmentTrigger:CollisionComponent_OnComponentEndOverlap(Overlappe
 
     self.OverlappingPlayerUIDs[uid] = nil
     playerController:LeaveCareZone(CARE_TYPE)
-    ugcprint(string.format("[%s] leave uid=%s", ACTION_NAME, tostring(uid)))
+    --[[ output log disabled ]]
 end
 
 return EntertainmentTrigger

@@ -24,7 +24,7 @@ local WORK_UI_OFFSET = { X = 0, Y = 0, Z = 1000 }
 --- 确保 Actor 本体可见（ObjectPositionUI 依赖目标 Actor 不整体 Hidden）
 --- @param self WorkingArea_10_C
 local function EnsureActorVisibleForUI(self)
-	ugcprint("【WorkingArea_10+EnsureActorVisibleForUI】=== 开始[确保Actor可见] ===")
+	--[[ output log disabled ]]
 	local ok, err = pcall(function()
 		self:SetActorHiddenInGame(false)
 		if self.Sphere and self.Sphere.SetHiddenInGame then
@@ -37,7 +37,7 @@ local function EnsureActorVisibleForUI(self)
 		ugcprint("【WorkingArea_10+EnsureActorVisibleForUI】=== [确保Actor可见]完毕：失败 ===")
 		return false
 	end
-	ugcprint("【WorkingArea_10+EnsureActorVisibleForUI】=== [确保Actor可见]完毕：成功 ===")
+	--[[ output log disabled ]]
 	return true
 end
 
@@ -45,13 +45,13 @@ end
 --- @param self WorkingArea_10_C
 --- @param force boolean|nil
 local function MountWorkUI(self, force)
-	ugcprint("【WorkingArea_10+MountWorkUI】=== 开始[挂载10号3DUI] ===")
-	ugcprint("【WorkingArea_10+MountWorkUI】数据: force=" .. tostring(force)
-		.. ", HasAuthority=" .. tostring(self:HasAuthority())
-		.. ", mounted=" .. tostring(self.WorkDistrictUIMounted)
-		.. ", entryKey=" .. tostring(self.WorkDistrictUIEntryKey)
-		.. ", InstanceIndex=" .. tostring(self.WorkDistrictUIInstanceIndex)
-		.. ", WorkingLevel=" .. tostring(self.WorkingLevel))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+
+
+
+
 
 	EnsureActorVisibleForUI(self)
 
@@ -60,7 +60,7 @@ local function MountWorkUI(self, force)
 		WorkDistrictDisplayRegistry.Unregister("WorkArea_10", self)
 		WorkDistrictDisplayRegistry.Unregister(10, self)
 	end)
-	ugcprint("【WorkingArea_10+MountWorkUI】分支: 已清理旧数字 key 残留 WorkArea_10 / 10")
+	--[[ output log disabled ]]
 
 	local ok = WorkingAreaDisplayMount.Register(
 		self,
@@ -71,20 +71,20 @@ local function MountWorkUI(self, force)
 		force == true
 	)
 
-	ugcprint("【WorkingArea_10+MountWorkUI】数据: Register结果=" .. tostring(ok)
-		.. ", entryKey=" .. tostring(self.WorkDistrictUIEntryKey)
-		.. ", InstanceIndex=" .. tostring(self.WorkDistrictUIInstanceIndex))
-	ugcprint("【WorkingArea_10+MountWorkUI】=== [挂载10号3DUI]完毕 ===")
+	--[[ output log disabled ]]
+
+
+	--[[ output log disabled ]]
 	return ok
 end
 
 function WorkingArea:ReceiveBeginPlay()
-	ugcprint("【WorkingArea_10+ReceiveBeginPlay】=== 开始[打工区10初始化] ===")
-	ugcprint("【WorkingArea_10+ReceiveBeginPlay】数据: self=" .. tostring(self)
-		.. ", HasAuthority=" .. tostring(self:HasAuthority())
-		.. ", WorkingLevel字段=" .. tostring(self.WorkingLevel)
-		.. ", BaseWorkExp=" .. tostring(self.BaseWorkExp)
-		.. ", BaseWorkGold=" .. tostring(self.BaseWorkGold))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+
+
+
 
 	-- 立即挂载
 	MountWorkUI(self, false)
@@ -94,7 +94,7 @@ function WorkingArea:ReceiveBeginPlay()
 
 	-- 仅延迟一次：补等级字段 + 客户端本地 PC 引用；不再反复 forceRemount 抖动 UI
 	local DelayDelegate = ObjectExtend.CreateDelegate(self, function()
-		ugcprint("【WorkingArea_10+DelayInit】=== 开始[延迟初始化] ===")
+		--[[ output log disabled ]]
 
 		if self.WorkingLevel == nil then
 			self.WorkingLevel = 1
@@ -102,38 +102,38 @@ function WorkingArea:ReceiveBeginPlay()
 		local okAttr, errAttr = pcall(function()
 			UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", self.WorkingLevel)
 		end)
-		ugcprint("【WorkingArea_10+DelayInit】数据: WorkingLevel=" .. tostring(self.WorkingLevel)
-			.. ", setAttrOk=" .. tostring(okAttr) .. ", err=" .. tostring(errAttr))
+		--[[ output log disabled ]]
+
 
 		EnsureActorVisibleForUI(self)
 
 		-- 仅当未挂载成功时才补挂，避免反复卸载/重挂
 		if not self.WorkDistrictUIMounted or self.WorkDistrictUIInstanceIndex == nil then
-			ugcprint("【WorkingArea_10+DelayInit】分支: 未挂载成功，补挂 3DUI")
+			--[[ output log disabled ]]
 			MountWorkUI(self, true)
 		else
-			ugcprint("【WorkingArea_10+DelayInit】分支: 已挂载成功，跳过重挂 InstanceIndex="
-				.. tostring(self.WorkDistrictUIInstanceIndex))
+			--[[ output log disabled ]]
+
 		end
 
 		if not self:HasAuthority() then
 			PlayerController = UGCGameSystem.GetLocalPlayerController()
-			ugcprint("【WorkingArea_10+DelayInit】数据: PlayerController=" .. tostring(PlayerController))
+			--[[ output log disabled ]]
 			if PlayerController then
 				PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
-				ugcprint("【WorkingArea_10+DelayInit】数据: PlayerPawn=" .. tostring(PlayerPawn))
+				--[[ output log disabled ]]
 			else
-				ugcprint("【WorkingArea_10+DelayInit】分支: 本地 PlayerController 仍为空")
+				--[[ output log disabled ]]
 			end
 		else
-			ugcprint("【WorkingArea_10+DelayInit】分支: 服务端/主机，完成等级与可见性处理")
+			--[[ output log disabled ]]
 		end
 
-		ugcprint("【WorkingArea_10+DelayInit】=== [延迟初始化]完毕 ===")
+		--[[ output log disabled ]]
 	end)
 	KismetSystemLibrary.K2_SetTimerDelegateForLua(DelayDelegate, self, 1.0, false)
 
-	ugcprint("【WorkingArea_10+ReceiveBeginPlay】=== [打工区10初始化]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 function WorkingArea:ReceiveEndPlay()
@@ -148,23 +148,23 @@ end
 function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep,
 												 SweepResult)
 	if PlayerPawn == OtherActor then
-		ugcprint("PlayerPawn is OtherActor")
+		--[[ output log disabled ]]
 	else
 		return
 	end
 	if self:HasAuthority() == true then
 	else
 		local Path = UGCGameSystem.GetUGCResourcesFullPath(WorkingUIPath)
-		ugcprint("ui创建前" .. Path)
+		--[[ output log disabled ]]
 		local Class = UGCObjectUtility.LoadClass(Path)
 		if not Class then
 			ugcprint("[UGCPlayerState] 错误: 无法加载UI类: " .. tostring(Path))
 			return
 		end
 		WorkingBtn = UserWidget.NewWidgetObjectBP(PlayerController, Class)
-		ugcprint("ui创建 " .. tostring(Path))
+		--[[ output log disabled ]]
 		WorkingBtn:AddToViewport(50)
-		ugcprint("ui创建成功 " .. tostring(Path))
+		--[[ output log disabled ]]
 		PlayerController:SetWorkArea(self)
 		if not WorkingBtn then
 			ugcprint("[WorkingArea] 错误: 无法加载PetChoice类")
@@ -176,7 +176,7 @@ end
 function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
 	if self:HasAuthority() == true then
 	else
-		ugcprint("出")
+		--[[ output log disabled ]]
 		if WorkingBtn then
 			UGCWidgetManagerSystem.HideWidget(WorkingBtn)
 			UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)

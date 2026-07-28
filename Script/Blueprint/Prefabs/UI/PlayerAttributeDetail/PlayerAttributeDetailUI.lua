@@ -86,7 +86,7 @@ local PercentAttributeMap = {
 ---@return number|string|nil 属性值，读取失败返回nil。
 local function ReadGameAttribute(Owner, AttributeName)
     local funcName = "ReadGameAttribute" -- 当前函数名。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: Owner=" .. tostring(Owner) .. ", AttributeName=" .. tostring(AttributeName))
+    --[[ output log disabled ]]
     if Owner and AttributeName then
         local readOk, valueOrError = pcall(function() -- 属性读取结果及返回值。
             return UGCAttributeSystem.GetGameAttributeValue(Owner, AttributeName)
@@ -97,12 +97,12 @@ local function ReadGameAttribute(Owner, AttributeName)
         elseif not readOk then
             ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: AttributeName=" .. tostring(AttributeName) .. ", Error=" .. tostring(valueOrError))
         else
-            ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 属性系统返回nil, AttributeName=" .. tostring(AttributeName))
+            --[[ output log disabled ]]
         end
     else
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: Owner或AttributeName无效")
     end
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: 返回nil")
+    --[[ output log disabled ]]
     return nil
 end
 
@@ -111,9 +111,9 @@ end
 ---@return string 剩余时长文本。
 local function FormatRemainingDuration(RawValue)
     local funcName = "FormatRemainingDuration" -- 当前函数名。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: RawValue=" .. tostring(RawValue))
+    --[[ output log disabled ]]
     if RawValue == nil then
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 截止时间戳为空")
+        --[[ output log disabled ]]
         return "未读取"
     end
     local deadline = tonumber(RawValue) -- 截止时间戳数值。
@@ -131,7 +131,7 @@ local function FormatRemainingDuration(RawValue)
     local nowSeconds = tonumber(nowOrError) or 0 -- 当前服务器时间戳。
     local remainingSeconds = math.max(math.floor(deadline - nowSeconds + 0.5), 0) -- 剩余秒数。
     if remainingSeconds <= 0 then
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 卡已过期或未激活")
+        --[[ output log disabled ]]
         return "未激活"
     end
     local remainingDays = math.floor(remainingSeconds / 86400) -- 剩余天数。
@@ -151,7 +151,7 @@ local function FormatRemainingDuration(RawValue)
     if remainingSecondsOnly > 0 or durationText == "" then
         durationText = durationText .. tostring(remainingSecondsOnly) .. "秒"
     end
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: RemainingSeconds=" .. tostring(remainingSeconds) .. ", DurationText=" .. durationText)
+    --[[ output log disabled ]]
     return durationText
 end
 
@@ -160,7 +160,7 @@ end
 ---@return string 时分秒格式的剩余时长文本。
 local function FormatHoursDuration(RawValue)
     local funcName = "FormatHoursDuration" -- 当前函数名。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始 RawValue=" .. tostring(RawValue))
+    --[[ output log disabled ]]
     local hoursValue = tonumber(RawValue) -- 托管剩余小时数。
     if hoursValue == nil then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: 托管剩余小时数不是有效数字")
@@ -171,7 +171,7 @@ local function FormatHoursDuration(RawValue)
     local minutes = math.floor((totalSeconds % 3600) / 60) -- 剩余分钟数。
     local seconds = totalSeconds % 60 -- 剩余秒数。
     local durationText = string.format("%02d:%02d:%02d", hours, minutes, seconds) -- 时分秒显示文本。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束 TotalSeconds=" .. tostring(totalSeconds) .. ", DurationText=" .. durationText)
+    --[[ output log disabled ]]
     return durationText
 end
 
@@ -182,9 +182,9 @@ end
 ---@return string 显示文本。
 local function FormatAttributeValue(AttributeName, RawValue, FormatMode)
     local funcName = "FormatAttributeValue" -- 当前函数名。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: AttributeName=" .. tostring(AttributeName) .. ", RawValue=" .. tostring(RawValue) .. ", FormatMode=" .. tostring(FormatMode))
+    --[[ output log disabled ]]
     if RawValue == nil then
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 原始值为空")
+        --[[ output log disabled ]]
         return "未读取"
     end
     if AttributeName == "PermanentTrustPrivilege" then
@@ -192,32 +192,32 @@ local function FormatAttributeValue(AttributeName, RawValue, FormatMode)
         local numericValue = tonumber(RawValue) -- 状态数值。
         local isActivated = RawValue == true or numericValue ~= nil and numericValue > 0 or rawText == "true" or rawText == "active" or rawText == "已激活" -- 是否已激活。
         local statusText = isActivated and "已激活" or "未激活" -- 中文状态文本。
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: PermanentTrustPrivilege=" .. statusText)
+        --[[ output log disabled ]]
         return statusText
     end
     if FormatMode == "RemainingDuration" then
         local durationText = FormatRemainingDuration(RawValue) -- 剩余时长文本。
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: DurationText=" .. durationText)
+        --[[ output log disabled ]]
         return durationText
     end
     if FormatMode == "HoursDuration" then
         local durationText = FormatHoursDuration(RawValue) -- 小时数转换后的剩余时长文本。
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束 HoursDurationText=" .. durationText)
+        --[[ output log disabled ]]
         return durationText
     end
     local numericValue = tonumber(RawValue) -- 转换后的数值。
     if numericValue == nil then
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 非数值，保留原值")
+        --[[ output log disabled ]]
         return tostring(RawValue)
     end
     if PercentAttributeMap[AttributeName] then
         local percentText = string.format("%.2f%%", numericValue * 100) -- 百分比显示文本。
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: percentText=" .. percentText)
+        --[[ output log disabled ]]
         return percentText
     end
     local numberText = string.format("%.3f", numericValue) -- 普通数值显示文本。
     numberText = numberText:gsub("(%..-)0+$", "%1"):gsub("%.$", "")
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: numberText=" .. numberText)
+    --[[ output log disabled ]]
     return numberText
 end
 
@@ -229,7 +229,7 @@ local function ResolvePetActor(PetData)
     local funcName = "ResolvePetActor" -- 当前函数名。
     local petActor = nil -- 解析出的宠物Actor。
     local resolvedFromRecord = false -- 是否从记录的Actor字段解析成功。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: PetData=" .. tostring(PetData))
+    --[[ output log disabled ]]
     if not PetData then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: PetData为空")
         return nil, false
@@ -244,14 +244,14 @@ local function ResolvePetActor(PetData)
     if actorOk and actorOrError then
         petActor = actorOrError
         resolvedFromRecord = true
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 从宠物记录解析Actor成功, PetActor=" .. tostring(petActor))
+        --[[ output log disabled ]]
     elseif not actorOk then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: 宠物记录Actor字段读取失败, Error=" .. tostring(actorOrError))
     else
         petActor = PetData -- 未找到记录字段时按直接Actor兼容处理。
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 按直接Actor兼容, PetActor=" .. tostring(petActor))
+        --[[ output log disabled ]]
     end
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: PetActor=" .. tostring(petActor) .. ", ResolvedFromRecord=" .. tostring(resolvedFromRecord))
+    --[[ output log disabled ]]
     return petActor, resolvedFromRecord
 end
 
@@ -262,21 +262,21 @@ end
 local function ReadPetRecordField(PetData, FieldName)
     local funcName = "ReadPetRecordField" -- 当前函数名。
     local fieldValue = nil -- 宠物记录字段值。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: PetData=" .. tostring(PetData) .. ", FieldName=" .. tostring(FieldName))
+    --[[ output log disabled ]]
     if PetData and FieldName then
         local readOk, valueOrError = pcall(function() -- 宠物记录字段读取结果。
             return PetData[FieldName]
         end)
         if readOk then
             fieldValue = valueOrError
-            ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】数据: FieldValue=" .. tostring(fieldValue))
+            --[[ output log disabled ]]
         else
             ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: 字段读取失败, Error=" .. tostring(valueOrError))
         end
     else
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: PetData或FieldName无效")
     end
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: FieldValue=" .. tostring(fieldValue))
+    --[[ output log disabled ]]
     return fieldValue
 end
 
@@ -287,7 +287,7 @@ local function BuildPetSummary(PlayerController)
     local funcName = "BuildPetSummary" -- 当前函数名。
     local summary = { Count = 0, MaxLevel = 0, MaxCharm = 0 } -- 宠物汇总结果。
     local petArrayName = "PetDataArr" -- 优先读取的宠物数组名称。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: PlayerController=" .. tostring(PlayerController))
+    --[[ output log disabled ]]
     if not PlayerController then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: PlayerController为空")
         return summary
@@ -296,10 +296,10 @@ local function BuildPetSummary(PlayerController)
     if not petDataArr then
         petArrayName = "PetActorArr"
         petDataArr = PlayerController.PetActorArr -- 兼容辅助模块维护的宠物Actor数组。
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: PetDataArr为空，尝试PetActorArr")
+        --[[ output log disabled ]]
     end
     if not petDataArr then
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: PetDataArr和PetActorArr均为空")
+        --[[ output log disabled ]]
         return summary
     end
     local countOk, petArrayCount = pcall(function() -- 宠物数组长度读取结果。
@@ -320,7 +320,7 @@ local function BuildPetSummary(PlayerController)
                 levelValue = ReadGameAttribute(petActor, "Level")
                 charmValue = ReadGameAttribute(petActor, "CharmValue")
             else
-                ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 当前数组项是宠物记录，跳过记录对象属性系统读取")
+                --[[ output log disabled ]]
             end
             if levelValue == nil then
                 levelValue = ReadPetRecordField(petData, "Level")
@@ -336,12 +336,12 @@ local function BuildPetSummary(PlayerController)
             if numericCharm > summary.MaxCharm then
                 summary.MaxCharm = numericCharm
             end
-            ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】数据: Array=" .. petArrayName .. ", PetIndex=" .. tostring(petIndex) .. ", PetData=" .. tostring(petData) .. ", PetActor=" .. tostring(petActor) .. ", Level=" .. tostring(numericLevel) .. ", CharmValue=" .. tostring(numericCharm))
+            --[[ output log disabled ]]
         else
-            ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 宠物数组项为空, PetIndex=" .. tostring(petIndex))
+            --[[ output log disabled ]]
         end
     end
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: Count=" .. tostring(summary.Count) .. ", MaxLevel=" .. tostring(summary.MaxLevel) .. ", MaxCharm=" .. tostring(summary.MaxCharm))
+    --[[ output log disabled ]]
     return summary
 end
 
@@ -353,7 +353,7 @@ end
 local function SetTextBlockValue(Widget, TextValue, WidgetName)
     local funcName = "SetTextBlockValue" -- 当前函数名。
     local textValue = TextValue == nil and "" or tostring(TextValue) -- 归一化后的显示文本。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: WidgetName=" .. tostring(WidgetName) .. ", Widget=" .. tostring(Widget) .. ", TextValue=" .. textValue)
+    --[[ output log disabled ]]
     if not Widget then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: TextBlock为空, WidgetName=" .. tostring(WidgetName))
         return false
@@ -365,7 +365,7 @@ local function SetTextBlockValue(Widget, TextValue, WidgetName)
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: TextBlock写入失败, WidgetName=" .. tostring(WidgetName) .. ", Error=" .. tostring(setError))
         return false
     end
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: TextBlock写入成功, WidgetName=" .. tostring(WidgetName))
+    --[[ output log disabled ]]
     return true
 end
 
@@ -376,7 +376,7 @@ end
 local function BuildPlayerIdentity(PlayerController, PlayerPawn)
     local funcName = "BuildPlayerIdentity" -- 当前函数名。
     local identity = { PlayerState = nil, PlayerName = "未读取", PlayerUID = "未读取", AvatarUID = 0 } -- 玩家身份结果。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: PlayerController=" .. tostring(PlayerController) .. ", PlayerPawn=" .. tostring(PlayerPawn))
+    --[[ output log disabled ]]
     if not PlayerController then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: PlayerController为空")
         return identity
@@ -386,11 +386,11 @@ local function BuildPlayerIdentity(PlayerController, PlayerPawn)
     end)
     if stateOk and stateOrError then
         identity.PlayerState = stateOrError
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: PlayerState读取成功")
+        --[[ output log disabled ]]
     elseif not stateOk then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: PlayerState读取失败, Error=" .. tostring(stateOrError))
     else
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: PlayerState为空")
+        --[[ output log disabled ]]
     end
     if identity.PlayerState then
         local stateNameOk, stateNameOrError = pcall(function() -- PlayerState名称字段读取结果。
@@ -398,7 +398,7 @@ local function BuildPlayerIdentity(PlayerController, PlayerPawn)
         end)
         if stateNameOk and stateNameOrError then
             identity.PlayerName = tostring(stateNameOrError)
-            ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 从PlayerState读取玩家名称成功")
+            --[[ output log disabled ]]
         elseif not stateNameOk then
             ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: PlayerState名称字段读取失败, Error=" .. tostring(stateNameOrError))
         end
@@ -418,7 +418,7 @@ local function BuildPlayerIdentity(PlayerController, PlayerPawn)
         end)
         if nameOk and nameOrError then
             identity.PlayerName = tostring(nameOrError)
-            ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 从Pawn读取玩家名称成功")
+            --[[ output log disabled ]]
         elseif not nameOk then
             ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: 玩家名称读取失败, Error=" .. tostring(nameOrError))
         end
@@ -429,13 +429,13 @@ local function BuildPlayerIdentity(PlayerController, PlayerPawn)
     if uidOk and tonumber(uidOrError) and tonumber(uidOrError) > 0 then
         identity.PlayerUID = tostring(uidOrError)
         identity.AvatarUID = tonumber(uidOrError)
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: GetUIDByPlayerController读取成功")
+        --[[ output log disabled ]]
     elseif not uidOk then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: UID读取失败, Error=" .. tostring(uidOrError))
     else
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: UID未就绪，保留PlayerKey回退值")
+        --[[ output log disabled ]]
     end
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: PlayerName=" .. tostring(identity.PlayerName) .. ", PlayerUID=" .. tostring(identity.PlayerUID) .. ", AvatarUID=" .. tostring(identity.AvatarUID))
+    --[[ output log disabled ]]
     return identity
 end
 
@@ -446,7 +446,7 @@ end
 ---@return boolean 是否初始化成功。
 local function InitPlayerAvatar(UI, PlayerController, Identity)
     local funcName = "InitPlayerAvatar" -- 当前函数名。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: UI=" .. tostring(UI) .. ", PlayerController=" .. tostring(PlayerController))
+    --[[ output log disabled ]]
     if not UI then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: UI为空")
         return false
@@ -491,7 +491,7 @@ local function InitPlayerAvatar(UI, PlayerController, Identity)
         return false
     end
     UI.PlayerAvatarWidget = avatarWidgetOrError -- 保持头像Widget引用，避免被Lua侧过早回收。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: 头像已挂载，等级段位参数均为0且外框已忽略")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -503,7 +503,7 @@ end
 ---@return boolean 是否完成刷新流程。
 local function RefreshIndependentTextBlocks(UI, PlayerController, PlayerPawn, Identity)
     local funcName = "RefreshIndependentTextBlocks" -- 当前函数名。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: UI=" .. tostring(UI) .. ", PlayerController=" .. tostring(PlayerController) .. ", PlayerPawn=" .. tostring(PlayerPawn))
+    --[[ output log disabled ]]
     if not UI then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: UI为空")
         return false
@@ -529,11 +529,11 @@ local function RefreshIndependentTextBlocks(UI, PlayerController, PlayerPawn, Id
         local attributeWidget = UI[attributeConfig.Widget] -- 当前属性对应的独立TextBlock。
         local attributeSetOk = SetTextBlockValue(attributeWidget, displayText, attributeConfig.Widget) -- 当前属性文本写入结果。
         if attributeSetOk then successCount = successCount + 1 end
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】属性: Index=" .. tostring(attributeIndex) .. ", Name=" .. tostring(attributeConfig.Name) .. ", ValueName=" .. tostring(valueName) .. ", Value=" .. tostring(displayValue) .. ", SetOk=" .. tostring(attributeSetOk))
+        --[[ output log disabled ]]
     end
     local expectedCount = 5 + #PlayerAttributeDisplayList -- 预期需要写入的文本数量。
     local refreshSuccess = successCount == expectedCount -- 所有独立文本是否都写入成功。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: SuccessCount=" .. tostring(successCount) .. ", ExpectedCount=" .. tostring(expectedCount) .. ", RefreshSuccess=" .. tostring(refreshSuccess))
+    --[[ output log disabled ]]
     return refreshSuccess
 end
 
@@ -543,7 +543,7 @@ end
 local function IsClientUI(FunctionName)
     local funcName = tostring(FunctionName or "IsClientUI") -- 当前函数名。
     local playerController = UGCGameSystem.GetLocalPlayerController() -- 本地玩家控制器。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】端侧检查: PlayerController=" .. tostring(playerController))
+    --[[ output log disabled ]]
     if not playerController then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: PlayerController为空")
         return false
@@ -551,16 +551,16 @@ local function IsClientUI(FunctionName)
     local authorityOk, hasAuthority = pcall(function() -- 控制器权限读取结果。
         return playerController:HasAuthority()
     end)
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】端侧数据: authorityOk=" .. tostring(authorityOk) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if not authorityOk then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: HasAuthority读取失败")
         return false
     end
     if hasAuthority then
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 当前为服务端，禁止执行客户端UI逻辑")
+        --[[ output log disabled ]]
         return false
     end
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 当前为客户端，允许执行UI逻辑")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -586,13 +586,13 @@ function PlayerAttributeDetailUI:Construct()
 			self.Common_Avatar_BP:InitView(1, UID, IconURL, Gender, FrameLevel, PlayerLevel, true, true)
 		end
 	end
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: self=" .. tostring(self))
+    --[[ output log disabled ]]
     if not IsClientUI(funcName) then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: 客户端端侧校验未通过")
         return false
     end
     if self.bInitDoOnce then
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 已初始化，跳过重复绑定")
+        --[[ output log disabled ]]
         return true
     end
     local playerController = UGCGameSystem.GetLocalPlayerController() -- 本地玩家控制器。
@@ -638,10 +638,10 @@ function PlayerAttributeDetailUI:Construct()
         if not legacyOk then
             ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: 旧合并文本控件隐藏失败, Error=" .. tostring(legacyError))
         else
-            ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 旧合并文本控件已清空并折叠")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】分支: 未找到旧合并文本控件，继续使用独立TextBlock")
+        --[[ output log disabled ]]
     end
     local identity = BuildPlayerIdentity(playerController, playerPawn) -- 玩家身份数据。
     local avatarOk, avatarError = pcall(function() -- 头像初始化结果。
@@ -660,7 +660,7 @@ function PlayerAttributeDetailUI:Construct()
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: 存在TextBlock未成功写入，请检查蓝图变量名和日志")
     end
     self.bInitDoOnce = true
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: 初始化完成")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -668,7 +668,7 @@ end
 ---@return nil 无返回值。
 function PlayerAttributeDetailUI:CloseButton_OnClicked()
     local funcName = "CloseButton_OnClicked" -- 当前函数名。
-    ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】开始: self=" .. tostring(self))
+    --[[ output log disabled ]]
     if not IsClientUI(funcName) then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: 客户端端侧校验未通过，未关闭UI")
         return nil
@@ -683,7 +683,7 @@ function PlayerAttributeDetailUI:CloseButton_OnClicked()
     if not closeOk then
         ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】错误: UI关闭或销毁失败")
     else
-        ugcprint("【PlayerAttributeDetailUI+" .. funcName .. "】结束: UI已关闭并销毁")
+        --[[ output log disabled ]]
     end
     return nil
 end

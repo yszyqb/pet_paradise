@@ -109,7 +109,7 @@ function ShanDian_CWJB:JinBi_Text(ReturnValue)
 	end
 	-- ugcprint("【ShanDian_CWJB+JinBi_Text】Gold=" .. tostring(Gold))
 	local GoldText = CurrencyFormatter.FormatGold(Gold)
-	ugcprint("【ShanDian_CWJB+JinBi_Text】数据层: Gold=" .. tostring(Gold) .. ", GoldText=" .. tostring(GoldText))
+	--[[ output log disabled ]]
 	-- ugcprint("【ShanDian_CWJB+JinBi_Text】=== [读取金币属性]完毕 ===")
 	return GoldText
 end
@@ -135,12 +135,12 @@ function ShanDian_CWJB:LvZhuoBi_Text(ReturnValue)
 end
 -- 宠物按钮（已在当前页，不跳转）
 function ShanDian_CWJB:ChonWuButton_69_OnClicked()
-	ugcprint("【ShanDian_CWJB+ChonWuButton_69_OnClicked】已在宠物页，忽略跳转")
+	--[[ output log disabled ]]
 	return nil
 end
 -- 道具按钮 → 跳转道具页 ShanDian_CWJB
 function ShanDian_CWJB:DaoJuButton_172_OnClicked()
-	ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】=== 开始[跳转道具页] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】错误: PlayerController为空")
@@ -157,15 +157,15 @@ function ShanDian_CWJB:DaoJuButton_172_OnClicked()
 		return nil  
 	end
 	DJUI:AddToViewport(500)
-	ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】道具页已打开，关闭当前页")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】=== [跳转道具页]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 -- 福利按钮 → 跳转福利页 ShanDian_FL
 function ShanDian_CWJB:FuLiButton_173_OnClicked()
-	ugcprint("【ShanDian_CWJB+FuLiButton_173_OnClicked】=== 开始[跳转福利页] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_CWJB+FuLiButton_173_OnClicked】错误: PlayerController为空")
@@ -182,10 +182,10 @@ function ShanDian_CWJB:FuLiButton_173_OnClicked()
 		return nil
 	end
 	FLUI:AddToViewport(500)
-	ugcprint("【ShanDian_CWJB+FuLiButton_173_OnClicked】福利页已打开，关闭当前页")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_CWJB+FuLiButton_173_OnClicked】=== [跳转福利页]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 --- 关闭按钮 → 隐藏并销毁当前UI，恢复默认主界面布局
@@ -206,7 +206,7 @@ end
 -- [Editor Generated Lua] function define Begin:
 --- Button_201 → 跳转到下一页 ShanDian_DJ_2
 function ShanDian_CWJB:Button_201_OnReleased()
-	ugcprint("【ShanDian_CWJB+Button_201_OnReleased】=== 开始[跳转下一页] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_CWJB+Button_201_OnReleased】错误: PlayerController为空")
@@ -223,18 +223,18 @@ function ShanDian_CWJB:Button_201_OnReleased()
 		return nil
 	end
 	NextUI:AddToViewport(500)
-	ugcprint("【ShanDian_CWJB+Button_201_OnReleased】下一页已打开，关闭当前页")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_CWJB+Button_201_OnReleased】=== [跳转下一页]完毕 ===")
+	--[[ output log disabled ]]
 	return nil
 end
 --- 打开确认购买UI并加载商品数据（作为DJLZB的子UI）
 ---@param RowName string 商品行名
 local function OpenQueRenUI(self, RowName)
-	ugcprint("【ShanDian_CWJB+OpenQueRenUI】=== 开始[打开确认购买UI] ===, RowName=" .. tostring(RowName))
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	ugcprint("【ShanDian_CWJB+OpenQueRenUI】PlayerController=" .. tostring(PlayerController))
+	--[[ output log disabled ]]
 	if not PlayerController then
 		ugcprint("【ShanDian_CWJB+OpenQueRenUI】错误: PlayerController为空")
 		return
@@ -254,39 +254,39 @@ local function OpenQueRenUI(self, RowName)
 	QueRenUI:LoadProductData(RowName)
 	-- 将QueRen叠加到DJLZB上面（ZOrder 2000 > DJLZB的500）
 	
-	ugcprint("【ShanDian_CWJB+OpenQueRenUI】确认购买UI已打开, RowName=" .. tostring(RowName))
-	ugcprint("【ShanDian_CWJB+OpenQueRenUI】=== [打开确认购买UI]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 function ShanDian_CWJB:DJCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWJB+DJCWD_OnMouseButtonDownEvent】=== 开始[打开确认购买UI] ===")
+	--[[ output log disabled ]]
 	-- 客户端预检：DJCWD限购已购买则直接拦截
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
 		local purchaseFlags = PlayerController._petEggPurchaseFlags or (PlayerController.CoinShop and PlayerController.CoinShop.DJJYK) or 0
 		if purchaseFlags % 2 == 1 then
-			ugcprint("【ShanDian_CWJB+DJCWD_OnMouseButtonDownEvent】DJCWD已售罄，拦截打开确认UI")
-			ugcprint("【ShanDian_CWJB+DJCWD_OnMouseButtonDownEvent】=== [打开确认购买UI]完毕(已售罄) ===")
+			--[[ output log disabled ]]
+			--[[ output log disabled ]]
 			return nil;
 		end
 	end
 	OpenQueRenUI(self, "DJCWD")
-	ugcprint("【ShanDian_CWJB+DJCWD_OnMouseButtonDownEvent】=== [打开确认购买UI]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 function ShanDian_CWJB:ZJCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWJB+ZJCWD_OnMouseButtonDownEvent】=== 开始[打开确认购买UI] ===")
+	--[[ output log disabled ]]
 	-- 客户端预检：ZJCWD限购已购买则直接拦截
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
 		local purchaseFlags = PlayerController._petEggPurchaseFlags or (PlayerController.CoinShop and PlayerController.CoinShop.DJJYK) or 0
 		if purchaseFlags >= 2 then
-			ugcprint("【ShanDian_CWJB+ZJCWD_OnMouseButtonDownEvent】ZJCWD已售罄，拦截打开确认UI")
-			ugcprint("【ShanDian_CWJB+ZJCWD_OnMouseButtonDownEvent】=== [打开确认购买UI]完毕(已售罄) ===")
+			--[[ output log disabled ]]
+			--[[ output log disabled ]]
 			return nil;
 		end
 	end
 	OpenQueRenUI(self, "ZJCWD")
-	ugcprint("【ShanDian_CWJB+ZJCWD_OnMouseButtonDownEvent】=== [打开确认购买UI]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 function ShanDian_CWJB:GJCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
@@ -305,7 +305,7 @@ function ShanDian_CWJB:Image_206_OnMouseButtonDownEvent(MyGeometry, MouseEvent, 
 	return nil;
 end
 function ShanDian_CWJB:Image_207_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】=== 开始[跳转道具页] ===")
+	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】错误: PlayerController为空")
@@ -322,10 +322,10 @@ function ShanDian_CWJB:Image_207_OnMouseButtonDownEvent(MyGeometry, MouseEvent, 
 		return nil  
 	end
 	DJUI:AddToViewport(500)
-	ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】道具页已打开，关闭当前页")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】=== [跳转道具页]完毕 ===")
+	--[[ output log disabled ]]
 	return nil;
 end
 --- DJCWD文本绑定：检查是否已购买（CoinShop.DJJYK bit0=1），已购买则显示"已售罄"
@@ -336,7 +336,7 @@ function ShanDian_CWJB:TextBlock_112_Text(ReturnValue)
 	if PlayerController then
 		local purchaseFlags = PlayerController._petEggPurchaseFlags or (PlayerController.CoinShop and PlayerController.CoinShop.DJJYK) or 0
 		if purchaseFlags % 2 == 1 then
-			ugcprint("【ShanDian_CWJB+TextBlock_112_Text】DJCWD已售罄")
+			--[[ output log disabled ]]
 			return "已售罄";
 		end
 	end
@@ -351,7 +351,7 @@ function ShanDian_CWJB:TextBlock_114_Text(ReturnValue)
 	if PlayerController then
 		local purchaseFlags = PlayerController._petEggPurchaseFlags or (PlayerController.CoinShop and PlayerController.CoinShop.DJJYK) or 0
 		if purchaseFlags >= 2 then
-			ugcprint("【ShanDian_CWJB+TextBlock_114_Text】ZJCWD已售罄")
+			--[[ output log disabled ]]
 			return "已售罄";
 		end
 	end

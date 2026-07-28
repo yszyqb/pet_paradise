@@ -10,14 +10,14 @@ local UI3D = { bInitDoOnce = false }
 --- RT路径格式: Asset/Pet3D/{modelName}2D
 ---@param modelName string 宠物模型名称
 function UI3D:SetModelName(modelName)
-    ugcprint("【UI3D+SetModelName】=== 开始[设置模型名并加载RT] ===")
-    ugcprint("【UI3D+SetModelName】modelName=" .. tostring(modelName))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 
     self._modelName = modelName
 
     -- 构造RT路径: Asset/Pet3D/{modelName}2D
     local RTPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Pet3D/' .. modelName .. '2D')
-    ugcprint("【UI3D+SetModelName】RTPath=" .. tostring(RTPath))
+    --[[ output log disabled ]]
     local RT = UGCObjectUtility.LoadObject(RTPath)
     if not RT then
         ugcprint("【UI3D+SetModelName】错误: 无法加载RenderTarget纹理(" .. tostring(RTPath) .. ")")
@@ -32,7 +32,7 @@ function UI3D:SetModelName(modelName)
         ugcprint("【UI3D+SetModelName】错误: 无法加载父材质(" .. tostring(ParentMaterialPath) .. ")，回退到SetBrushFromTexture")
         self.Image_90:SetBrushFromTexture(RT, true)
         self.Image_90:SetColorAndOpacity({ R = 1.0, G = 1.0, B = 1.0, A = 1.0 })
-        ugcprint("【UI3D+SetModelName】=== [设置模型名并加载RT]完毕(回退) ===")
+        --[[ output log disabled ]]
         return
     end
 
@@ -50,7 +50,7 @@ function UI3D:SetModelName(modelName)
     self.Image_90:SetBrushFromMaterial(MID)
     -- 强制不透明（安全兜底）
     self.Image_90:SetColorAndOpacity({ R = 1.0, G = 1.0, B = 1.0, A = 1.0 })
-    ugcprint("【UI3D+SetModelName】Image_90已通过MID加载RenderTarget纹理(modelName=" .. tostring(modelName) .. ")")
+    --[[ output log disabled ]]
 
     -- 创建3D展示模型（直接调用，在客户端本地执行）
     -- 注意：_G在PIE中被隔离，必须用直接调用而非CallUnrealRPC，使模型Actor存在客户端_G中
@@ -58,12 +58,12 @@ function UI3D:SetModelName(modelName)
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
     if PlayerController then
         CF_FWDRPC.ClientCreatePreviewModel(PlayerController, modelName)
-        ugcprint("【UI3D+SetModelName】已通过CF_FWDRPC调用ClientCreatePreviewModel, modelName=" .. tostring(modelName))
+        --[[ output log disabled ]]
     else
         ugcprint("【UI3D+SetModelName】错误: 无法获取PlayerController")
     end
 
-    ugcprint("【UI3D+SetModelName】=== [设置模型名并加载RT]完毕(成功) ===")
+    --[[ output log disabled ]]
 end
 
 --- 绑定旋转按钮事件，使用bRotationButtonsBound标志防止重复绑定
@@ -73,7 +73,7 @@ function UI3D:BindRotationButtons()
         return
     end
     self.bRotationButtonsBound = true
-    ugcprint("【UI3D+BindRotationButtons】绑定旋转按钮事件")
+    --[[ output log disabled ]]
     self.Button_245.OnPressed:Add(self.Button_245_OnPressed, self);
     self.Button_245.OnReleased:Add(self.Button_245_OnReleased, self);
     self.Button_97.OnPressed:Add(self.Button_97_OnPressed, self);
@@ -84,9 +84,9 @@ function UI3D:Construct()
 	self:LuaInit();
 	self:BindRotationButtons()
 	-- 加载RenderTarget纹理并通过MID（材质实例动态）设置到Image_90
-	ugcprint("【UI3D+Construct】=== 开始[构建] ===")
+	--[[ output log disabled ]]
 	local RTPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Pet3D/NewTextureRenderTarget2D')
-	ugcprint("【UI3D+Construct】默认RTPath=" .. tostring(RTPath))
+	--[[ output log disabled ]]
 	local RT = UGCObjectUtility.LoadObject(RTPath)
 	if RT then
 		local ParentMaterialPath = "/Game/UGC/Materials/UGC_Material_ItemCapture.UGC_Material_ItemCapture"
@@ -97,7 +97,7 @@ function UI3D:Construct()
 				MID:SetTextureParameterValue("MainTexture", RT)
 				self.Image_90:SetBrushFromMaterial(MID)
 				self.Image_90:SetColorAndOpacity({ R = 1.0, G = 1.0, B = 1.0, A = 1.0 })
-				ugcprint("【UI3D+Construct】默认RT已通过MID加载")
+				--[[ output log disabled ]]
 			end
 		end
 	end
@@ -108,8 +108,8 @@ function UI3D:Construct()
 	self.RotateAccumulator = 0.0 -- 旋转时间累积器
 	self.RotateInterval = 0.1    -- 旋转间隔（秒）
 	self.RotateStepAngle = 15.0  -- 每次旋转角度
-	ugcprint("【UI3D+Construct】旋转状态已初始化，HasAuthority=" .. tostring(self:HasAuthority()))
-	ugcprint("【UI3D+Construct】=== [构建]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 ---Tick函数，每帧执行，检测按钮状态并限频发送旋转
@@ -149,47 +149,47 @@ end
 
 ---按下向右旋转按钮：仅设置标记位，由Tick负责实际旋转RPC发送
 function UI3D:Button_245_OnPressed()
-	ugcprint("【UI3D+Button_245_OnPressed】=== 开始[按下向右旋转] ===")
+	--[[ output log disabled ]]
 	self.bRotatingRight = true
-	ugcprint("【UI3D+Button_245_OnPressed】bRotatingRight已设为true")
-	ugcprint("【UI3D+Button_245_OnPressed】=== [按下向右旋转]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return nil;
 end
 
 ---松开向右旋转按钮：清除标记位，Tick检测到双false后停止发送RPC
 function UI3D:Button_245_OnReleased()
-	ugcprint("【UI3D+Button_245_OnReleased】=== 开始[松开向右旋转] ===")
+	--[[ output log disabled ]]
 	self.bRotatingRight = false
-	ugcprint("【UI3D+Button_245_OnReleased】bRotatingRight已设为false")
-	ugcprint("【UI3D+Button_245_OnReleased】=== [松开向右旋转]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return nil;
 end
 
 ---按下向左旋转按钮：仅设置标记位，由Tick负责实际旋转RPC发送
 function UI3D:Button_97_OnPressed()
-	ugcprint("【UI3D+Button_97_OnPressed】=== 开始[按下向左旋转] ===")
+	--[[ output log disabled ]]
 	self.bRotatingLeft = true
-	ugcprint("【UI3D+Button_97_OnPressed】bRotatingLeft已设为true")
-	ugcprint("【UI3D+Button_97_OnPressed】=== [按下向左旋转]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return nil;
 end
 
 ---松开向左旋转按钮：清除标记位，Tick检测到双false后停止发送RPC
 function UI3D:Button_97_OnReleased()
-	ugcprint("【UI3D+Button_97_OnReleased】=== 开始[松开向左旋转] ===")
+	--[[ output log disabled ]]
 	self.bRotatingLeft = false
-	ugcprint("【UI3D+Button_97_OnReleased】bRotatingLeft已设为false")
-	ugcprint("【UI3D+Button_97_OnReleased】=== [松开向左旋转]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return nil;
 end
 
 ---UI关闭时销毁3D展示模型（直接调用，在客户端本地执行，与Create一致）
 function UI3D:Destruct()
-	ugcprint("【UI3D+Destruct】=== 开始[销毁3D展示模型] ===")
+	--[[ output log disabled ]]
 	local PlayerController = UGCGameSystem.GetLocalPlayerController()
 	if PlayerController then
 		CF_FWDRPC.ClientDestroyPreviewModel(PlayerController)
-		ugcprint("【UI3D+Destruct】已通过CF_FWDRPC调用ClientDestroyPreviewModel")
+		--[[ output log disabled ]]
 	end
 	self.bRotatingRight = false
 	self.bRotatingLeft = false
@@ -197,8 +197,8 @@ function UI3D:Destruct()
 	-- 清除UIUtils缓存（防止下次LoadUI返回已销毁的旧widget）
 	local UIUtils = require("Script.Common.UI.UIUtils")
 	UIUtils.LoadedUIWidgets["UI3D"] = nil
-	ugcprint("【UI3D+Destruct】已清除UIUtils缓存")
-	ugcprint("【UI3D+Destruct】=== [销毁3D展示模型]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 -- [Editor Generated Lua] function define Begin:
@@ -218,7 +218,7 @@ end
 
 ---点击关闭按钮，隐藏并销毁自身UI，同时通知服务端销毁3D展示模型
 function UI3D:Image_126_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【UI3D+Image_126_OnMouseButtonDownEvent】=== 开始[关闭UI] ===")
+	--[[ output log disabled ]]
 	
 	-- 重置旋转状态
 	self.bRotatingRight = false
@@ -229,32 +229,32 @@ function UI3D:Image_126_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnVal
 	local PlayerController = UGCGameSystem.GetLocalPlayerController()
 	if PlayerController then
 		CF_FWDRPC.ClientDestroyPreviewModel(PlayerController)
-		ugcprint("【UI3D+Image_126_OnMouseButtonDownEvent】已通过CF_FWDRPC调用ClientDestroyPreviewModel")
+		--[[ output log disabled ]]
 	end
 
 	-- 清除自身UIUtils缓存（防止下次LoadUI返回已销毁的旧widget）
 	local UIUtils = require("Script.Common.UI.UIUtils")
 	UIUtils.LoadedUIWidgets["UI3D"] = nil
-	ugcprint("【UI3D+Image_126_OnMouseButtonDownEvent】已清除自身UIUtils缓存")
+	--[[ output log disabled ]]
 
 	-- 关闭并销毁父UI ChongWuChouQu（从UIUtils缓存中获取）
 	local parentUI = UIUtils.LoadedUIWidgets["ChongWuChouQu"]
 	if parentUI then
-		ugcprint("【UI3D+Image_126_OnMouseButtonDownEvent】找到父UI ChongWuChouQu，关闭中...")
+		--[[ output log disabled ]]
 		UGCWidgetManagerSystem.HideWidget(parentUI)
 		UGCWidgetManagerSystem.DestroyWidget(parentUI)
 		UIUtils.LoadedUIWidgets["ChongWuChouQu"] = nil
-		ugcprint("【UI3D+Image_126_OnMouseButtonDownEvent】父UI ChongWuChouQu已关闭")
+		--[[ output log disabled ]]
 	else
-		ugcprint("【UI3D+Image_126_OnMouseButtonDownEvent】未找到父UI ChongWuChouQu")
+		--[[ output log disabled ]]
 	end
 
 	-- 隐藏并销毁自身UI
 	UGCWidgetManagerSystem.HideWidget(self)
-	ugcprint("【UI3D+Image_126_OnMouseButtonDownEvent】已HideWidget")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【UI3D+Image_126_OnMouseButtonDownEvent】已DestroyWidget")
-	ugcprint("【UI3D+Image_126_OnMouseButtonDownEvent】=== [关闭UI]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	return nil;
 end
 

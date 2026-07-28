@@ -139,7 +139,7 @@ local function InitializeTestPetAttributes(petActor)
             if not statusChangeOk or statusChangeResult == false then
                 ugcprint("【PetCommands+InitializeTestPetAttributes】错误: 通过StatusChange初始化测试宠物属性失败, Attribute=" .. tostring(attributeName) .. ", Error=" .. tostring(statusChangeResult))
             else
-                ugcprint("【PetCommands+InitializeTestPetAttributes】分支: 已通过StatusChange初始化测试宠物属性, Attribute=" .. tostring(attributeName) .. ", Result=" .. tostring(statusChangeResult))
+                --[[ output log disabled ]]
             end
         else
             local setOk, setError = pcall(function()
@@ -169,16 +169,16 @@ local function SyncTestPetOwner(petActor, playerPawn)
 end
 
 local function RegisterTestPet(PC, petActor, displayName, texturePath)
-    ugcprint("【PetCommands+RegisterTestPet】=== 开始[注册GM测试宠物] ===")
+    --[[ output log disabled ]]
     local controllerValid = PC ~= nil -- GM目标玩家控制器是否存在
     local petActorValid = IsValidActor(petActor) -- GM测试宠物Actor是否有效
-    ugcprint("【PetCommands+RegisterTestPet】数据: PC=" .. tostring(PC) .. ", petActor=" .. tostring(petActor) .. ", displayName=" .. tostring(displayName) .. ", texturePath=" .. tostring(texturePath) .. ", controllerValid=" .. tostring(controllerValid) .. ", petActorValid=" .. tostring(petActorValid))
+    --[[ output log disabled ]]
     if not PC or not IsValidActor(petActor) then
         ugcprint("【PetCommands+RegisterTestPet】错误: PC为空或宠物Actor无效")
         ugcprint("【PetCommands+RegisterTestPet】=== [注册GM测试宠物]完毕：失败 ===")
         return nil
     else
-        ugcprint("【PetCommands+RegisterTestPet】分支: PC与宠物Actor有效，开始写入三个宠物数组")
+        --[[ output log disabled ]]
     end
 
     local warehouseData = EnsureArrayField(PC, "WarehouseData") -- 当前玩家控制器的宠物仓库数组
@@ -191,7 +191,7 @@ local function RegisterTestPet(PC, petActor, displayName, texturePath)
         return petActor:K2_GetActorLocation()
     end)
     local resolvedLocation = locationOk and actorLocation or MakeVector(0, 0, 0) -- 测试宠物最终写入存档的生成位置
-    ugcprint("【PetCommands+RegisterTestPet】数据: petIndex=" .. tostring(petIndex) .. ", resolvedDisplayName=" .. tostring(resolvedDisplayName) .. ", resolvedTexturePath=" .. tostring(resolvedTexturePath) .. ", locationOk=" .. tostring(locationOk) .. ", resolvedLocation=" .. tostring(resolvedLocation))
+    --[[ output log disabled ]]
 
     AppendArrayValue(petDataArr, petActor)
     AppendArrayValue(warehouseData, {
@@ -220,8 +220,8 @@ local function RegisterTestPet(PC, petActor, displayName, texturePath)
         WorkPerfectTime = 0,
     })
 
-    ugcprint("【PetCommands+RegisterTestPet】数据: PetDataArrCount=" .. tostring(GetArrayCount(petDataArr)) .. ", WarehouseDataCount=" .. tostring(GetArrayCount(warehouseData)) .. ", PetDataStrctCount=" .. tostring(GetArrayCount(petDataStruct)))
-    ugcprint("【PetCommands+RegisterTestPet】=== [注册GM测试宠物]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return petIndex
 end
 
@@ -312,19 +312,19 @@ end
 --- @param PC userdata 玩家控制器
 --- @return boolean 是否生成并注册成功
 function PetCommands.S_SpawnTestPet(self, param, PC)
-    ugcprint("【PetCommands+S_SpawnTestPet】=== 开始[生成可存档GM测试宠物] ===")
+    --[[ output log disabled ]]
     local isServer = UGCGameSystem.IsServer() -- 当前GM指令是否运行在服务端
-    ugcprint("【PetCommands+S_SpawnTestPet】数据: self=" .. tostring(self) .. ", param=" .. tostring(param) .. ", PC=" .. tostring(PC) .. ", IsServer=" .. tostring(isServer))
+    --[[ output log disabled ]]
     if isServer then
-        ugcprint("【PetCommands+S_SpawnTestPet】分支: 服务端开始生成测试宠物")
+        --[[ output log disabled ]]
     else
-        ugcprint("【PetCommands+S_SpawnTestPet】分支: 客户端不生成服务端权威宠物")
-        ugcprint("【PetCommands+S_SpawnTestPet】=== [生成可存档GM测试宠物]完毕：非服务端 ===")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return false
     end
 
     if PC and PC.SpawnPet then
-        ugcprint("【PetCommands+S_SpawnTestPet】分支: 玩家控制器及SpawnPet函数有效")
+        --[[ output log disabled ]]
     else
         ugcprint("【PetCommands+S_SpawnTestPet】错误: 玩家控制器为空或缺少SpawnPet函数")
         ugcprint("【PetCommands+S_SpawnTestPet】=== [生成可存档GM测试宠物]完毕：失败 ===")
@@ -338,14 +338,14 @@ function PetCommands.S_SpawnTestPet(self, param, PC)
         ugcprint("【PetCommands+S_SpawnTestPet】=== [生成可存档GM测试宠物]完毕：失败 ===")
         return false
     else
-        ugcprint("【PetCommands+S_SpawnTestPet】分支: 测试宠物生成并注册成功")
+        --[[ output log disabled ]]
     end
 
     PC.LastSpawnedTestPet = petActor
     PC.LastSpawnedTestPetIndex = petIndexOrError
 
     ugcprint("【PetCommands+S_SpawnTestPet】数据: " .. BuildSpawnLog("S_SpawnTestPet", petActor, petIndexOrError))
-    ugcprint("【PetCommands+S_SpawnTestPet】=== [生成可存档GM测试宠物]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -358,8 +358,8 @@ function PetCommands.S_ClearOwnedPetIds(self, param, PC)
     if not UGCGameSystem.IsServer() then
         return
     end
-    ugcprint("【PetCommands+S_ClearOwnedPetIds】=== 开始[清空已拥有宠物Id] ===")
-    ugcprint("【PetCommands+S_ClearOwnedPetIds】PC=" .. tostring(PC))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 
     if not PC then
         ugcprint("【PetCommands+S_ClearOwnedPetIds】错误: PC为空")
@@ -368,8 +368,8 @@ function PetCommands.S_ClearOwnedPetIds(self, param, PC)
 
     local oldCount = #(PC._ownedPetIds or {})
     PC._ownedPetIds = {}
-    ugcprint("【PetCommands+S_ClearOwnedPetIds】已清空 _ownedPetIds，原数量=" .. tostring(oldCount) .. ", 当前数量=0")
-    ugcprint("【PetCommands+S_ClearOwnedPetIds】=== [清空已拥有宠物Id]完毕 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 end
 
 return PetCommands

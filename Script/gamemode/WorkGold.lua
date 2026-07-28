@@ -394,10 +394,10 @@ function WorkGold:Execute(...)
 
     -- 助力倍率：如果宠物被其他玩家助力过，打工收益 ×1.5
     local isBoosted = PowerCharmManager.IsBoosted(self.Pet)
-    ugcprint("[助力] WorkGold isBoosted=" .. tostring(isBoosted) .. " finalGold(前)=" .. tostring(finalGold))
+    --[[ output log disabled ]]
     if isBoosted then
         finalGold = math.floor(finalGold * 1.5)
-        ugcprint("[助力] WorkGold ×1.5后 finalGold=" .. tostring(finalGold))
+        --[[ output log disabled ]]
     end
 
     -- 通知客户端显示打工收益UI
@@ -412,7 +412,7 @@ function WorkGold:Execute(...)
                 end
             end
         end
-        ugcprint("【WorkGold+收益通知】petName=" .. tostring(petName) .. ", finalGold=" .. tostring(finalGold) .. ", finalExp=" .. tostring(finalExp))
+        --[[ output log disabled ]]
         UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientNotifyWorkReward", petName, finalGold, finalExp)
     end
 
@@ -444,7 +444,7 @@ function WorkGold:Execute(...)
     end
     -- 通知客户端隐藏可助力头顶UI（打工结束）
     UGCGameSystem.SendModeCustomEvent("HidePetPowerUI", self.Pet)
-    ugcprint("[WorkGold] 打工结算完成")
+    --[[ output log disabled ]]
     return true
 end
 

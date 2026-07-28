@@ -62,7 +62,7 @@ function muma_Blueprint:ReceiveBeginPlay()
     -- 打印每个木马下标和位置，方便排查附着目标
     for i, HorseData in pairs(self.HorseList) do
         local Loc = HorseData.Actor:K2_GetActorLocation()
-        ugcprint(string.format("muma_Blueprint:   木马[%d] Pos=(%.1f, %.1f, %.1f)", i, Loc.X, Loc.Y, Loc.Z))
+        --[[ output log disabled ]]
     end
 
     -- 初始化木马占用追踪
@@ -81,7 +81,7 @@ function muma_Blueprint:_MarkHorseOccupied(horse)
     if horse then
         self._OccupiedHorses = self._OccupiedHorses or {}
         self._OccupiedHorses[horse] = true
-        ugcprint(string.format("muma_Blueprint: 木马已占用: %s", tostring(horse)))
+        --[[ output log disabled ]]
     end
 end
 
@@ -89,7 +89,7 @@ end
 function muma_Blueprint:_UnmarkHorseOccupied(horse)
     if horse and self._OccupiedHorses then
         self._OccupiedHorses[horse] = nil
-        ugcprint(string.format("muma_Blueprint: 木马已释放: %s", tostring(horse)))
+        --[[ output log disabled ]]
     end
 end
 
@@ -131,14 +131,14 @@ function muma_Blueprint:StartSeatLockTimer()
             end
         end
     end, PAWN_SEAT_LOCK_INTERVAL, true)
-    ugcprint("muma_Blueprint: 玩家座位锁定定时器已启动（多玩家）")
+    --[[ output log disabled ]]
 end
 
 function muma_Blueprint:StopSeatLockTimer()
     if self._SeatLockTimer then
         UGCGameSystem.ClearTimer(self, self._SeatLockTimer)
         self._SeatLockTimer = nil
-        ugcprint("muma_Blueprint: 玩家座位锁定定时器已停止")
+        --[[ output log disabled ]]
     end
 end
 
@@ -169,12 +169,12 @@ end
 --- 启动木马流程：首个玩家启动运动并附着，后续玩家仅附着
 function muma_Blueprint:StartAllTimers(PC)
     if PC and self._RidingPlayers and self._RidingPlayers[PC] then
-        ugcprint("muma_Blueprint: StartAllTimers重复请求，跳过")
+        --[[ output log disabled ]]
         return
     end
     -- 首个玩家启动旋转运动，后续不再重复启动
     if not self._MotionStarted then
-        ugcprint("muma_Blueprint: 启动木马旋转（加速中，4秒后维持速度）")
+        --[[ output log disabled ]]
         self._MotionStarted = true
         self.Phase = "accelerating"
         self.PhaseElapsed = 0
@@ -204,7 +204,7 @@ function muma_Blueprint:StartAllTimers(PC)
         self.CylinderAttached = true
         self.CylinderHorse = Horse1
         self:_MarkHorseOccupied(Horse1)
-        ugcprint("muma_Blueprint: Cylinder 已附着到1号马")
+        --[[ output log disabled ]]
     end
 
     -- 每个玩家选一匹空闲木马
@@ -213,10 +213,10 @@ function muma_Blueprint:StartAllTimers(PC)
         if (self._PlayerCount or 0) <= 0 and self._MotionStarted then
             self:StopAllTimers()
         end
-        ugcprint("muma_Blueprint: 没有空闲木马可用")
+        --[[ output log disabled ]]
         return
     end
-    ugcprint("mumahorse"..tostring(horse))
+    --[[ output log disabled ]]
 
     if not PC then
         local AllPCs = UGCGameSystem.GetAllPlayerController()
@@ -228,7 +228,7 @@ function muma_Blueprint:StartAllTimers(PC)
     if PC then
         local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
         if Pawn then
-            ugcprint("muma_Blueprint: 玩家pawn"..tostring(Pawn))
+            --[[ output log disabled ]]
 
             -- 首个玩家：记录到单玩家引用（供StopAllTimers/SeatLockTimer使用）
             if not self.PawnAttached then
@@ -245,7 +245,7 @@ function muma_Blueprint:StartAllTimers(PC)
                     {X=0, Y=0, Z=120},
                     true, false, false, true
                 )
-                ugcprint("muma_Blueprint: 已生成 3D UI 标记并附着到目标木马，Index="..tostring(self.InstanceIndex))
+                --[[ output log disabled ]]
             end
 
             -- 保留视角旋转输入，只锁定角色移动，避免客户端附着时视角抖动。
@@ -255,7 +255,7 @@ function muma_Blueprint:StartAllTimers(PC)
             -- 禁用 Pawn 的 TurnInPlace 系统
             if Pawn.UseTurniinPlace ~= nil then
                 Pawn.UseTurniinPlace = false
-                ugcprint("muma_Blueprint: TurnInPlace 已禁用")
+                --[[ output log disabled ]]
             end
 
             -- 禁用底层的 FaceRotation 系统
@@ -271,7 +271,7 @@ function muma_Blueprint:StartAllTimers(PC)
                 self.OldSkipCheckMeshRotate = Pawn.bIsSkipCheckMeshRotate
                 Pawn.bIsSkipCheckMeshRotate = true
             end
-            ugcprint("muma_Blueprint: FaceRotation 系统已禁用")
+            --[[ output log disabled ]]
 
             -- 禁用移动组件
             if Pawn.CharacterMovement then
@@ -293,7 +293,7 @@ function muma_Blueprint:StartAllTimers(PC)
             self._PlayerCount = (self._PlayerCount or 0) + 1
             RideOccupancyManager.RegisterPlayer("Muma", self, PC)
             self:_NotifyClientMumaAttach(PC, horse)
-            ugcprint("muma_Blueprint: 玩家已上马")
+            --[[ output log disabled ]]
 
             -- ======== 附着宠物到同一匹木马 ========
             local PetActor = RidePetSelector.GetSelectedPetActor(PC, true)
@@ -314,7 +314,7 @@ function muma_Blueprint:StartAllTimers(PC)
                         self._AttachedPet = PetActor
                         self._PetHorse = horse
                     end
-                    ugcprint(string.format("muma_Blueprint: 宠物已附着到玩家同匹木马: %s", tostring(horse)))
+                    --[[ output log disabled ]]
                 else
                     ugcprint("muma_Blueprint: 宠物附着到木马失败，回退到玩家")
                     RidePetSelector.AttachPetToPlayer(PetActor, Pawn, 80)
@@ -324,25 +324,25 @@ function muma_Blueprint:StartAllTimers(PC)
                     end
                 end
             else
-                ugcprint("muma_Blueprint: 未找到已选宠物，跳过宠物附着")
+                --[[ output log disabled ]]
             end
         else
-            ugcprint("muma_Blueprint: Pawn为nil，无法附着")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("muma_Blueprint: 没有获取到PlayerController")
+        --[[ output log disabled ]]
     end
 end
 
 --- 启动木马流程并指定木马序号（GM调试用）
 function muma_Blueprint:StartAllTimersByIndex(PC, horseIndex)
     if PC and self._RidingPlayers and self._RidingPlayers[PC] then
-        ugcprint("muma_Blueprint: StartAllTimersByIndex重复请求，跳过")
+        --[[ output log disabled ]]
         return
     end
     -- 首个玩家启动旋转运动，后续不再重复启动
     if not self._MotionStarted then
-        ugcprint("muma_Blueprint: 启动木马旋转（加速中，4秒后维持速度）")
+        --[[ output log disabled ]]
         self._MotionStarted = true
         self.Phase = "accelerating"
         self.PhaseElapsed = 0
@@ -372,20 +372,20 @@ function muma_Blueprint:StartAllTimersByIndex(PC, horseIndex)
         self.CylinderAttached = true
         self.CylinderHorse = Horse1
         self:_MarkHorseOccupied(Horse1)
-        ugcprint("muma_Blueprint: Cylinder 已附着到1号马")
+        --[[ output log disabled ]]
     end
 
     -- 根据序号选择指定木马
     if not self.HorseList or not self.HorseList[horseIndex] then
-        ugcprint(string.format("muma_Blueprint: 无效的木马序号 %d，有效范围 1-%d", horseIndex, #self.HorseList or 0))
+        --[[ output log disabled ]]
         return
     end
     local horse = self.HorseList[horseIndex].Actor
     if self._OccupiedHorses and self._OccupiedHorses[horse] then
-        ugcprint(string.format("muma_Blueprint: 第%d号木马已被占用", horseIndex))
+        --[[ output log disabled ]]
         return
     end
-    ugcprint(string.format("muma_Blueprint: 选择第%d号木马", horseIndex))
+    --[[ output log disabled ]]
 
     if not PC then
         local AllPCs = UGCGameSystem.GetAllPlayerController()
@@ -412,7 +412,7 @@ function muma_Blueprint:StartAllTimersByIndex(PC, horseIndex)
                     {X=0, Y=0, Z=120},
                     true, false, false, true
                 )
-                ugcprint("muma_Blueprint: 已生成 3D UI 标记并附着到目标木马，Index="..tostring(self.InstanceIndex))
+                --[[ output log disabled ]]
             end
 
             -- 禁用视角旋转输入
@@ -456,7 +456,7 @@ function muma_Blueprint:StartAllTimersByIndex(PC, horseIndex)
             self._PlayerCount = (self._PlayerCount or 0) + 1
             RideOccupancyManager.RegisterPlayer("Muma", self, PC)
             self:_NotifyClientMumaAttach(PC, horse)
-            ugcprint(string.format("muma_Blueprint: 玩家已上第%d号木马", horseIndex))
+            --[[ output log disabled ]]
 
             -- 附着宠物到同一匹木马
             local PetActor = RidePetSelector.GetSelectedPetActor(PC, true)
@@ -476,7 +476,7 @@ function muma_Blueprint:StartAllTimersByIndex(PC, horseIndex)
                         self._AttachedPet = PetActor
                         self._PetHorse = horse
                     end
-                    ugcprint("muma_Blueprint: 宠物已附着到玩家同匹木马")
+                    --[[ output log disabled ]]
                 else
                     ugcprint("muma_Blueprint: 宠物附着到木马失败，回退到玩家")
                     RidePetSelector.AttachPetToPlayer(PetActor, Pawn, 80)
@@ -486,13 +486,13 @@ function muma_Blueprint:StartAllTimersByIndex(PC, horseIndex)
                     end
                 end
             else
-                ugcprint("muma_Blueprint: 未找到已选宠物，跳过宠物附着")
+                --[[ output log disabled ]]
             end
         else
-            ugcprint("muma_Blueprint: Pawn为nil，无法附着")
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("muma_Blueprint: 没有获取到PlayerController")
+        --[[ output log disabled ]]
     end
 end
 
@@ -502,7 +502,7 @@ function muma_Blueprint:StopAllTimers()
         RideOccupancyManager.UnregisterPlayer(PC, self)
     end
     if self.Phase == "accelerating" or self.Phase == "maintaining" then
-        ugcprint("muma_Blueprint: 开始减速（4秒后保持最低速度9）")
+        --[[ output log disabled ]]
         self.Phase = "decelerating"
         self.PhaseElapsed = 0
     else
@@ -511,7 +511,7 @@ function muma_Blueprint:StopAllTimers()
         self.CurrentSpeed = MIN_SPEED
         self.bIsRunning = true
         self._MotionStarted = true
-        ugcprint("muma_Blueprint: 当前状态无需减速")
+        --[[ output log disabled ]]
     end
     self:StopSeatLockTimer()
 
@@ -519,13 +519,13 @@ function muma_Blueprint:StopAllTimers()
     if self.PawnHorse and self.InstanceIndex then
         UGCWidgetManagerSystem.RemoveObjectPositionUI(self.PawnHorse, self.InstanceIndex)
         self.InstanceIndex = nil
-        ugcprint("muma_Blueprint: 3D UI 标记已移除")
+        --[[ output log disabled ]]
     end
 
     -- Cylinder 从马分离
     if self.CylinderAttached and self.CylinderActor then
         self.CylinderActor:K2_DetachFromActor(1, 1, 1)
-        ugcprint("muma_Blueprint: Cylinder 已从马分离")
+        --[[ output log disabled ]]
     end
     self.CylinderAttached = false
     self.CylinderHorse = nil
@@ -577,7 +577,7 @@ function muma_Blueprint:StopAllTimers()
             RidePetSelector.DetachPet(PetActor)
             local DismountLoc = RidePetSelector.GetDismountLocation("Carousel")
             PetActor:K2_SetActorLocation(DismountLoc, false, nil, false)
-            ugcprint(string.format("muma_Blueprint: 宠物已传送到下马位置: %s", tostring(PetActor)))
+            --[[ output log disabled ]]
         end
     end
 
@@ -607,7 +607,7 @@ function muma_Blueprint:StopAllTimers()
     self._MotionStarted = true
     self.bIsRunning = true
     self._PlayerCount = 0
-    ugcprint("muma_Blueprint: 木马状态已完全重置")
+    --[[ output log disabled ]]
 end
 
 function muma_Blueprint:ReceiveTick(DeltaTime)
@@ -709,7 +709,7 @@ end
 function muma_Blueprint:JoinPlayer(PC)
     if not PC then return end
     if self._RidingPlayers and self._RidingPlayers[PC] then
-        ugcprint("muma_Blueprint: JoinPlayer重复请求，跳过")
+        --[[ output log disabled ]]
         return
     end
     local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
@@ -718,7 +718,7 @@ function muma_Blueprint:JoinPlayer(PC)
     -- 每个玩家选一匹空闲木马
     local horse = self:_GetRandomUnoccupiedHorse()
     if not horse then
-        ugcprint("muma_Blueprint: JoinPlayer 没有空闲木马")
+        --[[ output log disabled ]]
         return
     end
     
@@ -772,8 +772,8 @@ function muma_Blueprint:JoinPlayer(PC)
         self._PlayerCount = (self._PlayerCount or 0) + 1
         RideOccupancyManager.RegisterPlayer("Muma", self, PC)
         self:_NotifyClientMumaAttach(PC, horse)
-        ugcprint(string.format("muma_Blueprint: JoinPlayer %s 玩家总数=%d attachSuccess=%s",
-            tostring(PC), self._PlayerCount, tostring(attachSuccess)))
+        --[[ output log disabled ]]
+
     end
 end
 
@@ -783,13 +783,13 @@ function muma_Blueprint:LeavePlayer(PC)
     local wasRegistered = (self._RidingPlayers and self._RidingPlayers[PC]) or (self._PlayerHorse and self._PlayerHorse[PC])
     RideOccupancyManager.UnregisterPlayer(PC, self)
     if not wasRegistered then
-        ugcprint("muma_Blueprint: LeavePlayer重复请求或玩家不在木马上，跳过")
+        --[[ output log disabled ]]
         return
     end
     self._RidingPlayers = self._RidingPlayers or {}
     self._RidingPlayers[PC] = nil
     self._PlayerCount = math.max(0, (self._PlayerCount or 0) - 1)
-    ugcprint(string.format("muma_Blueprint: LeavePlayer %s 玩家总数=%d", tostring(PC), self._PlayerCount))
+    --[[ output log disabled ]]
 
     local DismountLoc = RidePetSelector.GetDismountLocation("Carousel")
     self:_NotifyClientMumaDetach(PC, DismountLoc)
@@ -819,7 +819,7 @@ function muma_Blueprint:LeavePlayer(PC)
         Pawn:SetActorEnableCollision(true)
         Pawn:SetReplicateMovement(true)
         Pawn:K2_SetActorLocation(DismountLoc, false, nil, true)
-        ugcprint(string.format("muma_Blueprint: 玩家已传送至下马位置: %s", tostring(DismountLoc)))
+        --[[ output log disabled ]]
     end
 
     -- 立即分离该玩家的宠物并传送
@@ -827,7 +827,7 @@ function muma_Blueprint:LeavePlayer(PC)
     if PetActor then
         RidePetSelector.DetachPet(PetActor)
         PetActor:K2_SetActorLocation(DismountLoc, false, nil, true)
-        ugcprint(string.format("muma_Blueprint: 宠物已传送至下马位置: %s", tostring(DismountLoc)))
+        --[[ output log disabled ]]
     end
     
     -- 如果离开的是首个玩家，清理单玩家引用
@@ -843,7 +843,7 @@ function muma_Blueprint:LeavePlayer(PC)
         end
         self._AttachedPet = nil
         self._PetHorse = nil
-        ugcprint("muma_Blueprint: 首个玩家已离开，清理单玩家引用")
+        --[[ output log disabled ]]
     end
     
     -- 没有玩家了→停止木马

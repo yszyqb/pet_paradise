@@ -57,10 +57,10 @@ function CommonFoodFragment:OnUseV2()
     local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self) --获取背包组件
     local PlayerController = OwnBackpackComponent:GetOwner()
     local ItemCount = UGCBackpackSystemV2.GetItemCountV2(PlayerController, FragmentId)
-    ugcprint("ItemCount:"..tostring(ItemCount)) --获取玩家自身PlayerController的数量
+    --[[ output log disabled ]] --获取玩家自身PlayerController的数量
     if ItemCount >= ExchangeRate then
         local UseCount = math.floor(ItemCount / ExchangeRate)
-        ugcprint("UseCount:"..tostring(UseCount))
+        --[[ output log disabled ]]
         UGCBackpackSystemV2.AddItemV2(PlayerController, ItemId, UseCount)
         UGCBackpackSystemV2.RemoveItemV2(PlayerController, FragmentId, UseCount * ExchangeRate)
     end

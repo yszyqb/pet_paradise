@@ -2,8 +2,8 @@
 ---@field Box UBoxComponent
 ---@field Sphere UStaticMeshComponent
 ---@field Level int32
----@field BaseWorkGold float
 ---@field BaseWorkExp float
+---@field BaseWorkGold float
 ---@field IsSupremeArea bool
 ---@field WorkingLevel int32
 --Edit Below--
@@ -19,36 +19,36 @@ local TipUIPath = "Asset/UI/WorkingUI/WorkingTip.WorkingTip_c"
 
 function WorkingArea:ReceiveBeginPlay()
 	WorkingAreaDisplayMount.Register(self, 1, 1)
-	ugcprint("【WorkingArea+ReceiveBeginPlay】=== 开始[初始化打工区] ===")
-	ugcprint("【WorkingArea+ReceiveBeginPlay】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", Box=" .. tostring(self.Box))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	self.Box.OnComponentBeginOverlap:Add(self.Box_OnComponentBeginOverlap, self);
 	self.Box.OnComponentEndOverlap:Add(self.Box_OnComponentEndOverlap, self);
 	PlayerState = UGCGameSystem.GetLocalPlayerState()
 	local DelayDelegate = ObjectExtend.CreateDelegate(self,
 		function()
-			ugcprint("【WorkingArea+ReceiveBeginPlay】=== 开始[延迟初始化打工区] ===")
-			ugcprint("【WorkingArea+ReceiveBeginPlay】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", PlayerState=" .. tostring(PlayerState))
+			--[[ output log disabled ]]
+			--[[ output log disabled ]]
 			--   ugcprint("WorkingArea:ReceiveBeginPlay"..tostring(self))
 			--   ugcprint("WorkingArea:ReceiveBeginPlay WorkGold"..tostring(UGCAttributeSystem.GetGameAttributeValue(self, "BaseWorkGold")))
 			--   UGCGameSystem.SendModeCustomEvent( "WorkGold", self, self)
 			--   ugcprint("WorkGold")
 			if self:HasAuthority() == true then
-				ugcprint("【WorkingArea+ReceiveBeginPlay】分支: 服务端初始化WorkingLevel、隐藏Actor、宠物计数")
+				--[[ output log disabled ]]
 				UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", 1)
 				self:SetActorHiddenInGame(true)
 				self.SelfPetCount = 0
-				ugcprint("【WorkingArea+ReceiveBeginPlay】数据: WorkingLevel=1, SelfPetCount=" .. tostring(self.SelfPetCount))
+				--[[ output log disabled ]]
 			else
-				ugcprint("【WorkingArea+ReceiveBeginPlay】分支: 客户端缓存本地PlayerController与PlayerPawn，不写服务端属性")
+				--[[ output log disabled ]]
 				PlayerController = UGCGameSystem.GetLocalPlayerController();
 				PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController);
-				ugcprint("【WorkingArea+ReceiveBeginPlay】数据: PlayerController=" .. tostring(PlayerController) .. ", PlayerPawn=" .. tostring(PlayerPawn))
+				--[[ output log disabled ]]
 			end
-			ugcprint("【WorkingArea+ReceiveBeginPlay】=== [延迟初始化打工区]完毕 ===")
+			--[[ output log disabled ]]
 		end
 	)
 	KismetSystemLibrary.K2_SetTimerDelegateForLua(DelayDelegate, self, 5, false)
-	ugcprint("【WorkingArea+ReceiveBeginPlay】=== [初始化打工区]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 --[[
@@ -97,15 +97,15 @@ end
 -- 进入等级足够初始化展示ui，否则提示等级不足
 function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep,
 												 SweepResult)
-	ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】=== 开始[进入打工区碰撞] ===")
-	ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", OverlappedComponent=" .. tostring(OverlappedComponent) .. ", OtherActor=" .. tostring(OtherActor) .. ", OtherComp=" .. tostring(OtherComp) .. ", OtherBodyIndex=" .. tostring(OtherBodyIndex) .. ", bFromSweep=" .. tostring(bFromSweep) .. ", PlayerPawn=" .. tostring(PlayerPawn))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	if self:HasAuthority() == true then
-		ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: 服务端处理碰撞并通知对应客户端打开UI")
+		--[[ output log disabled ]]
 		local bOk, ErrorMessage = pcall(function()
 			local TargetPlayerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(OtherActor)
-			ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】数据: TargetPlayerController=" .. tostring(TargetPlayerController) .. ", OtherActor=" .. tostring(OtherActor))
+			--[[ output log disabled ]]
 			if TargetPlayerController then
-				ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: 找到碰撞玩家控制器，发送ClientOpenWorkingAreaUI")
+				--[[ output log disabled ]]
 				UnrealNetwork.CallUnrealRPC(TargetPlayerController, TargetPlayerController, "FWDRPC_Call", "ClientOpenWorkingAreaUI", self, WorkingUIPath)
 			else
 				ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】错误: 未找到OtherActor对应PlayerController")
@@ -113,37 +113,37 @@ function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
 		end)
 		ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】数据: 服务端bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
 		if bOk then
-			ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: 服务端通知客户端打开UI流程执行成功")
+			--[[ output log disabled ]]
 		else
 			ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】错误: " .. tostring(ErrorMessage))
 		end
 	else
-		ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: 客户端处理本地碰撞UI兜底")
+		--[[ output log disabled ]]
 		PlayerController = UGCGameSystem.GetLocalPlayerController()
 		PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
-		ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】数据: 实时PlayerController=" .. tostring(PlayerController) .. ", 实时PlayerPawn=" .. tostring(PlayerPawn) .. ", OtherActorIsPlayerPawn=" .. tostring(PlayerPawn == OtherActor))
+		--[[ output log disabled ]]
 		if PlayerPawn == OtherActor then
-			ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: OtherActor是本地PlayerPawn，客户端兜底创建UI")
+			--[[ output log disabled ]]
 			local bOk, ErrorMessage = pcall(function()
 				local Path = UGCGameSystem.GetUGCResourcesFullPath(WorkingUIPath)
-				ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】数据: WorkingUIPath=" .. tostring(WorkingUIPath) .. ", Path=" .. tostring(Path))
+				--[[ output log disabled ]]
 				local Class = UGCObjectUtility.LoadClass(Path)
-				ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】数据: Class=" .. tostring(Class) .. ", PlayerController=" .. tostring(PlayerController))
+				--[[ output log disabled ]]
 				if Class and PlayerController then
 					if WorkingBtn then
-						ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: 已存在WorkingBtn，先隐藏并销毁旧实例")
+						--[[ output log disabled ]]
 						UGCWidgetManagerSystem.HideWidget(WorkingBtn)
 						UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)
 						WorkingBtn = nil
 					else
-						ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: 当前没有已缓存WorkingBtn")
+						--[[ output log disabled ]]
 					end
 					WorkingBtn = UserWidget.NewWidgetObjectBP(PlayerController, Class)
-					ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】数据: WorkingBtn=" .. tostring(WorkingBtn))
+					--[[ output log disabled ]]
 					if WorkingBtn then
 						WorkingBtn:AddToViewport(50)
 						PlayerController:SetWorkArea(self)
-						ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: DKDGQ UI创建并添加视口成功")
+						--[[ output log disabled ]]
 					else
 						ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】错误: 无法创建DKDGQ UI实例")
 					end
@@ -153,27 +153,27 @@ function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
 			end)
 			ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
 			if bOk then
-				ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: 客户端创建DKDGQ UI流程执行成功")
+				--[[ output log disabled ]]
 			else
 				ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】错误: " .. tostring(ErrorMessage))
 			end
 		else
-			ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】分支: 客户端OtherActor不是本地PlayerPawn，不创建UI")
+			--[[ output log disabled ]]
 		end
 	end
-	ugcprint("【WorkingArea+Box_OnComponentBeginOverlap】=== [进入打工区碰撞]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-	ugcprint("【WorkingArea+Box_OnComponentEndOverlap】=== 开始[离开打工区碰撞] ===")
-	ugcprint("【WorkingArea+Box_OnComponentEndOverlap】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", OverlappedComponent=" .. tostring(OverlappedComponent) .. ", OtherActor=" .. tostring(OtherActor) .. ", OtherComp=" .. tostring(OtherComp) .. ", OtherBodyIndex=" .. tostring(OtherBodyIndex) .. ", WorkingBtn=" .. tostring(WorkingBtn))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 	if self:HasAuthority() == true then
-		ugcprint("【WorkingArea+Box_OnComponentEndOverlap】分支: 服务端处理离开碰撞并通知对应客户端关闭UI")
+		--[[ output log disabled ]]
 		local bOk, ErrorMessage = pcall(function()
 			local TargetPlayerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(OtherActor)
-			ugcprint("【WorkingArea+Box_OnComponentEndOverlap】数据: TargetPlayerController=" .. tostring(TargetPlayerController) .. ", OtherActor=" .. tostring(OtherActor))
+			--[[ output log disabled ]]
 			if TargetPlayerController then
-				ugcprint("【WorkingArea+Box_OnComponentEndOverlap】分支: 找到碰撞玩家控制器，发送ClientCloseWorkingAreaUI")
+				--[[ output log disabled ]]
 				UnrealNetwork.CallUnrealRPC(TargetPlayerController, TargetPlayerController, "FWDRPC_Call", "ClientCloseWorkingAreaUI", self)
 			else
 				ugcprint("【WorkingArea+Box_OnComponentEndOverlap】错误: 未找到OtherActor对应PlayerController")
@@ -181,22 +181,22 @@ function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, 
 		end)
 		ugcprint("【WorkingArea+Box_OnComponentEndOverlap】数据: 服务端bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
 		if bOk then
-			ugcprint("【WorkingArea+Box_OnComponentEndOverlap】分支: 服务端通知客户端关闭UI流程执行成功")
+			--[[ output log disabled ]]
 		else
 			ugcprint("【WorkingArea+Box_OnComponentEndOverlap】错误: " .. tostring(ErrorMessage))
 		end
 	else
-		ugcprint("【WorkingArea+Box_OnComponentEndOverlap】分支: 客户端处理离开打工区UI销毁")
+		--[[ output log disabled ]]
 		if WorkingBtn then
 			UGCWidgetManagerSystem.HideWidget(WorkingBtn)
 			UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)
 			WorkingBtn = nil
-			ugcprint("【WorkingArea+Box_OnComponentEndOverlap】分支: WorkingBtn已隐藏并销毁")
+			--[[ output log disabled ]]
 		else
-			ugcprint("【WorkingArea+Box_OnComponentEndOverlap】分支: WorkingBtn为空，无需销毁")
+			--[[ output log disabled ]]
 		end
 	end
-	ugcprint("【WorkingArea+Box_OnComponentEndOverlap】=== [离开打工区碰撞]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 -- [Editor Generated Lua] function define End;

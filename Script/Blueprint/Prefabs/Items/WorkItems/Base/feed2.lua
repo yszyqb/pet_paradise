@@ -5,7 +5,7 @@ local feed2 = {}
 --- func 当物品开始使用时回调(服务端生效)
 --- 使用精制罐头
 function feed2:UGC_OnStartUse()
-    ugcprint("【feed2.lua|UGC_OnStartUse】=== 开始[使用精制罐头] ===")
+    --[[ output log disabled ]]
     feed2.SuperClass.UGC_OnStartUse(self)
     if UGCGameSystem.IsServer() then
         local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self) -- 当前物品所属背包组件
@@ -15,15 +15,15 @@ function feed2:UGC_OnStartUse()
             return UGCBackpackSystemV2.GetItemCountV2(PlayerController, ItemID)
         end)
         local ServerInventoryCount = CountReadOk and tonumber(CountResult) or 0 -- 开始使用时的服务端库存
-        ugcprint("【feed2.lua|UGC_OnStartUse】self=" .. tostring(self) .. ", PlayerController=" .. tostring(PlayerController) .. ", ItemID=" .. tostring(ItemID) .. ", ServerInventoryCount=" .. tostring(ServerInventoryCount) .. ", CountReadOk=" .. tostring(CountReadOk))
-        ugcprint("【feed2.lua|UGC_OnStartUse】使用精制罐头")
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         if PlayerController then
             UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientOpenUseItem", "精制罐头", ServerInventoryCount)
         else
             ugcprint("【feed2.lua|UGC_OnStartUse】错误: PlayerController为空，无法打开选择UI")
         end
     end
-    ugcprint("【feed2.lua|UGC_OnStartUse】=== [使用精制罐头]完毕 === ")
+    --[[ output log disabled ]]
 end
 
 return feed2

@@ -26,11 +26,11 @@ local function GetPetStatusMaxValue(target, attributeName)
     end)
     local maxValue = readOk and tonumber(readResult) or nil -- 宠物Actor上记录的状态上限
     if maxValue == nil or maxValue <= 0 then
-        ugcprint("【PaidCareSkillHelper+GetPetStatusMaxValue】分支: 上限无效，回退100, target=" .. tostring(target) .. ", Attribute=" .. tostring(attributeName) .. ", MaxAttribute=" .. tostring(maxAttributeName) .. ", RawValue=" .. tostring(readResult))
+        --[[ output log disabled ]]
         return 100
     end
 
-    ugcprint("【PaidCareSkillHelper+GetPetStatusMaxValue】数据: target=" .. tostring(target) .. ", Attribute=" .. tostring(attributeName) .. ", MaxAttribute=" .. tostring(maxAttributeName) .. ", MaxValue=" .. tostring(maxValue))
+    --[[ output log disabled ]]
     return maxValue
 end
 
@@ -340,7 +340,7 @@ end
 function PaidCareSkillHelper.RequestServerApplyAdvancedCare(skill, careType, targetActor)
     local config = PaidCareSkillHelper.GetAdvancedCareConfig(careType)
     if not config then
-        ugcprint("[PaidCareSkill] unknown care type: " .. tostring(careType))
+        --[[ output log disabled ]]
         return false
     end
 
@@ -376,7 +376,7 @@ end
 function PaidCareSkillHelper.RequestServerApplyBasicCare(skill, careType, targetActor)
     local config = PaidCareSkillHelper.GetBasicCareConfig(careType)
     if not config then
-        ugcprint("[BasicCareSkill] unknown care type: " .. tostring(careType))
+        --[[ output log disabled ]]
         return false
     end
 
@@ -445,7 +445,7 @@ end
 
 function PaidCareSkillHelper.TryApplyBasicCareForTarget(target, config)
     if not target or not config then
-        ugcprint("[BasicCareSkill] missing target or config, target=" .. tostring(target))
+        --[[ output log disabled ]]
         return false
     end
 
@@ -477,20 +477,20 @@ function PaidCareSkillHelper.TryApplyBasicCareForTarget(target, config)
     if PET_STATUS_MAX_ATTRIBUTE_MAP[attributeName] then
         local restoreDelta = newValue - currentValue -- 基础护理通过StatusChange提交的增量
         if not target.StatusChange then
-            ugcprint((config.logPrefix or "[BasicCareSkill]") .. " missing StatusChange, reject direct pet status write, attribute=" .. tostring(attributeName))
+            --[[ output log disabled ]]
         else
             local changeOk, changeResult = pcall(function()
                 return target:StatusChange(restoreDelta, attributeName)
             end)
             success = changeOk and changeResult ~= false
-            ugcprint((config.logPrefix or "[BasicCareSkill]") .. " StatusChange result, attribute=" .. tostring(attributeName) .. ", delta=" .. tostring(restoreDelta) .. ", ok=" .. tostring(changeOk) .. ", result=" .. tostring(changeResult))
+            --[[ output log disabled ]]
         end
     else
         success = AttributeHelper.setValue(target, attributeName, newValue)
     end
     if success then
-        ugcprint((config.logPrefix or "[BasicCareSkill]") .. " applied, " ..
-            tostring(attributeName) .. " " .. tostring(currentValue) .. " -> " .. tostring(newValue))
+        --[[ output log disabled ]]
+
     else
         ugcprint((config.logPrefix or "[BasicCareSkill]") .. " failed, attribute=" ..
             tostring(attributeName) .. ", target=" .. tostring(target))
@@ -506,8 +506,8 @@ function PaidCareSkillHelper.TryApplyPaidRecoveryForTarget(ownerPawn, target, co
 
     local logPrefix = config.logPrefix or "[PaidCareSkill]"
     if not target or not ownerPawn then
-        ugcprint(logPrefix .. " missing target or owner, target=" .. tostring(target) ..
-            ", owner=" .. tostring(ownerPawn))
+        --[[ output log disabled ]]
+
         return false
     end
 
@@ -519,8 +519,8 @@ function PaidCareSkillHelper.TryApplyPaidRecoveryForTarget(ownerPawn, target, co
 
     local spent, oldGold, newGold = PaidCareSkillHelper.TrySpendGold(ownerPawn, config.cost or 0)
     if not spent then
-        ugcprint(logPrefix .. " gold not enough, cost=" .. tostring(config.cost) ..
-            ", currentGold=" .. tostring(oldGold))
+        --[[ output log disabled ]]
+
         return false
     end
 
@@ -532,9 +532,9 @@ function PaidCareSkillHelper.TryApplyPaidRecoveryForTarget(ownerPawn, target, co
     end
     local buffInstance = UGCPersistEffectSystem.AddBuffByClass(target, buffFullPath, nil, -1, 1)
     if buffInstance then
-        ugcprint(logPrefix .. " applied recovery buff, " .. tostring(config.attributeName) ..
-            " " .. tostring(currentValue) .. " -> " .. tostring(targetValue) ..
-            ", Gold " .. tostring(oldGold) .. " -> " .. tostring(newGold))
+        --[[ output log disabled ]]
+
+
 
         if buffInstance.ExternalOnApply then
             pcall(function()

@@ -81,25 +81,25 @@ end
 --- 打开宠物选择 UI（客户端调用）
 function RidePetSelector.OpenPetChoiceUI()
     if _G._RidePetChoiceWidget then
-        ugcprint("[RidePetSelector] PetChoice1 UI 已存在，跳过创建")
+        --[[ output log disabled ]]
         return _G._RidePetChoiceWidget
     end
 
     local PC = UGCGameSystem.GetLocalPlayerController()
     if not PC then
-        ugcprint("[RidePetSelector] 无法获取 LocalPlayerController")
+        --[[ output log disabled ]]
         return nil
     end
 
     local FullPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/AreaPetChoice.AreaPetChoice_C')
     if not FullPath then
-        ugcprint("[RidePetSelector] 无法获取 AreaPetChoice 资源路径")
+        --[[ output log disabled ]]
         return nil
     end
 
     local UIClass = UGCObjectUtility.LoadClass(FullPath)
     if not UIClass then
-        ugcprint("[RidePetSelector] 无法加载 AreaPetChoice 类")
+        --[[ output log disabled ]]
         return nil
     end
 
@@ -107,7 +107,7 @@ function RidePetSelector.OpenPetChoiceUI()
     if Widget then
         Widget:AddToViewport(1001)
         _G._RidePetChoiceWidget = Widget
-        ugcprint(string.format("[RidePetSelector] AreaPetChoice UI 已打开: %s", tostring(Widget)))
+        --[[ output log disabled ]]
         UGCGameSystem.SetMouseCursorShowState(true)
     end
     return Widget
@@ -121,7 +121,7 @@ function RidePetSelector.ClosePetChoiceUI()
         UGCWidgetManagerSystem.HideWidget(Widget)
         UGCWidgetManagerSystem.DestroyWidget(Widget)
         _G._RidePetChoiceWidget = nil
-        ugcprint("[RidePetSelector] PetChoice1 UI 已关闭")
+        --[[ output log disabled ]]
     end
 end
 
@@ -133,14 +133,14 @@ function RidePetSelector.GetSelectedPetActor(PC, requireFollow)
         PC = UGCGameSystem.GetLocalPlayerController()
     end
     if not PC then
-        ugcprint("[RidePetSelector] GetSelectedPetActor: PC为nil")
+        --[[ output log disabled ]]
         return nil
     end
     local pet = PC._currentPetActor
     local behavior = pet and tonumber(UGCAttributeSystem.GetGameAttributeValue(pet, "Behavior")) or 0
     local isWorking = pet and pet.IsWorking == true
-    ugcprint(string.format("[RidePetSelector] GetSelectedPetActor: PC=%s, pet=%s, Behavior=%s, requireFollow=%s",
-        tostring(PC), tostring(pet), tostring(behavior), tostring(requireFollow)))
+    --[[ output log disabled ]]
+
     -- 娱乐区明确选中宠物时允许接管打工宠物：先结束打工，再转为跟随。
     if requireFollow == true and (behavior == 3 or isWorking) then
         local stopOk, stopError = pcall(function()
@@ -174,7 +174,7 @@ function RidePetSelector.GetSelectedPetActor(PC, requireFollow)
         end
     end
     if requireFollow == true and (behavior ~= 1 or isWorking) then
-        ugcprint(string.format("[RidePetSelector] 跳过非跟随宠物附着: pet=%s, Behavior=%s", tostring(pet), tostring(behavior)))
+        --[[ output log disabled ]]
         return nil
     end
     return pet
@@ -201,7 +201,7 @@ end
 ---@param forwardOffset number|nil 玩家前方偏移量（默认100）
 function RidePetSelector.AttachPetToPlayer(petActor, playerPawn, forwardOffset)
     if not petActor or not playerPawn then
-        ugcprint("[RidePetSelector] AttachPetToPlayer 参数不足")
+        --[[ output log disabled ]]
         return false
     end
 
@@ -217,8 +217,8 @@ function RidePetSelector.AttachPetToPlayer(petActor, playerPawn, forwardOffset)
         petActor:K2_SetActorRelativeLocation({ X = 0, Y = offset, Z = 0 }, false, nil, true)
         petActor:K2_SetActorRelativeRotation({ Pitch = 0, Yaw = 0, Roll = 0 }, false, nil, true)
 
-        ugcprint(string.format("[RidePetSelector] 宠物已附着到玩家: pet=%s, forwardOffset=%.0f",
-            tostring(petActor), offset))
+        --[[ output log disabled ]]
+
     end)
 
     if not ok then
@@ -231,7 +231,7 @@ end
 --- 从设施上分离宠物
 function RidePetSelector.DetachPet(petActor)
     if not petActor then
-        ugcprint("[RidePetSelector] DetachPet: petActor 为 nil")
+        --[[ output log disabled ]]
         return false
     end
 
@@ -239,7 +239,7 @@ function RidePetSelector.DetachPet(petActor)
         petActor:K2_DetachFromActor(1, 1, 1)
         petActor:SetReplicateMovement(true)
         petActor:SetActorEnableCollision(true)
-        ugcprint(string.format("[RidePetSelector] 宠物已分离: %s", tostring(petActor)))
+        --[[ output log disabled ]]
     end)
 
     if not ok then
@@ -262,23 +262,23 @@ end
 --- @param relativeRot table 相对轿厢旋转 {Roll,Pitch,Yaw}
 --- @return boolean 是否附着成功
 function RidePetSelector.AttachPetToFerrisWheel(petActor, playerPawn, cabin, relativeLoc, relativeRot)
-    ugcprint(string.format("【RidePetSelector+AttachPetToFerrisWheel】=== 开始附着宠物到摩天轮轿厢 === petActor=%s playerPawn=%s cabin=%s", tostring(petActor), tostring(playerPawn), tostring(cabin)))
+    --[[ output log disabled ]]
     if not petActor or not cabin then
         ugcprint(string.format("【RidePetSelector+AttachPetToFerrisWheel】错误: 参数不足 petActor=%s cabin=%s", tostring(petActor), tostring(cabin)))
         ugcprint("【RidePetSelector+AttachPetToFerrisWheel】=== 附着宠物到摩天轮轿厢完毕：失败-参数不足 ===")
         return false
     else
-        ugcprint("【RidePetSelector+AttachPetToFerrisWheel】分支: 参数有效，继续锁定并附着")
+        --[[ output log disabled ]]
     end
 
     -- 默认相对位姿兜底，避免调用方漏传导致 nil 访问
     local safeRelativeLoc = relativeLoc or { X = 0, Y = 0, Z = 0 }
     local safeRelativeRot = relativeRot or { Roll = 0, Pitch = 0, Yaw = 0 }
-    ugcprint(string.format(
-        "【RidePetSelector+AttachPetToFerrisWheel】数据: RelLoc=(%.1f,%.1f,%.1f) RelRot=(R=%.1f,P=%.1f,Y=%.1f)",
-        safeRelativeLoc.X or 0, safeRelativeLoc.Y or 0, safeRelativeLoc.Z or 0,
-        safeRelativeRot.Roll or 0, safeRelativeRot.Pitch or 0, safeRelativeRot.Yaw or 0
-    ))
+    --[[ output log disabled ]]
+
+
+
+
 
     local ok, err = pcall(function()
         -- 先脱离旧父级，避免多重附着冲突
@@ -286,7 +286,7 @@ function RidePetSelector.AttachPetToFerrisWheel(petActor, playerPawn, cabin, rel
         petActor:SetActorEnableCollision(false)
 
         -- 与木马/跳楼机一致：骑乘期间关闭移动复制，防止复制修正把宠物从轿厢拉飞
-        ugcprint("【RidePetSelector+AttachPetToFerrisWheel】分支: 关闭宠物移动复制，避免复制与附着互相拉扯")
+        --[[ output log disabled ]]
         petActor:SetReplicateMovement(false)
 
         -- 停止 AI 跟随/巡逻，防止行为树继续驱动宠物位移
@@ -317,18 +317,18 @@ function RidePetSelector.AttachPetToFerrisWheel(petActor, playerPawn, cabin, rel
                 end
                 moveComp.GravityScale = 0
                 moveComp.bOrientRotationToMovement = false
-                ugcprint("【RidePetSelector+AttachPetToFerrisWheel】分支: 已冻结宠物 CharacterMovement")
+                --[[ output log disabled ]]
             else
-                ugcprint("【RidePetSelector+AttachPetToFerrisWheel】分支: 宠物无 CharacterMovement，跳过移动组件冻结")
+                --[[ output log disabled ]]
             end
         end)
 
         -- 使用 SnapToTarget 相对附着（与木马一致），再强制写入相对位姿
-        ugcprint("【RidePetSelector+AttachPetToFerrisWheel】分支: 按相对坐标吸附附着到轿厢")
+        --[[ output log disabled ]]
         petActor:K2_AttachToActor(cabin, nil, 2, 2, 1, true)
         petActor:K2_SetActorRelativeLocation(safeRelativeLoc, false, nil, true)
         petActor:K2_SetActorRelativeRotation(safeRelativeRot, false, nil, true)
-        ugcprint("【RidePetSelector+AttachPetToFerrisWheel】数据: 宠物K2_AttachToActor规则 LocationRule=2 RotationRule=2 ScaleRule=1 bWeldSimulatedBodies=true")
+        --[[ output log disabled ]]
     end)
 
     if not ok then
@@ -336,16 +336,16 @@ function RidePetSelector.AttachPetToFerrisWheel(petActor, playerPawn, cabin, rel
         ugcprint("【RidePetSelector+AttachPetToFerrisWheel】=== 附着宠物到摩天轮轿厢完毕：失败-pcall异常 ===")
         return false
     else
-        ugcprint("【RidePetSelector+AttachPetToFerrisWheel】分支: 宠物附着pcall执行成功")
+        --[[ output log disabled ]]
     end
-    ugcprint(string.format("【RidePetSelector+AttachPetToFerrisWheel】=== 附着宠物到摩天轮轿厢完毕：成功 petActor=%s ===", tostring(petActor)))
+    --[[ output log disabled ]]
     return true
 end
 
 --- 将已选宠物附着到木马
 function RidePetSelector.AttachPetToCarousel(petActor, playerPawn, horse)
     if not petActor or not horse then
-        ugcprint("[RidePetSelector] AttachPetToCarousel 参数不足")
+        --[[ output log disabled ]]
         return false
     end
 
@@ -359,7 +359,7 @@ function RidePetSelector.AttachPetToCarousel(petActor, playerPawn, horse)
         petActor:K2_SetActorRelativeLocation({ X = 0, Y = 0, Z = 0 }, false, nil, true)
         petActor:K2_SetActorRelativeRotation({ Pitch = 0, Yaw = 0, Roll = 0 }, false, nil, true)
 
-        ugcprint(string.format("[RidePetSelector] 宠物已附着到木马: %s", tostring(petActor)))
+        --[[ output log disabled ]]
     end)
 
     if not ok then

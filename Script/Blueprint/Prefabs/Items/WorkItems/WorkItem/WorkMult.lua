@@ -55,7 +55,7 @@ function WorkMult:OnUseV2()
         local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
         UGCBackpackSystemV2.RemoveItemV2(PlayerController, self.DefineID.TypeSpecificID, 1)
         UGCAttributeSystem.AddGameAttributeValue(PlayerPawn, 'WorkDouble', 10)
-        ugcprint("玩家消耗翻倍卡: 10"..UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, 'WorkDouble'))
+        --[[ output log disabled ]]
     end
 end
 

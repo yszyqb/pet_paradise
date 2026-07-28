@@ -22,7 +22,7 @@ function RankCommands.S_RankUpdateScore(self, param, PC)
 
     local GlobalActor = Context.GetGlobalActor()
     if not GlobalActor then
-        ugcprint("[S_RankUpdateScore] 排行榜管理器未加载")
+        --[[ output log disabled ]]
         return
     end
 
@@ -38,7 +38,7 @@ function RankCommands.S_RankUpdateScore(self, param, PC)
 
     local TargetPC = Context.GetPCByUID(UID)
     GlobalActor:UpdateScore(TargetPC, UID, RankID, Score, IsInc == 1)
-    ugcprint(string.format("[S_RankUpdateScore] UID=%d RankID=%d Score=%d 累加=%s", UID, RankID, Score, tostring(IsInc == 1)))
+    --[[ output log disabled ]]
 end
 
 function RankCommands.S_RankResetScore(self, param, PC)
@@ -48,7 +48,7 @@ function RankCommands.S_RankResetScore(self, param, PC)
 
     local GlobalActor = Context.GetGlobalActor()
     if not GlobalActor then
-        ugcprint("[S_RankResetScore] 排行榜管理器未加载")
+        --[[ output log disabled ]]
         return
     end
 
@@ -62,7 +62,7 @@ function RankCommands.S_RankResetScore(self, param, PC)
 
     local TargetPC = Context.GetPCByUID(UID)
     GlobalActor:UpdateScore(TargetPC, UID, RankID, 0, false)
-    ugcprint(string.format("[S_RankResetScore] UID=%d RankID=%d 分数已重置为0", UID, RankID))
+    --[[ output log disabled ]]
 end
 
 function RankCommands.S_RankViewRank(self, param, PC)
@@ -72,7 +72,7 @@ function RankCommands.S_RankViewRank(self, param, PC)
 
     local GlobalActor = Context.GetGlobalActor()
     if not GlobalActor then
-        ugcprint("[S_RankViewRank] 排行榜管理器未加载")
+        --[[ output log disabled ]]
         return
     end
 
@@ -87,9 +87,9 @@ function RankCommands.S_RankViewRank(self, param, PC)
 
     local PlayerRankData = GlobalActor:GetPlayerRankData(UID, RankID, Cycles)
     if PlayerRankData then
-        ugcprint(string.format("[S_RankViewRank] UID=%d RankID=%d Cycles=%d | 排名=%d 分数=%d", UID, RankID, Cycles, PlayerRankData.Rank or -1, PlayerRankData.Score or 0))
+        --[[ output log disabled ]]
     else
-        ugcprint(string.format("[S_RankViewRank] UID=%d RankID=%d Cycles=%d | 无数据", UID, RankID, Cycles))
+        --[[ output log disabled ]]
     end
 end
 
@@ -106,14 +106,14 @@ function RankCommands.S_RankViewConfig(self, param, PC)
 
     local RankConfig = RankingListManager:GetRankConfigData(RankID)
     if not RankConfig then
-        ugcprint(string.format("[S_RankViewConfig] RankID=%d 在配置表中未找到", RankID))
+        --[[ output log disabled ]]
         return
     end
 
-    ugcprint(string.format("[S_RankViewConfig] === RankID=%d ===", RankConfig.ID))
-    ugcprint(string.format("  名称=%s 上榜人数=%d 周期=%d 排序=%d 分数格式=%d", RankConfig.TabName or "nil", RankConfig.PeopleNum or 0, RankConfig.PeriodType or 0, RankConfig.SortType or 0, RankConfig.ScoreFormatType or 0))
-    ugcprint(string.format("  开始=%s 结束=%s 结算=%s", tostring(RankConfig.BeginDate), tostring(RankConfig.EndDate), tostring(RankConfig.SettleDate)))
-    ugcprint(string.format("  说明: %s", RankConfig.Desc or ""))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
 
     if RankConfig.RankAward and #RankConfig.RankAward > 0 then
         for _, AwardInfo in ipairs(RankConfig.RankAward) do
@@ -121,10 +121,10 @@ function RankCommands.S_RankViewConfig(self, param, PC)
             for _, Item in ipairs(AwardInfo.AwardList or {}) do
                 table.insert(Items, string.format("ID=%d x%d", Item.ItemID or 0, Item.ItemNum or 0))
             end
-            ugcprint(string.format("  [%d-%d名]: %s", AwardInfo.BeginRanking or 0, AwardInfo.EndRanking or 0, table.concat(Items, ", ")))
+            --[[ output log disabled ]]
         end
     else
-        ugcprint("  无奖励配置")
+        --[[ output log disabled ]]
     end
 end
 
@@ -136,21 +136,21 @@ function RankCommands.S_RankQueryAll(self, param, PC)
     local GlobalActor = Context.GetGlobalActor()
     local RankListData = RankingListManager:GetLegalRankListTableData()
     if not RankListData or #RankListData == 0 then
-        ugcprint("[S_RankQueryAll] 当前无激活的排行榜")
+        --[[ output log disabled ]]
         return
     end
 
-    ugcprint(string.format("[S_RankQueryAll] 激活排行榜数=%d", #RankListData))
+    --[[ output log disabled ]]
     for _, Data in ipairs(RankListData) do
         local PlayerRankData = nil
         if GlobalActor then
             PlayerRankData = GlobalActor:GetPlayerRankData(0, Data.ID, 0)
         end
-        ugcprint(string.format("  RankID=%d | %s | 上榜人数=%d | 周期=%d | 结束时间=%d", Data.ID, Data.TabName or "nil", Data.PeopleNum or 0, Data.PeriodType or 0, Data.EndTime or 0))
+        --[[ output log disabled ]]
         if PlayerRankData then
-            ugcprint(string.format("    排名=%d 分数=%d", PlayerRankData.Rank or -1, PlayerRankData.Score or 0))
+            --[[ output log disabled ]]
         else
-            ugcprint("    无个人数据")
+            --[[ output log disabled ]]
         end
     end
 end
@@ -162,7 +162,7 @@ function RankCommands.S_RankRequestData(self, param, PC)
 
     local GlobalActor = Context.GetGlobalActor()
     if not GlobalActor then
-        ugcprint("[S_RankRequestData] 排行榜管理器未加载")
+        --[[ output log disabled ]]
         return
     end
 
@@ -177,7 +177,7 @@ function RankCommands.S_RankRequestData(self, param, PC)
     end
 
     GlobalActor:RequestRankingListData(0, RankID, StartIdx, Count, Cycles)
-    ugcprint(string.format("[S_RankRequestData] RankID=%d StartIdx=%d Count=%d Cycles=%d 已请求", RankID, StartIdx, Count, Cycles))
+    --[[ output log disabled ]]
 end
 
 function RankCommands.S_RankClaimAward(self, param, PC)
@@ -187,7 +187,7 @@ function RankCommands.S_RankClaimAward(self, param, PC)
 
     local GlobalActor = Context.GetGlobalActor()
     if not GlobalActor then
-        ugcprint("[S_RankClaimAward] 排行榜管理器未加载")
+        --[[ output log disabled ]]
         return
     end
 
@@ -201,13 +201,13 @@ function RankCommands.S_RankClaimAward(self, param, PC)
 
     local TargetPC = Context.GetPCByUID(UID)
     if not TargetPC then
-        ugcprint(string.format("[S_RankClaimAward] 找不到玩家 UID=%d", UID))
+        --[[ output log disabled ]]
         return
     end
 
     local PlayerRankData = GlobalActor:GetPlayerRankData(UID, RankID, 0)
     local Rank = PlayerRankData and (PlayerRankData.Rank or -1) or -1
-    ugcprint(string.format("[S_RankClaimAward] UID=%d RankID=%d 当前排名=%d，尝试领取奖励...", UID, RankID, Rank))
+    --[[ output log disabled ]]
     GlobalActor:ClaimRankListAward(TargetPC, RankID)
 end
 
@@ -218,12 +218,12 @@ function RankCommands.S_RankClearAll(self, param, PC)
 
     local GlobalActor = Context.GetGlobalActor()
     if not GlobalActor then
-        ugcprint("[S_RankClearAll] 排行榜管理器未加载")
+        --[[ output log disabled ]]
         return
     end
 
     GlobalActor:PIEClearAllRankListData()
-    ugcprint("[S_RankClearAll] 所有排行榜数据已清空（PIE专用）")
+    --[[ output log disabled ]]
 end
 
 function RankCommands.S_RankAdd200TestPlayers(self, param, PC)
@@ -233,7 +233,7 @@ function RankCommands.S_RankAdd200TestPlayers(self, param, PC)
 
     local GlobalActor = Context.GetGlobalActor()
     if not GlobalActor then
-        ugcprint("[S_RankAdd200TestPlayers] 排行榜管理器未加载")
+        --[[ output log disabled ]]
         return
     end
 
@@ -256,12 +256,12 @@ function RankCommands.S_RankAdd200TestPlayers(self, param, PC)
             end
 
             TotalWriteCount = TotalWriteCount + RankWriteCount
-            ugcprint(string.format("[S_RankAdd200TestPlayers] RankID=%d 注入完成，写入=%d，分数区间=[%d,%d]", RankID, RankWriteCount, BaseScore + SCORE_STEP, BaseScore + TEST_COUNT * SCORE_STEP))
+            --[[ output log disabled ]]
         end
     end
 
     local SkipText = #SkippedRankIDs > 0 and table.concat(SkippedRankIDs, ",") or "无"
-    ugcprint(string.format("[S_RankAdd200TestPlayers] 总写入=%d（目标榜=%d） 跳过榜ID=%s", TotalWriteCount, #TARGET_RANK_IDS, SkipText))
+    --[[ output log disabled ]]
 end
 
 return RankCommands

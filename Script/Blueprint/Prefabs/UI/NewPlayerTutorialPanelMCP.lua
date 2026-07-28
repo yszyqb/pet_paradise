@@ -27,8 +27,8 @@ local COLLAPSED = 2 -- Slate折叠状态
 --- @return boolean isClient 是否允许执行客户端UI逻辑
 local function IsClientWidget(widget, functionName)
     local funcName = tostring(functionName or "IsClientWidget") -- 当前函数名
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== 开始[校验UI端侧] ===")
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: self=" .. tostring(widget))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not widget then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: widget为空")
         return false
@@ -36,7 +36,7 @@ local function IsClientWidget(widget, functionName)
     local ownerOk, owner = pcall(function() -- 获取所属控制器的结果及错误信息
         return widget:GetOwningPlayer()
     end)
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: ownerOk=" .. tostring(ownerOk) .. ", owner=" .. tostring(owner))
+    --[[ output log disabled ]]
     if not ownerOk or not owner then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: OwningPlayer不可用")
         return false
@@ -44,18 +44,18 @@ local function IsClientWidget(widget, functionName)
     local authorityOk, hasAuthority = pcall(function() -- 读取控制器权限的结果及错误信息
         return owner:HasAuthority()
     end)
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: authorityOk=" .. tostring(authorityOk) .. ", HasAuthority=" .. tostring(hasAuthority))
+    --[[ output log disabled ]]
     if not authorityOk then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: HasAuthority调用失败")
         return false
     end
     if hasAuthority then
-        ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】分支: 当前为服务端，禁止执行客户端UI逻辑")
+        --[[ output log disabled ]]
         return false
     else
-        ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】分支: 当前为客户端，允许执行UI逻辑")
+        --[[ output log disabled ]]
     end
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== [校验UI端侧]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -63,21 +63,21 @@ end
 --- @return boolean initialized 是否完成初始化
 function NewPlayerTutorialPanelMCP:LuaInit()
     local funcName = "LuaInit" -- 当前函数名
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== 开始[初始化按钮事件] ===")
+    --[[ output log disabled ]]
     if self.bInitDoOnce then
-        ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】分支: 已初始化，避免重复绑定")
+        --[[ output log disabled ]]
         return true
     end
     local bindOk, bindError = pcall(function() -- 按钮绑定保护结果及错误信息
         if self.NextButton and self.NextButton.OnClicked then
             self.NextButton.OnClicked:Add(self.NextButton_OnClicked, self)
-            ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】分支: NextButton绑定成功")
+            --[[ output log disabled ]]
         else
             ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: NextButton不可用")
         end
         if self.SkipButton and self.SkipButton.OnClicked then
             self.SkipButton.OnClicked:Add(self.SkipButton_OnClicked, self)
-            ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】分支: SkipButton绑定成功")
+            --[[ output log disabled ]]
         else
             ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: SkipButton不可用")
         end
@@ -88,7 +88,7 @@ function NewPlayerTutorialPanelMCP:LuaInit()
         return false
     end
     self.bInitDoOnce = true
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== [初始化按钮事件]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -96,7 +96,7 @@ end
 --- @return boolean constructed 是否完成构造
 function NewPlayerTutorialPanelMCP:Construct()
     local funcName = "Construct" -- 当前函数名
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== 开始[构造新手引导面板] ===")
+    --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未构造面板")
         return false
@@ -111,7 +111,7 @@ function NewPlayerTutorialPanelMCP:Construct()
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 面板构造失败")
         return false
     end
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== [构造新手引导面板]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -121,15 +121,15 @@ end
 --- @return boolean bound 是否完成设置
 function NewPlayerTutorialPanelMCP:SetCallbacks(nextCallback, skipCallback)
     local funcName = "SetCallbacks" -- 当前函数名
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== 开始[设置面板回调] ===")
+    --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未设置回调")
         return false
     end
     self.NextCallback = nextCallback -- 保存继续按钮回调
     self.SkipCallback = skipCallback -- 保存跳过按钮回调
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: nextCallback=" .. tostring(nextCallback) .. ", skipCallback=" .. tostring(skipCallback))
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== [设置面板回调]完毕：成功 ===")
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     return true
 end
 
@@ -148,8 +148,8 @@ function NewPlayerTutorialPanelMCP:UpdateStep(title, stepText, description, curr
     local safeCurrentStep = math.max(math.floor(tonumber(currentStep) or 1), 1) -- 归一化后的当前步骤
     local safeTotalSteps = math.max(math.floor(tonumber(totalSteps) or self.TotalSteps or 8), 1) -- 归一化后的总步骤
     local percent = math.min(safeCurrentStep / safeTotalSteps, 1.0) -- 归一化后的进度百分比
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== 开始[更新面板内容] ===")
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: title=" .. safeTitle .. ", stepText=" .. safeStepText .. ", percent=" .. tostring(percent))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未更新面板")
         return false
@@ -183,7 +183,7 @@ function NewPlayerTutorialPanelMCP:UpdateStep(title, stepText, description, curr
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 面板控件更新失败")
         return false
     end
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== [更新面板内容]完毕：成功 ===")
+    --[[ output log disabled ]]
     return true
 end
 
@@ -191,7 +191,7 @@ end
 --- @return boolean shown 是否完成显示
 function NewPlayerTutorialPanelMCP:ShowTutorial()
     local funcName = "ShowTutorial" -- 当前函数名
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== 开始[显示面板] ===")
+    --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未显示面板")
         return false
@@ -207,7 +207,7 @@ end
 --- @return boolean hidden 是否完成隐藏
 function NewPlayerTutorialPanelMCP:HideTutorial()
     local funcName = "HideTutorial" -- 当前函数名
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== 开始[隐藏面板] ===")
+    --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未隐藏面板")
         return false
@@ -223,7 +223,7 @@ end
 --- @return boolean handled 是否完成处理
 function NewPlayerTutorialPanelMCP:NextButton_OnClicked()
     local funcName = "NextButton_OnClicked" -- 当前函数名
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== 开始[处理继续按钮] ===")
+    --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未处理按钮")
         return false
@@ -236,7 +236,7 @@ function NewPlayerTutorialPanelMCP:NextButton_OnClicked()
         end)
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: callbackOk=" .. tostring(callbackOk) .. ", error=" .. tostring(callbackError))
     else
-        ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】分支: 未配置继续回调")
+        --[[ output log disabled ]]
     end
     ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== [处理继续按钮]完毕：" .. (hideOk and "成功" or "失败") .. " ===")
     return hideOk
@@ -246,7 +246,7 @@ end
 --- @return boolean handled 是否完成处理
 function NewPlayerTutorialPanelMCP:SkipButton_OnClicked()
     local funcName = "SkipButton_OnClicked" -- 当前函数名
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== 开始[处理跳过按钮] ===")
+    --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未处理按钮")
         return false

@@ -8,7 +8,7 @@ local StatusChange = {
 
 -- 触发器激活时，将执行Action的Execute
 function StatusChange:Execute(...)
-    ugcprint("【StatusChange+Execute】=== 开始[执行宠物状态变化] === self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", Attribute=" .. tostring(self.Attribute) .. ", Number=" .. tostring(self.Number) .. ", HasAuthority=" .. tostring(self.Pet and self.Pet:HasAuthority()))
+    --[[ output log disabled ]]
     if not self.Pet then
         ugcprint("【StatusChange+Execute】错误: Pet为空，拒绝修改属性")
         return false
@@ -24,7 +24,7 @@ function StatusChange:Execute(...)
         ugcprint("【StatusChange+Execute】错误: Pet:StatusChange执行失败, Attribute=" .. tostring(self.Attribute) .. ", Error=" .. tostring(changeResult))
         return false
     end
-    ugcprint("【StatusChange+Execute】出口: Pet:StatusChange执行成功, Attribute=" .. tostring(self.Attribute) .. ", Result=" .. tostring(changeResult))
+    --[[ output log disabled ]]
     -- 宠物属性
     local hunger = UGCAttributeSystem.GetGameAttributeValue(self.Pet, "Hunger")
     local cleanliness = UGCAttributeSystem.GetGameAttributeValue(self.Pet, "Cleanliness")

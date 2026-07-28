@@ -30,7 +30,7 @@ local AREA_UI_OFFSET = { X = 0, Y = 0, Z = 500 }
 --- 确保 Actor 本体可见
 --- @param self YLQY_Muma_C
 local function EnsureActorVisibleForUI(self)
-	ugcprint("【YLQY_Muma+EnsureActorVisibleForUI】=== 开始[确保Actor可见] ===")
+	--[[ output log disabled ]]
 	local ok, err = pcall(function()
 		self:SetActorHiddenInGame(false)
 		if self.Sphere and self.Sphere.SetHiddenInGame then
@@ -41,15 +41,15 @@ local function EnsureActorVisibleForUI(self)
 		ugcprint("【YLQY_Muma+EnsureActorVisibleForUI】错误: " .. tostring(err))
 		return false
 	end
-	ugcprint("【YLQY_Muma+EnsureActorVisibleForUI】=== [确保Actor可见]完毕：成功 ===")
+	--[[ output log disabled ]]
 	return true
 end
 
 function WorkingArea:ReceiveBeginPlay()
-	ugcprint("【YLQY_Muma+ReceiveBeginPlay】=== 开始[初始化旋转木马区] ===")
-	ugcprint("【YLQY_Muma+ReceiveBeginPlay】数据: self=" .. tostring(self)
-		.. ", HasAuthority=" .. tostring(self:HasAuthority())
-		.. ", WorkingLevel=" .. tostring(self.WorkingLevel))
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
+
+
 
 	EnsureActorVisibleForUI(self)
 	WorkingAreaDisplayMount.Register(self, AREA_ID, AREA_GROUP_ID, AREA_UI_PATH, AREA_UI_OFFSET)
@@ -60,15 +60,15 @@ function WorkingArea:ReceiveBeginPlay()
 	local DelayDelegate = ObjectExtend.CreateDelegate(self,
 		function()
 			if self:HasAuthority() == true then
-				ugcprint("【YLQY_Muma+ReceiveBeginPlay】分支: 服务端初始化 WorkingLevel，禁止整Actor隐藏")
+				--[[ output log disabled ]]
 				self.WorkingLevel = self.WorkingLevel or 1
 				UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", self.WorkingLevel)
 				EnsureActorVisibleForUI(self)
 			else
 				PlayerController = UGCGameSystem.GetLocalPlayerController();
-				ugcprint("【YLQY_Muma+ReceiveBeginPlay】数据: PlayerController=" .. tostring(PlayerController))
+				--[[ output log disabled ]]
 				PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController);
-				ugcprint("【YLQY_Muma+ReceiveBeginPlay】数据: PlayerPawn=" .. tostring(PlayerPawn))
+				--[[ output log disabled ]]
 				if not self.WorkDistrictUIMounted then
 					WorkingAreaDisplayMount.Register(self, AREA_ID, AREA_GROUP_ID, AREA_UI_PATH, AREA_UI_OFFSET, true)
 				end
@@ -76,7 +76,7 @@ function WorkingArea:ReceiveBeginPlay()
 		end
 	)
 	KismetSystemLibrary.K2_SetTimerDelegateForLua(DelayDelegate, self, 1.0, false)
-	ugcprint("【YLQY_Muma+ReceiveBeginPlay】=== [初始化旋转木马区]完毕 ===")
+	--[[ output log disabled ]]
 end
 
 function WorkingArea:ReceiveEndPlay()
@@ -93,21 +93,21 @@ end
 function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep,
 												 SweepResult)
 	if PlayerPawn == OtherActor then
-		ugcprint("PlayerPawn is OtherActor")
+		--[[ output log disabled ]]
 	else
 		return
 	end
 	if self:HasAuthority() == true then
 	else
 		local Path = UGCGameSystem.GetUGCResourcesFullPath(WorkingUIPath)
-		ugcprint("ui创建前" .. Path)
+		--[[ output log disabled ]]
 		local Class = UGCObjectUtility.LoadClass(Path)
 		if not Class then
 			ugcprint("[UGCPlayerState] 错误: 无法加载UI类: " .. tostring(Path))
 			return
 		end
 		WorkingBtn = UserWidget.NewWidgetObjectBP(PlayerController, Class)
-		ugcprint("ui创建 " .. tostring(Path))
+		--[[ output log disabled ]]
 		if not WorkingBtn then
 			ugcprint("[WorkingArea] 错误: 无法加载PetChoice类")
 			return nil;
@@ -115,7 +115,7 @@ function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
 		WorkingBtn.AreaCareType = AreaCareType
 		WorkingBtn.AreaRideType = AreaRideType
 		WorkingBtn:AddToViewport(50)
-		ugcprint("ui创建成功 " .. tostring(Path))
+		--[[ output log disabled ]]
 		PlayerController:SetWorkArea(self)
 		PlayerController.AreaCareType = AreaCareType
 		PlayerController.AreaRideType = AreaRideType
@@ -125,7 +125,7 @@ end
 function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
 	if self:HasAuthority() == true then
 	else
-		ugcprint("出")
+		--[[ output log disabled ]]
 		if WorkingBtn then
 			UGCWidgetManagerSystem.HideWidget(WorkingBtn)
 			UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)

@@ -37,7 +37,7 @@ end
 local function GetLocalPlayerController()
     local PC = UGCGameSystem.GetLocalPlayerController()
     if not PC then
-        ugcprint("[UIUtils] 无法获取本地玩家控制器")
+        --[[ output log disabled ]]
     end
     return PC
 end
@@ -78,7 +78,7 @@ end
 
 function UIUtils:LoadUI(Context, UIName, UIPathOrType, zOrder)
     if not Context or not UIName or type(UIName) ~= "string" then
-        ugcprint("[UIUtils] LoadUI: 参数无效")
+        --[[ output log disabled ]]
         return nil
     end
     
@@ -98,7 +98,7 @@ function UIUtils:LoadUI(Context, UIName, UIPathOrType, zOrder)
         if existingUICallOk and existingUIValid then
             return existingUI
         end
-        ugcprint("[UIUtils] LoadUI: cached widget is invalid, recreate: " .. tostring(UIName))
+        --[[ output log disabled ]]
         self.LoadedUIWidgets[UIName] = nil
     end
     
@@ -119,7 +119,7 @@ end
 
 function UIUtils:PreloadUI(UIName, UIPathOrType)
     if not UIName or type(UIName) ~= "string" then
-        ugcprint("[UIUtils] PreloadUI: 参数无效")
+        --[[ output log disabled ]]
         return false
     end
     
@@ -152,7 +152,7 @@ end
 
 function UIUtils:PreloadAssetByPath(assetPath)
     if not assetPath or type(assetPath) ~= "string" then
-        ugcprint("[UIUtils] PreloadAssetByPath: 参数无效")
+        --[[ output log disabled ]]
         return false
     end
     
@@ -212,7 +212,7 @@ function UIUtils:RemoveUIInstance(UIName, UIWidget)
 
     local cachedUIWidget = self.LoadedUIWidgets[UIName]
     if UIWidget and cachedUIWidget and cachedUIWidget ~= UIWidget then
-        ugcprint("[UIUtils] RemoveUIInstance: widget is not the cached instance: " .. tostring(UIName))
+        --[[ output log disabled ]]
         return false
     end
     UIWidget = UIWidget or cachedUIWidget

@@ -34,7 +34,7 @@ local function IsOasisPetSoldOut(self, rowName)
 end
 
 function QueRenCWLZB:Construct()
-    ugcprint("QueRenCWLZB:Construct")
+    --[[ output log disabled ]]
 	self:LuaInit();
 	self.Button_75.OnReleased:Add(self.Button_75_OnReleased, self);
 	self.Button_165.OnReleased:Add(self.Button_165_OnReleased, self);
@@ -76,7 +76,7 @@ end
 --- 外部调用：根据商品行名加载数据并刷新UI显示
 ---@param RowName string 商品行名（如 "JYKX"、"WMDGK" 等）
 function QueRenCWLZB:LoadProductData(RowName)
-	ugcprint("【QueRenCWLZB+LoadProductData】=== 开始[加载商品数据] ===, RowName=" .. tostring(RowName))
+	--[[ output log disabled ]]
 	if not RowName or RowName == "" then
 		ugcprint("【QueRenCWLZB+LoadProductData】错误: RowName为空")
 		return
@@ -85,7 +85,7 @@ function QueRenCWLZB:LoadProductData(RowName)
 	
 	-- 初始化数据表路径（Shop表，RowName与宠物池表名一致）
 	local DataTablePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Data/Table/Customized/Shop.Shop')
-	ugcprint("【QueRenCWLZB+LoadProductData】DataTablePath=" .. tostring(DataTablePath))
+	--[[ output log disabled ]]
 	
 	-- 从Shop数据表读取行数据
 	local rowData = nil
@@ -101,18 +101,18 @@ function QueRenCWLZB:LoadProductData(RowName)
 		return
 	end
 	rowData = result
-	ugcprint("【QueRenCWLZB+LoadProductData】数据表读取成功")
+	--[[ output log disabled ]]
 	
 	-- 提取各列数据
 	self._productPrice = rowData.Price or 0
 	self._productIntroduction = rowData.Introduction or ""
 	self._productItemID = rowData.ItemID or 0  -- ItemID（用作BuyUGCCommodity2的ProductID）
 	self._productCount = 1  -- 重置购买数量
-	ugcprint("【QueRenCWLZB+LoadProductData】数据层: ItemID=" .. tostring(self._productItemID) .. ", Price=" .. tostring(self._productPrice) .. ", Introduction=" .. tostring(self._productIntroduction))
+	--[[ output log disabled ]]
 	
 	-- 设置纹理（rowData.Texture是UObject，通过Brush绑定显示）
 	local texObj = rowData.Texture
-	ugcprint("【QueRenCWLZB+LoadProductData】Texture对象类型=" .. type(texObj) .. ", tostring=" .. tostring(texObj))
+	--[[ output log disabled ]]
 	self._productTexture = texObj
 	if texObj then
 		-- 从tostring中提取资产路径用于购买接口Icon参数
@@ -120,10 +120,10 @@ function QueRenCWLZB:LoadProductData(RowName)
 		local fullStr = tostring(texObj)
 		local assetPath = string.match(fullStr, " ([%S]+) @")
 		self._productTexturePath = assetPath or ""
-		ugcprint("【QueRenCWLZB+LoadProductData】纹理已记录, 资产路径=" .. tostring(self._productTexturePath))
+		--[[ output log disabled ]]
 	else
 		self._productTexturePath = ""
-		ugcprint("【QueRenCWLZB+LoadProductData】Texture列为空")
+		--[[ output log disabled ]]
 	end
 	
 	-- 设置文字显示（直接SetText）
@@ -131,8 +131,8 @@ function QueRenCWLZB:LoadProductData(RowName)
 	self.TextBlock_299:SetText(tostring(self._productPrice))
 	self.TextBlock_251:SetText(tostring(self._productCount))
 	self.TextBlock_183:SetText(tostring(self._productPrice * self._productCount))
-	ugcprint("【QueRenCWLZB+LoadProductData】商品数据显示已刷新")
-	ugcprint("【QueRenCWLZB+LoadProductData】=== [加载商品数据]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 --- Image_130画笔绑定：显示商品纹理（从_productTexture读取）
@@ -146,21 +146,21 @@ end
 
 
 local function CloseSelf(self)
-	ugcprint("【QueRenCWLZB+CloseSelf】=== 开始[关闭确认购买UI] ===")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【QueRenCWLZB+CloseSelf】确认购买UI已关闭")
-	ugcprint("【QueRenCWLZB+CloseSelf】=== [关闭确认购买UI]完毕 ===")
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 
 ---确认购买按钮释放事件
 ---使用BuyUGCCommodity2进行绿洲币购买，购买结果由BuyPetFromCoinShop.lua回调处理
 function QueRenCWLZB:Button_75_OnReleased()
-    ugcprint("【QueRenCWLZB+Button_75_OnReleased】=== 开始[确认购买] ===")
-    ugcprint("【QueRenCWLZB+Button_75_OnReleased】_productRowName=" .. tostring(self._productRowName) ..
-        ", _productItemID=" .. tostring(self._productItemID) ..
-        ", _productPrice=" .. tostring(self._productPrice))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
 
     -- 检查ItemID是否有效
     if not self._productItemID or self._productItemID == 0 then
@@ -171,22 +171,22 @@ function QueRenCWLZB:Button_75_OnReleased()
 
     local soldOut = IsOasisPetSoldOut(self, self._productRowName) -- 点击确认时再次校验商品售罄状态
     if soldOut then
-        ugcprint("【QueRenCWLZB+Button_75_OnReleased】分支: 商品已售罄，拒绝再次调用购买接口, RowName=" .. tostring(self._productRowName))
+        --[[ output log disabled ]]
         CloseSelf(self)
-        ugcprint("【QueRenCWLZB+Button_75_OnReleased】=== [确认购买]完毕(已售罄) ===")
+        --[[ output log disabled ]]
         return nil
     end
 
     -- 绿洲币购买：调用BuyUGCCommodity2（参照QueRen.lua模式）
-    ugcprint("【QueRenCWLZB+Button_75_OnReleased】调用BuyUGCCommodity2, ProductID=" .. tostring(self._productItemID) ..
-        ", Icon=" .. tostring(self._productTexturePath) ..
-        ", Desc=" .. tostring(self._productIntroduction) ..
-        ", Count=1")
+    --[[ output log disabled ]]
+
+
+
     UGCCommoditySystem.BuyUGCCommodity2(self._productItemID, self._productTexturePath, self._productIntroduction, 1)
 
     -- 关闭确认购买UI
     CloseSelf(self)
-    ugcprint("【QueRenCWLZB+Button_75_OnReleased】=== [确认购买]完毕 ===")
+    --[[ output log disabled ]]
     return nil
 end
 

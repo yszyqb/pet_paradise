@@ -10,14 +10,14 @@ function SpawnBoxCommands.S_SpawnSpawnBox(self, param, PC)
 
     local PlayerCharacter = Context.GetPlayerCharacterByPC(PC)
     if not PlayerCharacter then
-        ugcprint("[S_SpawnSpawnBox] 找不到玩家角色")
+        --[[ output log disabled ]]
         return
     end
 
     -- 获取玩家位置
     local PlayerLocation = PlayerCharacter:K2_GetActorLocation()
-    ugcprint(string.format("[S_SpawnSpawnBox] 玩家当前位置: X=%.2f, Y=%.2f, Z=%.2f",
-        PlayerLocation.X, PlayerLocation.Y, PlayerLocation.Z))
+    --[[ output log disabled ]]
+
 
     -- 加载SpawnBox蓝图类
     local BoxPath = UGCGameSystem.GetUGCResourcesFullPath("Asset/Blueprint/Prefabs/LevelEntities/SpawnBox_Blueprint.SpawnBox_Blueprint_C")
@@ -41,9 +41,9 @@ function SpawnBoxCommands.S_SpawnSpawnBox(self, param, PC)
     )
 
     if NewBox then
-        ugcprint(string.format("[S_SpawnSpawnBox] SpawnBox管理器生成成功！位置: X=%.2f, Y=%.2f, Z=%.2f",
-            SpawnLocation.X, SpawnLocation.Y, SpawnLocation.Z))
-        ugcprint(string.format("[S_SpawnSpawnBox] 提示: SpawnBox已在玩家附近生成，自动开始管理TargetDummy标靶"))
+        --[[ output log disabled ]]
+
+        --[[ output log disabled ]]
     else
         ugcprint("[S_SpawnSpawnBox] SpawnBox管理器生成失败")
     end
@@ -58,7 +58,7 @@ function SpawnBoxCommands.S_SetCombatPower(self, param, PC)
 
     local combatPower = tonumber(param)
     if not combatPower or combatPower < 0 then
-        ugcprint("[S_SetCombatPower] 无效的战力值: " .. tostring(param))
+        --[[ output log disabled ]]
         return
     end
 
@@ -67,7 +67,7 @@ function SpawnBoxCommands.S_SetCombatPower(self, param, PC)
         return
     end
 
-    ugcprint(string.format("[S_SetCombatPower] 设置战力=%d，触发武器更换", combatPower))
+    --[[ output log disabled ]]
 
     -- 先保存战力到 Controller 侧车变量
     PC._combatPower = combatPower
@@ -77,8 +77,8 @@ function SpawnBoxCommands.S_SetCombatPower(self, param, PC)
     if Pawn then
         local setOk, setErr = pcall(UGCAttributeSystem.SetGameAttributeValue, Pawn, "CP", combatPower)
         local readBack = UGCAttributeSystem.GetGameAttributeValue(Pawn, "CP") or -1
-        ugcprint(string.format("[S_SetCombatPower] CP属性写入Pawn: setOk=%s, readBack=%d, 期望=%d",
-            tostring(setOk), readBack, combatPower))
+        --[[ output log disabled ]]
+
     end
 
     PC:ApplyWeaponByCombatPower(combatPower)

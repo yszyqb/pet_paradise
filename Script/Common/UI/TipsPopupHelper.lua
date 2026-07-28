@@ -54,7 +54,7 @@ end
 function TipsPopupHelper.Show(ownerPC, message, duration, callbackOwner, zOrder)
     local owner = GetWidgetOwner(ownerPC)
     if not owner then
-        ugcprint("[TipsPopupHelper] local player controller is invalid")
+        --[[ output log disabled ]]
         ShowFallback(message)
         return nil
     end

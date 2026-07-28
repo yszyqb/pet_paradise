@@ -40,7 +40,7 @@ function UGCPlayerPawn:ReceiveBeginPlay()
         function()
             -- self:K2_SetActorLocation({X = 2723.0, Y = 8769.0, Z = 4815.0})
             local PlayerState = UGCGameSystem.GetPlayerStateByPlayerPawn(self)
-            ugcprint("生成宠物中")
+            --[[ output log disabled ]]
             PlayerState:SetAdoptLocation({ X = 21450.0, Y = 28670.0, Z = 188.0 })
 
             local PetPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/Monsters/Pet.Pet_C')
@@ -76,10 +76,10 @@ function UGCPlayerPawn:ReceiveBeginPlay()
     local hasAuthority = self:HasAuthority() -- 当前 Pawn 是否为服务端权威实例
     if hasAuthority then
         self.RevueUICreate = false
-        ugcprint("【UGCPlayerPawn+ReceiveBeginPlay】分支: 服务端不初始化离线收益UI创建标记")
+        --[[ output log disabled ]]
     else
         self.RevueUICreate = true
-        ugcprint("【UGCPlayerPawn+ReceiveBeginPlay】分支: 客户端初始化离线收益UI创建标记")
+        --[[ output log disabled ]]
     end
 
     -- 注册玩家属性变化监听（服务端），将属性值缓存到 Pawn 本地变量
@@ -89,46 +89,46 @@ function UGCPlayerPawn:ReceiveBeginPlay()
 
     local AttackModifyDelegate = ObjectExtend.CreateDelegate(self,
         function()
-            ugcprint("【UGCPlayerPawn+ReceiveBeginPlay】分支: 攻击力修改委托触发, self=" .. tostring(self))
+            --[[ output log disabled ]]
             self:ModifyPlayerAttack()
         end
     )
     KismetSystemLibrary.K2_SetTimerDelegateForLua(AttackModifyDelegate, self, 3, false)
-    ugcprint("【UGCPlayerPawn+ReceiveBeginPlay】攻击力修改定时器已设置（3秒后触发）")
+    --[[ output log disabled ]]
 end
 
 -- 延迟回调：增加玩家攻击力
 function UGCPlayerPawn:ModifyPlayerAttack()
-    ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】=== 开始[修改玩家攻击力] ===")
-    ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
         if self:HasAuthority() then
-            ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】分支: 服务端执行攻击力修改")
+            --[[ output log disabled ]]
             local AttrSystem = self:GetUGCAttributeSystem()
-            ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】数据: AttrSystem=" .. tostring(AttrSystem) .. ", AttributeName=Attack, ModifyValue=50")
+            --[[ output log disabled ]]
             if AttrSystem then
                 AttrSystem:ModifyAttribute(self, "Attack", 50) -- 增加50点攻击力
-                ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】分支: 攻击力增加50点成功")
+                --[[ output log disabled ]]
             else
                 ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】错误: 获取属性系统失败")
             end
         else
-            ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】分支: 客户端不执行攻击力修改")
+            --[[ output log disabled ]]
         end
         self.AttackModifyTimer = nil
-        ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】数据: AttackModifyTimer=" .. tostring(self.AttackModifyTimer))
+        --[[ output log disabled ]]
     end)
     ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
     if bOk then
-        ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】分支: 修改玩家攻击力流程执行成功")
+        --[[ output log disabled ]]
     else
         ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】错误: " .. tostring(ErrorMessage))
     end
-    ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】=== [修改玩家攻击力]完毕 ===")
+    --[[ output log disabled ]]
 end
 
-function UGCPlayerPawn:ugcprint()
-    ugcprint("print")
+function UGCPlayerPawn:--[[ output log disabled ]]
+    --[[ output log disabled ]]
 end
 
 --- 挂载称号3DUI：清除旧Widget后，按TitleName加载同名Widget蓝图
@@ -178,12 +178,12 @@ function UGCPlayerPawn:ApplyExternalExclusiveTitleText(TitleText)
         self.ExternalExclusiveTitleText = tostring(TitleText)
     end
 
-    ugcprint(string.format(
-        "[RankTitleDebug][ApplyExternalTitle] self=%s localUID=%s text=%s",
-        tostring(self),
-        tostring(GetPlayerUIDByPawn(self)),
-        tostring(self.ExternalExclusiveTitleText)
-    ))
+    --[[ output log disabled ]]
+
+
+
+
+
     self:RefreshExclusiveTitleText()
 end
 
@@ -198,16 +198,16 @@ function UGCPlayerPawn:OnRankDataChangedEvent(EventPlayerPawn, UID, RankID, Rank
         LocalUID = tonumber(GetPlayerUIDByPawn(self))
     end
 
-    ugcprint(string.format(
-        "[RankTitleDebug][PawnRankEvent] self=%s eventPawn=%s localUID=%s eventUID=%s rankID=%s rank=%s score=%s",
-        tostring(self),
-        tostring(EventPlayerPawn),
-        tostring(LocalUID),
-        tostring(EventUID),
-        tostring(RankID),
-        tostring(PlayerRankData and PlayerRankData.Rank or nil),
-        tostring(PlayerRankData and PlayerRankData.Score or nil)
-    ))
+    --[[ output log disabled ]]
+
+
+
+
+
+
+
+
+
 
     if EventPlayerPawn and EventPlayerPawn ~= self then
         return
@@ -232,14 +232,14 @@ function UGCPlayerPawn:OnRankDataChangedEvent(EventPlayerPawn, UID, RankID, Rank
         return
     end
 
-    ugcprint(string.format(
-        "[RankTitleDebug][PawnRankEventApply] self=%s localUID=%s daily=%s weekly=%s monthly=%s",
-        tostring(self),
-        tostring(self.PlayerUID),
-        tostring(self.RankDataDaily and self.RankDataDaily.Rank or nil),
-        tostring(self.RankDataWeekly and self.RankDataWeekly.Rank or nil),
-        tostring(self.RankDataMonthly and self.RankDataMonthly.Rank or nil)
-    ))
+    --[[ output log disabled ]]
+
+
+
+
+
+
+
     self:RefreshExclusiveTitleText()
 end
 
@@ -276,12 +276,12 @@ function UGCPlayerPawn:SetExclusiveTitleText(NewText)
                 TitleWidget:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
             end
         end
-        ugcprint(string.format(
-            "[RankTitleDebug][SetTitleText] self=%s titleWidget=%s text=%s",
-            tostring(self),
-            tostring(TitleWidget),
-            SafeText
-        ))
+        --[[ output log disabled ]]
+
+
+
+
+
     end
 end
 
@@ -294,43 +294,43 @@ end
 --]]
 function UGCPlayerPawn:RegisterPlayerAttributeListeners()
     local funcName = "RegisterPlayerAttributeListeners"
-    ugcprint(string.format("【UGCPlayerPawn+%s】=== 开始[注册属性变化监听] ===", funcName))
+    --[[ output log disabled ]]
 
     -- 服务端才需要监听属性变化（属性修改仅在服务端发生，自动同步到客户端）
     if not self:HasAuthority() then
-        ugcprint(string.format("【UGCPlayerPawn+%s】客户端，跳过注册属性监听", funcName))
-        ugcprint(string.format("【UGCPlayerPawn+%s】=== [注册属性变化监听]完毕(客户端跳过) ===", funcName))
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     end
-    ugcprint(string.format("【UGCPlayerPawn+%s】服务端，开始注册 %d 个属性监听", funcName, #PlayerAttrNameList))
+    --[[ output log disabled ]]
 
     -- 初始化委托句柄表（实例级别，避免不同玩家共享）
     self.AttributeDelegateHandles = self.AttributeDelegateHandles or {}
 
     -- 提前获取 playerUID，供初始值写入使用（回调内延迟解析，不依赖此值）
     local playerUID = GetPlayerUIDByPawn(self)
-    ugcprint(string.format("【UGCPlayerPawn+%s】playerUID=%s（注册阶段）", funcName, tostring(playerUID)))
+    --[[ output log disabled ]]
 
     -- 遍历需要监听的属性列表
     -- 写入目标：PlayerExitGame.SetCachedPlayerAttribute(playerUID, attrName, value)
     -- 模块级缓存不依赖 Pawn 引用/蓝图变量，Pawn 销毁后仍可读取
     for _, attrName in ipairs(PlayerAttrNameList) do
-        ugcprint(string.format("【UGCPlayerPawn+%s】正在注册属性监听: %s", funcName, attrName))
+        --[[ output log disabled ]]
 
         -- 先尝试读取当前值写入模块级缓存；读失败绝不写 0，避免污染后续存档合并
         if playerUID then
             local attributeValue, readError = PlayerExitGame.TryGetAttr(self, attrName) -- 仅接受真实读数
             if attributeValue ~= nil then
                 PlayerExitGame.SetCachedPlayerAttribute(playerUID, attrName, attributeValue)
-                ugcprint(string.format("【UGCPlayerPawn+%s】属性 %s 初始值=%s",
-                    funcName, attrName, tostring(attributeValue)))
+                --[[ output log disabled ]]
+
             else
                 ugcprint(string.format("【UGCPlayerPawn+%s】警告: 属性 %s 初始值读取失败，跳过写缓存, reason=%s",
                     funcName, attrName, tostring(readError)))
             end
         else
-            ugcprint(string.format("【UGCPlayerPawn+%s】playerUID=nil，跳过属性 %s 初始值写入，由回调延迟处理",
-                funcName, attrName))
+            --[[ output log disabled ]]
+
         end
 
         -- 注册属性变化回调，每次属性变化时自动更新模块级缓存
@@ -351,8 +351,8 @@ function UGCPlayerPawn:RegisterPlayerAttributeListeners()
                             CallbackAttrName, tostring(CurValue)))
                         return
                     end
-                    ugcprint(string.format("【UGCPlayerPawn+OnAttributeChanged】属性变化: %s=%s, playerUID=%s",
-                        CallbackAttrName, tostring(CurValue), tostring(uid)))
+                    --[[ output log disabled ]]
+
                     PlayerExitGame.SetCachedPlayerAttribute(uid, CallbackAttrName, CurValue)
                 end
             )
@@ -360,15 +360,15 @@ function UGCPlayerPawn:RegisterPlayerAttributeListeners()
         if registerOk and delegate then
             -- 存储委托句柄，用于后续注销
             self.AttributeDelegateHandles[attrName] = delegate
-            ugcprint(string.format("【UGCPlayerPawn+%s】属性 %s 监听注册成功", funcName, attrName))
+            --[[ output log disabled ]]
         else
             ugcprint(string.format("【UGCPlayerPawn+%s】错误: 属性 %s 监听注册失败 - %s",
                 funcName, attrName, tostring(delegate)))
         end
     end
 
-    ugcprint(string.format("【UGCPlayerPawn+%s】=== [注册属性变化监听]完毕, 共注册 %d 个监听 ===",
-        funcName, #PlayerAttrNameList))
+    --[[ output log disabled ]]
+
 end
 
 --[[
@@ -380,11 +380,11 @@ end
 --]]
 function UGCPlayerPawn:RemovePlayerAttributeListeners()
     local funcName = "RemovePlayerAttributeListeners"
-    ugcprint(string.format("【UGCPlayerPawn+%s】=== 开始[注销属性变化监听] ===", funcName))
+    --[[ output log disabled ]]
 
     if not self.AttributeDelegateHandles then
-        ugcprint(string.format("【UGCPlayerPawn+%s】无注册的委托句柄，跳过注销", funcName))
-        ugcprint(string.format("【UGCPlayerPawn+%s】=== [注销属性变化监听]完毕(无句柄) ===", funcName))
+        --[[ output log disabled ]]
+        --[[ output log disabled ]]
         return
     end
 
@@ -397,7 +397,7 @@ function UGCPlayerPawn:RemovePlayerAttributeListeners()
             UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self, attrName, delegate)
         end)
         if removeOk then
-            ugcprint(string.format("【UGCPlayerPawn+%s】属性 %s 监听已注销", funcName, attrName))
+            --[[ output log disabled ]]
         else
             ugcprint(string.format("【UGCPlayerPawn+%s】错误: 属性 %s 监听注销失败 - %s",
                 funcName, attrName, tostring(removeErr)))
@@ -406,7 +406,7 @@ function UGCPlayerPawn:RemovePlayerAttributeListeners()
 
     -- 清空句柄表
     self.AttributeDelegateHandles = {}
-    ugcprint(string.format("【UGCPlayerPawn+%s】=== [注销属性变化监听]完毕 ===", funcName))
+    --[[ output log disabled ]]
 end
 
 --[[
@@ -416,33 +416,33 @@ end
 --]]
 function UGCPlayerPawn:ReceiveEndPlay()
     local funcName = "ReceiveEndPlay"
-    ugcprint(string.format("【UGCPlayerPawn+%s】=== 开始[Pawn销毁处理] ===", funcName))
+    --[[ output log disabled ]]
 
     -- 注销排行榜事件监听
     UGCEventSystem:RemoveListener(RankExclusiveTitle.Events.RankDataChanged, self.OnRankDataChangedEvent, self)
     self.PlayerUID = nil
 
-    ugcprint("【UGCPlayerPawn+%s】RevueUIHide")
+    --[[ output log disabled ]]
     -- 注销属性变化监听，释放委托资源，防止悬空回调
     self:RemovePlayerAttributeListeners()
 
     -- 获取 Controller 引用，用于发送模式编辑器事件
     local Controller = UGCGameSystem.GetPlayerControllerByPlayerPawn(self)
-    ugcprint(string.format("【UGCPlayerPawn+%s】Controller=%s, HasAuthority=%s",
-        funcName, tostring(Controller), tostring(self:HasAuthority())))
+    --[[ output log disabled ]]
+
 
     -- Pawn销毁时通过SendModeCustomEvent通知模式编辑器触发 PlayerExitGame（属性存档）
     -- PlayerExitGame.SavePlayerArchive 负责保存玩家属性，不禁用 Controller 的 PetData/Warehouse
     -- 宠物数据存档由 ControllerExitGame（Controller 销毁时触发）负责
     if self:HasAuthority() then
         UGCGameSystem.SendModeCustomEvent("PlayerExitGame", self)
-        ugcprint(string.format("【UGCPlayerPawn+%s】SendModeCustomEvent(PlayerExitGame)已发送, Pawn=%s",
-            funcName, tostring(self)))
+        --[[ output log disabled ]]
+
     else
-        ugcprint(string.format("【UGCPlayerPawn+%s】客户端，跳过存档操作", funcName))
+        --[[ output log disabled ]]
     end
 
-    ugcprint(string.format("【UGCPlayerPawn+%s】=== [Pawn销毁处理]完毕 ===", funcName))
+    --[[ output log disabled ]]
 end
 
 --- 显示并更新宠物离线收益 UI。
@@ -460,64 +460,64 @@ function UGCPlayerPawn:RevueUIShow(totalGold, totalExp, settledCount, remainingH
     local settledValue = math.floor(tonumber(settledCount) or 0) -- 归一化后的结算次数
     local remainingValue = math.max(tonumber(remainingHours) or 0, 0) -- 归一化后的剩余离线时长
     local petValue = math.max(math.floor(tonumber(petCount) or 0), 0) -- 归一化后的宠物数量
-    ugcprint("【UGCPlayerPawn+" .. funcName .. "】=== 开始[显示离线收益UI] ===")
-    ugcprint("【UGCPlayerPawn+" .. funcName .. "】数据: self=" .. tostring(self)
-        .. ", HasAuthority=" .. tostring(hasAuthority)
-        .. ", totalGold=" .. tostring(goldValue)
-        .. ", totalExp=" .. tostring(expValue)
-        .. ", settledCount=" .. tostring(settledValue)
-        .. ", remainingHours=" .. tostring(remainingValue)
-        .. ", petCount=" .. tostring(petValue))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
+
+
+
+
+
+
     if hasAuthority then
-        ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 服务端不访问客户端 UI API")
+        --[[ output log disabled ]]
     else
         local showOk, showError = pcall(function() -- 客户端 UI 创建和刷新保护结果及错误信息
             local widget = self.RevueUI -- 当前 Pawn 缓存的离线收益 Widget
             local createdNow = false -- 本次调用是否新创建 Widget
             if not widget then
-                ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: Widget 缓存为空，开始加载离线收益 UI")
+                --[[ output log disabled ]]
                 local uiPath = "Asset/UI/WorkingUI/RevenueUI.RevenueUI_C" -- 离线收益 UI 蓝图路径
                 local fullPath = UGCGameSystem.GetUGCResourcesFullPath(uiPath) -- UI 蓝图完整加载路径
                 local uiClass = UE.LoadClass(fullPath) -- 离线收益 UI 蓝图类
-                ugcprint("【UGCPlayerPawn+" .. funcName .. "】数据: uiPath=" .. tostring(uiPath) .. ", fullPath=" .. tostring(fullPath) .. ", uiClass=" .. tostring(uiClass))
+                --[[ output log disabled ]]
                 if uiClass then
                     widget = UserWidget.NewWidgetObjectBP(self, uiClass)
                     self.RevueUI = widget
                     self.RevueUICreate = false
                     createdNow = widget ~= nil
-                    ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 离线收益 Widget 创建完成, widget=" .. tostring(widget))
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【UGCPlayerPawn+" .. funcName .. "】错误: 离线收益 UI 类加载失败")
                 end
             else
                 UGCWidgetManagerSystem.ShowWidget(widget)
-                ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 复用并显示已创建的离线收益 Widget")
+                --[[ output log disabled ]]
             end
             if widget then
                 if createdNow and widget.AddToViewport then
                     widget:AddToViewport(1000)
-                    ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 离线收益 Widget 已添加到视口")
+                    --[[ output log disabled ]]
                 end
                 if widget.UpdateOfflineIncome then
                     widget:UpdateOfflineIncome(goldValue, expValue, settledValue, remainingValue, petValue)
-                    ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 离线收益数据已传入 Widget")
+                    --[[ output log disabled ]]
                 else
                     ugcprint("【UGCPlayerPawn+" .. funcName .. "】错误: Widget 缺少 UpdateOfflineIncome 函数")
                 end
                 self.RevueTimer = UGCGameSystem.SetTimer(self, self.RevueUIHide, 3, false)
-                ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 离线收益 UI 自动隐藏定时器已设置")
+                --[[ output log disabled ]]
             else
                 ugcprint("【UGCPlayerPawn+" .. funcName .. "】错误: 离线收益 Widget 创建或获取失败")
             end
         end)
         ugcprint("【UGCPlayerPawn+" .. funcName .. "】数据: showOk=" .. tostring(showOk) .. ", error=" .. tostring(showError))
         if showOk then
-            ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 客户端离线收益 UI 流程成功")
+            --[[ output log disabled ]]
         else
             ugcprint("【UGCPlayerPawn+" .. funcName .. "】错误: 客户端离线收益 UI 流程异常, error=" .. tostring(showError))
         end
     end
-    ugcprint("【UGCPlayerPawn+" .. funcName .. "】=== [显示离线收益UI]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 --- 隐藏宠物离线收益 UI。
@@ -525,24 +525,24 @@ end
 function UGCPlayerPawn:RevueUIHide()
     local funcName = "RevueUIHide" -- 当前函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前 Pawn 是否为服务端权威实例
-    ugcprint("【UGCPlayerPawn+" .. funcName .. "】=== 开始[隐藏离线收益UI] ===")
-    ugcprint("【UGCPlayerPawn+" .. funcName .. "】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", widget=" .. tostring(self and self.RevueUI))
+    --[[ output log disabled ]]
+    --[[ output log disabled ]]
     if hasAuthority then
-        ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 服务端不访问客户端 UI API")
+        --[[ output log disabled ]]
     elseif self and self.RevueUI then
         local hideOk, hideError = pcall(function() -- 客户端 UI 隐藏保护结果及错误信息
             UGCWidgetManagerSystem.HideWidget(self.RevueUI)
         end)
         ugcprint("【UGCPlayerPawn+" .. funcName .. "】数据: hideOk=" .. tostring(hideOk) .. ", error=" .. tostring(hideError))
         if hideOk then
-            ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 离线收益 UI 已隐藏")
+            --[[ output log disabled ]]
         else
             ugcprint("【UGCPlayerPawn+" .. funcName .. "】错误: 离线收益 UI 隐藏失败, error=" .. tostring(hideError))
         end
     else
-        ugcprint("【UGCPlayerPawn+" .. funcName .. "】分支: 客户端 Widget 为空，无需隐藏")
+        --[[ output log disabled ]]
     end
-    ugcprint("【UGCPlayerPawn+" .. funcName .. "】=== [隐藏离线收益UI]完毕 ===")
+    --[[ output log disabled ]]
 end
 
 -- [Editor Generated Lua] function define Begin:

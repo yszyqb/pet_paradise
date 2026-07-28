@@ -10,17 +10,17 @@ local UI_MAX_SHOW_DISTANCE = 3000
 --- 写入 ObjectPositionWidget 显示距离参数（不改文本内容）
 --- @param self Clean_C
 local function ApplyShowDistanceParams(self)
-	ugcprint("【Clean+ApplyShowDistanceParams】=== 开始[设置显示距离] ===")
+	--[[ output log disabled ]]
 	local ok, err = pcall(function()
 		if self.ParamInfo then
 			self.ParamInfo.MaxShowDistance = UI_MAX_SHOW_DISTANCE
 			self.ParamInfo.BBeOcclusionHide = false
 			self.ParamInfo.BOutScreenHide = false
-			ugcprint("【Clean+ApplyShowDistanceParams】分支: MaxShowDistance="
-				.. tostring(self.ParamInfo.MaxShowDistance)
-				.. ", BBeOcclusionHide=false, BOutScreenHide=false")
+			--[[ output log disabled ]]
+
+
 		else
-			ugcprint("【Clean+ApplyShowDistanceParams】分支: ParamInfo 为空")
+			--[[ output log disabled ]]
 		end
 		self.DistanceThreshold = UI_MAX_SHOW_DISTANCE
 	end)
@@ -29,7 +29,7 @@ local function ApplyShowDistanceParams(self)
 		ugcprint("【Clean+ApplyShowDistanceParams】=== [设置显示距离]完毕：失败 ===")
 		return false
 	end
-	ugcprint("【Clean+ApplyShowDistanceParams】=== [设置显示距离]完毕：成功 ===")
+	--[[ output log disabled ]]
 	return true
 end
 
@@ -40,12 +40,12 @@ function Clean_C:Construct()
 end
 
 function Clean_C:Event_InitParamEnd()
-	ugcprint("【Clean+Event_InitParamEnd】=== 开始[初始化清洗区3DUI] ===")
+	--[[ output log disabled ]]
 	ApplyShowDistanceParams(self)
-	ugcprint("【Clean+Event_InitParamEnd】数据: targetActor=" .. tostring(self:GetTargetActor())
-		.. ", DistanceToPlayer=" .. tostring(self.DistanceToPlayer))
-	ugcprint("【Clean+Event_InitParamEnd】分支: 不修改任何 UI 文本，保留蓝图默认内容")
-	ugcprint("【Clean+Event_InitParamEnd】=== [初始化清洗区3DUI]完毕：成功 ===")
+	--[[ output log disabled ]]
+
+	--[[ output log disabled ]]
+	--[[ output log disabled ]]
 end
 
 function Clean_C:LuaInit()

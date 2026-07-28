@@ -30,11 +30,11 @@ local function GetPetStatusMaxValue(petActor, attributeName)
     end)
     local maxValue = readOk and tonumber(readResult) or nil -- 读取到的宠物状态上限
     if maxValue == nil or maxValue <= 0 then
-        ugcprint("【PWc+GetPetStatusMaxValue】分支: 上限无效，回退100, petActor=" .. tostring(petActor) .. ", attributeName=" .. tostring(attributeName) .. ", maxAttributeName=" .. tostring(maxAttributeName) .. ", rawValue=" .. tostring(readResult))
+        --[[ output log disabled ]]
         return 100
     end
 
-    ugcprint("【PWc+GetPetStatusMaxValue】数据: petActor=" .. tostring(petActor) .. ", attributeName=" .. tostring(attributeName) .. ", maxAttributeName=" .. tostring(maxAttributeName) .. ", maxValue=" .. tostring(maxValue))
+    --[[ output log disabled ]]
     return maxValue
 end
 
@@ -54,7 +54,7 @@ local function RestorePetStatusToMax(petActor, attributeName)
     local currentValue = tonumber(currentResult) or 0 -- 当前宠物状态值
     local maxValue = GetPetStatusMaxValue(petActor, attributeName) -- 当前宠物状态上限
     local restoreDelta = maxValue - currentValue -- 恢复到上限所需的增量
-    ugcprint("【PWc+RestorePetStatusToMax】数据: petActor=" .. tostring(petActor) .. ", attributeName=" .. tostring(attributeName) .. ", currentValue=" .. tostring(currentValue) .. ", maxValue=" .. tostring(maxValue) .. ", restoreDelta=" .. tostring(restoreDelta))
+    --[[ output log disabled ]]
 
     if not petActor.StatusChange then
         ugcprint("【PWc+RestorePetStatusToMax】错误: 宠物Actor缺少StatusChange，拒绝直接写入属性, petActor=" .. tostring(petActor) .. ", attributeName=" .. tostring(attributeName))
@@ -72,7 +72,7 @@ local function RestorePetStatusToMax(petActor, attributeName)
     local verifyOk, verifyResult = pcall(function()
         return UGCAttributeSystem.GetGameAttributeValue(petActor, attributeName)
     end)
-    ugcprint("【PWc+RestorePetStatusToMax】出口: petActor=" .. tostring(petActor) .. ", attributeName=" .. tostring(attributeName) .. ", changeResult=" .. tostring(changeResult) .. ", verifyOk=" .. tostring(verifyOk) .. ", verifyValue=" .. tostring(verifyResult))
+    --[[ output log disabled ]]
     return verifyOk and tonumber(verifyResult) ~= nil and tonumber(verifyResult) <= maxValue
 end
 
@@ -106,35 +106,35 @@ end
 -- buff结束
 
 function PWc:OnUnApply_BP(OwnerActor, Reason)
-    ugcprint("【PWc+OnUnApply_BP】开始执行完美打工卡Buff结束逻辑, OwnerActor=" .. tostring(OwnerActor) .. ", Reason=" .. tostring(Reason))
+    --[[ output log disabled ]]
     
     -- AddBuffByClass 生效范围：服务器（仅服务端可调用）
     if not OwnerActor:HasAuthority() then
-        ugcprint("【PWc+OnUnApply_BP】当前为客户端，跳过Buff刷新逻辑")
+        --[[ output log disabled ]]
         return
     end
-    ugcprint("【PWc+OnUnApply_BP】权限校验通过，当前为服务器端")
+    --[[ output log disabled ]]
 
     local success, err = pcall(function()
         -- 使用WorkPerfectCard而非WorkPerfectTime（WorkPerfectTime未在蓝图属性组中注册，SetGameAttributeValue无法写入）
         local WorkPerfectCard = UGCAttributeSystem.GetGameAttributeValue(OwnerActor, "WorkPerfectCard")
-        ugcprint("【PWc+OnUnApply_BP】WorkPerfectCard=" .. tostring(WorkPerfectCard))
+        --[[ output log disabled ]]
         
         local TimeStamp = TimeUtils.GetCurrentTimeSec()
-        ugcprint("【PWc+OnUnApply_BP】当前时间戳=" .. tostring(TimeStamp))
+        --[[ output log disabled ]]
         
         if WorkPerfectCard and WorkPerfectCard > TimeStamp then
             local BuffPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/Buffs/PWc.PWc_C')
             local BuffClass = UGCObjectUtility.LoadClass(BuffPath)
             if BuffClass then
                 UGCPersistEffectSystem.AddBuffByClass(OwnerActor, BuffClass)
-                ugcprint("【PWc+OnUnApply_BP】添加完美打工卡Buff成功" .. tostring(BuffClass))
+                --[[ output log disabled ]]
             else
                 ugcprint("【PWc+OnUnApply_BP】错误: BuffClass加载失败")
             end
         else
             UGCAttributeSystem.SetGameAttributeValue(OwnerActor, "WorkPerfectCard", 0)
-            ugcprint("【PWc+OnUnApply_BP】WorkPerfectCard已过期，无需刷新Buff")
+            --[[ output log disabled ]]
         end
     end)
     
@@ -142,7 +142,7 @@ function PWc:OnUnApply_BP(OwnerActor, Reason)
         ugcprint("【PWc+OnUnApply_BP】错误: " .. tostring(err))
     end
     
-    ugcprint("【PWc+OnUnApply_BP】完美打工卡Buff结束逻辑执行完毕")
+    --[[ output log disabled ]]
 end
 
 
@@ -190,7 +190,7 @@ end
 -- buff触发前条件判断
 
 function PWc:CanTrigger_BP()
-    ugcprint("【PWc+CanTrigger_BP】=== 开始[检查完美打工卡Buff恢复条件] === self=" .. tostring(self) .. ", OwnerActor=" .. tostring(self.OwnerActor) .. ", HasAuthority=" .. tostring(self.OwnerActor and self.OwnerActor:HasAuthority()) .. ", EnableHealth=" .. tostring(self.EnableHealth))
+    --[[ output log disabled ]]
     if not self.OwnerActor then
         ugcprint("【PWc+CanTrigger_BP】错误: OwnerActor为空，不能检查宠物状态")
         return false
@@ -201,26 +201,26 @@ function PWc:CanTrigger_BP()
         local currentValue = tonumber(UGCAttributeSystem.GetGameAttributeValue(self.OwnerActor, attributeName)) or 0 -- 当前宠物状态值
         local maxValue = GetPetStatusMaxValue(self.OwnerActor, attributeName) -- 当前宠物状态上限
         if currentValue < maxValue then
-            ugcprint("【PWc+CanTrigger_BP】分支: 存在未满状态，允许触发, attributeName=" .. tostring(attributeName) .. ", currentValue=" .. tostring(currentValue) .. ", maxValue=" .. tostring(maxValue))
+            --[[ output log disabled ]]
             return true
         end
     end
 
-    ugcprint("【PWc+CanTrigger_BP】分支: 宠物四项状态均已达到上限，不触发恢复")
+    --[[ output log disabled ]]
     return false
 end
 
 -- buff触发效果
 
 function PWc:OnTrigger_BP(Delta)
-    ugcprint("【PWc+OnTrigger_BP】=== 开始[执行完美打工卡Buff恢复] === self=" .. tostring(self) .. ", OwnerActor=" .. tostring(self.OwnerActor) .. ", HasAuthority=" .. tostring(self.OwnerActor and self.OwnerActor:HasAuthority()) .. ", Delta=" .. tostring(Delta))
+    --[[ output log disabled ]]
     if not self.OwnerActor then
         ugcprint("【PWc+OnTrigger_BP】错误: OwnerActor为空，不能恢复宠物状态")
         return
     end
     -- SetGameAttributeValue 生效范围：服务器（仅服务端可调用）
     if not self.OwnerActor:HasAuthority() then
-        ugcprint("【PWc+OnTrigger_BP】当前为客户端，跳过SetGameAttributeValue调用")
+        --[[ output log disabled ]]
         return
     end
 
@@ -228,24 +228,24 @@ function PWc:OnTrigger_BP(Delta)
         if UGCAttributeSystem.GetGameAttributeValue(self.OwnerActor, "HP") < GetPetStatusMaxValue(self.OwnerActor, "HP") then
             local restoreOk = RestorePetStatusToMax(self.OwnerActor, "HP") -- 健康状态恢复结果
             if not restoreOk then error("HP恢复失败") end
-            ugcprint("【PWc+OnTrigger_BP】触发成功，恢复Health到"..tostring(self.EnableHealth))
+            --[[ output log disabled ]]
         end
         if UGCAttributeSystem.GetGameAttributeValue(self.OwnerActor, "Hunger") < GetPetStatusMaxValue(self.OwnerActor, "Hunger") then
             local restoreOk = RestorePetStatusToMax(self.OwnerActor, "Hunger") -- 饥饿状态恢复结果
             if not restoreOk then error("Hunger恢复失败") end
-            ugcprint("【PWc+OnTrigger_BP】触发成功，恢复Hunger到"..tostring(self.EnableHealth))
+            --[[ output log disabled ]]
         end
         if UGCAttributeSystem.GetGameAttributeValue(self.OwnerActor, "Cleanliness") < GetPetStatusMaxValue(self.OwnerActor, "Cleanliness") then
             local restoreOk = RestorePetStatusToMax(self.OwnerActor, "Cleanliness") -- 清洁状态恢复结果
             if not restoreOk then error("Cleanliness恢复失败") end
-            ugcprint("【PWc+OnTrigger_BP】触发成功，恢复Cleanliness到"..tostring(self.EnableHealth))
+            --[[ output log disabled ]]
         end
         if UGCAttributeSystem.GetGameAttributeValue(self.OwnerActor, "Mood") < GetPetStatusMaxValue(self.OwnerActor, "Mood") then
             local restoreOk = RestorePetStatusToMax(self.OwnerActor, "Mood") -- 心情状态恢复结果
             if not restoreOk then error("Mood恢复失败") end
-            ugcprint("【PWc+OnTrigger_BP】触发成功，恢复Mood到"..tostring(self.EnableHealth))
+            --[[ output log disabled ]]
         end
-        ugcprint("【PWc+OnTrigger_BP】触发成功")
+        --[[ output log disabled ]]
     end)
     
     if not success then
