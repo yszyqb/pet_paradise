@@ -1,0 +1,18 @@
+{
+  "jsonRoot": "_JsonOutput",
+  "fallbackEngineVersion": "UNKNOWN",
+  "mappingsPath": null,
+  "workers": 8,
+  "debounceMs": 500,
+  "assetWinsOnConflict": true,
+  "deleteJsonWhenAssetDeleted": true,
+  "excludeDirs": [
+    "_JsonOutput",
+    ".oasis-plus",
+    ".git",
+    "Saved",
+    "Intermediate",
+    "DerivedDataCache",
+    "Binaries"
+  ]
+}

@@ -1,0 +1,494 @@
+---@class UseItemForPet_C:UUserWidget
+---@field Button_1 UButton
+---@field Button_2 UButton
+---@field Button_3 UButton
+---@field Button_4 UButton
+---@field Button_5 UButton
+---@field Button_6 UButton
+---@field Button_7 UButton
+---@field Button_8 UButton
+---@field Button_9 UButton
+---@field Button_10 UButton
+---@field Button_11 UButton
+---@field Button_12 UButton
+---@field Button_13 UButton
+---@field Button_14 UButton
+---@field Button_15 UButton
+---@field Button_16 UButton
+---@field Button_17 UButton
+---@field Button_18 UButton
+---@field Button_19 UButton
+---@field Button_20 UButton
+---@field Button_21 UButton
+---@field Button_22 UButton
+---@field Button_23 UButton
+---@field Button_24 UButton
+---@field Button_25 UButton
+---@field Button_26 UButton
+---@field Button_27 UButton
+---@field Button_263 UButton
+---@field buttonimage_1 UImage
+---@field buttonimage_2 UImage
+---@field buttonimage_3 UImage
+---@field buttonimage_4 UImage
+---@field buttonimage_5 UImage
+---@field buttonimage_6 UImage
+---@field buttonimage_7 UImage
+---@field buttonimage_8 UImage
+---@field buttonimage_9 UImage
+---@field buttonimage_10 UImage
+---@field buttonimage_11 UImage
+---@field buttonimage_12 UImage
+---@field buttonimage_13 UImage
+---@field buttonimage_14 UImage
+---@field buttonimage_15 UImage
+---@field buttonimage_16 UImage
+---@field buttonimage_17 UImage
+---@field buttonimage_18 UImage
+---@field buttonimage_19 UImage
+---@field buttonimage_20 UImage
+---@field buttonimage_21 UImage
+---@field buttonimage_22 UImage
+---@field buttonimage_23 UImage
+---@field buttonimage_24 UImage
+---@field buttonimage_25 UImage
+---@field buttonimage_26 UImage
+---@field buttonimage_27 UImage
+---@field Close UButton
+---@field Image_1 UImage
+---@field Image_2 UImage
+---@field Image_3 UImage
+---@field Image_4 UImage
+---@field Image_5 UImage
+---@field Image_6 UImage
+---@field Image_7 UImage
+---@field Image_8 UImage
+---@field Image_9 UImage
+---@field Image_10 UImage
+---@field Image_11 UImage
+---@field Image_12 UImage
+---@field Image_13 UImage
+---@field Image_14 UImage
+---@field Image_15 UImage
+---@field Image_16 UImage
+---@field Image_17 UImage
+---@field Image_18 UImage
+---@field Image_19 UImage
+---@field Image_20 UImage
+---@field Image_21 UImage
+---@field Image_22 UImage
+---@field Image_23 UImage
+---@field Image_24 UImage
+---@field Image_25 UImage
+---@field Image_26 UImage
+---@field Image_27 UImage
+---@field Image_93 UImage
+---@field Image_283 UImage
+---@field Image_643 UImage
+---@field QuantityLabel UTextBlock
+---@field QuantityMaxButton UButton
+---@field QuantityMinusButton UButton
+---@field QuantityPlusButton UButton
+---@field QuantityValueText UTextBlock
+---@field TextBlock_41 UTextBlock
+---@field TextBlock_134 UTextBlock
+--Edit Below--
+local UseItemForPet = { bInitDoOnce = false }
+local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIUtils = require("Script.Common.UI.UIUtils")
+
+IsPetSelected = false -- 当前是否已选中宠物的兼容状态
+
+--- 获取当前UI所属本地玩家控制器的端侧权限状态。
+---@param self UseItemForPet_C 当前UI实例
+---@return boolean hasAuthority 当前本地玩家控制器是否具有服务端权限
+local function GetWidgetAuthority(self)
+    local playerController = self and (self.PlayerController or PlayerControllers) or nil -- 当前UI关联的本地玩家控制器
+    if playerController and playerController.HasAuthority then
+        return playerController:HasAuthority() == true
+    end
+    return false
+end
+
+--- 构造宠物道具使用UI并绑定数量选择交互。
+---@return nil 无返回值
+function UseItemForPet:Construct()
+    LastSelected = 1 -- 默认选中的宠物索引
+    ugcprint("【UseItemForPet+Construct】=== 开始[构造批量使用道具UI] ===")
+    self.Image_283:BindingProperty("Brush", self.Image_283_Brush, self);
+    self.TextBlock_41:BindingProperty("Text", self.TextBlock_41_Text, self);
+    self.Close.OnClicked:Add(self.CloseButtonOnClicked, self);
+    self.Button_263.OnClicked:Add(self.Button_263_OnClicked, self);
+    self.QuantityMinusButton.OnClicked:Add(self.QuantityMinusButton_OnClicked, self)
+    self.QuantityPlusButton.OnClicked:Add(self.QuantityPlusButton_OnClicked, self)
+    self.QuantityMaxButton.OnClicked:Add(self.QuantityMaxButton_OnClicked, self)
+    self.SelectedUseCount = 1 -- 当前客户端选择的使用数量
+    self.MaxUseCount = 1 -- 当前客户端可选择的最大使用数量
+    self.AllowBatchUse = false -- 当前道具是否允许批量使用
+    PlayerControllers = UGCGameSystem.GetLocalPlayerController() -- 当前本地玩家控制器兼容引用
+    self.PlayerController = PlayerControllers -- 当前本地玩家控制器
+    local hasAuthority = GetWidgetAuthority(self) -- 当前本地玩家控制器端侧权限状态
+    ugcprint("【UseItemForPet+Construct】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", PlayerController=" .. tostring(self.PlayerController))
+    self:RefreshQuantityUI()
+    UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
+    local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
+    local Texture2 = UGCObjectUtility.LoadObject(IconPath2)
+    self["ButtonImage_" .. 1]:SetBrushFromTexture(Texture2, true)
+    local brush1 = self["ButtonImage_" .. 1]:GetBrush()
+    if brush1 then
+        brush1.ImageSize = { X = 221.0, Y = 221.0 }
+        self["ButtonImage_" .. 1]:SetBrush(brush1)
+    end
+    for i = 1, #PlayerControllers.WarehouseData do
+        local button = self["Button_" .. i]
+        local itemage = self["Image_" .. i]
+        -- 获取纹理路径
+        --ugcprint("[text1] 获取纹理路径，索引=" .. tostring(i))
+        if not PlayerControllers.WarehouseData or not PlayerControllers.WarehouseData[i] then
+            --ugcprint("[text1] 错误: WarehouseData或WarehouseData[" .. tostring(i) .. "]不存在")
+            return
+        end
+        local Texture = PlayerControllers.WarehouseData[i].TexturePath
+        -- 如果是字符串路径，则加载为UObject；如果是UObject则直接使用；nil则跳过
+        if type(Texture) == "string" then
+            local FullPath = UGCGameSystem.GetUGCResourcesFullPath(Texture)
+            if FullPath then
+                Texture = UGCObjectUtility.LoadObject(FullPath)
+            end
+            if not Texture then
+                ugcprint("[UseItemForPet] 警告: 无法加载纹理，索引=" .. tostring(i) .. ", path=" .. tostring(Texture))
+            end
+        elseif type(Texture) ~= "userdata" then
+            Texture = nil  -- 无效类型，置nil跳过
+        end
+
+        -- 设置纹理到UI组件（Texture为nil时跳过）
+        if itemage and Texture then
+            itemage:SetBrushFromTexture(Texture, true)
+        elseif not itemage then
+            ugcprint("[UseItemForPet] 错误: itemage为nil")
+        end
+        -- 绑定点击事件
+        button.OnClicked:Add(function()
+            self:OnItemSelected(i)
+        end)
+    end
+
+    local i = #PlayerControllers.WarehouseData + 1
+
+    for i = i, 28 do
+        local itemage = self["Image_" .. i]
+        -- 获取纹理路径
+        local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/TouMingDi.TouMingDi')
+        if not TexturePath then
+            ugcprint("[UseItemForPet] 警告: 纹理路径不存在，索引=" .. tostring(i))
+            return
+        end
+
+        local Texture = UGCObjectUtility.LoadObject(TexturePath)
+        if not Texture then
+            ugcprint("[UseItemForPet] 错误: 无法加载纹理: " .. tostring(TexturePath))
+            return
+        end
+
+        -- 设置纹理到UI组件
+        if itemage then
+            itemage:SetBrushFromTexture(Texture, true)
+        else
+            ugcprint("[UseItemForPet] 错误: itemage为nil")
+        end
+    end
+    --ugcprint("end")
+
+    -- 设置显示层级为1（上层），在text1(层级0)上面显示
+    pcall(function()
+        UGCWidgetManagerSystem.AddToSlot(self, "UI.UISlot.MainUISlot_Low", 1)
+        ugcprint("[UseItemForPet+Construct] 显示层级已设置为1")
+    end)
+    ugcprint("【UseItemForPet+Construct】=== [构造批量使用道具UI]完毕：成功 ===")
+    return nil
+end
+
+--- 初始化道具名称、数量上限和批量许可。
+---@param itemType string 道具显示名称
+---@param maxUseCount number 客户端当前可选最大数量
+---@param allowBatchUse boolean 是否允许批量使用
+---@return nil 无返回值
+function UseItemForPet:InitBatchUseData(itemType, maxUseCount, allowBatchUse)
+    ugcprint("【UseItemForPet+InitBatchUseData】=== 开始[初始化批量使用数据] ===")
+    local normalizedMaxUseCount = math.max(1, math.floor(tonumber(maxUseCount) or 1)) -- 规范化后的客户端最大可选数量
+    local hasAuthority = GetWidgetAuthority(self) -- 当前本地玩家控制器端侧权限状态
+    self.SelectedUseCount = 1 -- 每次打开UI默认使用一个
+    self.MaxUseCount = normalizedMaxUseCount -- 本次UI可选择的最大数量
+    self.AllowBatchUse = allowBatchUse == true and normalizedMaxUseCount > 1 -- 本次是否显示批量选择器
+    self.TextBlock_134:SetText(tostring(itemType or ""))
+    ugcprint("【UseItemForPet+InitBatchUseData】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", ItemType=" .. tostring(itemType) .. ", MaxUseCount=" .. tostring(self.MaxUseCount) .. ", AllowBatchUse=" .. tostring(self.AllowBatchUse))
+    self:RefreshQuantityUI()
+    ugcprint("【UseItemForPet+InitBatchUseData】=== [初始化批量使用数据]完毕：成功 ===")
+    return nil
+end
+
+--- 刷新数量文本和批量选择控件显隐。
+---@return nil 无返回值
+function UseItemForPet:RefreshQuantityUI()
+    ugcprint("【UseItemForPet+RefreshQuantityUI】=== 开始[刷新数量选择器] ===")
+    local selectedUseCount = math.max(1, math.floor(tonumber(self.SelectedUseCount) or 1)) -- 当前选择数量
+    local maxUseCount = math.max(1, math.floor(tonumber(self.MaxUseCount) or 1)) -- 当前最大可选数量
+    local hasAuthority = GetWidgetAuthority(self) -- 当前本地玩家控制器端侧权限状态
+    self.SelectedUseCount = math.min(selectedUseCount, maxUseCount)
+    self.QuantityValueText:SetText(tostring(self.SelectedUseCount))
+    local quantityVisibility = self.AllowBatchUse and ESlateVisibility.Visible or ESlateVisibility.Collapsed -- 数量选择器目标可见性
+    self.QuantityLabel:SetVisibility(quantityVisibility)
+    self.QuantityMinusButton:SetVisibility(quantityVisibility)
+    self.QuantityValueText:SetVisibility(quantityVisibility)
+    self.QuantityPlusButton:SetVisibility(quantityVisibility)
+    self.QuantityMaxButton:SetVisibility(quantityVisibility)
+    ugcprint("【UseItemForPet+RefreshQuantityUI】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", SelectedUseCount=" .. tostring(self.SelectedUseCount) .. ", MaxUseCount=" .. tostring(maxUseCount) .. ", Visibility=" .. tostring(quantityVisibility))
+    ugcprint("【UseItemForPet+RefreshQuantityUI】=== [刷新数量选择器]完毕：成功 ===")
+    return nil
+end
+
+--- 修改当前选择数量并限制在1到最大数量之间。
+---@param delta number 数量增量
+---@return nil 无返回值
+function UseItemForPet:ChangeUseCount(delta)
+    ugcprint("【UseItemForPet+ChangeUseCount】=== 开始[修改使用数量] ===")
+    local normalizedDelta = math.floor(tonumber(delta) or 0) -- 规范化后的数量增量
+    local maxUseCount = math.max(1, math.floor(tonumber(self.MaxUseCount) or 1)) -- 当前最大可选数量
+    local currentUseCount = math.max(1, math.floor(tonumber(self.SelectedUseCount) or 1)) -- 当前选择数量
+    local hasAuthority = GetWidgetAuthority(self) -- 当前本地玩家控制器端侧权限状态
+    self.SelectedUseCount = math.max(1, math.min(maxUseCount, currentUseCount + normalizedDelta))
+    ugcprint("【UseItemForPet+ChangeUseCount】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", Delta=" .. tostring(normalizedDelta) .. ", CurrentUseCount=" .. tostring(currentUseCount) .. ", MaxUseCount=" .. tostring(maxUseCount) .. ", NewUseCount=" .. tostring(self.SelectedUseCount))
+    self:RefreshQuantityUI()
+    ugcprint("【UseItemForPet+ChangeUseCount】=== [修改使用数量]完毕：成功 ===")
+    return nil
+end
+
+--- 减少一个使用数量。
+---@return nil 无返回值
+function UseItemForPet:QuantityMinusButton_OnClicked()
+    ugcprint("【UseItemForPet+QuantityMinusButton_OnClicked】=== 开始[减少使用数量] ===")
+    local result = self:ChangeUseCount(-1) -- 减少数量操作结果
+    ugcprint("【UseItemForPet+QuantityMinusButton_OnClicked】数据: SelectedUseCount=" .. tostring(self.SelectedUseCount))
+    ugcprint("【UseItemForPet+QuantityMinusButton_OnClicked】=== [减少使用数量]完毕：成功 ===")
+    return result
+end
+
+--- 增加一个使用数量。
+---@return nil 无返回值
+function UseItemForPet:QuantityPlusButton_OnClicked()
+    ugcprint("【UseItemForPet+QuantityPlusButton_OnClicked】=== 开始[增加使用数量] ===")
+    local result = self:ChangeUseCount(1) -- 增加数量操作结果
+    ugcprint("【UseItemForPet+QuantityPlusButton_OnClicked】数据: SelectedUseCount=" .. tostring(self.SelectedUseCount))
+    ugcprint("【UseItemForPet+QuantityPlusButton_OnClicked】=== [增加使用数量]完毕：成功 ===")
+    return result
+end
+
+--- 将使用数量设置为当前客户端最大值。
+---@return nil 无返回值
+function UseItemForPet:QuantityMaxButton_OnClicked()
+    ugcprint("【UseItemForPet+QuantityMaxButton_OnClicked】=== 开始[选择最大使用数量] ===")
+    self.SelectedUseCount = math.max(1, math.floor(tonumber(self.MaxUseCount) or 1)) -- 最大按钮设置后的选择数量
+    local hasAuthority = GetWidgetAuthority(self) -- 当前本地玩家控制器端侧权限状态
+    ugcprint("【UseItemForPet+QuantityMaxButton_OnClicked】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", SelectedUseCount=" .. tostring(self.SelectedUseCount))
+    self:RefreshQuantityUI()
+    ugcprint("【UseItemForPet+QuantityMaxButton_OnClicked】=== [选择最大使用数量]完毕：成功 ===")
+    return nil
+end
+
+function UseItemForPet:OnItemSelected(Index)
+    --ugcprint("[text1] 开始执行OnItemSelected函数，Index=" .. tostring(Index))
+
+    -- 1. 调用RPC
+    if not PlayerControllers then
+        --ugcprint("[text1] 错误: PlayerControllers为nil")
+        return
+    end
+    UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", Index)
+    -- 2. 获取宠物纹理路径
+
+    local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ8.XZ8')
+    if not IconPath2 then
+        --ugcprint("[text1] 错误: 默认图标路径无效")
+        return
+    end
+    local Texture2 = UGCObjectUtility.LoadObject(IconPath2)
+    if not Texture2 then
+        --ugcprint("[text1] 错误: 无法加载默认图标")
+        return
+    end
+
+    -- 6. 设置上次选中按钮图标
+    local lastButtonImage = self["ButtonImage_" .. LastSelected]
+    if not lastButtonImage then
+        --ugcprint("[text1] 错误: ButtonImage_" .. tostring(LastSelected) .. "不存在")
+        return
+    end
+    self["ButtonImage_" .. LastSelected]:SetBrushFromTexture(Texture2, true)
+    local brushLast = self["ButtonImage_" .. LastSelected]:GetBrush()
+    if brushLast then
+        brushLast.ImageSize = { X = 221.0, Y = 221.0 }
+        self["ButtonImage_" .. LastSelected]:SetBrush(brushLast)
+    end
+
+    -- 7. 更新LastSelected
+    LastSelected = Index
+
+    -- 8. 加载选中图标
+    local IconPath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
+    if not IconPath then
+        --ugcprint("[UseItemForPet] 错误: 选中图标路径无效")
+        return
+    end
+    local Texture = UGCObjectUtility.LoadObject(IconPath)
+    if not Texture then
+        --ugcprint("[UseItemForPet] 错误: 无法加载选中图标")
+        return
+    end
+
+    -- 9. 设置当前选中按钮图标s
+    local currentButtonImage = self["ButtonImage_" .. Index]
+    if not currentButtonImage then
+        --ugcprint("[text1] 错误: ButtonImage_" .. tostring(Index) .. "不存在")
+        return
+    end
+    self["ButtonImage_" .. Index]:SetBrushFromTexture(Texture, true)
+    local brushCur = self["ButtonImage_" .. Index]:GetBrush()
+    if brushCur then
+        brushCur.ImageSize = { X = 221.0, Y = 221.0 }
+        self["ButtonImage_" .. Index]:SetBrush(brushCur)
+    end
+end
+
+--- 确认对当前选中宠物使用指定数量的道具。
+---@return nil 无返回值
+function UseItemForPet:Button_263_OnClicked()
+    ugcprint("【UseItemForPet+Button_263_OnClicked】=== 开始[确认批量使用道具] ===")
+    local ItemName = self.TextBlock_134:GetText() -- 当前准备使用的道具名称
+    local selectedUseCount = math.max(1, math.floor(tonumber(self.SelectedUseCount) or 1)) -- 当前选择的使用数量
+    local playerController = self.PlayerController or PlayerControllers -- 当前本地玩家控制器
+    local petActor = playerController and playerController.PetStateUI and playerController.PetStateUI.PetActor or nil -- 当前选中的宠物Actor
+    local hasAuthority = GetWidgetAuthority(self) -- 当前本地玩家控制器端侧权限状态
+    ugcprint("【UseItemForPet+Button_263_OnClicked】数据: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", ItemName=" .. tostring(ItemName) .. ", SelectedUseCount=" .. tostring(selectedUseCount) .. ", PlayerController=" .. tostring(playerController) .. ", PetActor=" .. tostring(petActor))
+    if ItemName == "改名卡" then
+        local Path = UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/NameUI/NameUIInput.NameUIInput_C") -- 改名卡UI资源完整路径
+        local Class = UGCObjectUtility.LoadClass(Path) -- 改名卡UI类
+        if not Class then
+            ugcprint("【UseItemForPet+Button_263_OnClicked】错误: 无法加载改名卡UI类, Path=" .. tostring(Path))
+            ugcprint("【UseItemForPet+Button_263_OnClicked】=== [确认批量使用道具]完毕：改名UI加载失败 ===")
+            return nil
+        end
+        local workingButton = UserWidget.NewWidgetObjectBP(playerController, Class) -- 新建的改名卡UI实例
+        if not workingButton then
+            ugcprint("【UseItemForPet+Button_263_OnClicked】错误: 改名卡UI实例创建失败")
+            ugcprint("【UseItemForPet+Button_263_OnClicked】=== [确认批量使用道具]完毕：改名UI创建失败 ===")
+            return nil
+        end
+        workingButton:AddToViewport(1000)
+        UIUtils:RemoveUIInstance("UseItemForPet", self)
+        ugcprint("【UseItemForPet+Button_263_OnClicked】=== [确认批量使用道具]完毕：已打开改名UI ===")
+        return nil
+    end
+    if not playerController then
+        ugcprint("【UseItemForPet+Button_263_OnClicked】错误: 本地玩家控制器为空，无法发送RPC")
+        ugcprint("【UseItemForPet+Button_263_OnClicked】=== [确认批量使用道具]完毕：控制器无效 ===")
+        return nil
+    end
+    if not petActor then
+        ugcprint("【UseItemForPet+Button_263_OnClicked】错误: 当前未选中有效宠物，拒绝发送RPC")
+        ugcprint("【UseItemForPet+Button_263_OnClicked】=== [确认批量使用道具]完毕：宠物无效 ===")
+        return nil
+    end
+    UnrealNetwork.CallUnrealRPC(playerController, playerController, "KHDRPC_Call", "ServerReceiveUseItem", ItemName, petActor, selectedUseCount)
+    ugcprint("【UseItemForPet+Button_263_OnClicked】分支: 已发送KHDRPC_Call.ServerReceiveUseItem")
+    UIUtils:RemoveUIInstance("UseItemForPet", self)
+    ugcprint("【UseItemForPet+Button_263_OnClicked】=== [确认批量使用道具]完毕：成功 ===")
+    return nil
+end
+
+-- [Editor Generated Lua] function define Begin:
+function UseItemForPet:CloseButtonOnClicked()
+    UIUtils:RemoveUIInstance("UseItemForPet", self)
+    local ItemName = self.TextBlock_134:GetText()
+    -- UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "NoUseItem", ItemName)
+    return nil;
+end
+
+-- function UseItemForPet:ServerReceiveUseItem(Type, Actor)
+--     --ugcprint("使用物品")
+--     local Exp = UGCAttributeSystem.GetGameAttributeValue(Actor, "Experience")
+--     if Type == "经验卡小" then
+--         --ugcprint("使用经验卡小")
+--         UGCAttributeSystem.SetGameAttributeValue(Actor, "Experience", Exp + 1000)
+--     elseif Type == "经验卡中" then
+--         UGCAttributeSystem.SetGameAttributeValue(Actor, "Experience", Exp + 5000)
+--     elseif Type == "经验卡大" then
+--         UGCAttributeSystem.SetGameAttributeValue(Actor, "Experience", Exp + 10000)
+--     elseif Type == "全能营养" then
+--         Actor:StatusChange(100, "Hunger")
+--         Actor:StatusChange(100, "Cleanliness")
+--         Actor:StatusChange(100, "HP")
+--         Actor:StatusChange(100, "Mood")
+--     elseif Type == "宠物急救" then
+--         Actor:StatusChange(100, "HP")
+--     elseif Type == "完美打工卡" then
+--         local BuffPath = 'Asset/Blueprint/Prefabs/Buffs/PWc.PWc_C'
+--         local BuffClass = UGCObjectUtility.LoadClass(BuffPath)
+--         UGCPersistEffectSystem.AddBuffByClass(Actor, BuffClass)
+--     end
+-- end
+
+-- function UseItemForPet:NoUseItem(ItemName)
+--     ugcprint("取消使用物品" .. ItemName)
+--     local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerControllers)
+--     if ItemName == "经验卡小" then
+--         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310008, 1)
+--     elseif ItemName == "经验卡中" then
+--         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310007, 1)
+--     elseif ItemName == "经验卡大" then
+--         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310006, 1)
+--     elseif ItemName == "全能营养" then
+--         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310009, 1)
+--     elseif ItemName == "宠物急救" then
+--         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310011, 1)
+--     elseif ItemName == "完美打工卡" then
+--         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310013, 1)
+--     end
+-- end
+
+function UseItemForPet:Image_283_Brush(ReturnValue)
+    local TextureData = PlayerControllers.PetStateUI.TexturePath
+    LimitedLog.UpdateState(self, "Image_283_Brush_LoadFailed", TextureData)
+    local Texture
+    -- 如果TextureData是UObject，直接使用
+    if type(TextureData) == "userdata" then
+        Texture = TextureData
+    elseif type(TextureData) == "string" and TextureData ~= "" then
+        -- 字符串路径：加载纹理
+        local IconPath = UGCGameSystem.GetUGCResourcesFullPath(TextureData)
+        if IconPath then
+            Texture = UGCObjectUtility.LoadObject(IconPath)
+        end
+        if not Texture then
+            LimitedLog.Print(self, "Image_283_Brush_LoadFailed", "[UseItemForPet] 警告: 无法加载宠物图标: " .. tostring(TextureData))
+        end
+    else
+        -- nil或空值：使用默认占位图
+        local DefaultPath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/TouMingDi.TouMingDi')
+        if DefaultPath then
+            Texture = UGCObjectUtility.LoadObject(DefaultPath)
+        end
+    end
+    return {
+        ResourceObject = Texture,
+        ImageSize = { X = 100, Y = 100 }
+    }
+end
+
+function UseItemForPet:TextBlock_41_Text(ReturnValue)
+    return PlayerControllers.PetStateUI.Name
+end
+
+-- [Editor Generated Lua] function define End;
+
+return UseItemForPet

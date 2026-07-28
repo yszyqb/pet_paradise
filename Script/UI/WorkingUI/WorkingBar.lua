@@ -1,0 +1,4 @@
+---@class WorkingBar_C:UUserWidget
+---@field TextBlock_133 UTextBlock
+---@field WorkingBar UProgressBar
+--Edit Below--

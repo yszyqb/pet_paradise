@@ -1,0 +1,14 @@
+# Cursor/Codex本地配置
+.cursor/
+.codex/
+.trae/
+
+# 项目本地配置
+openspec/
+
+# 编辑器/引擎生成或本地资源
+Thumbnail.png
+DeleteFiles/
+
+# JSON输出（构建产物，不同步）
+_JsonOutput/

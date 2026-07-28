@@ -1,0 +1,21 @@
+{
+    "name": "pet_paradise",
+    "runtime": {
+        "version": "Lua 5.3"
+    },
+    "workspace": {
+        "library": [
+            "d:/WeGameApps/rail_apps/OasisEraEditor(2001776)/ShadowTrackerExtra/Content/LuaHelper/Engine/Source",
+            "d:/WeGameApps/rail_apps/OasisEraEditor(2001776)/ShadowTrackerExtra/Content/LuaHelper"
+        ],
+        "ignoreDir": [
+            "_JsonOutput"
+        ],
+        "maxPreLoad": 2000,
+        "preloadFileSize": 500
+    },
+    "intelliSense": {
+        "traceFieldResolve": true,
+        "traceLocalResolve": true
+    }
+}

@@ -1,0 +1,753 @@
+---@class text1_C:UUserWidget
+---@field Behavior UTextBlock
+---@field Button_1 UButton
+---@field Button_2 UButton
+---@field Button_3 UButton
+---@field Button_4 UButton
+---@field Button_5 UButton
+---@field Button_6 UButton
+---@field Button_7 UButton
+---@field Button_8 UButton
+---@field Button_9 UButton
+---@field Button_10 UButton
+---@field Button_11 UButton
+---@field Button_12 UButton
+---@field Button_13 UButton
+---@field Button_14 UButton
+---@field Button_15 UButton
+---@field Button_16 UButton
+---@field Button_17 UButton
+---@field Button_18 UButton
+---@field Button_19 UButton
+---@field Button_20 UButton
+---@field Button_21 UButton
+---@field Button_22 UButton
+---@field Button_23 UButton
+---@field Button_24 UButton
+---@field Button_25 UButton
+---@field Button_26 UButton
+---@field Button_27 UButton
+---@field Button_80 UButton
+---@field Button_100 UButton
+---@field Clean UTextBlock
+---@field CleanTi UProgressBar
+---@field Close UButton
+---@field Exc UTextBlock
+---@field ExcTiao UProgressBar
+---@field ExpRateBlock UTextBlock
+---@field GoldRateBlock UTextBlock
+---@field HP UTextBlock
+---@field HPTi UProgressBar
+---@field Hunger UTextBlock
+---@field HungerTi UProgressBar
+---@field Image_0 UImage
+---@field Image_81 UImage
+---@field Image_149 UImage
+---@field Image_172 UImage
+---@field Image_873 UImage
+---@field Image_946 UImage
+---@field Image_947 UImage
+---@field Image_948 UImage
+---@field Image_949 UImage
+---@field Image_950 UImage
+---@field Image_951 UImage
+---@field Image_952 UImage
+---@field Image_953 UImage
+---@field Image_954 UImage
+---@field Image_955 UImage
+---@field Image_956 UImage
+---@field Image_957 UImage
+---@field Image_958 UImage
+---@field Image_959 UImage
+---@field Image_960 UImage
+---@field Image_961 UImage
+---@field Image_962 UImage
+---@field Image_963 UImage
+---@field Image_964 UImage
+---@field Image_965 UImage
+---@field Image_966 UImage
+---@field Image_967 UImage
+---@field Image_968 UImage
+---@field Image_969 UImage
+---@field Image_970 UImage
+---@field Image_971 UImage
+---@field Image_972 UImage
+---@field Image_1018 UImage
+---@field Leve UTextBlock
+---@field Mood UTextBlock
+---@field MoodTi UProgressBar
+---@field Name UTextBlock
+---@field NameBtn UButton
+---@field PerfectText UTextBlock
+---@field Size UTextBlock
+---@field TextBlock_91 UTextBlock
+---@field UI3D UI3D_C
+--Edit Below--
+local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
+local text1 = { bInitDoOnce = false }
+local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIUtils = require("Script.Common.UI.UIUtils")
+local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
+local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
+local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
+function text1:Construct()
+    -- 注册到UIUtils缓存，使ClientUpdateUI3D RPC能通过UIUtils找到此UI
+    self:LuaInit();
+    local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态，用于确认触摸配置运行端
+    local ConfiguredButtonCount = 0 -- 成功设置为PreciseTap的宠物按钮数量
+    local FailedButtonCount = 0 -- 设置PreciseTap失败或控件缺失的宠物按钮数量
+    ugcprint("【text1+Construct】数据: 开始配置滚动列表触摸模式, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", ButtonCount=" .. tostring(PetScrollButtonCount) .. ", TouchMethod=" .. tostring(PreciseTapTouchMethod))
+    for ButtonIndex = 1, PetScrollButtonCount do
+        local ScrollButton = self["Button_" .. tostring(ButtonIndex)] -- 当前需要配置触摸模式的宠物按钮
+        if ScrollButton and ScrollButton.SetTouchMethod then
+            local bSetOk, SetError = pcall(function() -- 保护单个按钮的触摸模式设置，避免一个控件异常中断整个UI构造
+                ScrollButton:SetTouchMethod(PreciseTapTouchMethod)
+            end)
+            if bSetOk then
+                ConfiguredButtonCount = ConfiguredButtonCount + 1
+            else
+                FailedButtonCount = FailedButtonCount + 1
+                ugcprint("【text1+Construct】错误: 设置PreciseTap失败, ButtonIndex=" .. tostring(ButtonIndex) .. ", ScrollButton=" .. tostring(ScrollButton) .. ", Error=" .. tostring(SetError))
+            end
+        else
+            FailedButtonCount = FailedButtonCount + 1
+            ugcprint("【text1+Construct】错误: 宠物按钮或SetTouchMethod无效, ButtonIndex=" .. tostring(ButtonIndex) .. ", ScrollButton=" .. tostring(ScrollButton))
+        end
+    end
+    ugcprint("【text1+Construct】分支: 滚动列表触摸模式配置完成, ConfiguredButtonCount=" .. tostring(ConfiguredButtonCount) .. ", FailedButtonCount=" .. tostring(FailedButtonCount) .. ", Result=" .. tostring(FailedButtonCount == 0))
+    -- 绑定UI3D旋转按钮事件（UI3D作为子Widget时Construct可能不触发，需显式绑定）
+    if self.UI3D and self.UI3D.BindRotationButtons then
+        self.UI3D:BindRotationButtons()
+    end
+    self.Close.OnClicked:Add(self.Close_OnClicked, self);
+    self.Name:BindingProperty("Text", self.Name_Text, self);
+    UIUtils.LoadedUIWidgets["text1"] = self
+    PlayerControllers = UGCGameSystem.GetLocalPlayerController()
+    -- 预填充PetStateUI数据，确保BindingProperty首次求值时有正确数据
+    if PlayerControllers and PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[1] then
+        local firstData = PlayerControllers.WarehouseData[1]
+        ugcprint("[text1+Construct] 预填充PetStateUI数据，Name=" .. tostring(firstData.Name) .. " TexturePath=" .. tostring(firstData.TexturePath))
+        PlayerControllers.PetStateUI.TexturePath = firstData.TexturePath or ""
+        PlayerControllers.PetStateUI.Name = firstData.Name or ""
+        PlayerControllers.PetStateUI.PetActor = firstData.PetActor
+    else
+        ugcprint("[text1+Construct] 警告: WarehouseData为空或没有数据，索引=1")
+    end
+    UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
+    self.NameBtn:SetVisibility(ESlateVisibility.Visible)
+    UGCEventSystem:AddListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
+    for i = 1, #PlayerControllers.WarehouseData do
+        ugcprint("[text1] 获取仓库数据，索引=" .. tostring(i))
+        ugcprint("[text1] 仓库数据: " ..
+            tostring(PlayerControllers.WarehouseData[i].PetActor ~= nil) ..
+            " " ..
+            tostring(PlayerControllers.WarehouseData[i].Name) ..
+            " " .. tostring(PlayerControllers.WarehouseData[i].TexturePath))
+        local itemagenuber = i + 945
+        local button = self["Button_" .. i]
+        local itemage = self["Image_" .. itemagenuber]
+        -- 获取纹理路径
+        ugcprint("[text1] 获取纹理路径，索引=" .. tostring(itemagenuber))
+        if not PlayerControllers.WarehouseData or not PlayerControllers.WarehouseData[i] then
+            ugcprint("[text1] 错误: WarehouseData或WarehouseData[" .. tostring(i) .. "]不存在")
+            return
+        end
+        local Texture = PlayerControllers.WarehouseData[i].TexturePath
+        -- 如果是字符串路径，则加载为UObject；如果是UObject则直接使用；nil则跳过
+        if type(Texture) == "string" then
+            local FullPath = UGCGameSystem.GetUGCResourcesFullPath(Texture)
+            if FullPath then
+                Texture = UGCObjectUtility.LoadObject(FullPath)
+            end
+            if not Texture then
+                ugcprint("[text1] 警告: 无法加载纹理，索引=" .. tostring(i) .. ", path=" .. tostring(Texture))
+            end
+        elseif type(Texture) ~= "userdata" then
+            Texture = nil  -- 无效类型，置nil跳过
+        end
+        -- 设置纹理到UI组件（Texture为nil时跳过）
+        if itemage and Texture then
+            itemage:SetBrushFromTexture(Texture, false)
+             local slot = itemage.Slot
+            if slot and slot.SetSize then
+                slot:SetSize({X = 139, Y = 136})
+            end
+        elseif not itemage then
+            ugcprint("[text1] 错误: itemage为nil")
+        end
+        -- 绑定点击事件
+        button.OnClicked:Add(function()
+            self:OnItemSelected(i)
+        end)
+    end
+    local i = #PlayerControllers.WarehouseData + 1
+    for i = i, 28 do
+        local itemagenuber = i + 945
+        local itemage = self["Image_" .. itemagenuber]
+        -- 获取纹理路径
+        local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH2.WH2')
+        if not TexturePath then
+            ugcprint("[text1] 警告: 纹理路径不存在，索引=" .. tostring(itemagenuber))
+            return
+        end
+        local Texture = UGCObjectUtility.LoadObject(TexturePath)
+        if not Texture then
+            ugcprint("[text1] 错误: 无法加载纹理: " .. tostring(TexturePath))
+            return
+        end
+        -- 设置纹理到UI组件s
+        if itemage then
+            itemage:SetBrushFromTexture(Texture, false)
+            local slot = itemage.Slot
+            if slot and slot.SetSize then
+                slot:SetSize({X = 139, Y = 136})
+            end
+        else
+            ugcprint("[text1] 错误: itemage为nil")
+        end
+    end
+    -- 设置显示层级为0（底层），确保UseItemForPet(层级1)在上面
+    pcall(function()
+        UGCWidgetManagerSystem.AddToSlot(self, "UI.UISlot.MainUISlot_Low", 0)
+        ugcprint("[text1+Construct] 显示层级已设置为0")
+    end)
+end
+function text1:OnItemSelected(Index)
+    ugcprint("[text1+OnItemSelected] 开始执行，Index=" .. tostring(Index))
+    if not PlayerControllers then
+        ugcprint("[text1+OnItemSelected] 错误: PlayerControllers为nil")
+        return
+    end
+    -- 1. 先从本地WarehouseData同步PetStateUI，保证界面立即刷新
+    if PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[Index] then
+        local selectedData = PlayerControllers.WarehouseData[Index]
+        ugcprint("[text1+OnItemSelected] 本地同步数据，Name=" .. tostring(selectedData.Name) .. " TexturePath=" .. tostring(selectedData.TexturePath))
+        PlayerControllers.PetStateUI.TexturePath = selectedData.TexturePath or ""
+        PlayerControllers.PetStateUI.Name = selectedData.Name or ""
+        PlayerControllers.PetStateUI.PetActor = selectedData.PetActor
+         if selectedData.PetActor then
+            local localGoldRate = UGCAttributeSystem.GetGameAttributeValue(selectedData.PetActor, "GoldRate") or 1.0
+            local localExpRate = UGCAttributeSystem.GetGameAttributeValue(selectedData.PetActor, "ExpRate") or 1.0
+            PlayerControllers.PetStateUI.GoldRate = localGoldRate
+            PlayerControllers.PetStateUI.ExpRate = localExpRate
+            ugcprint("[text1+OnItemSelected] 本地读取GoldRate=" .. localGoldRate .. ", ExpRate=" .. localExpRate)
+        end
+    else
+        ugcprint("[text1+OnItemSelected] 警告: WarehouseData[" .. tostring(Index) .. "]不存在")
+    end
+    -- 2. 调用RPC同步到服务端
+    ugcprint("[text1+OnItemSelected] 调用OnItemSelected RPC")
+    UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", Index)
+    ugcprint("[text1+OnItemSelected] RPC调用完成")
+end
+-- function text1:Tick(MyGeometry, InDeltaTime)
+-- end
+function text1:Destruct()
+    ugcprint("【text1+Destruct】=== 开始[销毁仓库UI] ===")
+    -- 销毁3D展示预览模型
+    local PlayerController = UGCGameSystem.GetLocalPlayerController()
+    if PlayerController then
+        CF_FWDRPC.ClientDestroyPreviewModel(PlayerController)
+        ugcprint("【text1+Destruct】已通过CF_FWDRPC销毁客户端本地3D展示模型")
+    end
+    UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
+    -- 清除UIUtils缓存
+    UIUtils.LoadedUIWidgets["text1"] = nil
+    ugcprint("【text1+Destruct】=== [销毁仓库UI]完毕 ===")
+end
+-- [Editor Generated Lua] function define Begin:
+function text1:LuaInit()
+    if self.bInitDoOnce then
+        return;
+    end
+    self.bInitDoOnce = true;
+    -- [Editor Generated Lua] BindingProperty Begin:
+    self.Size:BindingProperty("Text", self.Size_Text, self);
+    self.HP:BindingProperty("Text", self.HP_Text, self);
+    self.HPTi:BindingProperty("Percent", self.HPTi_Percent, self);
+    self.Mood:BindingProperty("Text", self.Mood_Text, self);
+    self.MoodTi:BindingProperty("Percent", self.MoodTi_Percent, self);
+    self.Hunger:BindingProperty("Text", self.Hunger_Text, self);
+    self.HungerTi:BindingProperty("Percent", self.HungerTi_Percent, self);
+    self.Clean:BindingProperty("Text", self.Clean_Text, self);
+    self.CleanTi:BindingProperty("Percent", self.CleanTi_Percent, self);
+    self.Behavior:BindingProperty("Text", self.Behavior_Text, self);
+    self.Exc:BindingProperty("Text", self.Exc_Text, self);
+    self.ExcTiao:BindingProperty("Percent", self.ExcTiao_Percent, self);
+    self.Leve:BindingProperty("Text", self.Leve_Text, self);
+	self.Image_1018:BindingProperty("Brush", self.Image_1018_Brush, self);
+    self.GoldRateBlock:BindingProperty("Text", self.GoldRateBlock_Text, self);
+	self.ExpRateBlock:BindingProperty("Text", self.ExpRateBlock_Text, self);
+	self.PerfectText:BindingProperty("Text", self.PerfectText_Text, self);
+	self.Close:BindingProperty("Visibility", self.Close_Visibility, self);
+	self.TextBlock_91:BindingProperty("Text", self.TextBlock_91_Text, self);
+	self.UI3D:BindingProperty("Visibility", self.UI3D_Visibility, self);
+	-- [Editor Generated Lua] BindingProperty End;
+    -- [Editor Generated Lua] BindingEvent Begin:
+    self.Button_80.OnClicked:Add(self.Button_80_OnClicked, self);
+	self.Button_100.OnClicked:Add(self.Button_100_OnClicked, self);
+    self.NameBtn.OnClicked:Add(self.NameBtn_OnClicked, self);
+	-- self.BackBtn.OnClicked:Add(self.BackBtn_OnClicked, self);
+	-- [Editor Generated Lua] BindingEvent End;
+end
+-- 安全读取PetActor的属性值，失败时返回默认值
+---@param AttributeName string 属性名称
+---@param default number 默认值
+---@return number 属性值
+function text1:GetPetAttribute(AttributeName, default)
+    local PetActor = PlayerControllers.PetStateUI.PetActor
+    if not PetActor then
+        return default or 0
+    end
+    local ok, result = pcall(function()
+        return UGCAttributeSystem.GetGameAttributeValue(PetActor, AttributeName)
+    end)
+    if ok and result ~= nil then
+        return result
+    end
+    ugcprint("[text1+GetPetAttribute] 警告: 无法获取属性 " .. tostring(AttributeName) .. ", 使用默认值=" .. tostring(default or 0))
+    return default or 0
+end
+function text1:Name_Text(ReturnValue)
+    return PlayerControllers.PetStateUI.Name
+end
+function text1:Close_OnClicked()
+    ugcprint("[text1] 开始执行Close_OnClicked函数")
+    -- 1. 关闭仓库前，先处理残留的UseItemForPet：取道具名→调用NoUseItem返还→再销毁
+    pcall(function()
+        -- local itemUI = UIUtils.LoadedUIWidgets["UseItemForPet"]
+        -- if itemUI then
+        --     -- UseItemForPet还没手动关闭，需要先返还道具
+        --     local itemName = ""
+        --     pcall(function()
+        --         if itemUI.TextBlock_134 then
+        --             itemName = itemUI.TextBlock_134:GetText()
+        --             ugcprint("[text1+Close_OnClicked] 获取道具名: " .. tostring(itemName))
+        --         end
+        --     end)
+        --     -- 调用NoUseItem RPC返还道具
+        --     if itemName and itemName ~= "" then
+        --         pcall(function()
+        --             UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "NoUseItem", itemName)
+        --             ugcprint("[text1+Close_OnClicked] NoUseItem已调用, 道具名: " .. tostring(itemName))
+        --         end)
+        --     end
+        -- end
+        -- 通过UIUtils正常关闭
+        UIUtils:RemoveUI("UseItemForPet")
+        ugcprint("[text1+Close_OnClicked] UseItemForPet已通过RemoveUI关闭")
+    end)
+    -- 2. 扫描挂点销毁全部残留UseItemForPet（防止RemoveUI未覆盖的孤儿实例）
+    pcall(function()
+        local itemUIClassPath = "Asset/Blueprint/Prefabs/UI/UseItemForPet.UseItemForPet_C"
+        local itemUIClass = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(itemUIClassPath))
+        if itemUIClass then
+            local allWidgets = UGCWidgetManagerSystem.GetAllWidgetsOfClass(itemUIClass, true)
+            if allWidgets then
+                for _, w in ipairs(allWidgets) do
+                    if w and w ~= self and UIUtils:IsWidgetValid(w) then
+                        pcall(function() UGCWidgetManagerSystem.HideWidget(w) end)
+                        pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(w) end)
+                        pcall(function() w:RemoveFromViewport() end)
+                        pcall(function() UGCWidgetManagerSystem.DestroyWidget(w) end)
+                        ugcprint("[text1+Close_OnClicked] 清理残留UseItemForPet: " .. tostring(w))
+                    end
+                end
+            end
+        else
+            ugcprint("[text1+Close_OnClicked] 未能加载UseItemForPet类，跳过扫描")
+        end
+    end)
+    UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
+    -- 销毁3D展示预览模型（Destruct可能因蓝图事件未绑定而不触发，此处同步清理）
+    local pc = UGCGameSystem.GetLocalPlayerController()
+    if pc then
+        -- 销毁当前客户端本地预览模型
+        CF_FWDRPC.ClientDestroyPreviewModel(pc)
+        ugcprint("[text1+Close_OnClicked] 已销毁客户端本地3D展示模型")
+    end
+    UGCGameSystem.SetMouseCursorShowState(false)
+    UGCWidgetManagerSystem.HideWidget(self)
+    UGCWidgetManagerSystem.DestroyWidget(self)
+    return nil;
+end
+function text1:Size_Text(ReturnValue)
+    local pet = PlayerControllers.PetStateUI.PetActor
+    local size = pet and UGCAttributeSystem.GetGameAttributeValue(pet, "Size") or 1
+    if size == 1 then
+        return "幼崽期"
+    elseif size == 2 then
+        return "成长期"
+    elseif size == 3 then
+        return "壮年期"
+    elseif size == 4 then
+        return "成熟期"
+    else
+        return "完全期"
+    end
+end
+-- 获取当前宠物Actor的属性上限值
+---@param attrName string 宠物上限属性名称
+---@return number 宠物上限值（默认0）
+function text1:GetPlayerMaxAdd(attrName)
+    local petActor = PlayerControllers.PetStateUI.PetActor
+    if not petActor then
+        return 0
+    end
+    local ok, result = pcall(function()
+        return UGCAttributeSystem.GetGameAttributeValue(petActor, attrName)
+    end)
+    if ok and result ~= nil then
+        return result
+    end
+    return 0
+end
+
+-- HP文本：当前值/最大值
+function text1:HP_Text(ReturnValue)
+    local hp = self:GetPetAttribute("HP", 0)
+    local maxAdd = self:GetPlayerMaxAdd("PetHealthMaxAdd")
+    local maxValue = maxAdd
+    return string.format("%.2f", hp) .. "/" .. tostring(math.floor(maxValue))
+end
+-- HP进度条
+function text1:HPTi_Percent(ReturnValue)
+    local hp = self:GetPetAttribute("HP", 0)
+    local maxAdd = self:GetPlayerMaxAdd("PetHealthMaxAdd")
+    local maxValue = maxAdd
+    if maxValue <= 0 then return 0 end
+    return hp / maxValue
+end
+-- 心情文本：当前值/最大值
+function text1:Mood_Text(ReturnValue)
+    local mood = self:GetPetAttribute("Mood", 0)
+    local maxAdd = self:GetPlayerMaxAdd("PetMoodMaxAdd")
+    local maxValue = maxAdd
+    return string.format("%.2f", mood) .. "/" .. tostring(math.floor(maxValue))
+end
+-- 心情进度条
+function text1:MoodTi_Percent(ReturnValue)
+    local mood = self:GetPetAttribute("Mood", 0)
+    local maxAdd = self:GetPlayerMaxAdd("PetMoodMaxAdd")
+    local maxValue = maxAdd
+    if maxValue <= 0 then return 0 end
+    return mood / maxValue
+end
+-- 饱食度文本：当前值/最大值
+function text1:Hunger_Text(ReturnValue)
+    local hunger = self:GetPetAttribute("Hunger", 0)
+    local maxAdd = self:GetPlayerMaxAdd("PetHungerMaxAdd")
+    local maxValue = maxAdd
+    return string.format("%.2f", hunger) .. "/" .. tostring(math.floor(maxValue))
+end
+-- 饱食度进度条
+function text1:HungerTi_Percent(ReturnValue)
+    local hunger = self:GetPetAttribute("Hunger", 0)
+    local maxAdd = self:GetPlayerMaxAdd("PetHungerMaxAdd")
+    local maxValue = maxAdd
+    if maxValue <= 0 then return 0 end
+    return hunger / maxValue
+end
+-- 清洁度文本：当前值/最大值
+function text1:Clean_Text(ReturnValue)
+    local clean = self:GetPetAttribute("Cleanliness", 0)
+    local maxAdd = self:GetPlayerMaxAdd("PetCleanMaxAdd")
+    local maxValue = maxAdd
+    return string.format("%.2f", clean) .. "/" .. tostring(math.floor(maxValue))
+end
+-- 清洁度进度条
+function text1:CleanTi_Percent(ReturnValue)
+    local clean = self:GetPetAttribute("Cleanliness", 0)
+    local maxAdd = self:GetPlayerMaxAdd("PetCleanMaxAdd")
+    local maxValue = maxAdd
+    if maxValue <= 0 then return 0 end
+    return clean / maxValue
+end
+-- 行为状态文本（无需实时读取，Behavior变化频率低）
+function text1:Behavior_Text(ReturnValue)
+    local pet = PlayerControllers.PetStateUI.PetActor
+    local behavior = pet and UGCAttributeSystem.GetGameAttributeValue(pet, "Behavior") or 0
+    if behavior == 1 then
+        return "贴身陪伴"
+    elseif behavior == 2 then
+        return "安心小憩"
+    elseif behavior == 3 then
+        return "努力打工"
+    else
+        return "未知"
+    end
+end
+-- 经验文本：实时读取PetActor的Experience和ExpMax属性，保留两位小数
+function text1:Exc_Text(ReturnValue)
+    local exp = self:GetPetAttribute("Experience", 0)
+    local expMax = self:GetPetAttribute("ExpMax", 0)
+    return string.format("%.2f", exp) .. "/" .. string.format("%.2f", expMax)
+end
+-- 经验进度条：实时读取PetActor的Experience和ExpMax属性
+function text1:ExcTiao_Percent(ReturnValue)
+    local exp = self:GetPetAttribute("Experience", 0)
+    local expMax = self:GetPetAttribute("ExpMax", 1)
+    if expMax <= 0 then
+        return 0
+    end
+    return exp / expMax
+end
+-- 等级文本（PK模式不再使用当前写法）
+function text1:Leve_Text(ReturnValue)
+    local level = self:GetPetAttribute("Level", 1)
+    return tostring(level)
+end
+function text1:GoldRateBlock_Text(ReturnValue)
+    local rate = PlayerControllers.PetStateUI.PetActor and UGCAttributeSystem.GetGameAttributeValue(PlayerControllers.PetStateUI.PetActor, "GoldRate") or 1
+    if rate then
+        return "金币倍率x" .. string.format("%.1f", rate)
+    end
+    return "金币倍率x1.0"
+end
+function text1:ExpRateBlock_Text(ReturnValue)
+    local rate = PlayerControllers.PetStateUI.PetActor and UGCAttributeSystem.GetGameAttributeValue(PlayerControllers.PetStateUI.PetActor, "ExpRate") or 1
+    if rate then
+        return "经验倍率x" .. string.format("%.1f", rate)
+    end
+    return "经验倍率x1.0"
+end
+-- function text1:Image_283_Brush(ReturnValue)
+--     -- 默认占位纹理路径（空槽位图片）
+--     local DefaultPlaceholderPath = 'Asset/PhotoUI/WareHouse2/WH9.WH9'
+--     local success, result = pcall(function()
+--         local TextureData = PlayerControllers.PetStateUI.TexturePath
+--         ugcprint("[text1+Image_283_Brush] TextureData = " .. tostring(TextureData))
+--         local Texture
+--         -- 如果TextureData是UObject，直接使用
+--         if type(TextureData) == "userdata" then
+--             Texture = TextureData
+--         elseif TextureData == "" or not TextureData then
+--             -- TextureData为空时使用默认占位图
+--             ugcprint("[text1+Image_283_Brush] TextureData为空，使用默认占位图")
+--             local IconPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
+--             if IconPath then
+--                 Texture = UGCObjectUtility.LoadObject(IconPath)
+--             end
+--         else
+--             -- 字符串路径：加载纹理
+--             local IconPath = UGCGameSystem.GetUGCResourcesFullPath(TextureData)
+--             if IconPath then
+--                 Texture = UGCObjectUtility.LoadObject(IconPath)
+--             end
+--         end
+--         if not Texture then
+--             ugcprint("[text1+Image_283_Brush] 错误: 无法加载纹理")
+--             -- 尝试加载默认占位图
+--             local FallbackPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
+--             if FallbackPath then
+--                 Texture = UGCObjectUtility.LoadObject(FallbackPath)
+--             end
+--         end
+--         return {
+--             ResourceObject = Texture,
+--             ImageSize = { X = 100, Y = 100 }
+--         }
+--     end)
+--     if not success then
+--         ugcprint("[text1+Image_283_Brush] 错误: " .. tostring(result))
+--         -- 出错时返回默认占位图
+--         local FallbackPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
+--         if FallbackPath then
+--             local FallbackTexture = UGCObjectUtility.LoadObject(FallbackPath)
+--             return {
+--                 ResourceObject = FallbackTexture,
+--                 ImageSize = { X = 100, Y = 100 }
+--             }
+--         end
+--         return ReturnValue
+--     end
+--     return result
+-- end
+function text1:Image_1018_Brush(ReturnValue)
+    -- 默认占位纹理路径
+    local DefaultPlaceholderPath = 'Asset/PhotoUI/WareHouse2/WH3.WH3'
+    local success, result = pcall(function()
+        local PetData = PlayerControllers.PetStateUI.Behavior
+        LimitedLog.UpdateState(self, "Image_1018_Brush_Default", PetData)
+        LimitedLog.UpdateState(self, "Image_1018_Brush_InvalidBehavior", PetData)
+        LimitedLog.UpdateState(self, "Image_1018_Brush_PathFailed", PetData)
+        LimitedLog.UpdateState(self, "Image_1018_Brush_LoadFailed", PetData)
+        -- ugcprint("[text1+Image_1018_Brush] Behavior = " .. tostring(PetData))
+        local IconPath
+        if PetData == 1 then
+            -- 贴身陪伴：显示行走状态图标
+            IconPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH3.WH3')
+        elseif PetData == 2 then
+            -- 安心小憩：显示休息状态图标
+            IconPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH4.WH4')
+        elseif PetData == 3 then
+            -- 努力打工：使用默认占位图
+            LimitedLog.Print(self, "Image_1018_Brush_Default", "[text1+Image_1018_Brush] Behavior=3，使用默认占位图")
+            IconPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
+        else
+            -- 没有宠物或未知行为：使用默认占位图
+            LimitedLog.Print(self, "Image_1018_Brush_InvalidBehavior", "[text1+Image_1018_Brush] Behavior无效(nil/0/其他)，使用默认占位图")
+            IconPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
+        end
+        if not IconPath then
+            LimitedLog.Print(self, "Image_1018_Brush_PathFailed", "[text1+Image_1018_Brush] 警告: 无法获取资源完整路径，使用默认占位图")
+            IconPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
+        end
+        local Texture = UGCObjectUtility.LoadObject(IconPath)
+        if not Texture then
+            LimitedLog.Print(self, "Image_1018_Brush_LoadFailed", "[text1+Image_1018_Brush] 错误: 无法加载纹理: " .. tostring(IconPath))
+            local FallbackPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
+            if FallbackPath then
+                Texture = UGCObjectUtility.LoadObject(FallbackPath)
+            end
+        end
+        return {
+            ResourceObject = Texture,
+            ImageSize = { X = 100, Y = 100 }
+        }
+    end)
+    if not success then
+        LimitedLog.Print(self, "Image_1018_Brush_Error", "[text1+Image_1018_Brush] 错误: " .. tostring(result))
+        local FallbackPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
+        if FallbackPath then
+            local FallbackTexture = UGCObjectUtility.LoadObject(FallbackPath)
+            return {
+                ResourceObject = FallbackTexture,
+                ImageSize = { X = 100, Y = 100 }
+            }
+        end
+        return ReturnValue
+    end
+    return result
+end
+function text1:Button_80_OnClicked()
+    ugcprint("[text1+Button_80_OnClicked] 打开仓库主界面")
+    UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Warehouse", PlayerControllers.PetStateUI.Behavior,
+    PlayerControllers.PetStateUI.PetActor)
+	return nil;
+end
+function text1:Button_100_OnClicked()
+    ugcprint("[text1+Button_100_OnClicked] 打开战斗主界面和玩家背包")
+    
+    local openOk, openErr = pcall(function()
+        UGCBackpackSystemV2.OpenBackpackPanel(4)
+    end)
+    if openOk then
+        ugcprint("[text1+Button_100_OnClicked] 玩家背包已打开(Mode=4)")
+    else
+        ugcprint("[text1+Button_100_OnClicked] 打开背包失败: " .. tostring(openErr))
+    end
+    ugcprint("[text1+Button_100_OnClicked] 打开完成")
+	return nil;
+end
+
+--- 打开确认购买UI并加载商品数据（作为DJLZB的子UI）
+---@param RowName string 商品行名
+local function OpenQueRenUI(self, RowName)
+	ugcprint("【ShanDian_DJLZB+OpenQueRenUI】=== 开始[打开确认购买UI] ===, RowName=" .. tostring(RowName))
+	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
+	ugcprint("【ShanDian_DJLZB+OpenQueRenUI】PlayerController=" .. tostring(PlayerController))
+	if not PlayerController then
+		ugcprint("【ShanDian_DJLZB+OpenQueRenUI】错误: PlayerController为空")
+		return
+	end
+	local QueRenClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/QueRen/QueRen.QueRen_C'))
+	if not QueRenClass then
+		ugcprint("【ShanDian_DJLZB+OpenQueRenUI】错误: 无法加载QueRen类")
+		return
+	end
+	local QueRenUI = UserWidget.NewWidgetObjectBP(PlayerController, QueRenClass)
+	if not QueRenUI then
+		ugcprint("【ShanDian_DJLZB+OpenQueRenUI】错误: 无法创建QueRen实例")
+		return
+	end
+	QueRenUI:AddToViewport(1000)
+	-- 将QueRen添加到高优先级插槽，确保显示在仓库(text1)之上
+	pcall(function()
+		UGCWidgetManagerSystem.AddToSlot(QueRenUI, "UI.UISlot.MainUISlot_Low", 2)
+	end)
+	-- 传入商品行名并加载数据
+	QueRenUI:LoadProductData(RowName)
+	
+	ugcprint("【ShanDian_DJLZB+OpenQueRenUI】确认购买UI已打开, RowName=" .. tostring(RowName))
+	ugcprint("【ShanDian_DJLZB+OpenQueRenUI】=== [打开确认购买UI]完毕 ===")
+end
+function text1:OnCanChangeNameUpdated(CanChangeName)
+    ugcprint("[text1+OnCanChangeNameUpdated] CanChangeName=" .. tostring(CanChangeName))
+    self._canChangeName = CanChangeName  -- 存储改名权限状态，供NameBtn_OnClicked判断
+    if CanChangeName then
+        ugcprint("[text1+OnCanChangeNameUpdated] 有改名权限")
+    else
+        ugcprint("[text1+OnCanChangeNameUpdated] 无权改名，打开购买UI")
+        
+    end
+end
+function text1:NameBtn_OnClicked()
+    ugcprint("[text1+NameBtn_OnClicked] 改名按钮点击")
+    -- 检查改名权限，无权改名时不加载改名UI
+    if not self._canChangeName then
+        OpenQueRenUI(self, "GMK")
+        ugcprint("[text1+NameBtn_OnClicked] 无权改名，跳过加载改名UI")
+        return nil;
+    end
+    local Path = UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/NameUI/NameUIInput.NameUIInput_C")
+    ugcprint("[text1+NameBtn_OnClicked] 改名UI路径: " .. tostring(Path))
+    local Class = UGCObjectUtility.LoadClass(Path)
+    if not Class then
+        ugcprint("[text1+NameBtn_OnClicked] 错误: 无法加载UI类: " .. tostring(Path))
+        return nil;
+    end
+    WorkingBtn = UserWidget.NewWidgetObjectBP(PlayerControllers, Class)
+    ugcprint("[text1+NameBtn_OnClicked] 改名UI已创建")
+    WorkingBtn:AddToViewport(2000)
+    -- 将改名UI添加到高优先级插槽，确保显示在仓库(text1)之上
+    pcall(function()
+        UGCWidgetManagerSystem.AddToSlot(WorkingBtn, "UI.UISlot.MainUISlot_Low", 2)
+    end)
+    return nil;
+end 
+function text1:PerfectText_Text(ReturnValue)
+    local isPerfect = UGCAttributeSystem.GetGameAttributeValue(PlayerControllers.PetStateUI.PetActor, "IsPerfect")
+    if isPerfect==1 then
+        self.PerfectImg:SetVisibility(ESlateVisibility.Visible)
+        return "处于完美打工状态"
+    else
+        self.PerfectImg:SetVisibility(ESlateVisibility.Collapsed)
+        return "非完美打工状态";
+    end
+end
+--- Close按钮可视性绑定：UseItemForPet打开时隐藏，关闭时显示
+---@param ReturnValue number 默认返回值
+---@return number ESlateVisibility (0=Visible, 2=Hidden)
+function text1:Close_Visibility(ReturnValue)
+	-- UseItemForPet打开时隐藏关闭按钮，防止误关
+	if UIUtils.LoadedUIWidgets["UseItemForPet"] then
+		return 2;  -- ESlateVisibility.Hidden
+	end
+	return 0;  -- ESlateVisibility.Visible
+end
+
+--- TextBlock_91文本绑定：显示当前选中宠物的魅力值（CharmValue）
+---@param ReturnValue string 默认返回值
+---@return string 魅力值文本
+function text1:TextBlock_91_Text(ReturnValue)
+	local PetActor = PlayerControllers.PetStateUI.PetActor
+	if not PetActor then
+		return "";
+	end
+	local charmValue = UGCAttributeSystem.GetGameAttributeValue(PetActor, "CharmValue") or 0
+	return tostring(charmValue);
+end
+
+--- UI3D可视性绑定：有选中宠物时可见，无宠物时隐藏
+---@param ReturnValue number 默认返回值
+---@return number ESlateVisibility (0=Visible, 2=Collapsed)
+function text1:UI3D_Visibility(ReturnValue)
+	if PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.PetActor then
+		return 0;  -- ESlateVisibility.Visible
+	end
+	return 2;  -- ESlateVisibility.Collapsed
+end
+
+-- [Editor Generated Lua] function define End;
+return text1

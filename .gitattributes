@@ -1,0 +1,16 @@
+# Text files
+*.lua text eol=lf
+*.json text eol=lf
+*.txt text
+*.ini text
+*.md text
+*.gitignore text
+*.gitattributes text
+*.code-workspace text
+*.ugcproj text
+
+# Keep binary files as binary
+*.bin binary
+
+# Force merge conflicts for every tracked path modified on both sides
+* merge=conflict
