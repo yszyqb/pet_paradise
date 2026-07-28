@@ -15,6 +15,77 @@ local PET_POOL_TABLES = {
 -- 模块级缓存：PetPath → ModelName
 local _petPathToModelName = nil
 
+--- 递归打印玩家登录时读取到的完整原始存档，按字段路径逐行输出，避免单行日志过长被截断。
+--- @param value any 当前需要打印的存档值
+--- @param fieldPath string 当前值对应的字段路径
+--- @param visited table 已访问table集合，用于防止异常循环引用
+--- @return number 已打印的叶子字段数量
+local function PrintArchiveValue(value, fieldPath, visited)
+    ugcprint("【PetActorDic+PrintArchiveValue】入口: fieldPath=" .. tostring(fieldPath) .. ", valueType=" .. tostring(type(value)))
+    local valueType = type(value) -- 当前存档值的Lua类型
+    local printedCount = 0 -- 当前分支已经打印的叶子字段数量
+
+    if valueType ~= "table" then
+        ugcprint("【PetActorDic+PrintArchiveValue】存档字段: path=" .. tostring(fieldPath) .. ", type=" .. tostring(valueType) .. ", value=" .. tostring(value))
+        printedCount = 1
+    elseif visited[value] then
+        ugcprint("【PetActorDic+PrintArchiveValue】错误: 检测到循环引用, path=" .. tostring(fieldPath) .. ", value=" .. tostring(value))
+    else
+        visited[value] = true
+        local keys = {} -- 当前table排序后的全部字段键
+        for key, _ in pairs(value) do
+            keys[#keys + 1] = key
+        end
+        table.sort(keys, function(leftKey, rightKey)
+            return tostring(leftKey) < tostring(rightKey)
+        end)
+
+        ugcprint("【PetActorDic+PrintArchiveValue】关键数据: path=" .. tostring(fieldPath) .. ", childCount=" .. tostring(#keys))
+        if #keys == 0 then
+            ugcprint("【PetActorDic+PrintArchiveValue】存档字段: path=" .. tostring(fieldPath) .. ", type=table, value={}")
+            printedCount = 1
+        else
+            for _, key in ipairs(keys) do
+                local childPath = tostring(fieldPath) .. "[" .. tostring(key) .. "]" -- 当前子字段的完整存档路径
+                printedCount = printedCount + PrintArchiveValue(value[key], childPath, visited)
+            end
+        end
+        visited[value] = nil
+    end
+
+    ugcprint("【PetActorDic+PrintArchiveValue】出口: fieldPath=" .. tostring(fieldPath) .. ", printedCount=" .. tostring(printedCount))
+    return printedCount
+end
+
+--- 打印玩家登录时从官方存档接口读取到的全部原始数据。
+--- @param playerUID any 当前登录玩家UID
+--- @param archiveData any GetPlayerArchiveData返回的原始存档数据
+--- @param Controller PlayerController 当前玩家控制器
+--- @return boolean 是否完成打印
+local function PrintLoginArchiveData(playerUID, archiveData, Controller)
+    local hasAuthority = Controller and Controller:HasAuthority() or false -- 当前控制器是否位于服务端权威端
+    ugcprint("【PetActorDic+PrintLoginArchiveData】入口: playerUID=" .. tostring(playerUID) .. ", archiveDataType=" .. tostring(type(archiveData)) .. ", Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority))
+
+    if hasAuthority then
+        local printOk, printedCountOrError = pcall(function()
+            local visited = {} -- 本次递归打印已访问的table集合
+            return PrintArchiveValue(archiveData, "ArchiveData", visited)
+        end)
+        if printOk then
+            ugcprint("【PetActorDic+PrintLoginArchiveData】关键数据: playerUID=" .. tostring(playerUID) .. ", printedFieldCount=" .. tostring(printedCountOrError))
+            ugcprint("【PetActorDic+PrintLoginArchiveData】出口: 完整原始存档打印成功")
+            return true
+        else
+            ugcprint("【PetActorDic+PrintLoginArchiveData】错误: 完整原始存档打印异常, playerUID=" .. tostring(playerUID) .. ", Error=" .. tostring(printedCountOrError))
+        end
+    else
+        ugcprint("【PetActorDic+PrintLoginArchiveData】错误: 当前不是服务端权威端，禁止调用登录存档打印, playerUID=" .. tostring(playerUID))
+    end
+
+    ugcprint("【PetActorDic+PrintLoginArchiveData】出口: 完整原始存档打印失败")
+    return false
+end
+
 --- 构建PetPath→ModelName的缓存（遍历所有宠物池表）
 local function BuildPetPathToModelNameCache()
     if _petPathToModelName ~= nil then
@@ -233,6 +304,8 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
         end
 
         local PlayeData = UGCPlayerStateSystem.GetPlayerArchiveData(playerUID) -- 服务端读取到的完整玩家存档表
+        local archivePrintSucceeded = PrintLoginArchiveData(playerUID, PlayeData, Controller) -- 当前登录玩家完整原始存档打印结果
+        ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: playerUID=" .. tostring(playerUID) .. ", archivePrintSucceeded=" .. tostring(archivePrintSucceeded) .. ", rawArchiveType=" .. tostring(type(PlayeData)))
         --[[ output log disabled ]]
 
         -- 新玩家无存档时仅构造内存默认值，避免读档函数产生额外写档。
@@ -614,16 +687,24 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
             --[[ output log disabled ]]
         end
 
-        -- 从存档中恢复 ChenHaoShuJu（称号解锁数据）到 Controller 蓝图变量
-        -- ChenHaoShuJu 包含固定字段 YueKa/PaiHangBan 和动态称号解锁状态
+        -- 从存档中恢复永久称号解锁数据；排行榜资格必须按当前榜单实时计算，禁止从存档恢复。
         local chenHaoData = PlayeData["ChenHaoShuJu"]
         if chenHaoData and Controller and Controller.ChenHaoShuJu then
             --[[ output log disabled ]]
 
             for k, v in pairs(chenHaoData) do
-                pcall(function()
-                    Controller.ChenHaoShuJu[k] = v
-                end)
+                local isDynamicRankTitle = k == "PaiHangBan" -- 当前字段是否为动态排行榜称号资格
+                if isDynamicRankTitle then
+                    Controller.ChenHaoShuJu.PaiHangBan = false
+                    ugcprint("【PetActorDic+LoadPlayerData】分支: 跳过存档中的排行榜称号资格, SavedValue=" .. tostring(v) .. ", CurrentValue=false")
+                else
+                    local restoreOk, restoreError = pcall(function() -- 永久称号字段恢复结果与错误信息
+                        Controller.ChenHaoShuJu[k] = v
+                    end)
+                    if not restoreOk then
+                        ugcprint("【PetActorDic+LoadPlayerData】错误: 恢复称号字段失败, Key=" .. tostring(k) .. ", Value=" .. tostring(v) .. ", Error=" .. tostring(restoreError))
+                    end
+                end
             end
             --[[ output log disabled ]]
         else

@@ -9,9 +9,6 @@
 local RenWu_1 = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 
-local TimeUtils = require("Script.Common.Utils.TimeUtils") 
-
-
 function RenWu_1:Construct()
 	-- 切换到商店主界面布局
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
@@ -19,6 +16,67 @@ function RenWu_1:Construct()
 	self.Button_54.OnClicked:Add(self.Button_54_OnClicked, self);
 	self.Button_98.OnClicked:Add(self.Button_98_OnClicked, self);
 	self:LuaInit();
+end
+
+--- 注册每日完美打工计数变化回调，并在客户端属性同步后立即刷新界面。
+--- @return boolean 是否注册成功
+function RenWu_1:RegisterPerfectWorkCountChangedDelegate()
+	ugcprint("【RenWu_2+RegisterPerfectWorkCountChangedDelegate】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self.HasAuthority and self:HasAuthority() or "Unavailable"))
+	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self) -- 当前本地玩家控制器。
+	local PlayerPawn = PlayerController and PlayerController:K2_GetPawn() or nil -- 当前本地玩家角色。
+	if not PlayerPawn then
+		ugcprint("【RenWu_2+RegisterPerfectWorkCountChangedDelegate】错误: PlayerPawn为空, PlayerController=" .. tostring(PlayerController))
+		return false
+	end
+	local registerOk, changedDelegate = pcall(function() -- 属性变化委托注册结果与代理句柄。
+		return UGCAttributeSystem.AddGameAttributeChangedDelegate(PlayerPawn, "DaylityPerfectWorkCount", function(AttributeOwner, AttrName, CurValue)
+			ugcprint("【RenWu_2+OnPerfectWorkCountChanged】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(AttributeOwner and AttributeOwner:HasAuthority()) .. ", AttributeOwner=" .. tostring(AttributeOwner) .. ", AttrName=" .. tostring(AttrName) .. ", CurValue=" .. tostring(CurValue))
+			local normalizedValue = math.floor(tonumber(CurValue) or 0) -- 客户端界面使用的整数计数。
+			local displayValue = math.min(normalizedValue, 5) -- 文本展示上限。
+			self.TextBlock_95:SetText(string.format("(%d / 5)", displayValue))
+			self:RefreshPerfectWorkState()
+			ugcprint("【RenWu_2+OnPerfectWorkCountChanged】出口: normalizedValue=" .. tostring(normalizedValue) .. ", displayValue=" .. tostring(displayValue))
+		end)
+	end)
+	if not registerOk or not changedDelegate then
+		ugcprint("【RenWu_2+RegisterPerfectWorkCountChangedDelegate】错误: 注册失败, Error=" .. tostring(changedDelegate))
+		return false
+	end
+	self.PerfectWorkCountChangedOwner = PlayerPawn -- 委托所属角色，销毁界面时用于解绑。
+	self.PerfectWorkCountChangedDelegate = changedDelegate -- 属性变化代理句柄。
+	ugcprint("【RenWu_2+RegisterPerfectWorkCountChangedDelegate】出口: 注册成功, PlayerPawn=" .. tostring(PlayerPawn) .. ", Delegate=" .. tostring(changedDelegate))
+	return true
+end
+
+--- 移除每日完美打工计数变化回调，供所有界面销毁路径复用。
+--- @return boolean 是否移除成功
+function RenWu_1:UnregisterPerfectWorkCountChangedDelegate()
+	ugcprint("【RenWu_2+UnregisterPerfectWorkCountChangedDelegate】入口: self=" .. tostring(self) .. ", Delegate=" .. tostring(self.PerfectWorkCountChangedDelegate))
+	if self.PerfectWorkCountChangedOwner and self.PerfectWorkCountChangedDelegate then
+		local removeOk, removeError = pcall(function() -- 属性变化委托移除结果与错误信息。
+			UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self.PerfectWorkCountChangedOwner, "DaylityPerfectWorkCount", self.PerfectWorkCountChangedDelegate)
+		end)
+		if not removeOk then
+			ugcprint("【RenWu_2+UnregisterPerfectWorkCountChangedDelegate】错误: 移除委托失败, Error=" .. tostring(removeError))
+			return false
+		else
+			ugcprint("【RenWu_2+UnregisterPerfectWorkCountChangedDelegate】关键数据: 每日完美打工计数委托已移除")
+		end
+	else
+		ugcprint("【RenWu_2+UnregisterPerfectWorkCountChangedDelegate】分支: 无已注册委托, 跳过移除")
+	end
+	self.PerfectWorkCountChangedOwner = nil
+	self.PerfectWorkCountChangedDelegate = nil
+	ugcprint("【RenWu_2+UnregisterPerfectWorkCountChangedDelegate】出口: 移除成功")
+	return true
+end
+
+--- 销毁界面前移除每日完美打工计数变化回调。
+--- @return nil
+function RenWu_1:Destruct()
+	ugcprint("【RenWu_2+Destruct】入口: self=" .. tostring(self))
+	local unregisterOk = self:UnregisterPerfectWorkCountChangedDelegate() -- 销毁事件触发时的委托解绑结果。
+	ugcprint("【RenWu_2+Destruct】出口: unregisterOk=" .. tostring(unregisterOk))
 end
 
 
@@ -49,6 +107,7 @@ function RenWu_1:LuaInit()
 
 	-- 初始化完美打工图标状态
 	self:RefreshPerfectWorkState()
+	self:RegisterPerfectWorkCountChangedDelegate()
 
 	-- 注入父UI引用到RenWuLan，供页面切换时关闭当前页
 	if self.RenWuLan then
@@ -70,46 +129,15 @@ function RenWu_1:SetImageTexture(ImageWidget, RelativePath)
 	end
 end
 
---- 跨天检测：读取 DaylityResetDate 判断是否需要重置每日打工计数
---- 仅做客户端预判断，实际重置由服务端 RPC 处理（幂等安全）
+--- 每日任务跨天入口；实际重置已统一由服务端读档阶段基于 ExitTime 处理。
+--- @return boolean 固定返回true，表示任务页无需请求重置
 function RenWu_1:TryResetDailyWorkCount()
-	--[[ output log disabled ]]
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if not PlayerController then
-		--[[ output log disabled ]]
-		--[[ output log disabled ]]
-		return
-	end
-	local PlayerPawn = PlayerController:K2_GetPawn()
-	if not PlayerPawn then
-		--[[ output log disabled ]]
-		--[[ output log disabled ]]
-		return
-	end
-	-- 读取上次重置日期（GetGameAttributeValue 双端可用）
-	local lastResetDate = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "DaylityResetDate") or 0
-	lastResetDate = math.floor(lastResetDate)
-	--[[ output log disabled ]]
-	-- 获取当前UTC天数（使用TimeUtils统一时间）
-	local currentDay = TimeUtils.GetCurrentDay()
-	--[[ output log disabled ]]
-
-	local lastResetValue = tonumber(UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "DaylityResetDate")) or 0 -- 存档中的上次每日任务刷新时间。
-	local lastResetTimestamp = lastResetValue -- 兼容新版本保存的服务器时间戳。
-	if lastResetTimestamp > 0 and lastResetTimestamp < 1000000000 then
-		lastResetTimestamp = math.floor(lastResetTimestamp) * 86400 -- 旧版本保存的是UTC天数，转换为当天零点时间戳。
-	end
-	local currentTimestamp = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳。
-	local elapsedSeconds = currentTimestamp - lastResetTimestamp -- 距离上次每日任务刷新的服务器时间差。
-	local shouldReset = lastResetTimestamp <= 0 or elapsedSeconds >= 86400 -- 首次进入或满24小时才允许刷新。
-	--[[ output log disabled ]]
-	if shouldReset then
-		--[[ output log disabled ]]
-		UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "KHDRPC_Call", "ServerRPC_ResetDailyWorkCount")
-	else
-		--[[ output log disabled ]]
-	end
-	--[[ output log disabled ]]
+	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self) -- 当前本地玩家控制器，仅用于日志上下文。
+	local hasAuthority = PlayerController and PlayerController:HasAuthority() or false -- 当前界面所属控制器端侧。
+	ugcprint("【RenWu_2+TryResetDailyWorkCount】入口: self=" .. tostring(self) .. ", PlayerController=" .. tostring(PlayerController) .. ", HasAuthority=" .. tostring(hasAuthority))
+	ugcprint("【RenWu_2+TryResetDailyWorkCount】分支: 跨天计数已由PetActorDic.LoadPlayerArchive基于ExitTime处理，任务页不发送重置RPC")
+	ugcprint("【RenWu_2+TryResetDailyWorkCount】出口: resetRequested=false")
+	return true
 end
 
 --- 刷新完美打工任务状态（图标 + 按钮可用性）
@@ -207,6 +235,8 @@ end
 --- 关闭按钮 → 隐藏并销毁当前UI，恢复默认主界面布局
 function RenWu_1:Button_54_OnClicked()
 	ugcprint("【RenWu_2+Button_54_OnReleased】=== 开始[关闭当前UI] ===")
+	local unregisterOk = self:UnregisterPerfectWorkCountChangedDelegate() -- 主动关闭界面前的委托解绑结果。
+	ugcprint("【RenWu_2+Button_54_OnReleased】关键数据: unregisterOk=" .. tostring(unregisterOk))
 	-- 恢复默认主界面布局
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
 	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)

@@ -44,6 +44,15 @@ function RenWuLan:Image_122_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 	-- 关闭父UI（引用由RenWu_1/RenWu_2在LuaInit时注入）
 	if self.ParentWidget then
 		--[[ output log disabled ]]
+		local unregisterOk, unregisterResult = pcall(function() -- 页签切换前当前任务页的委托解绑结果。
+			if self.ParentWidget.UnregisterDayWorkCountChangedDelegate then
+				return self.ParentWidget:UnregisterDayWorkCountChangedDelegate()
+		elseif self.ParentWidget.UnregisterPerfectWorkCountChangedDelegate then
+				return self.ParentWidget:UnregisterPerfectWorkCountChangedDelegate()
+		end
+			return true
+		end)
+		ugcprint("【RenWuLan+Image_122_OnMouseButtonDownEvent】关键数据: unregisterOk=" .. tostring(unregisterOk) .. ", unregisterResult=" .. tostring(unregisterResult))
 		UGCWidgetManagerSystem.HideWidget(self.ParentWidget)
 		UGCWidgetManagerSystem.DestroyWidget(self.ParentWidget)
 		self.ParentWidget = nil
@@ -74,6 +83,15 @@ function RenWuLan:Image_123_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 	-- 关闭父UI（引用由RenWu_1/RenWu_2在LuaInit时注入）
 	if self.ParentWidget then
 		--[[ output log disabled ]]
+		local unregisterOk, unregisterResult = pcall(function() -- 页签切换前当前任务页的委托解绑结果。
+			if self.ParentWidget.UnregisterDayWorkCountChangedDelegate then
+				return self.ParentWidget:UnregisterDayWorkCountChangedDelegate()
+			elseif self.ParentWidget.UnregisterPerfectWorkCountChangedDelegate then
+				return self.ParentWidget:UnregisterPerfectWorkCountChangedDelegate()
+			end
+			return true
+		end)
+		ugcprint("【RenWuLan+Image_123_OnMouseButtonDownEvent】关键数据: unregisterOk=" .. tostring(unregisterOk) .. ", unregisterResult=" .. tostring(unregisterResult))
 		UGCWidgetManagerSystem.HideWidget(self.ParentWidget)
 		UGCWidgetManagerSystem.DestroyWidget(self.ParentWidget)
 		self.ParentWidget = nil

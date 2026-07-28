@@ -74,12 +74,10 @@ end
 --- @param playerPawn userdata 玩家 Pawn
 --- @return number 单次打工耗时（秒）
 local function GetWorkDurationSeconds(playerPawn)
-  --[[ output log disabled ]]
   local hasAuthority = playerPawn and playerPawn:HasAuthority() or false -- 玩家Pawn当前是否为服务端权威实例
   local reduceSeconds = GetNumberAttr(playerPawn, "PetWorkTimeReduceTotal", 0) -- 玩家天赋提供的单次打工减免秒数
   local workDurationSeconds = math.max(BASE_WORK_DURATION_SECONDS - reduceSeconds, 1) -- 最低1秒的实际单次打工耗时
-  --[[ output log disabled ]]
-  --[[ output log disabled ]]
+  ugcprint("【PlayerLogin+GetWorkDurationSeconds】数据: playerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", PetWorkTimeReduceTotal=" .. tostring(reduceSeconds) .. ", workDurationSeconds=" .. tostring(workDurationSeconds))
   return workDurationSeconds
 end
 
@@ -87,12 +85,11 @@ end
 ---@param playerPawn userdata 玩家 Pawn
 ---@return number 离线时长（小时）
 local function GetElapsedOfflineHours(playerPawn)
-  --[[ output log disabled ]]
   local exitTime = GetNumberAttr(playerPawn, "ExitTime", 0) -- 存档恢复后的玩家上次退出时间戳
   local currentTime = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳
   local elapsedSeconds = math.max(currentTime - exitTime, 0) -- 本次登录与上次退出之间的秒数
   local elapsedHours = elapsedSeconds / SECONDS_PER_HOUR -- 归一化后的真实离线小时数
-  --[[ output log disabled ]]
+  ugcprint("【PlayerLogin+GetElapsedOfflineHours】数据: playerPawn=" .. tostring(playerPawn) .. ", ExitTime=" .. tostring(exitTime) .. ", CurrentTime=" .. tostring(currentTime) .. ", ElapsedSeconds=" .. tostring(elapsedSeconds) .. ", ElapsedHours=" .. tostring(elapsedHours))
   if exitTime <= 0 or currentTime <= 0 then
     ugcprint("【PlayerLogin+GetElapsedOfflineHours】错误: ExitTime或当前服务器时间无效，不允许按未知时长结算")
     ugcprint("【PlayerLogin+GetElapsedOfflineHours】=== [计算真实离线时长]完毕：失败 ===")
@@ -144,7 +141,6 @@ end
 --- @return number 获得金币
 --- @return number 获得经验
 local function SettlePetOfflineWork(playerPawn, petActor, availableHours, hasPermanentPrivilege, workDurationSeconds)
-  --[[ output log disabled ]]
   local workCount = math.max(math.floor(GetNumberAttr(petActor, "WorkCount", 0)), 0) -- 宠物剩余打工次数
   local behavior = math.floor(GetNumberAttr(petActor, "Behavior", 0)) -- 宠物行为，3表示打工
   local normalizedAvailableHours = math.max(tonumber(availableHours) or 0, 0) -- 当前可消耗的离线收益小时数
@@ -152,7 +148,7 @@ local function SettlePetOfflineWork(playerPawn, petActor, availableHours, hasPer
   local totalRequiredHours = workCount * normalizedWorkDurationSeconds / SECONDS_PER_HOUR -- 完成全部剩余次数需要的总小时数
   local playerHasAuthority = playerPawn and playerPawn:HasAuthority() or false -- 玩家Pawn当前是否为服务端权威实例
   local petHasAuthority = petActor and petActor:HasAuthority() or false -- 宠物当前是否为服务端权威实例
-  --[[ output log disabled ]]
+  ugcprint("【PlayerLogin+SettlePetOfflineWork】入口: playerPawn=" .. tostring(playerPawn) .. ", petActor=" .. tostring(petActor) .. ", PlayerHasAuthority=" .. tostring(playerHasAuthority) .. ", PetHasAuthority=" .. tostring(petHasAuthority) .. ", Behavior=" .. tostring(behavior) .. ", WorkCount=" .. tostring(workCount) .. ", AvailableHours=" .. tostring(normalizedAvailableHours) .. ", WorkDurationSeconds=" .. tostring(normalizedWorkDurationSeconds) .. ", HasPermanentPrivilege=" .. tostring(hasPermanentPrivilege))
 
   if behavior == 3 and workCount > 0 then
     --[[ output log disabled ]]
@@ -193,21 +189,21 @@ local function SettlePetOfflineWork(playerPawn, petActor, availableHours, hasPer
           UGCAttributeSystem.SetGameAttributeValue(petActor, "WorkYou", 0)
         end)
         if settleOk then
-          --[[ output log disabled ]]
+          ugcprint("【PlayerLogin+SettlePetOfflineWork】出口: settledCount=" .. tostring(settledCount) .. ", usedHours=" .. tostring(usedHours) .. ", goldEarned=" .. tostring(goldEarned) .. ", expEarned=" .. tostring(expEarned) .. ", remainingWorkCount=" .. tostring(remainingWorkCount))
           return settledCount, usedHours, goldEarned, expEarned
         else
           ugcprint("【PlayerLogin+SettlePetOfflineWork】错误: " .. tostring(settleError))
         end
       else
-        --[[ output log disabled ]]
+        ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 可用离线时长不足一次打工, AvailableHours=" .. tostring(normalizedAvailableHours) .. ", WorkDurationSeconds=" .. tostring(normalizedWorkDurationSeconds))
       end
     else
       ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 倍率刷新失败，为避免使用旧倍率而跳过结算")
     end
   else
-    --[[ output log disabled ]]
+    ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 宠物不是有效打工状态, Behavior=" .. tostring(behavior) .. ", WorkCount=" .. tostring(workCount))
   end
-  --[[ output log disabled ]]
+  ugcprint("【PlayerLogin+SettlePetOfflineWork】出口: settledCount=0, usedHours=0, goldEarned=0, expEarned=0")
   return 0, 0, 0, 0
 end
 
@@ -215,10 +211,9 @@ end
 --- @param ... any 模式事件透传参数
 --- @return boolean 是否完成结算流程
 function PlayerLogin:Execute(...)
-  --[[ output log disabled ]]
   local playerPawn = self.Player -- 模式事件传入的玩家 Pawn
   local hasAuthority = playerPawn and playerPawn:HasAuthority() or false -- 当前是否为服务端权威实例
-  --[[ output log disabled ]]
+  ugcprint("【PlayerLogin+Execute】入口: self=" .. tostring(self) .. ", playerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", IsManualTest=" .. tostring(self.IsManualTest) .. ", IsLoginRetry=" .. tostring(self.IsLoginRetry))
   if playerPawn and hasAuthority then
     --[[ output log disabled ]]
     local refreshOk, refreshError = pcall(function() -- 限时卡状态刷新结果及错误信息
@@ -285,7 +280,7 @@ function PlayerLogin:Execute(...)
       local totalSettledCount = 0 -- 本次登录全部宠物累计结算的次数
       local hasWorkingPet = false -- 本次是否存在处于打工状态且有剩余次数的宠物
       local petCount = #playerController.PetDataArr -- 当前宠物数量
-      --[[ output log disabled ]]
+      ugcprint("【PlayerLogin+Execute】关键数据: PermanentTrustPrivilege=" .. tostring(permanentPrivilegeValue) .. ", OfflineIncomeTime=" .. tostring(offlineIncomeHours) .. ", ElapsedOfflineHours=" .. tostring(elapsedOfflineHours) .. ", SettlementHours=" .. tostring(settlementHours) .. ", RemainingSettlementHours=" .. tostring(remainingSettlementHours) .. ", WorkDurationSeconds=" .. tostring(workDurationSeconds) .. ", PetCount=" .. tostring(petCount))
 
       for petIndex = 1, petCount do
         local petActor = playerController.PetDataArr[petIndex] -- 当前遍历到的宠物 Actor
@@ -303,7 +298,7 @@ function PlayerLogin:Execute(...)
         totalGoldEarned = totalGoldEarned + goldEarned
         totalExpEarned = totalExpEarned + expEarned
         remainingSettlementHours = math.max(remainingSettlementHours - usedHours, 0)
-        --[[ output log disabled ]]
+        ugcprint("【PlayerLogin+Execute】单宠结果: PetIndex=" .. tostring(petIndex) .. ", Behavior=" .. tostring(petBehavior) .. ", WorkCount=" .. tostring(petWorkCount) .. ", SettledCount=" .. tostring(settledCount) .. ", UsedHours=" .. tostring(usedHours) .. ", RemainingSettlementHours=" .. tostring(remainingSettlementHours))
       end
 
       local finalizeOk, finalizeError = pcall(function() -- 玩家级结算收尾写入结果及错误信息
@@ -323,7 +318,7 @@ function PlayerLogin:Execute(...)
 
       --[[ output log disabled ]]
       NotifyOfflineWorkGoldTips(playerController, totalGoldEarned, totalExpEarned, totalSettledCount, remainingOfflineHours, petCount, hasWorkingPet)
-      --[[ output log disabled ]]
+      ugcprint("【PlayerLogin+Execute】出口: TotalSettledCount=" .. tostring(totalSettledCount) .. ", TotalGoldEarned=" .. tostring(totalGoldEarned) .. ", TotalExpEarned=" .. tostring(totalExpEarned) .. ", RemainingOfflineHours=" .. tostring(remainingOfflineHours) .. ", HasWorkingPet=" .. tostring(hasWorkingPet))
       return true
     else
       --[[ output log disabled ]]
