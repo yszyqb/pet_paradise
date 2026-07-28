@@ -834,5 +834,28 @@ function OpenShop:TextBlock_234_Text(ReturnValue)
 	--[[ output log disabled ]]
 	return BehaviorText;
 end
+--- 游戏结束事件：结算事件触发后在客户端断开 DS 长连接检测。
+--- @param GameResultData table|nil 游戏结算数据
+--- @return nil 无返回值
+function OpenShop:OnGameEnd(GameResultData)
+	local hasAuthority = self and self:HasAuthority() or false -- 当前 UI 所在端是否具有服务端权限
+	ugcprint("【OpenShop+OnGameEnd】入口: self=" .. tostring(self) .. ", GameResultData=" .. tostring(GameResultData) .. ", HasAuthority=" .. tostring(hasAuthority))
+	if hasAuthority == false then
+		local disconnectOk, disconnectError = pcall(function() -- 客户端断开 DS 长连接检测的保护结果及错误信息
+			UGCGameSystem.DisconnectClient()
+		end)
+		if disconnectOk then
+			ugcprint("【OpenShop+OnGameEnd】分支: 客户端已完成DisconnectClient调用")
+			ugcprint("【OpenShop+OnGameEnd】出口: 游戏结束断连处理成功")
+		else
+			ugcprint("【OpenShop+OnGameEnd】错误: DisconnectClient调用失败, Error=" .. tostring(disconnectError))
+			ugcprint("【OpenShop+OnGameEnd】出口: 游戏结束断连处理失败")
+		end
+	else
+		ugcprint("【OpenShop+OnGameEnd】错误: 服务端不得执行客户端DisconnectClient, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+		ugcprint("【OpenShop+OnGameEnd】出口: 异常端结束")
+	end
+	return nil
+end
 -- [Editor Generated Lua] function define End;
 return OpenShop
