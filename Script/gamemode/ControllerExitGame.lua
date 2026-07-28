@@ -106,22 +106,22 @@ end
 --- 获取服务端在线控制器的有效快照，避免 DS 关闭回调遍历时被并发修改。
 --- @return table 有效在线控制器快照
 function ControllerExitGame.GetConnectedControllersSnapshot()
-    ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】=== 开始[获取在线控制器快照] ===")
+    -- ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】=== 开始[获取在线控制器快照] ===")
     local snapshot = {} -- 本次返回的有效在线控制器快照
-    ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】数据: sourceCount=" .. tostring(#ConnectedControllers))
+    -- ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】数据: sourceCount=" .. tostring(#ConnectedControllers))
     for controllerIndex = #ConnectedControllers, 1, -1 do
         local connectedController = ConnectedControllers[controllerIndex] -- 当前遍历的在线控制器引用
         local isValid = connectedController and UGCObjectUtility.IsObjectValid(connectedController) or false -- 当前在线控制器引用是否仍有效
         if isValid then
             table.insert(snapshot, 1, connectedController)
-            ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】分支: 保留有效控制器, controllerIndex=" .. tostring(controllerIndex))
+            -- ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】分支: 保留有效控制器, controllerIndex=" .. tostring(controllerIndex))
         else
             table.remove(ConnectedControllers, controllerIndex)
-            ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】分支: 移除失效控制器, controllerIndex=" .. tostring(controllerIndex))
+            -- ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】分支: 移除失效控制器, controllerIndex=" .. tostring(controllerIndex))
         end
     end
-    ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】数据: snapshotCount=" .. tostring(#snapshot))
-    ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】=== [获取在线控制器快照]完毕：成功 ===")
+    -- ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】数据: snapshotCount=" .. tostring(#snapshot))
+    -- ugcprint("【ControllerExitGame+GetConnectedControllersSnapshot】=== [获取在线控制器快照]完毕：成功 ===")
     return snapshot
 end
 

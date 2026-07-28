@@ -52,6 +52,16 @@ local HEAD_DISPLAY_REFRESH_INTERVAL = 1.0
 local FOLLOW_REFRESH_RETRY_DELAY = 0.5
 local FOLLOW_REFRESH_MAX_RETRIES = 1
 local PET_BEHAVIOR_TREE_PATH = "/Game/UGC/UGCGame/NPC/Mob_Base/BehaviorTree/BT_UGC_GenericMob_MainTree.BT_UGC_GenericMob_MainTree"
+local PET_PARTICLE_EFFECT_PATHS = {
+    Feed = "/Game/Arts_Effect/ParticleSystems/Share/P_dan_djf01.P_dan_djf01",
+    LevelUp = "/Game/Arts_Effect/ParticleSystems/Share/P_levelup_01.P_levelup_01",
+    Clean = "/Game/Arts_Effect/ParticleSystems/Share/P_Water_down_01.P_Water_down_01",
+    Work = "/Game/Arts_Effect/ParticleSystems/Share/lobbyRoleEffect/P_Team_Season.P_Team_Season",
+}
+local PET_BEHAVIOR_PARTICLE_EFFECT_MAP = {
+    [4] = "Feed",
+    [5] = "Clean",
+}
 
 local function IsValidActor(actor)
     if not actor then
@@ -395,6 +405,141 @@ end
 -- 打工进度值（客户端模拟，0.0~1.0），供 WorkPercent 3DUI 实时读取
 function Pet:GetWorkProgress()
     return self._WorkProgress or 0
+end
+
+-- 客户端加载宠物粒子资源；优先使用用户提供的 /Game 全路径，兼容 UGC 资源转换路径。
+function Pet:LoadPetParticleSystem(effectType)
+    local assetPath = PET_PARTICLE_EFFECT_PATHS[effectType]
+    if not assetPath then
+        return nil
+    end
+
+    local candidatePaths = { assetPath }
+    local relativePath = string.gsub(assetPath, "^/Game/", "")
+    local fullPath = nil
+    pcall(function()
+        fullPath = UGCGameSystem.GetUGCResourcesFullPath(relativePath)
+    end)
+    if fullPath and fullPath ~= assetPath then
+        table.insert(candidatePaths, fullPath)
+    end
+
+    for _, candidatePath in ipairs(candidatePaths) do
+        local loadOk, particleSystem = pcall(function()
+            return UGCObjectUtility.LoadObject(candidatePath)
+        end)
+        if loadOk and particleSystem then
+            ugcprint("【Pet+LoadPetParticleSystem】粒子资源加载成功，effectType=" .. tostring(effectType) .. ", path=" .. tostring(candidatePath))
+            return particleSystem
+        end
+    end
+
+    ugcprint("【Pet+LoadPetParticleSystem】粒子资源加载失败，effectType=" .. tostring(effectType) .. ", path=" .. tostring(assetPath))
+    return nil
+end
+
+-- 停止客户端当前持续护理粒子。
+function Pet:StopBehaviorParticleEffect()
+    local component = self._BehaviorParticleEffectComponent
+    self._BehaviorParticleEffectComponent = nil
+    self._BehaviorParticleEffectType = nil
+    if component then
+        pcall(function() component:DestroyComponent(false) end)
+    end
+end
+
+-- 客户端在宠物身上播放指定粒子；Feed/Clean 为持续特效，LevelUp/Work 为一次性特效。
+function Pet:PlayPetParticleEffect(effectType, bPersistent)
+    if self:HasAuthority() then
+        return false
+    end
+    local particleSystem = self:LoadPetParticleSystem(effectType)
+    if not particleSystem then
+        return false
+    end
+
+    local rootComponent = nil
+    local rootOk, rootResult = pcall(function() return self:K2_GetRootComponent() end)
+    if rootOk then
+        rootComponent = rootResult
+    end
+    if not rootComponent then
+        ugcprint("【Pet+PlayPetParticleEffect】根组件为空，跳过粒子，effectType=" .. tostring(effectType))
+        return false
+    end
+
+    local spawnOk, emitterComponent = pcall(function()
+        return UGCGameSystem.SpawnEmitterAttached(
+            particleSystem,
+            rootComponent,
+            "None",
+            { X = 0, Y = 0, Z = 0 },
+            { X = 0, Y = 0, Z = 0 },
+            { X = 1, Y = 1, Z = 1 },
+            0
+        )
+    end)
+    if not spawnOk or not emitterComponent then
+        ugcprint("【Pet+PlayPetParticleEffect】粒子生成失败，effectType=" .. tostring(effectType) .. ", error=" .. tostring(emitterComponent))
+        return false
+    end
+
+    if bPersistent then
+        self:StopBehaviorParticleEffect()
+        self._BehaviorParticleEffectComponent = emitterComponent
+        self._BehaviorParticleEffectType = effectType
+    end
+    ugcprint("【Pet+PlayPetParticleEffect】粒子生成成功，effectType=" .. tostring(effectType) .. ", persistent=" .. tostring(bPersistent))
+    return true
+end
+
+-- 按宠物 Behavior 同步喂食/清洁持续粒子。
+function Pet:RefreshBehaviorParticleEffect(currentBehavior)
+    if self:HasAuthority() then
+        return
+    end
+    local behavior = tonumber(currentBehavior)
+    if behavior == nil then
+        behavior = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Behavior")) or 0
+    end
+    local effectType = PET_BEHAVIOR_PARTICLE_EFFECT_MAP[behavior]
+    if not effectType then
+        self:StopBehaviorParticleEffect()
+        return
+    end
+    if self._BehaviorParticleEffectType == effectType and self._BehaviorParticleEffectComponent then
+        return
+    end
+    self:StopBehaviorParticleEffect()
+    self:PlayPetParticleEffect(effectType, true)
+end
+
+-- 服务端广播升级/打工完成的一次性宠物粒子给所有在线客户端。
+function Pet:BroadcastPetParticleEffect(effectType)
+    if not self:HasAuthority() then
+        return false
+    end
+    local allPCs = UGCGameSystem.GetAllPlayerController() or {}
+    local sentCount = 0
+    for _, playerController in pairs(allPCs) do
+        if playerController then
+            local callOk = pcall(function()
+                UnrealNetwork.CallUnrealRPC(
+                    playerController,
+                    playerController,
+                    "FWDRPC_Call",
+                    "ClientPlayPetParticleEffect",
+                    self,
+                    effectType
+                )
+            end)
+            if callOk then
+                sentCount = sentCount + 1
+            end
+        end
+    end
+    ugcprint("【Pet+BroadcastPetParticleEffect】已广播一次性粒子，effectType=" .. tostring(effectType) .. ", sentCount=" .. tostring(sentCount))
+    return sentCount > 0
 end
 
 -- 确保打工进度 3DUI 挂载（仅打工时显示）
@@ -998,6 +1143,24 @@ function Pet:BindBehaviorFollowListener()
     end)
 
     return self.BehaviorChangedDelegate
+end
+
+function Pet:BindBehaviorParticleEffectListener()
+    if self:HasAuthority() or self.BehaviorParticleChangedDelegate then
+        return self.BehaviorParticleChangedDelegate
+    end
+    local delegateOk, delegate = pcall(function()
+        return UGCAttributeSystem.AddGameAttributeChangedDelegate(self, "Behavior", function(_, _, currentValue)
+            self:RefreshBehaviorParticleEffect(currentValue)
+        end)
+    end)
+    if delegateOk then
+        self.BehaviorParticleChangedDelegate = delegate
+        self:RefreshBehaviorParticleEffect()
+    else
+        ugcprint("【Pet+BindBehaviorParticleEffectListener】Behavior粒子监听注册失败，error=" .. tostring(delegate))
+    end
+    return self.BehaviorParticleChangedDelegate
 end
 
 function Pet:RPC_StartWork(bool)
@@ -1918,6 +2081,7 @@ function Pet:Timer()
 
         -- 结算本轮打工
         UGCGameSystem.SendModeCustomEvent("WorkGold", self)
+        self:BroadcastPetParticleEffect("Work")
         -- ugcprint("[Pet+Timer] WorkGold事件已发送")
 
         -- 原子递减打工次数（使用AddGameAttributeValue替代Get+Set，避免pcall静默吞错导致永不终止）
@@ -2211,6 +2375,7 @@ function Pet:ReceiveBeginPlay()
     self:UpdateUIHight() -- 初始化UIHight属性（按宠物类型）
     self:BindBehaviorFollowListener()
     self:ApplyBehaviorFollowState()
+    self:BindBehaviorParticleEffectListener()
     -- 名称/称号可在本地端预挂；助力 UI 禁止在 BeginPlay 常驻挂载（仅打工+可助力+范围内显示）
     self:EnsureHeadDisplayWidget()
     self:RefreshHeadDisplay(true)
@@ -2375,6 +2540,13 @@ function Pet:ReceiveEndPlay()
         AttributeHelper.offChange(self, "Behavior", self.BehaviorChangedDelegate)
         self.BehaviorChangedDelegate = nil
     end
+
+    -- 清理客户端 Behavior 粒子监听和持续特效。
+    if self.BehaviorParticleChangedDelegate then
+        UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self, "Behavior", self.BehaviorParticleChangedDelegate)
+        self.BehaviorParticleChangedDelegate = nil
+    end
+    self:StopBehaviorParticleEffect()
 
     -- 清理Size属性变化代理
     if self.SizeChangedDelegate then
