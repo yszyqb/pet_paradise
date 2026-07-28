@@ -5,7 +5,7 @@
 local Clean_C = { bInitDoOnce = false }
 
 --- 清洗区 3DUI 最大显示距离（厘米），与打工区一致
-local UI_MAX_SHOW_DISTANCE = 3000
+local UI_MAX_SHOW_DISTANCE = 2000
 
 --- 写入 ObjectPositionWidget 显示距离参数（不改文本内容）
 --- @param self Clean_C

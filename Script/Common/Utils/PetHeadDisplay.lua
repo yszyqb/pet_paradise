@@ -4,16 +4,16 @@ local FONT_SRC = "/Engine/EngineFonts/Roboto.Roboto"
 
 -- 宠物等级段前缀样式：每10级一个阶段，根据等级自动选择对应样式
 local PET_TIER_STYLES = {
-    [1]  = { prefix = "",      color = "9CA3AF", shadow_color = "00000055", shadow_offset = "1;1" },  -- 新手-1级
-    [2]  = { prefix = "◆",     color = "10B981", shadow_color = "00000055", shadow_offset = "1;1" },  -- 普通-11级
-    [3]  = { prefix = "◇",     color = "3B82F6", shadow_color = "00000077", shadow_offset = "2;2" },  -- 优秀-21级
-    [4]  = { prefix = "★",     color = "06B6D4", shadow_color = "00000077", shadow_offset = "2;2" },  -- 精良-31级
-    [5]  = { prefix = "☆",     color = "8B5CF6", shadow_color = "00000099", shadow_offset = "3;3" },  -- 稀有-41级
-    [6]  = { prefix = "✦",     color = "EC4899", shadow_color = "00000099", shadow_offset = "3;3" },  -- 史诗-51级
-    [7]  = { prefix = "✧",     color = "F97316", shadow_color = "000000BB", shadow_offset = "4;4" },  -- 传说-61级
-    [8]  = { prefix = "☀",     color = "F59E0B", shadow_color = "000000BB", shadow_offset = "4;4" },  -- 神话-71级
-    [9]  = { prefix = "♛",     color = "DC2626", shadow_color = "000000CC", shadow_offset = "5;5" },  -- 至尊-81级
-    [10] = { prefix = "✪",     color = "FFD700", shadow_color = "000000CC", shadow_offset = "5;5" },  -- 满级-91级
+    [1]  = { prefix = "",      color = "E8E8E8", shadow_color = "00000055", shadow_offset = "2;2" },  -- 新手-1级
+    [2]  = { prefix = "◆",     color = "D4DD96", shadow_color = "00000055", shadow_offset = "2;2" },  -- 普通-11级
+    [3]  = { prefix = "◇",     color = "FFDD88", shadow_color = "00000077", shadow_offset = "2;2" },  -- 优秀-21级
+    [4]  = { prefix = "★",     color = "FFC436", shadow_color = "00000077", shadow_offset = "2;2" },  -- 精良-31级
+    [5]  = { prefix = "☆",     color = "FF9F38", shadow_color = "00000099", shadow_offset = "2;2" },  -- 稀有-41级
+    [6]  = { prefix = "✦",     color = "FF6F42", shadow_color = "00000099", shadow_offset = "2;2" },  -- 史诗-51级
+    [7]  = { prefix = "✧",     color = "D84858", shadow_color = "000000BB", shadow_offset = "2;2" },  -- 传说-61级
+    [8]  = { prefix = "☀",     color = "A248D8", shadow_color = "000000BB", shadow_offset = "2;2" },  -- 神话-71级
+    [9]  = { prefix = "♛",     color = "4F88FF", shadow_color = "000000CC", shadow_offset = "2;2" },  -- 至尊-81级
+    [10] = { prefix = "✪",     color = "36F0C8", shadow_color = "000000CC", shadow_offset = "2;2" },  -- 满级-91级
 }
 
 --- 根据等级生成带前缀和样式标签的宠物名称富文本

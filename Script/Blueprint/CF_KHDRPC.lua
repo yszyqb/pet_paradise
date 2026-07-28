@@ -683,11 +683,11 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                 else
                     --[[ output log disabled ]]
                 end
-                -- 喂食护理成功后，通知客户端播放喂食动画
-                if AreaCareType == "Feed" then
+                -- 喂食/清洁护理成功后，通知客户端播放对应护理动画
+                if AreaCareType == "Feed" or AreaCareType == "Clean" then
                     --[[ output log disabled ]]
-                    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayFeedAnimation", ResolvedPetActor)
-                    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayPetWorkAnimation", ResolvedPetActor)
+                    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayFeedAnimation", ResolvedPetActor, AreaCareType)
+                    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayPetWorkAnimation", ResolvedPetActor, AreaCareType)
                     --[[ output log disabled ]]
                 else
                     --[[ output log disabled ]]
@@ -754,8 +754,8 @@ function CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
             else
                 --[[ output log disabled ]]
             end
-            -- 停止喂食行为时，通知客户端停止喂食动画
-            if AreaCareType == "Feed" then
+            -- 停止喂食/清洁行为时，通知客户端停止护理动画
+            if AreaCareType == "Feed" or AreaCareType == "Clean" then
                 --[[ output log disabled ]]
                 local CurrentPetActor = self._AreaCarePetActor or self._currentPetActor -- 优先使用本次护理绑定的宠物Actor
                 if CurrentPetActor then
@@ -1618,7 +1618,7 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
         return
     end
 
-    -- 随机选取一只宠物
+    -- 初始抽奖恢复为随机抽取；如需临时固定宠物，可在此处增加指定路径匹配逻辑。
     math.randomseed(UGCGameSystem.GetServerTimeSec())
     local randomIndex = math.random(1, #availablePets)
     local selectedPet = availablePets[randomIndex]
