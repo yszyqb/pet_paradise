@@ -54,6 +54,7 @@ function ExpLevelUp:Execute(...)
     local Exp = UGCAttributeSystem.GetGameAttributeValue(pet, "Experience") + self.Number
     ugcprint("[ExpLevelUp+Execute] 当前经验+增加数 = " .. tostring(Exp))
     local Level = UGCAttributeSystem.GetGameAttributeValue(pet, "Level")
+    local oldLevel = Level
     ugcprint("[ExpLevelUp+Execute] 当前等级 = " .. tostring(Level))
     local MaxExp = UGCAttributeSystem.GetGameAttributeValue(pet, "EXPMax")
     ugcprint("[ExpLevelUp+Execute] 当前等级所需最大经验 = " .. tostring(MaxExp))
@@ -84,6 +85,10 @@ function ExpLevelUp:Execute(...)
     if workingLevel < Level then
         UGCAttributeSystem.SetGameAttributeValue(pet, "WorkingLevel", newWorkingLevel)
         ugcprint("[ExpLevelUp+Execute] 工作等级已设置为 " .. tostring(newWorkingLevel))
+    end
+
+    if Level > oldLevel and pet and pet.BroadcastPetParticleEffect then
+        pet:BroadcastPetParticleEffect("LevelUp")
     end
 
     local hunger = UGCAttributeSystem.GetGameAttributeValue(pet, "Hunger")

@@ -423,6 +423,26 @@ function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide)
     ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】=== [恢复传送后玩家移动]完毕 ===")
 end
 
+--- 客户端：在指定宠物上播放一次性升级/打工完成粒子。
+--- @param self UGCPlayerController_C 玩家控制器
+--- @param PetActor AActor 目标宠物
+--- @param effectType string 粒子类型：LevelUp 或 Work
+function CF_FWDRPC.ClientPlayPetParticleEffect(self, PetActor, effectType)
+    if not self or self:HasAuthority() then
+        return
+    end
+    if not PetActor then
+        ugcprint("【CF_FWDRPC+ClientPlayPetParticleEffect】目标宠物为空，跳过，effectType=" .. tostring(effectType))
+        return
+    end
+    local playOk, playError = pcall(function()
+        if PetActor.PlayPetParticleEffect then
+            PetActor:PlayPetParticleEffect(effectType, false)
+        end
+    end)
+    ugcprint("【CF_FWDRPC+ClientPlayPetParticleEffect】一次性粒子播放结果，effectType=" .. tostring(effectType) .. ", ok=" .. tostring(playOk) .. ", error=" .. tostring(playError))
+end
+
 --- 客户端：接收服务端确认的打工开始事件并推动新手引导。
 --- @param self UGCPlayerController_C 当前玩家控制器
 --- @return nil 无返回值
