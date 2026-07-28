@@ -1775,7 +1775,7 @@ function Pet:CalculateWorkRates()
     -- ugcprint("[Pet+CalculateWorkRates] 乘区A结束: permGoldRate=" .. permGoldRate .. ", permExpRate=" .. permExpRate)
 
     -- 乘区B：其他收益等级加成
-    local levelBonus = (level - 1) * 0.01
+    local levelBonus = (level - 1) * 0.02
     otherGoldRate = otherGoldRate + levelBonus
     otherExpRate = otherExpRate + levelBonus
     -- ugcprint("[Pet+CalculateWorkRates] 等级加成: levelBonus=" .. levelBonus .. ", otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)

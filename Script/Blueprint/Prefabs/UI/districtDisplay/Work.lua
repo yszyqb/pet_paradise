@@ -147,14 +147,14 @@ local function RefreshWorkTexts(self)
 	--ugcprint("【Work+RefreshWorkTexts】=== [刷新打工区文本]完毕：成功 ===")
 end
 
---- 根据打工区等级生成掉落概率文本。
+--- 根据打工区等级生成完整碎片掉落说明。
 --- @param self Work_C 当前 3DUI 实例。
 --- @param level number|string 打工区等级。
---- @return string 概率展示文本。
+--- @return string 掉落物、数量和概率展示文本。
 local function BuildDropRateText(self, level)
 	local normalizedLevel = tonumber(level) or 0 -- 归一化后的打工区等级
 	local rewards = WorkRewardConfig[normalizedLevel] -- 当前等级的掉落配置
-	local rateParts = {} -- 概率文本片段列表
+	local dropParts = {} -- 完整掉落文本片段列表
 
 	ugcprint("【Work+BuildDropRateText】入口: self=" .. tostring(self)
 		.. ", level=" .. tostring(level)
@@ -162,31 +162,48 @@ local function BuildDropRateText(self, level)
 
 	if not rewards then
 		ugcprint("【Work+BuildDropRateText】分支: 没有对应掉落配置，返回占位文本")
-		return "掉落概率：--"
+		return "掉落：--"
 	end
 
-	-- 遍历当前等级的每个掉落项，只展示配置中的概率，不猜测物品名称。
+	-- 遍历当前等级的每个掉落项，使用同一份奖励配置展示物品、数量和概率。
 	for rewardIndex, reward in ipairs(rewards) do
+		local itemId = tonumber(reward[1]) -- 当前掉落项的碎片物品 ID
+		local minCount = tonumber(reward[2]) -- 当前掉落项的最小数量
+		local maxCount = tonumber(reward[3]) -- 当前掉落项的最大数量
 		local rate = tonumber(reward[4]) -- 当前掉落项的概率百分比
-		if rate ~= nil then
-			rateParts[#rateParts + 1] = tostring(rate) .. "%"
+		local itemName = itemId and WorkRewardConfig.ItemNames[itemId] or nil -- 当前掉落项的碎片名称
+		if itemName and minCount and maxCount and rate then
+			local countText = "" -- 当前掉落项的数量展示文本
+			if minCount == maxCount then
+				countText = tostring(minCount) .. "个"
+			else
+				countText = tostring(minCount) .. "-" .. tostring(maxCount) .. "个"
+			end
+
+			local prefix = rewardIndex == 1 and "掉落：" or "" -- 首行掉落说明前缀
+			dropParts[#dropParts + 1] = prefix .. itemName .. " " .. countText .. "，概率" .. tostring(rate) .. "%"
 		else
-			ugcprint("【Work+BuildDropRateText】错误: 掉落项概率无效，rewardIndex="
-				.. tostring(rewardIndex) .. ", reward=" .. tostring(reward))
+			ugcprint("【Work+BuildDropRateText】错误: 掉落项展示数据无效，rewardIndex="
+				.. tostring(rewardIndex)
+				.. ", itemId=" .. tostring(itemId)
+				.. ", minCount=" .. tostring(minCount)
+				.. ", maxCount=" .. tostring(maxCount)
+				.. ", rate=" .. tostring(rate)
+				.. ", itemName=" .. tostring(itemName))
 		end
 	end
 
-	if #rateParts == 0 then
-		ugcprint("【Work+BuildDropRateText】分支: 没有可展示的概率，返回占位文本")
-		return "掉落概率：--"
+	if #dropParts == 0 then
+		ugcprint("【Work+BuildDropRateText】分支: 没有可展示的掉落项，返回占位文本")
+		return "掉落：--"
 	end
 
-	local result = "掉落概率：" .. table.concat(rateParts, "、") -- 最终概率文本
+	local result = table.concat(dropParts, "\n") -- 多掉落项使用换行，保持 3DUI 右侧文本不拥挤
 	ugcprint("【Work+BuildDropRateText】出口: result=" .. result)
 	return result
 end
 
---- 刷新打工区 3DUI 中经验下方的碎片掉落概率文本。
+--- 刷新打工区 3DUI 中经验下方的完整碎片掉落说明。
 --- @param self Work_C 当前 3DUI 实例。
 --- @return boolean 是否刷新成功。
 local function RefreshDropRateText(self)
@@ -204,12 +221,12 @@ local function RefreshDropRateText(self)
 
 	local targetActor = self.TargetWorkArea -- 当前绑定的打工区 Actor
 	local level = targetActor and targetActor.WorkingLevel or 0 -- 当前打工区等级
-	local dropRateText = BuildDropRateText(self, level) -- 根据等级生成的概率文本
+	local dropRateText = BuildDropRateText(self, level) -- 根据等级生成的完整掉落说明文本
 	local ok, err = pcall(function()
 		self.TextBlock_DropRate:SetText(dropRateText)
 	end)
 	if not ok then
-		ugcprint("【Work+RefreshDropRateText】错误: 设置概率文本失败，err=" .. tostring(err)
+		ugcprint("【Work+RefreshDropRateText】错误: 设置掉落说明文本失败，err=" .. tostring(err)
 			.. ", level=" .. tostring(level)
 			.. ", dropRateText=" .. tostring(dropRateText))
 		return false

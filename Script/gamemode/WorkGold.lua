@@ -290,7 +290,7 @@ function WorkGold:Execute(...)
 
     -- B1. 等级加成
     -- ugcprint("[WorkGold] 开始计算乘区B1-等级加成")
-    local levelBonus = (level - 1) * 0.01
+    local levelBonus = (level - 1) * 0.02
     otherGoldRate = otherGoldRate + levelBonus
     otherExpRate = otherExpRate + levelBonus
     -- ugcprint("[WorkGold] 乘区B1-等级加成: levelBonus=" .. tostring(levelBonus) .. ", otherGoldRate=" .. tostring(otherGoldRate))

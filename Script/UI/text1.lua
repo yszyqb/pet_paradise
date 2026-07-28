@@ -500,14 +500,14 @@ end
 function text1:GoldRateBlock_Text(ReturnValue)
     local rate = PlayerControllers.PetStateUI.PetActor and UGCAttributeSystem.GetGameAttributeValue(PlayerControllers.PetStateUI.PetActor, "GoldRate") or 1
     if rate then
-        return "金币倍率x" .. string.format("%.1f", rate)
+        return "金币倍率x" .. string.format("%.2f", rate)
     end
     return "金币倍率x1.0"
 end
 function text1:ExpRateBlock_Text(ReturnValue)
     local rate = PlayerControllers.PetStateUI.PetActor and UGCAttributeSystem.GetGameAttributeValue(PlayerControllers.PetStateUI.PetActor, "ExpRate") or 1
     if rate then
-        return "经验倍率x" .. string.format("%.1f", rate)
+        return "经验倍率x" .. string.format("%.2f", rate)
     end
     return "经验倍率x1.0"
 end
