@@ -127,7 +127,7 @@ function UGCPlayerPawn:ModifyPlayerAttack()
     --[[ output log disabled ]]
 end
 
-function UGCPlayerPawn:--[[ output log disabled ]]
+function UGCPlayerPawn:ugcprint()
     --[[ output log disabled ]]
 end
 
