@@ -631,35 +631,47 @@ function UGCPlayerController:SpawnPet(Path, Location, Rotation, Scale)
     return petActor
 end
 
---- 检查玩家是否在指定排行榜中排名第一，并记录排行榜称号状态。
---- @return nil 无返回值。
+--- 检查玩家是否在金币日榜、周榜或月榜中排名第一，并记录排行榜称号状态。
+--- @return boolean isFirstPlace 当前排行榜缓存中是否至少有一个第一名。
 function UGCPlayerController:CheckPlayerRankingFirstPlace()
-    if not self:HasAuthority() then
-        return
-    end
-    local GlobalActor = GetGlobalActor()
-    if not GlobalActor then
-        return
-    end
-    local UID = UGCGameSystem.GetUIDByPlayerController(self)
-    if not UID or UID <= 0 then
-        return
-    end
-    local checkRankIDs = { 1, 2, 3 }
-    local isFirstPlace = false
-    for _, rankID in ipairs(checkRankIDs) do
-        local PlayerRankData = GlobalActor:GetPlayerRankData(UID, rankID, 0)
-        if PlayerRankData and PlayerRankData.Rank == 1 then
-            isFirstPlace = true
-            break
+    local hasAuthority = self and self:HasAuthority() or false -- 当前检查是否在服务端执行
+    ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    if hasAuthority then
+        local globalActor = GetGlobalActor() -- 排行榜模板的服务端全局 Actor
+        local uid = UGCGameSystem.GetUIDByPlayerController(self) -- 当前控制器对应的玩家 UID
+        if globalActor and uid and uid > 0 then
+            local checkRankIDs = { 1, 2, 3 } -- 金币日榜、周榜和月榜的排行榜 ID
+            local isFirstPlace = false -- 当前缓存中是否至少有一个榜单排名第一
+            for _, rankID in ipairs(checkRankIDs) do
+                local queryOk, playerRankData = pcall(globalActor.GetPlayerRankData, globalActor, uid, rankID, 0) -- 单个当期榜单查询结果或错误信息
+                local rank = queryOk and playerRankData and tonumber(playerRankData.Rank) or -1 -- 当前榜单缓存中的玩家名次
+                ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】关键数据: UID=" .. tostring(uid) .. ", RankID=" .. tostring(rankID) .. ", QueryOk=" .. tostring(queryOk) .. ", Rank=" .. tostring(rank))
+                if not queryOk then
+                    ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: 查询排行榜失败, UID=" .. tostring(uid) .. ", RankID=" .. tostring(rankID) .. ", Error=" .. tostring(playerRankData))
+                elseif rank == 1 then
+                    isFirstPlace = true
+                    ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】分支: 当前缓存判定为第一名, UID=" .. tostring(uid) .. ", RankID=" .. tostring(rankID))
+                    break
+                end
+            end
+            if self.ChenHaoShuJu then
+                self.ChenHaoShuJu.PaiHangBan = isFirstPlace
+            else
+                ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: ChenHaoShuJu为空，无法写入排行榜称号状态, UID=" .. tostring(uid))
+                isFirstPlace = false
+            end
+            ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】出口: UID=" .. tostring(uid) .. ", IsFirstPlace=" .. tostring(isFirstPlace))
+            return isFirstPlace
+        elseif not globalActor then
+            ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: 排行榜GlobalActor为空, self=" .. tostring(self))
+        else
+            ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: UID无效, UID=" .. tostring(uid))
         end
-    end
-    if self.ChenHaoShuJu then
-        self.ChenHaoShuJu.PaiHangBan = isFirstPlace -- 每次重算都覆盖称号状态，避免第一名状态残留。
-        --[[ output log disabled ]]
     else
-        ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: ChenHaoShuJu为空，无法写入排行榜称号状态, UID=" .. tostring(UID))
+        ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: 客户端禁止执行服务端排行榜资格检查, self=" .. tostring(self))
     end
+    ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】出口: IsFirstPlace=false")
+    return false
 end
 
 --- 注册玩家宠物的魅力值和等级属性变化监听，仅服务端执行且可重复调用。

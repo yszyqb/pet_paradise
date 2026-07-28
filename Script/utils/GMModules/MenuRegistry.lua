@@ -140,7 +140,7 @@ function MenuRegistry.BuildMenu(DebugUI)
         },
         ["离线收益测试"] = {
             ["真实结算测试"] = {
-                { UGCGMUI.ItemTypeEnum.TextInput, { { "模拟离线收益 [小时,次数]" }, { "格式：小时 或 小时,次数；每次会调用真实PlayerLogin结算。没有打工宠物时自动准备第一只宠物，支持重复点击测试" }, "1,1" }, "S_TestOfflineIncome" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "模拟离线时长 [小时,次数]" }, { "只模拟退出时间，不授予托管时间或永久特权；格式：小时 或 小时,次数。没有打工宠物时自动准备第一只宠物" }, "1,1" }, "S_TestOfflineIncome" },
             },
         },
     }

@@ -4,6 +4,7 @@ local ControllerExitGame = {
 
 local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 玩家 Pawn 属性快照与合并模块
 local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager") -- 游乐设施乘员登记与离线清理
+local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工具，用于在 Pawn 已失效时仍记录退出时间
 local ArchiveSaveStates = {} -- UID 级最终存档幂等状态表，值为 Saving 或 Saved
 local ConnectedControllers = {} -- 服务端当前有效玩家控制器列表，供持久 GameState 在 DS 关闭前统一保存
 
@@ -332,7 +333,7 @@ local function MergeControllerData(PlayerData, Controller)
     if Controller.ChenHaoShuJu then
         --[[ output log disabled ]]
         chenHaoData.YueKa = Controller.ChenHaoShuJu.YueKa == true
-        chenHaoData.PaiHangBan = Controller.ChenHaoShuJu.PaiHangBan == true
+        chenHaoData.PaiHangBan = false -- 排行榜称号是当前榜单动态资格，不写入永久存档。
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
@@ -405,18 +406,16 @@ end
 --- @return boolean 是否最终保存成功
 --- @return string 结果说明
 function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
-    --[[ output log disabled ]]
     local saveReason = tostring(Reason or "Unknown") -- 本次统一最终存档原因
     local hasAuthority = Controller and Controller:HasAuthority() or false -- Controller 当前是否具有服务端权限
-    --[[ output log disabled ]]
+    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】入口: Controller=" .. tostring(Controller) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", Reason=" .. tostring(saveReason) .. ", HasAuthority=" .. tostring(hasAuthority))
     if Controller then
         if hasAuthority then
-            --[[ output log disabled ]]
+            ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 服务端执行统一最终存档")
             local playerUID = UGCGameSystem.GetUIDByPlayerController(Controller) -- 当前控制器对应的玩家 UID
             local uidKey = playerUID and tostring(playerUID) or nil -- UID 级状态表使用的字符串键
-            --[[ output log disabled ]]
             if not playerUID then
-                --[[ output log disabled ]]
+                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】错误: 无法获取玩家UID, Controller=" .. tostring(Controller) .. ", PlayerPawn=" .. tostring(PlayerPawn))
                 ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== [统一最终存档]完毕：失败 ===")
                 return false, "无法获取玩家UID"
             else
@@ -433,7 +432,17 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
                 return false, "正在保存，跳过并发重复写档"
             else
                 ArchiveSaveStates[uidKey] = "Saving"
-                --[[ output log disabled ]]
+                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 设置UID存档状态为Saving, UID=" .. tostring(playerUID))
+            end
+
+            local preparedExitTime = TimeUtils.GetCurrentTimeSec() -- 本次最终存档预写的服务器退出时间戳
+            local exitTimePrepared = preparedExitTime > 0 and PlayerExitGame.SetCachedPlayerAttribute(playerUID, "ExitTime", preparedExitTime) or false -- Pawn 已失效时使用的退出时间缓存写入结果
+            ugcprint("【ControllerExitGame+SaveAllPlayerArchive】关键数据: UID=" .. tostring(playerUID) .. ", preparedExitTime=" .. tostring(preparedExitTime) .. ", exitTimePrepared=" .. tostring(exitTimePrepared) .. ", PlayerPawn=" .. tostring(PlayerPawn))
+            if not exitTimePrepared then
+                ArchiveSaveStates[uidKey] = nil
+                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】错误: 无法准备有效ExitTime，停止保存以免用0覆盖有效离线起点")
+                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== [统一最终存档]完毕：失败 ===")
+                return false, "退出时间准备失败"
             end
 
             local saveSucceeded = false -- 本次 SavePlayerArchiveData 是否返回成功
@@ -464,8 +473,13 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
                     ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: Controller数据合并失败，不提交存档")
                     return
                 end
+                local savedPlayerAttributes = type(PlayerData.PlayerAttributes) == "table" and PlayerData.PlayerAttributes or {} -- 合并后待保存的玩家属性表
+                local savedOfflineIncome = type(PlayerData.OfflineIncome) == "table" and PlayerData.OfflineIncome or {} -- 合并后待保存的离线收益表
+                local savedPetData = type(PlayerData.PetData) == "table" and PlayerData.PetData or {} -- 合并后待保存的宠物数据表
+                local firstSavedPet = savedPetData[1] or {} -- 用于退出日志核对的第一只宠物存档
+                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】提交前数据: UID=" .. tostring(playerUID) .. ", PlayerAttributes.ExitTime=" .. tostring(savedPlayerAttributes.ExitTime) .. ", OfflineIncome.ExitTime=" .. tostring(savedOfflineIncome.ExitTime) .. ", OfflineIncomeTime=" .. tostring(savedOfflineIncome.OfflineIncomeTime) .. ", PetCount=" .. tostring(#savedPetData) .. ", FirstPetBehavior=" .. tostring(firstSavedPet.Behavior) .. ", FirstPetWorkCount=" .. tostring(firstSavedPet.WorkCount))
                 local saveResult = UGCPlayerStateSystem.SavePlayerArchiveData(playerUID, PlayerData) -- 唯一一次最终存档提交结果
-                --[[ output log disabled ]]
+                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】提交结果: UID=" .. tostring(playerUID) .. ", SavePlayerArchiveDataResult=" .. tostring(saveResult))
                 if saveResult == false then
                     failureReason = "SavePlayerArchiveData明确返回false"
                     ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 最终存档接口明确返回false，判定提交失败")

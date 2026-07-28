@@ -787,24 +787,37 @@ end
 --- @param PlayerKey int 玩家Key
 --- @param TitleName string 称号名称（空字符串则清除）
 function CF_FWDRPC.ClientBroadcastSelectedChenHao(self, PlayerKey, TitleName)
-    if self:HasAuthority() then
-        return
-    end
-    _G.GlobalSelectedTitleMap = _G.GlobalSelectedTitleMap or {}
-    local strKey = tostring(PlayerKey)
-    if TitleName and TitleName ~= "" then
-        _G.GlobalSelectedTitleMap[strKey] = TitleName
+    local hasAuthority = self and self:HasAuthority() or false -- 当前 RPC 是否错误地在服务端执行
+    local effectiveTitle = tostring(TitleName or "") -- 服务端确认后的权威称号名称
+    ugcprint("【CF_FWDRPC+ClientBroadcastSelectedChenHao】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", PlayerKey=" .. tostring(PlayerKey) .. ", TitleName=" .. effectiveTitle)
+    if hasAuthority then
+        ugcprint("【CF_FWDRPC+ClientBroadcastSelectedChenHao】错误: 服务端收到服务端到客户端 RPC, PlayerKey=" .. tostring(PlayerKey))
     else
-        _G.GlobalSelectedTitleMap[strKey] = nil
-    end
-    local Pawn = UGCGameSystem.GetPlayerPawnByPlayerKey(tonumber(strKey))
-    if Pawn and Pawn.SetActiveTitleWidget then
-        if TitleName and TitleName ~= "" then
-            Pawn:SetActiveTitleWidget(TitleName)
+        _G.GlobalSelectedTitleMap = _G.GlobalSelectedTitleMap or {}
+        local strKey = tostring(PlayerKey) -- 用于称号映射表的标准字符串 PlayerKey
+        if effectiveTitle ~= "" then
+            _G.GlobalSelectedTitleMap[strKey] = effectiveTitle
         else
-            Pawn:ClearActiveTitleWidget()
+            _G.GlobalSelectedTitleMap[strKey] = nil
         end
+        local localPlayerKey = self and tostring(self.PlayerKey) or "" -- 当前客户端自己的 PlayerKey
+        if localPlayerKey ~= "" and localPlayerKey == strKey then
+            _G.GlobalSelectedTitle = effectiveTitle ~= "" and effectiveTitle or nil
+            ugcprint("【CF_FWDRPC+ClientBroadcastSelectedChenHao】关键数据: 已回写本地权威选择, LocalPlayerKey=" .. localPlayerKey .. ", EffectiveTitle=" .. effectiveTitle)
+        end
+        local pawn = UGCGameSystem.GetPlayerPawnByPlayerKey(tonumber(strKey)) -- 需要刷新头顶称号的玩家 Pawn
+        if pawn and pawn.SetActiveTitleWidget then
+            if effectiveTitle ~= "" then
+                pawn:SetActiveTitleWidget(effectiveTitle)
+            else
+                pawn:ClearActiveTitleWidget()
+            end
+        else
+            ugcprint("【CF_FWDRPC+ClientBroadcastSelectedChenHao】分支: Pawn 或称号接口暂不可用, PlayerKey=" .. strKey .. ", Pawn=" .. tostring(pawn))
+        end
+        ugcprint("【CF_FWDRPC+ClientBroadcastSelectedChenHao】出口: PlayerKey=" .. strKey .. ", EffectiveTitle=" .. effectiveTitle)
     end
+    return nil
 end
 
 --- 客户端：刷新所有已存储的称号Widget显示

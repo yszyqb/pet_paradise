@@ -1787,30 +1787,17 @@ end
 --- 服务端RPC：重置每日打工计数（跨天时自动归零）
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_ResetDailyWorkCount(self)
-    if not self:HasAuthority() then
-        return
+    local hasAuthority = self and self:HasAuthority() or false -- 当前调用是否位于服务端权威实例。
+    ugcprint("【CF_KHDRPC+ServerRPC_ResetDailyWorkCount】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    if hasAuthority then
+        -- 服务端继续校验并执行重置。
+    else
+        ugcprint("【CF_KHDRPC+ServerRPC_ResetDailyWorkCount】错误: 非服务端调用，拒绝重置")
+        return false
     end
-    local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
-    if not PlayerPawn then
-        return
-    end
-    local lastResetValue = tonumber(UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "DaylityResetDate")) or 0 -- 存档中的上次每日任务刷新时间。
-    local lastResetTimestamp = lastResetValue -- 兼容新版本保存的服务器时间戳。
-    if lastResetTimestamp > 0 and lastResetTimestamp < 1000000000 then
-        lastResetTimestamp = math.floor(lastResetTimestamp) * 86400 -- 旧版本保存的是UTC天数，转换为当天零点时间戳。
-    end
-    local currentTimestamp = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳。
-    local elapsedSeconds = currentTimestamp - lastResetTimestamp -- 距离上次每日任务刷新的服务器时间差。
-    local shouldReset = lastResetTimestamp <= 0 or elapsedSeconds >= 86400 -- 首次进入或满24小时才允许刷新。
-    --[[ output log disabled ]]
-    if not shouldReset then
-        --[[ output log disabled ]]
-        return
-    end
-    UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "DaylityWorkCount", 0)
-    UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "DaylityPerfectWorkCount", 0)
-    UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "DaylityResetDate", currentTimestamp)
-    --[[ output log disabled ]]
+    ugcprint("【CF_KHDRPC+ServerRPC_ResetDailyWorkCount】分支: 兼容旧客户端请求，跨天重置由PetActorDic.LoadPlayerArchive基于ExitTime统一处理")
+    ugcprint("【CF_KHDRPC+ServerRPC_ResetDailyWorkCount】出口: resetExecuted=false")
+    return true
 end
 
 ----------------------------------------------------------------------
@@ -2181,17 +2168,51 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 --- @param TitleName string 称号名称
 function CF_KHDRPC.ServerRPC_SetSelectedChenHao(self, TitleName)
-    if not self:HasAuthority() then
-        return
-    end
-    local PlayerKey = self.PlayerKey
-    self.SelectedChenHao = TitleName
-    local allPCs = UGCGameSystem.GetAllPlayerController()
-    for _, pc in pairs(allPCs) do
-        if pc then
-            UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", "ClientBroadcastSelectedChenHao", PlayerKey, TitleName or "")
+    local hasAuthority = self and self:HasAuthority() or false -- 当前 RPC 是否在服务端执行
+    local requestedTitle = tostring(TitleName or "") -- 客户端请求选择的称号名称
+    ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", TitleName=" .. requestedTitle)
+    if hasAuthority then
+        local validateOk, validateResult = pcall(function() -- 服务端称号资格校验结果与错误信息
+            local allowedTitles = { [""] = true, YueKa = true, PaiHangBan = true } -- 服务端允许选择的称号白名单
+            if allowedTitles[requestedTitle] ~= true then
+                ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】错误: 请求了未知称号, TitleName=" .. requestedTitle)
+                return false
+            end
+            local rankValidated = false -- 排行榜称号是否通过本次服务端重新查询
+            if requestedTitle == "PaiHangBan" then
+                if self.CheckPlayerRankingFirstPlace then
+                    rankValidated = self:CheckPlayerRankingFirstPlace() == true
+                else
+                    ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】错误: 缺少排行榜资格检查函数, TitleName=" .. requestedTitle)
+                end
+            end
+            local titleData = self.ChenHaoShuJu -- 服务端控制器上的权威称号解锁数据
+            local isUnlocked = requestedTitle == "" or (requestedTitle == "PaiHangBan" and rankValidated) or (requestedTitle == "YueKa" and titleData and titleData.YueKa == true) -- 请求称号是否通过对应服务端资格校验
+            ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】关键数据: TitleName=" .. requestedTitle .. ", IsUnlocked=" .. tostring(isUnlocked) .. ", RankValidated=" .. tostring(rankValidated) .. ", PaiHangBan=" .. tostring(titleData and titleData.PaiHangBan) .. ", YueKa=" .. tostring(titleData and titleData.YueKa))
+            return isUnlocked
+        end)
+        local accepted = validateOk and validateResult == true -- 本次服务端是否接受称号选择请求
+        local effectiveTitle = accepted and requestedTitle or "" -- 服务端最终生效的称号名称
+        if not validateOk then
+            ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】错误: 校验称号资格异常, TitleName=" .. requestedTitle .. ", Error=" .. tostring(validateResult))
+        elseif not accepted then
+            ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】分支: 拒绝未解锁称号并清空选择, TitleName=" .. requestedTitle)
         end
+        local playerKey = self.PlayerKey -- 当前玩家用于客户端定位 Pawn 的 PlayerKey
+        self.SelectedChenHao = effectiveTitle
+        local allPCs = UGCGameSystem.GetAllPlayerController() or {} -- 当前需要接收权威称号状态的控制器列表
+        for _, pc in pairs(allPCs) do
+            if pc then
+                UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", "ClientBroadcastSelectedChenHao", playerKey, effectiveTitle)
+            else
+                ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】错误: 广播目标控制器为空, PlayerKey=" .. tostring(playerKey))
+            end
+        end
+        ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】出口: Accepted=" .. tostring(accepted) .. ", EffectiveTitle=" .. effectiveTitle .. ", PlayerKey=" .. tostring(playerKey))
+    else
+        ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】错误: 非服务端收到客户端到服务端 RPC, self=" .. tostring(self) .. ", TitleName=" .. requestedTitle)
     end
+    return nil
 end
 
 ----------------------------------------------------------------------

@@ -415,8 +415,24 @@ end
     返回值：无
 --]]
 function UGCPlayerPawn:ReceiveEndPlay()
-    local funcName = "ReceiveEndPlay"
-    --[[ output log disabled ]]
+    local funcName = "ReceiveEndPlay" -- 当前生命周期函数名，用于资源清理日志上下文
+    local hasAuthority = self and self:HasAuthority() or false -- 当前 Pawn 是否为服务端权威实例
+    local Controller = UGCGameSystem.GetPlayerControllerByPlayerPawn(self) -- Pawn 销毁前仍可关联到的玩家控制器
+    ugcprint("【UGCPlayerPawn+ReceiveEndPlay】入口: self=" .. tostring(self) .. ", Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", PlayerUID=" .. tostring(self and self.PlayerUID))
+
+    -- 必须在清空 UID 和注销属性监听前抓取退出快照，供 Controller 最终存档合并。
+    if hasAuthority then
+        local eventOk, eventError = pcall(function() -- 退出快照模式事件的保护执行结果
+            UGCGameSystem.SendModeCustomEvent("PlayerExitGame", self)
+        end)
+        if eventOk then
+            ugcprint("【UGCPlayerPawn+ReceiveEndPlay】关键数据: PlayerExitGame退出快照事件发送完成, Controller=" .. tostring(Controller) .. ", PlayerUID=" .. tostring(self.PlayerUID))
+        else
+            ugcprint("【UGCPlayerPawn+ReceiveEndPlay】错误: 发送PlayerExitGame退出快照事件失败, Error=" .. tostring(eventError) .. ", Controller=" .. tostring(Controller) .. ", PlayerUID=" .. tostring(self.PlayerUID))
+        end
+    else
+        ugcprint("【UGCPlayerPawn+ReceiveEndPlay】分支: 客户端不执行退出存档快照")
+    end
 
     -- 注销排行榜事件监听
     UGCEventSystem:RemoveListener(RankExclusiveTitle.Events.RankDataChanged, self.OnRankDataChangedEvent, self)
@@ -426,23 +442,7 @@ function UGCPlayerPawn:ReceiveEndPlay()
     -- 注销属性变化监听，释放委托资源，防止悬空回调
     self:RemovePlayerAttributeListeners()
 
-    -- 获取 Controller 引用，用于发送模式编辑器事件
-    local Controller = UGCGameSystem.GetPlayerControllerByPlayerPawn(self)
-    --[[ output log disabled ]]
-
-
-    -- Pawn销毁时通过SendModeCustomEvent通知模式编辑器触发 PlayerExitGame（属性存档）
-    -- PlayerExitGame.SavePlayerArchive 负责保存玩家属性，不禁用 Controller 的 PetData/Warehouse
-    -- 宠物数据存档由 ControllerExitGame（Controller 销毁时触发）负责
-    if self:HasAuthority() then
-        UGCGameSystem.SendModeCustomEvent("PlayerExitGame", self)
-        --[[ output log disabled ]]
-
-    else
-        --[[ output log disabled ]]
-    end
-
-    --[[ output log disabled ]]
+    ugcprint("【UGCPlayerPawn+ReceiveEndPlay】=== [处理Pawn退出快照与资源清理]完毕 ===")
 end
 
 --- 显示并更新宠物离线收益 UI。
