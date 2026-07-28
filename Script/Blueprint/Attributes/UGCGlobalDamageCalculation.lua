@@ -28,14 +28,19 @@ function UGCGlobalDamageCalculation:GetCalculationResult(Context, ExtraResult)
     end
 
     -- 玩家伤害加成乘区：伤害 = 基础战力/伤害 * (1 + PlayerDamageRateAdd / 100)。
-    local playerDamageMultiplier = 1 + playerDamageRateAdd 
+    local playerDamageMultiplier = 1 + playerDamageRateAdd
     SkillAttack = SkillAttack * playerDamageMultiplier
     ugcprint(string.format("[UGCGlobalDamageCalculation] 玩家伤害乘区: PlayerDamageRateAdd=%.4f, multiplier=%.4f, damage=%.1f", playerDamageRateAdd, playerDamageMultiplier, SkillAttack))
 
     -- 信号值倍率调整
-    local CurrentSignalHP = UGCAttributeSystem.GetGameAttributeValue(VictimActor, "SignalHP") or 0
-    local MaxSignalHP = UGCAttributeSystem.GetGameAttributeValueMax(VictimActor, "SignalHP") or 100
-    local SignalHPPercent = (CurrentSignalHP / MaxSignalHP) * 100
+    local CurrentSignalHP = tonumber(UGCAttributeSystem.GetGameAttributeValue(VictimActor, "SignalHP")) or 0
+    local MaxSignalHP = tonumber(UGCAttributeSystem.GetGameAttributeValueMax(VictimActor, "SignalHP")) or 0
+    local SignalHPPercent = 0
+    if MaxSignalHP > 0 then
+        SignalHPPercent = (CurrentSignalHP / MaxSignalHP) * 100
+    else
+        ugcprint(string.format("[UGCGlobalDamageCalculation] SignalHP最大值无效，跳过信号倍率: 当前=%s, 最大=%s", tostring(CurrentSignalHP), tostring(MaxSignalHP)))
+    end
     ugcprint(string.format("[UGCGlobalDamageCalculation] 信号值=%.1f%%, 当前/最大=%.0f/%.0f", SignalHPPercent, CurrentSignalHP, MaxSignalHP))
 
     if SignalHPPercent > 0 and SignalHPPercent <= 25 then
