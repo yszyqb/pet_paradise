@@ -615,9 +615,11 @@ function OpenShop:TextBlock_0_Text(ReturnValue)
 	end
 	local BoostNum = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "BoostNum") or 0
 	local BoostNumText = CurrencyFormatter.FormatGold(BoostNum)
+	local BoostLimit = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "BoostLimit") or 0
+	local BoostLimitText = CurrencyFormatter.FormatGold(BoostLimit)
 	-- ugcprint("【OpenShop+TextBlock_79_Text】数据层: PlayerController=" .. tostring(PlayerController) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", gold=" .. tostring(gold) .. ", goldText=" .. tostring(goldText))
 	-- ugcprint("【OpenShop+TextBlock_79_Text】=== [获取玩家金币文本]完毕 ===")
-	return "今日剩余助力次数："..BoostNumText;
+	return "今日剩余助力次数："..BoostNumText.." / "..BoostLimitText.."次";
 end
 function OpenShop:Image_69_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	--[[ output log disabled ]]

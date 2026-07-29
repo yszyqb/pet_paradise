@@ -1,5 +1,6 @@
 local AttributeHelper = require("Script.Common.Attribute.AttributeHelper")
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
+local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 串行更新玩家完整存档的统一入口
 
 local WorkTimedCardHelper = {}
 
@@ -93,17 +94,6 @@ local function LoadArchive(playerController)
     return uid, playerData
 end
 
-local function SaveArchive(uid, playerData)
-    if not uid or type(playerData) ~= "table" then
-        return false
-    end
-
-    return TryCall(function()
-        UGCPlayerStateSystem.SavePlayerArchiveData(uid, playerData)
-        return true
-    end, false)
-end
-
 function WorkTimedCardHelper.GetCurrentTimeSec()
     return TimeUtils.GetCurrentTimeSec()
 end
@@ -128,18 +118,26 @@ function WorkTimedCardHelper.GetArchiveData(playerOwner)
 end
 
 function WorkTimedCardHelper.ActivateTimedCard(playerOwner, archiveKey, attrName, durationSec)
-    local ownerPawn, _, uid, playerData = WorkTimedCardHelper.GetArchiveData(playerOwner)
-    if not ownerPawn or not uid or type(playerData) ~= "table" then
+    local ownerPawn = NormalizeOwner(playerOwner) -- 限时卡所属玩家Pawn
+    local playerController = ResolveControllerByPawn(ownerPawn) -- 限时卡所属玩家控制器
+    if not ownerPawn or not playerController or not playerController:HasAuthority() then
+        ugcprint("【WorkTimedCardHelper+ActivateTimedCard】错误: 玩家Pawn、控制器或服务端权限无效, ownerPawn=" .. tostring(ownerPawn) .. ", playerController=" .. tostring(playerController))
         return false, 0
     end
 
-    local nowSec = WorkTimedCardHelper.GetCurrentTimeSec()
-    local currentEndTime = tonumber(playerData[archiveKey]) or 0
-    local baseTime = currentEndTime > nowSec and currentEndTime or nowSec
-    local nextEndTime = baseTime + (tonumber(durationSec) or WorkTimedCardHelper.CARD_DURATION_SEC)
-
-    playerData[archiveKey] = nextEndTime
-    if not SaveArchive(uid, playerData) then
+    local nowSec = WorkTimedCardHelper.GetCurrentTimeSec() -- 当前服务器时间戳
+    local currentEndTime = 0 -- 更新前的限时卡结束时间
+    local nextEndTime = 0 -- 更新后的限时卡结束时间
+    local updateOk, updateReason = ControllerExitGame.UpdatePlayerArchive(playerController, "ActivateTimedCard:" .. tostring(archiveKey), function(playerData, uid) -- 限时卡续期存档更新结果与原因
+        currentEndTime = tonumber(playerData[archiveKey]) or 0
+        local baseTime = currentEndTime > nowSec and currentEndTime or nowSec -- 续期使用的起算时间
+        nextEndTime = baseTime + (tonumber(durationSec) or WorkTimedCardHelper.CARD_DURATION_SEC)
+        playerData[archiveKey] = nextEndTime
+        ugcprint("【WorkTimedCardHelper+ActivateTimedCard】关键数据: UID=" .. tostring(uid) .. ", archiveKey=" .. tostring(archiveKey) .. ", currentEndTime=" .. tostring(currentEndTime) .. ", nextEndTime=" .. tostring(nextEndTime))
+        return true
+    end)
+    if not updateOk then
+        ugcprint("【WorkTimedCardHelper+ActivateTimedCard】错误: 限时卡存档更新失败, reason=" .. tostring(updateReason))
         return false, currentEndTime
     end
 
@@ -148,7 +146,7 @@ function WorkTimedCardHelper.ActivateTimedCard(playerOwner, archiveKey, attrName
 end
 
 function WorkTimedCardHelper.RefreshTimedCardState(playerOwner, archiveKey, attrName)
-    local ownerPawn, _, uid, playerData = WorkTimedCardHelper.GetArchiveData(playerOwner)
+    local ownerPawn, playerController, uid, playerData = WorkTimedCardHelper.GetArchiveData(playerOwner) -- 当前限时卡玩家Pawn、控制器、UID与最新存档
     if not ownerPawn then
         return false, 0
     end
@@ -162,9 +160,22 @@ function WorkTimedCardHelper.RefreshTimedCardState(playerOwner, archiveKey, attr
         isActive = endTime > nowSec
 
         if not isActive and endTime > 0 then
-            playerData[archiveKey] = 0
-            SaveArchive(uid, playerData)
-            endTime = 0
+            local clearOk, clearReason = ControllerExitGame.UpdatePlayerArchive(playerController, "ExpireTimedCard:" .. tostring(archiveKey), function(latestData, latestUID) -- 限时卡过期清理存档更新结果与原因
+                local latestEndTime = tonumber(latestData[archiveKey]) or 0 -- 提交前最新的限时卡结束时间
+                if latestEndTime > nowSec then
+                    endTime = latestEndTime
+                    isActive = true
+                    ugcprint("【WorkTimedCardHelper+RefreshTimedCardState】分支: 最新存档已续期，取消过期清零, UID=" .. tostring(latestUID) .. ", latestEndTime=" .. tostring(latestEndTime))
+                    return false
+                end
+                latestData[archiveKey] = 0
+                return true
+            end)
+            if clearOk then
+                endTime = 0
+            elseif not isActive then
+                ugcprint("【WorkTimedCardHelper+RefreshTimedCardState】错误: 过期状态存档更新失败, reason=" .. tostring(clearReason))
+            end
         end
     end
 

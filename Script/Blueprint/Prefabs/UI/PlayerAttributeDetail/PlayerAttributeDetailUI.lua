@@ -1,4 +1,5 @@
 ---@class PlayerAttributeDetailUI_C:UAEUserWidget
+---@field BoostLimitText UTextBlock
 ---@field BoostNumText UTextBlock
 ---@field CharmValueText UTextBlock
 ---@field CloseButton UButton
@@ -70,6 +71,7 @@ local PlayerAttributeDisplayList = {
     { Name = "NameCount", Label = "玩家改名次数", Widget = "NameCountText" },
     { Name = "PetWorkNum", Label = "宠物打工数量", Widget = "PetWorkNumText" },
     { Name = "WorkingLevel", Label = "玩家打工等级", Widget = "WorkingLevelText" },
+    { Name = "BoostLimit", Label = "助力次数上限", Widget = "BoostLimitText" },
 }
 
 -- 需要按百分比显示的属性名称集合。

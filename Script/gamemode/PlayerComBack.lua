@@ -3,6 +3,7 @@ local PlayerComBack = {
 }
 
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
+local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 玩家存档串行更新入口
 
 -- 计算两个日期字符串之间的天数差
 -- @param dateStr1 string 格式 "YYYY-MM-DD"
@@ -20,42 +21,45 @@ end
 
 -- 触发器激活时，将执行Action的Execute
 function PlayerComBack:Execute(...)
-    local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(self.PlayerKey)
-    local PlayerKey = self.PlayerKey
-    local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerKey(PlayerKey)
-    local PlayerUID = UGCGameSystem.GetUIDByPlayerKey(PlayerKey)
-    local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(PlayerUID)
-    local NowTime = TimeUtils.GetCurrentTimeSec()
-    local NowDateStr = os.date("%Y-%m-%d", NowTime)
+    local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(self.PlayerKey) -- 当前登录玩家控制器
+    local PlayerKey = self.PlayerKey -- 模式事件传入的玩家Key
+    local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerKey(PlayerKey) -- 当前登录玩家Pawn
+    local hasAuthority = PlayerController and PlayerController:HasAuthority() or false -- 当前是否为服务端权威控制器
+    local NowTime = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳
+    local NowDateStr = os.date("%Y-%m-%d", NowTime) -- 当前服务器日期字符串
+    local DaysOffline = 0 -- 本次登录计算出的离线天数
+    local shouldGrantReward = false -- 存档成功后是否发放回归礼包
+    ugcprint("【PlayerComBack+Execute】入口: self=" .. tostring(self) .. ", PlayerKey=" .. tostring(PlayerKey) .. ", PlayerController=" .. tostring(PlayerController) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", HasAuthority=" .. tostring(hasAuthority))
+    if not PlayerController or not PlayerPawn or not hasAuthority or NowTime <= 0 then
+        ugcprint("【PlayerComBack+Execute】错误: 玩家对象、服务端权限或服务器时间无效")
+        ugcprint("【PlayerComBack+Execute】出口: executeSucceeded=false")
+        return false
+    end
 
-    -- ========== 1. 首次登录：记录登录时间 ==========
-    if not PlayerData.LoadTime then
+    local updateOk, updateReason = ControllerExitGame.UpdatePlayerArchive(PlayerController, "PlayerComBackLogin", function(PlayerData, PlayerUID) -- 回归登录日期存档更新结果与原因
+        local previousLoadTime = type(PlayerData.LoadTime) == "string" and PlayerData.LoadTime or nil -- 上次登录日期字符串
+        if previousLoadTime then
+            DaysOffline = DaysBetween(previousLoadTime, NowDateStr)
+            shouldGrantReward = DaysOffline >= 7
+        end
         PlayerData.LoadTime = NowDateStr
-        UGCPlayerStateSystem.SavePlayerArchiveData(PlayerUID, PlayerData)
-        --[[ output log disabled ]]
+        ugcprint("【PlayerComBack+Execute】关键数据: UID=" .. tostring(PlayerUID) .. ", previousLoadTime=" .. tostring(previousLoadTime) .. ", NowDateStr=" .. tostring(NowDateStr) .. ", DaysOffline=" .. tostring(DaysOffline) .. ", shouldGrantReward=" .. tostring(shouldGrantReward))
         return true
+    end)
+    if not updateOk then
+        ugcprint("【PlayerComBack+Execute】错误: 登录日期存档更新失败, reason=" .. tostring(updateReason))
+        ugcprint("【PlayerComBack+Execute】出口: executeSucceeded=false")
+        return false
     end
-
-    -- ========== 2. 计算离线天数 ==========
-    local DaysOffline = DaysBetween(PlayerData.LoadTime, NowDateStr)
-    --[[ output log disabled ]]
-
-    -- ========== 3. 离线>=7天，发放回归礼包 ==========
-    if DaysOffline >= 7 then
-        --[[ output log disabled ]]
-        -- 打工翻倍卡 5张
+    if shouldGrantReward then
         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310012, 5)
-        -- 托管卡 3张
         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310005, 3)
-        -- 经验卡 1张（使用后给5000经验）
         UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310007, 1)
-        --[[ output log disabled ]]
+        ugcprint("【PlayerComBack+Execute】分支: 回归礼包发放调用完成, DaysOffline=" .. tostring(DaysOffline))
+    else
+        ugcprint("【PlayerComBack+Execute】分支: 未达到回归礼包条件, DaysOffline=" .. tostring(DaysOffline))
     end
-
-    -- ========== 4. 每次登录都更新登录时间 ==========
-    PlayerData.LoadTime = NowDateStr
-    UGCPlayerStateSystem.SavePlayerArchiveData(PlayerUID, PlayerData)
-
+    ugcprint("【PlayerComBack+Execute】出口: executeSucceeded=true")
     return true
 end
 

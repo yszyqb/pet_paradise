@@ -251,146 +251,46 @@ function WorkGold:Execute(...)
         --ugcprint("[WorkGold] 成功获取IsSupremeArea属性: "..tostring(isSupremeArea))
     end
 
-    -- ==================== 乘区初始化 ====================
-    -- 乘区A：永久特权加成（月卡/季卡/豪华礼包/永久特权/顶级礼包）
-    local permGoldRate = 1.0
-    local permExpRate = 1.0
-    -- 乘区B：其他收益加成（等级/完美/体型/收益卡/托管卡/翻倍/缩小）
-    local otherGoldRate = 1.0
-    local otherExpRate = 1.0
-    -- ugcprint("[WorkGold] 乘区初始化: permGoldRate=" .. tostring(permGoldRate) .. ", otherGoldRate=" .. tostring(otherGoldRate))
+    -- 直接使用宠物预先计算并存储的金币、经验倍率，避免结算脚本重复计算倍率。
+    local hasAuthority = "暂不确定"
+    local authorityOk, authorityResult = pcall(function()
+        return UGCActorComponentUtility.HasAuthority(self.Pet)
+    end)
+    if authorityOk and authorityResult ~= nil then
+        hasAuthority = authorityResult
+    else
+        ugcprint("【WorkGold+Execute】错误: 无法通过官方接口获取宠物端侧，继续按触发器所在端结算, self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", authorityOk=" .. tostring(authorityOk) .. ", authorityResult=" .. tostring(authorityResult))
+    end
+    local goldRate = tonumber(UGCAttributeSystem.GetGameAttributeValue(self.Pet, "GoldRate"))
+    local expRate = tonumber(UGCAttributeSystem.GetGameAttributeValue(self.Pet, "ExpRate"))
+    if not goldRate or goldRate < 0 then
+        ugcprint("【WorkGold+Execute】错误: 宠物金币倍率无效，按1倍继续结算, self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", GoldRate=" .. tostring(goldRate))
+        goldRate = 1
+    end
+    if not expRate or expRate < 0 then
+        ugcprint("【WorkGold+Execute】错误: 宠物经验倍率无效，按1倍继续结算, self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", ExpRate=" .. tostring(expRate))
+        expRate = 1
+    end
 
-    -- ==================== 乘区A：永久特权加成 ====================
-    -- ugcprint("[WorkGold] 开始计算乘区A-永久特权加成")
-    if monthlyCard ~= 0 then
-        permGoldRate = permGoldRate + 0.2
-        permExpRate = permExpRate + 0.3
-        -- ugcprint("[WorkGold] 乘区A-月卡加成: permGoldRate=" .. tostring(permGoldRate) .. ", permExpRate=" .. tostring(permExpRate))
-    end
-    if seasonalCard ~= 0 then
-        permGoldRate = permGoldRate + 0.5
-        permExpRate = permExpRate + 0.6
-        -- ugcprint("[WorkGold] 乘区A-季卡加成: permGoldRate=" .. tostring(permGoldRate) .. ", permExpRate=" .. tostring(permExpRate))
-    end
-    if luxuryGiftBag == 1 then
-        permGoldRate = permGoldRate + 0.3
-        -- ugcprint("[WorkGold] 乘区A-豪华礼包加成: permGoldRate=" .. tostring(permGoldRate))
-    end
-    if permTrust == 1 then
-        permGoldRate = permGoldRate + 0.2
-        -- ugcprint("[WorkGold] 乘区A-永久特权加成: permGoldRate=" .. tostring(permGoldRate))
-    end
-    if topGiftBag == 1 and isSupremeArea then
-        permGoldRate = permGoldRate + 0.0
-        -- ugcprint("[WorkGold] 乘区A-顶级礼包+高级区域加成: permGoldRate=" .. tostring(permGoldRate))
-    end
-    -- ugcprint("[WorkGold] 乘区A计算完成: permGoldRate=" .. tostring(permGoldRate) .. ", permExpRate=" .. tostring(permExpRate))
+    ugcprint("【WorkGold+Execute】关键数据: self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", BaseWorkGold=" .. tostring(baseGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", GoldRate=" .. tostring(goldRate) .. ", ExpRate=" .. tostring(expRate))
 
-    -- ==================== 乘区B：其他收益加成 ====================
-
-    -- B1. 等级加成
-    -- ugcprint("[WorkGold] 开始计算乘区B1-等级加成")
-    local levelBonus = (level - 1) * 0.02
-    otherGoldRate = otherGoldRate + levelBonus
-    otherExpRate = otherExpRate + levelBonus
-    -- ugcprint("[WorkGold] 乘区B1-等级加成: levelBonus=" .. tostring(levelBonus) .. ", otherGoldRate=" .. tostring(otherGoldRate))
-
-    -- B2. 完美打工
-    -- ugcprint("[WorkGold] 开始计算乘区B2-完美打工")
+    -- 完美打工次数仍由结算脚本记录，不再参与倍率计算。
     local isPerfect = (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
-
-    -- if not isPerfect and workPerfectCard == 1 then
-    --     local perfectCardCount = UGCBackpackSystemV2.GetItemCountV2(player, 8310013)
-    --     if perfectCardCount > 0 then
-    --         local defineIDs = UGCBackpackSystemV2.GetItemDefineIDsByIDV2(player, 8310013)
-    --         if defineIDs and #defineIDs > 0 then
-    --             UGCBackpackSystemV2.UseItemV2(player, defineIDs[1])
-    --             isPerfect = true
-    --             ugcprint("[WorkGold] 乘区B2-完美卡触发, 完美打工状态=true")
-    --         else
-    --             UGCAttributeSystem.SetGameAttributeValue(player, "WorkPerfectCard", 0)
-    --         end
-    --     else
-    --         UGCAttributeSystem.SetGameAttributeValue(player, "WorkPerfectCard", 0)
-    --     end
-    -- end
-
     if isPerfect then
-        local perfectGoldMul = 0.5
         local dayWorkCount = UGCAttributeSystem.GetGameAttributeValue(player, "DaylityPerfectWorkCount") or 0
         UGCAttributeSystem.SetGameAttributeValue(player, "DaylityPerfectWorkCount", dayWorkCount + 1)
-        if seasonalCard ~= 0 then
-            perfectGoldMul = math.max(perfectGoldMul, 1.5)
-        end
-        if topGiftBag == 1 and isSupremeArea then
-            perfectGoldMul = math.max(perfectGoldMul, 2.0)
-        end
-        if size == 5 then
-            perfectGoldMul = math.max(perfectGoldMul, 1.0)
-        end
-        otherGoldRate = otherGoldRate + perfectGoldMul
-        -- ugcprint("[WorkGold] 乘区B2-完美打工加成: perfectGoldMul=" .. tostring(perfectGoldMul) .. ", otherGoldRate=" .. tostring(otherGoldRate))
     end
 
-    -- B3. 体型加成
-    -- ugcprint("[WorkGold] 开始计算乘区B3-体型加成")
-    if size == 4 then
-        otherExpRate = otherExpRate + 0.2
-        -- ugcprint("[WorkGold] 乘区B3-体型4经验加成: otherExpRate=" .. tostring(otherExpRate))
-    end
-    if size == 5 then
-        otherGoldRate = otherGoldRate + 0.3
-        -- ugcprint("[WorkGold] 乘区B3-体型5金币加成: otherGoldRate=" .. tostring(otherGoldRate))
-    end
-    local nowSec = TimeUtils.GetCurrentTimeSec()
-    if not nowSec or nowSec <= 0 then
-    end
-    local incomeDeadline = UGCAttributeSystem.GetGameAttributeValue(player, "WorkIncomeTime")
-    -- B4. 打工收益卡
-    if nowSec <= incomeDeadline then
-        otherGoldRate = otherGoldRate + 0.5
-        otherExpRate = otherExpRate + 0.5
-        -- ugcprint("[Pet+CalculateWorkRates] 打工收益卡加成: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
-    end
-    -- -- B4. 打工收益卡
-    -- ugcprint("[WorkGold] 开始计算乘区B4-打工收益卡")
-    -- if workIncome ~= 0 then
-    --     otherGoldRate = otherGoldRate + 0.5
-    --     otherExpRate = otherExpRate + 0.5
-    --     ugcprint("[WorkGold] 乘区B4-收益卡加成: otherGoldRate=" .. tostring(otherGoldRate) .. ", otherExpRate=" .. tostring(otherExpRate))
-    -- end
-
-    -- B5. 高级托管卡（经验加法加成）
-    -- ugcprint("[WorkGold] 开始计算乘区B5-高级托管卡")
-    if advTrust ~= 0 then
-        otherExpRate = otherExpRate + 0.3
-        -- ugcprint("[WorkGold] 乘区B5-托管卡加成: otherExpRate=" .. tostring(otherExpRate))
-    end
-
-    -- B6. 翻倍卡
-    -- ugcprint("[WorkGold] 开始计算乘区B6-翻倍卡")
+    -- 翻倍卡倍率已经包含在宠物倍率中，结算时仅扣除一次剩余次数。
     if workDouble and workDouble > 0 then
-        local doubleFactor = 1
-        otherGoldRate = otherGoldRate + doubleFactor
-        otherExpRate = otherExpRate + doubleFactor
-        -- ugcprint("[WorkGold] 乘区B6-翻倍卡加成: doubleFactor=" .. tostring(doubleFactor) .. ", otherGoldRate=" .. tostring(otherGoldRate))
         UGCAttributeSystem.SetGameAttributeValue(player, "WorkDouble", workDouble - 1)
-        -- ugcprint("[WorkGold] 玩家消耗翻倍卡: " .. tostring(workDouble - 1) .. "，剩余: " .. tostring(workDouble - 1))
-    end
-
-    -- B7. 体型缩小惩罚
-    -- ugcprint("[WorkGold] 开始计算乘区B7-体型缩小")
-    if reducing == 1 then
-        otherGoldRate = otherGoldRate - 0.5
-        otherExpRate = otherExpRate - 0.5
-        -- ugcprint("[WorkGold] 乘区B7-缩小惩罚: otherGoldRate=" .. tostring(otherGoldRate) .. ", otherExpRate=" .. tostring(otherExpRate))
+        ugcprint("【WorkGold+Execute】分支: 已消耗一次打工翻倍卡, 消耗前次数=" .. tostring(workDouble) .. ", 剩余次数=" .. tostring(workDouble - 1))
     end
 
     -- ==================== 计算最终倍率与收益 ====================
-    local finalGoldRate = permGoldRate + otherGoldRate - 1
-    local finalExpRate = permExpRate + otherExpRate - 1
-    local finalGold = math.floor(baseGold * finalGoldRate)
-    local finalExp = math.floor(baseExp * finalExpRate)
+    local finalGold = math.floor(baseGold * goldRate)
+    local finalExp = math.floor(baseExp * expRate)
+    ugcprint("【WorkGold+Execute】结算结果: BaseWorkGold=" .. tostring(baseGold) .. ", GoldRate=" .. tostring(goldRate) .. ", FinalGold=" .. tostring(finalGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", ExpRate=" .. tostring(expRate) .. ", FinalExp=" .. tostring(finalExp))
 
     -- 助力倍率：如果宠物被其他玩家助力过，打工收益 ×1.5
     local isBoosted = PowerCharmManager.IsBoosted(self.Pet)
@@ -413,11 +313,11 @@ function WorkGold:Execute(...)
             end
         end
         --[[ output log disabled ]]
+        ugcprint("【WorkGold+Execute】出口: 准备发送收益弹窗RPC, PlayerController=" .. tostring(PlayerController) .. ", PetName=" .. tostring(petName) .. ", FinalGold=" .. tostring(finalGold) .. ", FinalExp=" .. tostring(finalExp))
         UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientNotifyWorkReward", petName, finalGold, finalExp)
+    else
+        ugcprint("【WorkGold+Execute】错误: PlayerController无效，无法发送收益弹窗RPC, self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority))
     end
-
-    -- ugcprint("[WorkGold] 最终收益: baseGold=" .. tostring(baseGold) .. ", permGoldRate=" .. tostring(permGoldRate) .. ", otherGoldRate=" .. tostring(otherGoldRate) .. ", finalGoldRate=" .. tostring(finalGoldRate) .. ", finalGold=" .. tostring(finalGold))
-    -- ugcprint("[WorkGold] 最终收益: baseExp=" .. tostring(baseExp) .. ", permExpRate=" .. tostring(permExpRate) .. ", otherExpRate=" .. tostring(otherExpRate) .. ", finalExpRate=" .. tostring(finalExpRate) .. ", finalExp=" .. tostring(finalExp))
 
     -- ==================== 更新玩家属性 ====================
     --ugcprint("[WorkGold] 开始更新玩家属性")

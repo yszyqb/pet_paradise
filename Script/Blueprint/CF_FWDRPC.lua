@@ -464,6 +464,29 @@ function CF_FWDRPC.ClientTutorialWorkStarted(self)
     --[[ output log disabled ]]
 end
 
+--- 客户端：接收服务端确认的惊喜礼盒金币收益并推动新手引导。
+--- @param self UGCPlayerController_C 当前玩家控制器
+--- @param rewardGold number 本次惊喜礼盒金币收益
+--- @return nil 无返回值
+function CF_FWDRPC.ClientTutorialSurpriseBoxReward(self, rewardGold)
+    ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】=== [处理惊喜礼盒收益引导]开始 ===")
+    local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
+    local goldValue = math.max(math.floor(tonumber(rewardGold) or 0), 0) -- 归一化后的惊喜礼盒金币收益
+    ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】数据: rewardGold=" .. tostring(goldValue) .. ", self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    if hasAuthority then
+        ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】分支: 异常服务端端侧，禁止访问客户端引导UI")
+    else
+        local tutorialOk, tutorialResult = pcall(function() -- 惊喜礼盒收益引导处理结果
+            return NewPlayerTutorial.OnSurpriseBoxReward(self, goldValue)
+        end)
+        ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】数据: tutorialOk=" .. tostring(tutorialOk) .. ", tutorialResult=" .. tostring(tutorialResult))
+        if not tutorialOk then
+            ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】错误: 处理惊喜礼盒收益引导失败, error=" .. tostring(tutorialResult))
+        end
+    end
+    ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】=== [处理惊喜礼盒收益引导]完毕 ===")
+end
+
 --- 客户端：显示 TiShi 提示 UI。
 --- @param self UGCPlayerController_C 控制器实例
 --- @param TipText string 提示文本
@@ -1748,13 +1771,6 @@ function CF_FWDRPC.ClientNotifyWorkReward(self, petName, finalGold, finalExp)
     if self:HasAuthority() then
         --[[ output log disabled ]]
         return
-    end
-    local tutorialOk, tutorialError = pcall(function() -- 打工收益到账后的新手引导完成处理保护
-        return NewPlayerTutorial.OnWorkRewardClaimed(self, finalGold, finalExp)
-    end)
-    ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】数据: tutorialOk=" .. tostring(tutorialOk) .. ", tutorialResult=" .. tostring(tutorialError))
-    if not tutorialOk then
-        ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】错误: 处理新手引导完成状态失败，error=" .. tostring(tutorialError))
     end
     --[[ output log disabled ]]
     -- 直接创建 TipsUI 显示打工收益，不依赖 OpenShop

@@ -16,8 +16,8 @@ function CurrencyFormatter.FormatGold(GoldValue)
     -- ugcprint("【CurrencyFormatter+FormatGold】数据层: GoldValue=" .. tostring(GoldValue) .. ", NumberValue=" .. tostring(NumberValue))
     local Success, ErrorMessage = pcall(function()
         if NumberValue < 10000 then
-            -- ugcprint("【CurrencyFormatter+FormatGold】分支: 金币小于1万，不追加单位")
-            ResultText = tostring(NumberValue)
+            -- ugcprint("【CurrencyFormatter+FormatGold】分支: 金币小于1万，只保留整数")
+            ResultText = tostring(math.floor(NumberValue))
         else
             local SelectedUnit = nil
             for _, UnitInfo in ipairs(GOLD_UNITS) do
@@ -34,7 +34,9 @@ function CurrencyFormatter.FormatGold(GoldValue)
             if SelectedUnit then
                 local ScaledValue = NumberValue / SelectedUnit.value
                 local TruncatedValue = math.floor(ScaledValue * 10000) / 10000
-                ResultText = string.format("%.4f%s", TruncatedValue, SelectedUnit.name)
+                -- 格式化后的数值文本，最多保留4位小数并移除末尾无效0
+                local FormattedValue = string.format("%.4f", TruncatedValue):gsub("0+$", ""):gsub("%.$", "")
+                ResultText = FormattedValue .. SelectedUnit.name
                 -- ugcprint("【CurrencyFormatter+FormatGold】数据层: ScaledValue=" .. tostring(ScaledValue) .. ", TruncatedValue=" .. tostring(TruncatedValue) .. ", ResultText=" .. tostring(ResultText))
             else
                 ResultText = tostring(NumberValue)

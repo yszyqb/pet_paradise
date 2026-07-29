@@ -1,4 +1,4 @@
----@module UIUtils
+---@module 'UIUtils'
 ---@author 玩家自定义
 ---@description UI管理工具类，提供通用的UI加载、管理和销毁功能
 local UIUtils = {}

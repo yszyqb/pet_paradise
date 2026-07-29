@@ -1,9 +1,8 @@
 ---@class NewPlayerTutorialPanelMCP_C:UUserWidget
 ---@field background UImage
+---@field Image_55 UImage
 ---@field NextButton UButton
----@field NextButtonText UTextBlock
 ---@field SkipButton UButton
----@field SkipButtonText UTextBlock
 ---@field text UTextBlock
 ---@field TutorialProgress UProgressBar
 ---@field TutorialStep UTextBlock

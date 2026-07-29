@@ -71,7 +71,7 @@ function MonsterHealthBar:LuaInit()
 end
 
 function MonsterHealthBar:Event_InitParam()
-    ---@field SetStateWidgetPanel:fun(InScreenPanel:UWidget,OutScreenPanel:UWidget,InArrowWidget:UWidget,InDistanPanel:UWidget,InDistanText:UTextBlock)
+    ---@field SetStateWidgetPanel fun(InScreenPanel:UWidget,OutScreenPanel:UWidget,InArrowWidget:UWidget,InDistanPanel:UWidget,InDistanText:UTextBlock)
     self:SetStateWidgetPanel(self.InScreenPnl, self.OutScreenPnl, self.CanvasPanel_Arrow, nil, nil)
     print("[MonsterHealthBar] Event_InitParam")
 end

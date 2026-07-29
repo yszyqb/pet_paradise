@@ -239,7 +239,7 @@ function OfflineIncomeCommands.S_TestOfflineIncome(self, param, PC)
         ugcprint("【OfflineIncomeCommands+S_TestOfflineIncome】分支: 玩家无托管时间且无永久特权，进入真实结算流程验证应结算0次")
     end
 
-    local testContext = { Player = playerPawn, IsManualTest = true } -- 复用真实登录事件所需的Player上下文，并标记为可重复GM测试
+    local testContext = { Player = playerPawn, IsManualTest = true, PreciseExitTime = simulatedExitTime } -- 复用真实登录事件并直接传递未经过Float属性的精确模拟退出时间
     local executeOk, executeResultOrError = pcall(function() -- 真实离线结算流程的结果或错误信息
         return PlayerLogin.Execute(testContext)
     end)

@@ -81,15 +81,20 @@ local function GetWorkDurationSeconds(playerPawn)
   return workDurationSeconds
 end
 
---- 计算本次登录距上次退出的真实离线时长，时间源无效时不发放离线收益。
+--- 计算本次登录距上次退出的真实离线时长，优先使用未经过Float属性的精确存档时间。
 ---@param playerPawn userdata 玩家 Pawn
+---@param preciseExitTime number|nil Lua存档表或Controller缓存中的精确退出时间戳
 ---@return number 离线时长（小时）
-local function GetElapsedOfflineHours(playerPawn)
-  local exitTime = GetNumberAttr(playerPawn, "ExitTime", 0) -- 存档恢复后的玩家上次退出时间戳
+local function GetElapsedOfflineHours(playerPawn, preciseExitTime)
+  local normalizedPreciseExitTime = tonumber(preciseExitTime) -- 未写入Float属性的精确退出时间戳
+  local attributeExitTime = GetNumberAttr(playerPawn, "ExitTime", 0) -- 兼容旧调用的Pawn Float属性退出时间戳
+  local usePreciseExitTime = normalizedPreciseExitTime ~= nil and normalizedPreciseExitTime > 0 -- 是否存在有效精确时间戳
+  local exitTime = usePreciseExitTime and normalizedPreciseExitTime or attributeExitTime -- 本次离线结算实际采用的退出时间戳
+  local exitTimeSource = usePreciseExitTime and "PreciseArchive" or "PawnFloatFallback" -- 实际时间戳来源
   local currentTime = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳
   local elapsedSeconds = math.max(currentTime - exitTime, 0) -- 本次登录与上次退出之间的秒数
   local elapsedHours = elapsedSeconds / SECONDS_PER_HOUR -- 归一化后的真实离线小时数
-  ugcprint("【PlayerLogin+GetElapsedOfflineHours】数据: playerPawn=" .. tostring(playerPawn) .. ", ExitTime=" .. tostring(exitTime) .. ", CurrentTime=" .. tostring(currentTime) .. ", ElapsedSeconds=" .. tostring(elapsedSeconds) .. ", ElapsedHours=" .. tostring(elapsedHours))
+  ugcprint("【PlayerLogin+GetElapsedOfflineHours】数据: playerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(playerPawn and playerPawn:HasAuthority() or false) .. ", ExitTimeSource=" .. tostring(exitTimeSource) .. ", PreciseExitTime=" .. tostring(normalizedPreciseExitTime) .. ", AttributeExitTime=" .. tostring(attributeExitTime) .. ", ExitTime=" .. tostring(exitTime) .. ", CurrentTime=" .. tostring(currentTime) .. ", ElapsedSeconds=" .. tostring(elapsedSeconds) .. ", ElapsedHours=" .. tostring(elapsedHours))
   if exitTime <= 0 or currentTime <= 0 then
     ugcprint("【PlayerLogin+GetElapsedOfflineHours】错误: ExitTime或当前服务器时间无效，不允许按未知时长结算")
     ugcprint("【PlayerLogin+GetElapsedOfflineHours】=== [计算真实离线时长]完毕：失败 ===")
@@ -267,10 +272,14 @@ function PlayerLogin:Execute(...)
         --[[ output log disabled ]]
       end
       --[[ output log disabled ]]
+      local contextExitTime = tonumber(self.PreciseExitTime) -- 调用上下文直接提供的精确退出时间戳
+      local cachedExitTime = tonumber(playerController._LoadedArchiveExitTime) -- Controller在读档阶段保留的精确退出时间戳
+      local preciseExitTime = contextExitTime and contextExitTime > 0 and contextExitTime or cachedExitTime -- 本轮结算使用的精确退出时间戳
+      ugcprint("【PlayerLogin+Execute】关键数据: contextExitTime=" .. tostring(contextExitTime) .. ", cachedExitTime=" .. tostring(cachedExitTime) .. ", preciseExitTime=" .. tostring(preciseExitTime) .. ", playerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(hasAuthority))
       local permanentPrivilegeValue = GetNumberAttr(playerPawn, "PermanentTrustPrivilege", 0) -- 永久托管特权属性值
       local hasPermanentPrivilege = permanentPrivilegeValue ~= 0 -- 是否拥有永久托管特权
       local offlineIncomeHours = math.max(GetNumberAttr(playerPawn, "OfflineIncomeTime", 0), 0) -- 玩家当前托管剩余时长，单位为小时
-      local elapsedOfflineHours = GetElapsedOfflineHours(playerPawn) -- 本次登录距上次退出的真实离线时长，单位为小时
+      local elapsedOfflineHours = GetElapsedOfflineHours(playerPawn, preciseExitTime) -- 本次登录距上次退出的精确离线时长，单位为小时
       local settlementHours = math.min(offlineIncomeHours, elapsedOfflineHours) -- 非永久托管可用于打工结算的真实时长上限
       local remainingOfflineHours = hasPermanentPrivilege and offlineIncomeHours or math.max(offlineIncomeHours - elapsedOfflineHours, 0) -- 登录后剩余托管时长
       local remainingSettlementHours = hasPermanentPrivilege and elapsedOfflineHours or settlementHours -- 多只宠物依次结算时可继续消耗的时长
@@ -312,6 +321,12 @@ function PlayerLogin:Execute(...)
       end)
       if finalizeOk then
         --[[ output log disabled ]]
+        if not isManualTest then
+          playerController._LoadedArchiveExitTime = nil
+          ugcprint("【PlayerLogin+Execute】分支: 登录结算完成，已清理Controller精确ExitTime缓存")
+        else
+          ugcprint("【PlayerLogin+Execute】分支: GM手动测试完成，不修改Controller登录精确ExitTime缓存")
+        end
       else
         ugcprint("【PlayerLogin+Execute】错误: " .. tostring(finalizeError))
       end

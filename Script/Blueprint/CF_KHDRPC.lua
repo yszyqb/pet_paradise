@@ -25,6 +25,7 @@ local TUTORIAL_TELEPORT_POSITIONS = { -- 新手引导四个任务区域的服务
 }
 local TUTORIAL_TELEPORT_GRID_SIZE = 5 -- 多人传送偏移网格边长
 local TUTORIAL_TELEPORT_SPACING = 150.0 -- 多人传送偏移间距
+local TUTORIAL_COMPLETION_REWARD = 10000 -- 完成或跳过新手教程时发放的金币奖励
 local AREA_CARE_BEHAVIOR_MAP = {
     Feed = 4,
     Clean = 5,
@@ -1577,6 +1578,10 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
         --[[ output log disabled ]]
         return
     end
+    if self.FirstAdoptPet ~= true then
+        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】分支: 首次领养资格已使用，拒绝重复领养及重复建立教程奖励资格, self=" .. tostring(self) .. ", HasAuthority=true, FirstAdoptPet=" .. tostring(self.FirstAdoptPet))
+        return
+    end
     --[[ output log disabled ]]
 
     -- 使用DJCWD（低级宠物蛋）宠物池
@@ -1646,16 +1651,15 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
 
     -- 设置FirstAdoptPet=false并立即存档
     self.FirstAdoptPet = false
-    local playerUID = UGCGameSystem.GetUIDByPlayerController(self)
-    if playerUID then
-        local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(playerUID)
-        if PlayerData then
-            PlayerData["FirstAdoptPet"] = false
-            local bSave = UGCPlayerStateSystem.SavePlayerArchiveData(playerUID, PlayerData)
-            --[[ output log disabled ]]
-        else
-            ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】警告: 存档数据为空，跳过立即存档")
-        end
+    self._NewPlayerTutorialRewardEligible = true -- 首次领养成功后获得本局新手教程奖励资格
+    self._NewPlayerTutorialRewardGranted = false -- 本局新手教程奖励是否已经发放
+    local archiveUpdateOk, archiveUpdateReason = ControllerExitGame.UpdatePlayerArchive(self, "FirstAdoptPet", function(PlayerData, playerUID)
+        PlayerData["FirstAdoptPet"] = false
+        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】关键数据: UID=" .. tostring(playerUID) .. ", FirstAdoptPet=false")
+        return true
+    end) -- 首次领养状态的串行存档更新结果
+    if not archiveUpdateOk then
+        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 首次领养状态存档失败, reason=" .. tostring(archiveUpdateReason))
     end
     --[[ output log disabled ]]
 
@@ -1664,6 +1668,58 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
     --[[ output log disabled ]]
 
     --[[ output log disabled ]]
+end
+
+--- 服务端RPC：完成或跳过新手教程后发放一次性金币奖励。
+--- @param self UGCPlayerController_C 玩家控制器
+--- @param claimReason string 领奖原因，支持complete或skip
+--- @return boolean granted 是否成功发放奖励
+function CF_KHDRPC.ServerRPC_ClaimTutorialReward(self, claimReason)
+    local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
+    local normalizedReason = tostring(claimReason or "") -- 归一化后的领奖原因
+    ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]开始 ===")
+    ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】数据: claimReason=" .. tostring(normalizedReason) .. ", rewardGold=" .. tostring(TUTORIAL_COMPLETION_REWARD) .. ", self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", eligible=" .. tostring(self and self._NewPlayerTutorialRewardEligible) .. ", granted=" .. tostring(self and self._NewPlayerTutorialRewardGranted))
+    if hasAuthority then
+        if normalizedReason ~= "complete" and normalizedReason ~= "skip" then
+            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 非法领奖原因，拒绝发奖, claimReason=" .. tostring(normalizedReason))
+            return false
+        end
+        if self._NewPlayerTutorialRewardGranted == true then
+            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】分支: 新手教程奖励已发放，拒绝重复发奖")
+            return false
+        end
+        if self._NewPlayerTutorialRewardEligible ~= true then
+            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】分支: 当前玩家没有新手教程奖励资格，拒绝发奖")
+            return false
+        end
+
+        local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 接收新手教程金币奖励的玩家Pawn
+        if not playerPawn then
+            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 无法获取玩家Pawn，未发放奖励")
+            return false
+        end
+
+        self._NewPlayerTutorialRewardEligible = false
+        self._NewPlayerTutorialRewardGranted = true
+        local addOk, addError = pcall(function() -- 新手教程金币奖励发放结果
+            UGCAttributeSystem.AddGameAttributeValue(playerPawn, "Gold", TUTORIAL_COMPLETION_REWARD)
+        end)
+        if not addOk then
+            self._NewPlayerTutorialRewardEligible = true
+            self._NewPlayerTutorialRewardGranted = false
+            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 金币奖励发放失败，已恢复领奖资格, error=" .. tostring(addError))
+            return false
+        end
+
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "新手教程奖励已到账：金币 +10000")
+        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】数据: PlayerPawn=" .. tostring(playerPawn) .. ", claimReason=" .. tostring(normalizedReason) .. ", grantedGold=" .. tostring(TUTORIAL_COMPLETION_REWARD))
+        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]完毕：成功 ===")
+        return true
+    else
+        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 非服务端权威端调用，拒绝发奖")
+        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]完毕：端侧错误 ===")
+        return false
+    end
 end
 
 --- 服务端RPC：从金币商城购买物品
@@ -2022,9 +2078,9 @@ end
 --- @param PetActor AActor 要打工的宠物Actor
 --- @return boolean 是否成功开始打工
 function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
-    if self and self:HasAuthority() then
+    local hasAuthority = self and self:HasAuthority() or false -- 当前调用是否位于服务端权威端
+    ugcprint("【CF_KHDRPC+StartWork】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", WorkArea=" .. tostring(WorkArea) .. ", WorkCount=" .. tostring(WorkCount) .. ", PetActor=" .. tostring(PetActor))
+    if hasAuthority then
         local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前控制器所属玩家Pawn
         local resolvedPetActor = ResolveOwnedPetActor(self, PetActor) -- 归属校验后的宠物Actor
         local requestedWorkCount = tonumber(WorkCount) -- 客户端请求的打工次数
@@ -2050,7 +2106,35 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "目前打工次数可设置为1~" .. tostring(workMaxCount))
             --[[ output log disabled ]]
             return false
-        elseif resolvedPetActor.IsWorking == true and resolvedPetActor.WorkArea == WorkArea then
+        else
+            local petStatusThreshold = 60 -- 宠物允许开始打工的四项状态最低阈值（必须严格大于该值）
+            local petStatusValues = {} -- 服务端权威读取到的宠物四项状态值
+            local readStatusOk, readStatusError = pcall(function() -- 宠物状态读取结果及错误信息
+                petStatusValues.HP = tonumber(UGCAttributeSystem.GetGameAttributeValue(resolvedPetActor, "HP")) or 0 -- 宠物健康值
+                petStatusValues.Hunger = tonumber(UGCAttributeSystem.GetGameAttributeValue(resolvedPetActor, "Hunger")) or 0 -- 宠物饱食度
+                petStatusValues.Cleanliness = tonumber(UGCAttributeSystem.GetGameAttributeValue(resolvedPetActor, "Cleanliness")) or 0 -- 宠物清洁度
+                petStatusValues.Mood = tonumber(UGCAttributeSystem.GetGameAttributeValue(resolvedPetActor, "Mood")) or 0 -- 宠物心情值
+            end)
+            ugcprint("【CF_KHDRPC+StartWork】关键数据: PetActor=" .. tostring(resolvedPetActor) .. ", HP=" .. tostring(petStatusValues.HP) .. ", Hunger=" .. tostring(petStatusValues.Hunger) .. ", Cleanliness=" .. tostring(petStatusValues.Cleanliness) .. ", Mood=" .. tostring(petStatusValues.Mood) .. ", Threshold=" .. tostring(petStatusThreshold) .. ", ReadStatusOk=" .. tostring(readStatusOk))
+            if not readStatusOk then
+                ugcprint("【CF_KHDRPC+StartWork】错误: 读取宠物四项状态失败，拒绝开始打工, Error=" .. tostring(readStatusError))
+                UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物状态读取失败，请重试")
+                ugcprint("【CF_KHDRPC+StartWork】出口: result=false, reason=宠物状态读取失败")
+                return false
+            end
+            local allPetStatusesAboveThreshold = petStatusValues.HP >= petStatusThreshold
+                and petStatusValues.Hunger >= petStatusThreshold
+                and petStatusValues.Cleanliness >= petStatusThreshold
+                and petStatusValues.Mood >= petStatusThreshold -- 四项状态是否都严格大于60
+            if not allPetStatusesAboveThreshold then
+                ugcprint("【CF_KHDRPC+StartWork】分支: 宠物至少一项状态不大于60，拒绝开始打工")
+                UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物状态低于60不能打工")
+                ugcprint("【CF_KHDRPC+StartWork】出口: result=false, reason=宠物状态不足")
+                return false
+            end
+            ugcprint("【CF_KHDRPC+StartWork】分支: 宠物四项状态均大于60，继续开始打工流程")
+        end
+        if resolvedPetActor.IsWorking == true and resolvedPetActor.WorkArea == WorkArea then
             --[[ output log disabled ]]
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物已在当前区域打工。")
             --[[ output log disabled ]]
@@ -2085,11 +2169,11 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
         self:SetCurrentWorkingPet(WorkArea, requestedWorkCount, resolvedPetActor)
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTutorialWorkStarted")
         --[[ output log disabled ]]
-        --[[ output log disabled ]]
+        ugcprint("【CF_KHDRPC+StartWork】出口: result=true, PetActor=" .. tostring(resolvedPetActor) .. ", WorkCount=" .. tostring(requestedWorkCount))
         return true
     else
-        --[[ output log disabled ]]
-        --[[ output log disabled ]]
+        ugcprint("【CF_KHDRPC+StartWork】错误: 非服务端权威端调用，拒绝开始打工, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+        ugcprint("【CF_KHDRPC+StartWork】出口: result=false, reason=端侧错误")
         return false
     end
 end
