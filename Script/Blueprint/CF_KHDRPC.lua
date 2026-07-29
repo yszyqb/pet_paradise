@@ -17,11 +17,12 @@ local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig") -- 背包
 -- 模块级变量
 local _connectedControllers = {}
 local _dsListenerRegistered = false
-local TUTORIAL_TELEPORT_POSITIONS = { -- 新手引导四个任务区域的服务端目标坐标
+local TUTORIAL_TELEPORT_POSITIONS = { -- 新手引导任务区域的服务端目标坐标与可选旋转
     Feed = { X = 24345.447266, Y = 41148.839844, Z = 318.397278 }, -- 喂食区坐标
     Clean = { X = 21507.720703, Y = 37026.683594, Z = 623.875061 }, -- 清洁区坐标
     Play = { X = 17629.4375, Y = 36343.65625, Z = 913.72467 }, -- 摩天轮坐标
     Work = { X = -34971.035156, Y = -6508.415039, Z = 37.869751 }, -- 打工区坐标
+    SurpriseBox = { X = -36718.597656, Y = -5246.166504, Z = -130.08313, Roll = 0, Pitch = 0, Yaw = 0, ApplyPlayerOffset = false }, -- 惊喜礼盒攻击区精确坐标与旋转
 }
 local TUTORIAL_TELEPORT_GRID_SIZE = 5 -- 多人传送偏移网格边长
 local TUTORIAL_TELEPORT_SPACING = 150.0 -- 多人传送偏移间距
@@ -1514,9 +1515,9 @@ local function ResetPetsAndCareStateForMapTeleport(self)
     end
 end
 
---- 服务端执行新手引导区域传送，并按PlayerId添加多人分散偏移。
+--- 服务端执行新手引导区域传送，并按区域配置决定是否添加多人分散偏移及设置旋转。
 --- @param self UGCPlayerController_C 玩家控制器
---- @param areaName string 目标区域名称，支持Feed、Clean、Play、Work
+--- @param areaName string 目标区域名称，支持Feed、Clean、Play、Work、SurpriseBox
 --- @return boolean teleported 是否完成传送调用
 function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
     --[[ output log disabled ]]
@@ -1549,13 +1550,18 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
     RestoreMovementBeforeTutorialTeleport(self)
     ResetPetsAndCareStateForMapTeleport(self)
     local offsetX, offsetY, playerId, slotIndex = GetTutorialTeleportOffset(self) -- 当前玩家多人分散偏移
-    local targetX = targetPosition.X + offsetX -- 加偏移后的X坐标
-    local targetY = targetPosition.Y + offsetY -- 加偏移后的Y坐标
+    local applyPlayerOffset = targetPosition.ApplyPlayerOffset ~= false -- 当前区域是否应用多人分散偏移
+    local targetX = targetPosition.X + (applyPlayerOffset and offsetX or 0) -- 按区域配置计算最终X坐标
+    local targetY = targetPosition.Y + (applyPlayerOffset and offsetY or 0) -- 按区域配置计算最终Y坐标
     local targetZ = targetPosition.Z -- Z坐标保持策划提供的区域高度
     local teleportOk, teleportError = pcall(function() -- 服务端官方传送API保护
         UGCPlayerControllerSystem.TeleportTo(self, targetX, targetY, targetZ)
+        if targetPosition.Roll ~= nil and targetPosition.Pitch ~= nil and targetPosition.Yaw ~= nil then
+            local targetRotation = Rotator.New(targetPosition.Roll, targetPosition.Pitch, targetPosition.Yaw) -- 策划指定的目标控制旋转
+            UGCPlayerControllerSystem.SetControlRotation(self, targetRotation)
+        end
     end)
-    ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】数据: areaName=" .. tostring(areaName) .. ", playerId=" .. tostring(playerId) .. ", slotIndex=" .. tostring(slotIndex) .. ", targetX=" .. tostring(targetX) .. ", targetY=" .. tostring(targetY) .. ", targetZ=" .. tostring(targetZ) .. ", teleportOk=" .. tostring(teleportOk) .. ", teleportError=" .. tostring(teleportError))
+    ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】数据: self=" .. tostring(self) .. ", HasAuthority=true, areaName=" .. tostring(areaName) .. ", playerId=" .. tostring(playerId) .. ", slotIndex=" .. tostring(slotIndex) .. ", applyPlayerOffset=" .. tostring(applyPlayerOffset) .. ", targetX=" .. tostring(targetX) .. ", targetY=" .. tostring(targetY) .. ", targetZ=" .. tostring(targetZ) .. ", targetRoll=" .. tostring(targetPosition.Roll) .. ", targetPitch=" .. tostring(targetPosition.Pitch) .. ", targetYaw=" .. tostring(targetPosition.Yaw) .. ", teleportOk=" .. tostring(teleportOk) .. ", teleportError=" .. tostring(teleportError))
     if not teleportOk then
         ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】错误: UGCPlayerControllerSystem.TeleportTo调用失败")
         return false
@@ -2608,7 +2614,7 @@ function CF_KHDRPC.ServerRPC_UpgradeTalent(self, attrName)
                 PetHungerMaxAdd         = { increment = 1,    initialValue = 100, maxLimit = nil, currentAttribute = "Hunger" },
                 PetMoodMaxAdd           = { increment = 1,    initialValue = 100, maxLimit = nil, currentAttribute = "Mood" },
                 PetCleanMaxAdd          = { increment = 1,    initialValue = 100, maxLimit = nil, currentAttribute = "Cleanliness" },
-                PetWorkTimeReduceTotal  = { increment = 1,    initialValue = 0,   maxLimit = 55, basePrice = 1000000 },
+                PetWorkTimeReduceTotal  = { increment = 1,    initialValue = 0,   maxLimit = 10, basePrice = 1000000, priceMultiplier = 10 },
                 PlayerDamageRateAdd     = { increment = 0.01, initialValue = 0,   maxLimit = nil },
             }
             local config = talentConfig[attrName] -- 当前请求属性对应的服务端天赋配置
@@ -2619,7 +2625,8 @@ function CF_KHDRPC.ServerRPC_UpgradeTalent(self, attrName)
                 local newValue = currentValue + config.increment -- 本次升级后的目标天赋属性值
                 local level = math.floor((currentValue - config.initialValue) / config.increment + 0.5) -- 当前天赋等级
                 local basePrice = config.basePrice or 10000 -- 当前天赋基础升级价格，缩短打工时间天赋单独从1000000金币起步
-                local price = math.floor(basePrice * (1.1 ^ level)) -- 当前等级本次升级所需金币
+                local priceMultiplier = config.priceMultiplier or 1.1 -- 当前天赋每级价格倍率，极速工作每级追加一个0
+                local price = math.floor(basePrice * (priceMultiplier ^ level)) -- 当前等级本次升级所需金币
                 local currentGold = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "Gold") or 0 -- 玩家升级前持有金币
                 --[[ output log disabled ]]
 

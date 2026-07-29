@@ -6,7 +6,7 @@ local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper") -
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工具，用于计算真实离线时长
 
 local OFFLINE_WORK_GOLD_TIPS_RPC = "FWDRPC_Call" -- 客户端离线收益提示 RPC 分发器名称
-local BASE_WORK_DURATION_SECONDS = 60 -- 单次打工基础耗时，单位为秒
+local BASE_WORK_DURATION_SECONDS = 15 -- 单次打工基础耗时，单位为秒
 local SECONDS_PER_HOUR = 3600 -- 小时与秒的换算常量
 local TIME_CALC_EPSILON_SECONDS = 0.0001 -- 浮点换算时防止整次数被误减一的秒级容差
 local LOGIN_ARCHIVE_RETRY_DELAY_SECONDS = 1 -- 读档未完成时再次检查的间隔秒数

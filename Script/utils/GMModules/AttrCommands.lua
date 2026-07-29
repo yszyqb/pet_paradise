@@ -185,7 +185,7 @@ function AttrCommands.S_TalentMaxAll(self, param, PC)
         PetHungerMaxAdd        = 200,   -- 饥饿上限 +100
         PetMoodMaxAdd          = 200,   -- 心情上限 +100
         PetCleanMaxAdd         = 200,   -- 清洁上限 +100
-        PetWorkTimeReduceTotal = 55,    -- 打工时间缩减 55s（已达上限）
+        PetWorkTimeReduceTotal = 10,    -- 打工时间缩减 10s（已达上限）
         PlayerDamageRateAdd    = 0.5,   -- 伤害加成 50%
     }
 

@@ -1360,7 +1360,7 @@ function Pet:RPC_StartWork(bool)
         if pc and pc.Pawn then
             petWorkTimeReduceTotal = UGCAttributeSystem.GetGameAttributeValue(pc.Pawn, "PetWorkTimeReduceTotal") or 0
         end
-        local workDuration = math.max(60 - petWorkTimeReduceTotal, 1)
+        local workDuration = math.max(15 - petWorkTimeReduceTotal, 1)
         local increment = 1.0 / workDuration
         self._WorkProgressTimer = UGCGameSystem.SetTimer(self, function()
             self._WorkProgress = math.min((self._WorkProgress or 0) + increment, 1.0)
@@ -2233,7 +2233,7 @@ local function GetCurrentTimeSec()
 end
 
 -- 打工进度更新定时器（实例级别，每个宠物独立计数）
--- 每次打工时长 = 60s - 宠物拥有者玩家的 PetWorkTimeReduceTotal 属性值（最低1秒）
+-- 每次打工时长 = 15s - 宠物拥有者玩家的 PetWorkTimeReduceTotal 属性值（最低1秒）
 function Pet:Timer()
     --[[ output log disabled ]]
     -- ugcprint("[Pet+Timer]=== 开始打工计时 ===")
@@ -2253,8 +2253,8 @@ function Pet:Timer()
     end
     -- ugcprint("[Pet+Timer] player=" .. tostring(player) .. ", PetWorkTimeReduceTotal=" .. tostring(petWorkTimeReduceTotal))
 
-    -- 基础打工时长60秒，减去缩减时间，最低保底1秒
-    local workDuration = math.max(60 - petWorkTimeReduceTotal, 1)
+    -- 基础打工时长15秒，减去缩减时间，最低保底1秒
+    local workDuration = math.max(15 - petWorkTimeReduceTotal, 1)
     -- 每0.6秒的递增步长 = 0.6 / workDuration，使TimerCount在workDuration秒后达到1.0
     local increment = 0.6 / workDuration
     -- ugcprint("[Pet+Timer] workDuration=" .. tostring(workDuration) .. "s, increment=" .. tostring(increment))
