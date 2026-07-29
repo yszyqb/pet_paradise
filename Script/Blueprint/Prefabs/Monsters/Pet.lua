@@ -1616,7 +1616,7 @@ function Pet:ApplyBehaviorFollowState()
         end)
         -- CharacterMovement速度归零
         pcall(function()
-            local moveComp = UGCObjectUtility.GetComponentByClass(self, "UCharacterMovementComponent")
+            local moveComp = self.CharacterMovement -- 宠物蓝图已有的移动组件
             if moveComp then
                 moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
                 --[[ output log disabled ]]
@@ -1660,6 +1660,29 @@ function Pet:RPC_StartWork(bool)
     --[[ output log disabled ]]
     -- 客户端需要同步打工状态，体型变化重建头顶 UI 时才能恢复进度条。
     self.IsWorking = bool == true or bool == 1 or tostring(bool) == "true"
+    local clientHasAuthority = self:HasAuthority() -- 当前宠物是否处于服务端权威侧
+    ugcprint("【Pet+RPC_StartWork】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(clientHasAuthority) .. ", bool=" .. tostring(bool) .. ", IsWorking=" .. tostring(self.IsWorking))
+    if self.IsWorking then
+        local restoreGravityOk, restoreGravityError = pcall(function() -- 客户端恢复打工宠物重力的执行结果
+            local moveComp = self.CharacterMovement -- 宠物蓝图已有的客户端移动组件
+            self:K2_DetachFromActor(1, 1, 1)
+            self:SetActorEnableCollision(true)
+            self:SetReplicateMovement(true)
+            if moveComp then
+                moveComp.GravityScale = 1
+                moveComp:SetMovementMode(3)
+                moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
+                ugcprint("【Pet+RPC_StartWork】关键数据: 客户端游乐设施状态已清理, GravityScale=" .. tostring(moveComp.GravityScale) .. ", MovementMode=" .. tostring(moveComp.MovementMode))
+            else
+                ugcprint("【Pet+RPC_StartWork】错误: 客户端未找到UCharacterMovementComponent")
+            end
+        end)
+        if not restoreGravityOk then
+            ugcprint("【Pet+RPC_StartWork】错误: 客户端恢复重力失败, error=" .. tostring(restoreGravityError))
+        end
+    else
+        ugcprint("【Pet+RPC_StartWork】分支: IsWorking=false，不执行打工重力恢复")
+    end
     self.AnimTimer = UGCGameSystem.SetTimer(self, function()
         local playOk, playResult = self:PlayWorkAnimation()
         if not playOk then
@@ -1774,7 +1797,7 @@ function Pet:StartWork(workArea, count)
         
         --[[ output log disabled ]]
         pcall(function()
-            local moveComp = UGCObjectUtility.GetComponentByClass(self, "UCharacterMovementComponent")
+            local moveComp = self.CharacterMovement -- 宠物蓝图已有的移动组件
             if moveComp then
                 moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
                 --[[ output log disabled ]]
@@ -1806,10 +1829,29 @@ function Pet:StartWork(workArea, count)
         local posX = centerX + radii[circleIndex] * math.cos(angleRad)
         local posY = centerY + radii[circleIndex] * math.sin(angleRad)
         --[[ output log disabled ]]
+        local restoreGravityOk, restoreGravityError = pcall(function() -- 服务端清理游乐设施状态并恢复重力的执行结果
+            local moveComp = self.CharacterMovement -- 宠物蓝图已有的服务端移动组件
+            self:K2_DetachFromActor(1, 1, 1)
+            self:SetActorEnableCollision(true)
+            self:SetReplicateMovement(true)
+            UGCGenericCharacterSystem.EnableMovement(self)
+            if moveComp then
+                moveComp.GravityScale = 1
+                moveComp:SetMovementMode(3)
+                moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
+                ugcprint("【Pet+StartWork】关键数据: 服务端游乐设施状态已清理, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", GravityScale=" .. tostring(moveComp.GravityScale) .. ", MovementMode=" .. tostring(moveComp.MovementMode))
+            else
+                ugcprint("【Pet+StartWork】错误: 服务端未找到CharacterMovement, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()))
+            end
+        end)
+        if not restoreGravityOk then
+            ugcprint("【Pet+StartWork】错误: 服务端清理游乐设施状态失败, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", error=" .. tostring(restoreGravityError))
+        end
         self:K2_SetActorLocation({ X = posX, Y = posY, Z = centerZ }, false)
         --[[ output log disabled ]]
         local alignWorkBottomOk = self:PreserveBottomAtZ(centerZ) -- 将不同体型宠物底部对齐到打工区高度
         --[[ output log disabled ]]
+        ugcprint("【Pet+StartWork】关键数据: 打工落点校正完成, alignWorkBottomOk=" .. tostring(alignWorkBottomOk) .. ", targetZ=" .. tostring(centerZ))
         -- 旋转宠物朝向工作区中心（手动计算atan2，math.atan2在UGC Lua中不存在）
         local dx = centerX - posX
         local dy = centerY - posY

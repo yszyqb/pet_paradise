@@ -5,7 +5,7 @@ local ControllerExitGame = {
 local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 玩家 Pawn 属性快照与合并模块
 local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager") -- 游乐设施乘员登记与离线清理
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工具，用于在 Pawn 已失效时仍记录退出时间
-local ArchiveSaveStates = {} -- UID 级最终存档幂等状态表，值为 Saving 或 Saved
+local ArchiveSaveStates = {} -- UID 级存档状态表，值为 Updating、Saving 或 Saved
 local ConnectedControllers = {} -- 服务端当前有效玩家控制器列表，供持久 GameState 在 DS 关闭前统一保存
 
 --- 重置玩家本轮最终存档幂等状态，避免同一 UID 重连后沿用上一控制器的 Saved 状态。
@@ -164,6 +164,70 @@ function ControllerExitGame.IsPlayerArchiveSaved(playerUID)
     end
     --[[ output log disabled ]]
     return isSaved
+end
+
+--- 串行更新玩家完整存档，始终基于接口返回的最新整表执行字段级修改。
+--- @param Controller userdata 玩家控制器
+--- @param reason string 更新原因
+--- @param mutator function 接收最新存档表与UID，返回是否允许提交
+--- @return boolean 是否完成提交调用
+--- @return string 结果说明
+function ControllerExitGame.UpdatePlayerArchive(Controller, reason, mutator)
+    local updateReason = tostring(reason or "Unknown") -- 本次在线存档更新原因
+    local hasAuthority = Controller and Controller:HasAuthority() or false -- 当前控制器是否为服务端权威实例
+    local mutatorType = type(mutator) -- 存档字段修改器类型
+    ugcprint("【ControllerExitGame+UpdatePlayerArchive】入口: Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", Reason=" .. tostring(updateReason) .. ", MutatorType=" .. tostring(mutatorType))
+    if not Controller or not hasAuthority or mutatorType ~= "function" then
+        ugcprint("【ControllerExitGame+UpdatePlayerArchive】错误: 控制器、端侧或修改器无效")
+        ugcprint("【ControllerExitGame+UpdatePlayerArchive】出口: updateSucceeded=false")
+        return false, "控制器、端侧或修改器无效"
+    end
+
+    local playerUID = UGCGameSystem.GetUIDByPlayerController(Controller) -- 当前在线存档所属玩家UID
+    local uidKey = playerUID and tostring(playerUID) or nil -- 存档状态使用的UID字符串键
+    local currentState = uidKey and ArchiveSaveStates[uidKey] or nil -- 当前UID已有存档状态
+    ugcprint("【ControllerExitGame+UpdatePlayerArchive】关键数据: UID=" .. tostring(playerUID) .. ", currentState=" .. tostring(currentState) .. ", Reason=" .. tostring(updateReason))
+    if not playerUID or not uidKey then
+        ugcprint("【ControllerExitGame+UpdatePlayerArchive】错误: 无法获取有效UID")
+        ugcprint("【ControllerExitGame+UpdatePlayerArchive】出口: updateSucceeded=false")
+        return false, "无法获取有效UID"
+    elseif currentState ~= nil then
+        ugcprint("【ControllerExitGame+UpdatePlayerArchive】分支: 当前存在存档操作，拒绝旧快照并发覆盖, state=" .. tostring(currentState))
+        ugcprint("【ControllerExitGame+UpdatePlayerArchive】出口: updateSucceeded=false")
+        return false, "当前存在存档操作: " .. tostring(currentState)
+    end
+
+    ArchiveSaveStates[uidKey] = "Updating"
+    local updateSucceeded = false -- 本次在线整表更新是否完成提交调用
+    local failureReason = "未知失败" -- 本次在线整表更新失败原因
+    local workOk, workError = pcall(function() -- 读取、字段修改与保存的保护执行结果
+        local latestData = UGCPlayerStateSystem.GetPlayerArchiveData(playerUID) -- 保存前重新读取的最新完整存档
+        if type(latestData) ~= "table" then
+            latestData = {}
+            ugcprint("【ControllerExitGame+UpdatePlayerArchive】分支: 当前无有效存档表，使用空表初始化, UID=" .. tostring(playerUID))
+        end
+        local mutateResult = mutator(latestData, playerUID) -- 业务字段修改器执行结果
+        ugcprint("【ControllerExitGame+UpdatePlayerArchive】关键数据: UID=" .. tostring(playerUID) .. ", mutateResult=" .. tostring(mutateResult) .. ", Reason=" .. tostring(updateReason))
+        if mutateResult == false then
+            failureReason = "业务修改器拒绝提交"
+            return
+        end
+        local saveResult = UGCPlayerStateSystem.SavePlayerArchiveData(playerUID, latestData) -- 最新整表的保存接口调用结果
+        ugcprint("【ControllerExitGame+UpdatePlayerArchive】提交结果: UID=" .. tostring(playerUID) .. ", SavePlayerArchiveDataResult=" .. tostring(saveResult) .. ", Reason=" .. tostring(updateReason))
+        if saveResult == false then
+            failureReason = "SavePlayerArchiveData明确返回false"
+        else
+            updateSucceeded = true
+            failureReason = ""
+        end
+    end)
+    if not workOk then
+        failureReason = tostring(workError)
+        ugcprint("【ControllerExitGame+UpdatePlayerArchive】错误: " .. tostring(workError))
+    end
+    ArchiveSaveStates[uidKey] = nil
+    ugcprint("【ControllerExitGame+UpdatePlayerArchive】出口: updateSucceeded=" .. tostring(updateSucceeded) .. ", failureReason=" .. tostring(failureReason) .. ", UID=" .. tostring(playerUID))
+    return updateSucceeded, failureReason
 end
 
 --- 安全读取宠物运行时属性，读取失败时使用结构体中的旧值。
@@ -426,10 +490,9 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
                 --[[ output log disabled ]]
                 --[[ output log disabled ]]
                 return true, "已最终保存，跳过重复写档"
-            elseif currentState == "Saving" then
-                --[[ output log disabled ]]
-                --[[ output log disabled ]]
-                return false, "正在保存，跳过并发重复写档"
+            elseif currentState ~= nil then
+                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 当前存在存档操作，跳过并发最终写档, state=" .. tostring(currentState))
+                return false, "当前存在存档操作: " .. tostring(currentState)
             else
                 ArchiveSaveStates[uidKey] = "Saving"
                 ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 设置UID存档状态为Saving, UID=" .. tostring(playerUID))

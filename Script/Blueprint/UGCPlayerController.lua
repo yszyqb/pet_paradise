@@ -102,11 +102,53 @@ function UGCPlayerController:SetBaseWorkGold(gold)
     --[[ output log disabled ]]
 end
 
---- 设置当前打工区域 Actor。
---- @param workArea AActor 当前打工区域对象。
+--- 设置当前区域 Actor，并按需在所有宠物打工等级均不足时显示提示。
+--- @param workArea AActor 当前区域对象。
+--- @param shouldCheckWorkLevel boolean|nil 是否检查普通打工区域等级，默认检查。
 --- @return nil 无返回值。
-function UGCPlayerController:SetWorkArea(workArea)
+function UGCPlayerController:SetWorkArea(workArea, shouldCheckWorkLevel)
+    local funcName = "SetWorkArea" -- 当前函数名，用于统一日志前缀
+    local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
+    local needCheckWorkLevel = shouldCheckWorkLevel ~= false -- 是否需要执行普通打工区域宠物等级检查
+    local requiredWorkingLevel = workArea and tonumber(workArea.WorkingLevel) or 1 -- 当前打工区域要求的打工等级
+    local highestPetWorkingLevel = 0 -- 玩家全部宠物中的最高打工等级
+    local petCount = 0 -- 本次参与等级检查的有效宠物数量
+    ugcprint("【UGCPlayerController+" .. funcName .. "】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", workArea=" .. tostring(workArea) .. ", needCheckWorkLevel=" .. tostring(needCheckWorkLevel))
     self.WorkArea = workArea
+    if hasAuthority then
+        ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 服务端仅记录打工区域，不调用客户端UI")
+    elseif not needCheckWorkLevel then
+        ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 当前为清洁、喂食或娱乐区域，跳过普通打工等级提示")
+    else
+        local checkOk, checkError = pcall(function() -- 宠物打工等级检查的保护结果及错误信息
+            if self.PetDataArr then
+                for petIndex = 1, #self.PetDataArr do
+                    local petActor = self.PetDataArr[petIndex] -- 当前检查的玩家宠物 Actor
+                    if petActor then
+                        local petWorkingLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "WorkingLevel")) or 0 -- 当前宠物打工等级
+                        petCount = petCount + 1
+                        highestPetWorkingLevel = math.max(highestPetWorkingLevel, petWorkingLevel)
+                        ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: petIndex=" .. tostring(petIndex) .. ", petActor=" .. tostring(petActor) .. ", petWorkingLevel=" .. tostring(petWorkingLevel))
+                    else
+                        ugcprint("【UGCPlayerController+" .. funcName .. "】分支: petIndex=" .. tostring(petIndex) .. " 对应宠物为空，继续检查其他宠物")
+                    end
+                end
+            else
+                ugcprint("【UGCPlayerController+" .. funcName .. "】分支: PetDataArr为空，按无可用宠物处理")
+            end
+        end)
+        ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: requiredWorkingLevel=" .. tostring(requiredWorkingLevel) .. ", highestPetWorkingLevel=" .. tostring(highestPetWorkingLevel) .. ", petCount=" .. tostring(petCount) .. ", checkOk=" .. tostring(checkOk))
+        if not checkOk then
+            ugcprint("【UGCPlayerController+" .. funcName .. "】错误: 宠物打工等级检查失败, Error=" .. tostring(checkError))
+        elseif highestPetWorkingLevel < requiredWorkingLevel then
+            ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 最高宠物打工等级未达到区域要求，显示TiShiUI")
+            CF_FWDRPC("ClientShowTiShi", self, "最高等级的宠物未达到打工要求")
+        else
+            ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 至少一只宠物达到区域打工要求，无需提示")
+        end
+    end
+    ugcprint("【UGCPlayerController+" .. funcName .. "】出口: WorkArea=" .. tostring(self.WorkArea) .. ", highestPetWorkingLevel=" .. tostring(highestPetWorkingLevel) .. ", requiredWorkingLevel=" .. tostring(requiredWorkingLevel))
+    return nil
 end
 
 --- 刷新当前玩家已拥有宠物的跟随行为状态。
@@ -335,6 +377,7 @@ function UGCPlayerController:ReceiveBeginPlay()
     --[[ output log disabled ]]
     self.SuperClass.ReceiveBeginPlay(self)
     self._PlayerArchiveLoaded = false -- 新一轮控制器登录前清理宠物读档完成标记
+    self._LoadedArchiveExitTime = nil -- 新一轮控制器登录前清理上轮精确退出时间戳缓存
     self._OfflineIncomeLoginSettled = false -- 新一轮控制器登录前清理离线结算幂等标记
     self._OfflineIncomeLoginRetryCount = nil -- 新一轮控制器登录前清理离线结算重试次数
     self._OfflineIncomeLoginRetryScheduled = false -- 新一轮控制器登录前清理离线结算重试定时器标记

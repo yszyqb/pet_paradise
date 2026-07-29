@@ -8,7 +8,7 @@ local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager") 
 
 --- 需要跨局保存/恢复的玩家属性名称列表（存档、读档、监听缓存统一以此为准）
 local PlayerAttributeNames = {
-    "Gold", "MonthlyCard", "SeasonalCard", "LuxuryGiftBag",
+    "Gold", "MonthlyCard", "SeasonalCard", "BoostLimit", "BoostNum", "LuxuryGiftBag",
     "AdvTrust", "PermTrust", "TopGiftBag", "WorkIncome", "WorkDouble", "WorkMaxCount",
     "ExitTime", "OfflineIncomeTime", "PermanentTrustPrivilege",
     "PetWorkTimeReduceTotal",
@@ -19,6 +19,8 @@ local PlayerAttributeNames = {
 
 --- 业务初始值/兜底默认值：仅当缓存与旧存档都没有有效值时使用，禁止用于覆盖有效缓存
 local PlayerAttributeDefaultValueMap = {
+    BoostLimit = 10,
+    BoostNum = 10,
     PetHealthMaxAdd = 100,
     PetHungerMaxAdd = 100,
     PetMoodMaxAdd = 100,

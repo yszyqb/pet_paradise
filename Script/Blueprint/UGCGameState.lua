@@ -104,11 +104,11 @@ function UGCGameState:BroadcastServerRemainingTime(remainingSecondsOverride)
     return nil
 end
 
---- 处理 DS 关闭前通知：服务端先保存全部在线玩家，再通知客户端断开并结束游戏。
+--- 处理 DS 关闭前通知：服务端先保存全部在线玩家，再结束游戏；客户端在 OnGameEnd 中断开长连接。
 --- @param remainingTimeData table|number|nil DS 关闭通知数据，官方事件通常传入包含 DSRemainingTime 的表
 --- @return boolean 是否完成全部保存并调用 GameOver
 function UGCGameState:HandleDSCloseNotify(remainingTimeData)
-    --[[ output log disabled ]]
+    ugcprint("【UGCGameState+HandleDSCloseNotify】入口: self=" .. tostring(self) .. ", remainingTimeData=" .. tostring(remainingTimeData) .. ", HasAuthority=" .. tostring(self:HasAuthority()))
     local hasAuthority = self:HasAuthority() -- 当前 GameState 是否具有服务端权限
     local remainingSeconds = nil -- DS 距离关闭的剩余秒数
     --[[ output log disabled ]]
@@ -160,14 +160,14 @@ function UGCGameState:HandleDSCloseNotify(remainingTimeData)
         local allSaved = true -- 所有有效在线玩家是否都完成最终存档
         local failureMessages = {} -- 玩家最终存档失败信息列表
         local closeReason = "DSCloseNotify_RemainingTime=" .. tostring(remainingSeconds) -- 最终存档与客户端断开使用的原因
-        --[[ output log disabled ]]
+        ugcprint("【UGCGameState+HandleDSCloseNotify】关键数据: RemainingSeconds=" .. tostring(remainingSeconds) .. ", ControllerCount=" .. tostring(#connectedControllers) .. ", CloseReason=" .. tostring(closeReason))
         for controllerIndex, controller in ipairs(connectedControllers) do
             local controllerValid = controller and UGCObjectUtility.IsObjectValid(controller) or false -- 当前控制器是否仍有效
             --[[ output log disabled ]]
             if controllerValid then
                 local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(controller) -- 当前控制器关联的玩家 Pawn
                 local saveOk, saveMessage = ControllerExitGame.SaveAllPlayerArchive(controller, playerPawn, closeReason) -- 当前玩家最终存档结果与说明
-                --[[ output log disabled ]]
+                ugcprint("【UGCGameState+HandleDSCloseNotify】关键数据: controllerIndex=" .. tostring(controllerIndex) .. ", Controller=" .. tostring(controller) .. ", PlayerPawn=" .. tostring(playerPawn) .. ", SaveOk=" .. tostring(saveOk) .. ", SaveMessage=" .. tostring(saveMessage))
                 if saveOk then
                     --[[ output log disabled ]]
                 else
@@ -181,22 +181,22 @@ function UGCGameState:HandleDSCloseNotify(remainingTimeData)
         end
 
         if allSaved then
-            --[[ output log disabled ]]
-            for notifyIndex, controller in ipairs(connectedControllers) do
-                local controllerValid = controller and UGCObjectUtility.IsObjectValid(controller) or false -- 断开通知前控制器是否仍有效
-                if controllerValid then
-                    UnrealNetwork.CallUnrealRPC(controller, controller, "FWDRPC_Call", "ClientDisconnectForGameEnd", closeReason)
-                    --[[ output log disabled ]]
-                else
-                    --[[ output log disabled ]]
-                end
+            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 全部玩家存档完成，先调用GameOver；客户端将在OnGameEnd中断开长连接")
+            local gameOverOk, gameOverError = pcall(function() -- 服务端触发游戏结束的保护结果及错误信息
+                UGCGameSystem.GameOver()
+            end)
+            if gameOverOk then
+                self._dsCloseHandled = true -- DS 关闭最终存档流程已完成标记
+                self._dsCloseHandling = false -- DS 关闭最终存档流程并发保护标记
+                ugcprint("【UGCGameState+HandleDSCloseNotify】出口: GameOver调用完成, CloseReason=" .. tostring(closeReason))
+                ugcprint("【UGCGameState+HandleDSCloseNotify】=== [处理DS关闭前最终存档]完毕：成功 ===")
+                return true
+            else
+                self._dsCloseHandling = false
+                ugcprint("【UGCGameState+HandleDSCloseNotify】错误: GameOver调用失败, Error=" .. tostring(gameOverError) .. ", CloseReason=" .. tostring(closeReason))
+                ugcprint("【UGCGameState+HandleDSCloseNotify】=== [处理DS关闭前最终存档]完毕：GameOver失败 ===")
+                return false
             end
-            self._dsCloseHandled = true -- DS 关闭最终存档流程已完成标记
-            self._dsCloseHandling = false -- DS 关闭最终存档流程并发保护标记
-            --[[ output log disabled ]]
-            UGCGameSystem.GameOver()
-            --[[ output log disabled ]]
-            return true
         else
             self._dsCloseHandling = false
             ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 存在保存失败，不调用GameOver，允许后续通知再次尝试")
@@ -207,8 +207,8 @@ function UGCGameState:HandleDSCloseNotify(remainingTimeData)
             return false
         end
     else
-        --[[ output log disabled ]]
-        --[[ output log disabled ]]
+        ugcprint("【UGCGameState+HandleDSCloseNotify】错误: 客户端不得执行DS关闭处理, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+        ugcprint("【UGCGameState+HandleDSCloseNotify】出口: 异常端结束")
         return false
     end
 end

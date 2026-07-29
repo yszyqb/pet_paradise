@@ -3,13 +3,21 @@ local TipsPopupHelper = require("Script.Common.UI.TipsPopupHelper") -- 新手引
 local NewPlayerTutorial = {} -- 新手引导状态机模块
 local CARE_TYPE_ORDER = { "Feed", "Clean", "Play" } -- 首轮引导要求完成的护理类型顺序
 local CARE_TYPE_TEXT = { Feed = "食品区投喂", Clean = "清洁区清洁", Play = "摩天轮互动" } -- 护理类型显示文本
+local CARE_COMPLETE_MESSAGE = { -- 各项基础照料完成后的引导文案
+    Feed = "投喂完成！小家伙吃得很开心！接下来前往清洁区，为宠物做好清洁护理吧！",
+    Clean = "清洁完成！宠物变得干干净净、活力满满！下一站，前往摩天轮，陪宠物一起玩耍吧！",
+} -- 各项基础照料完成后的引导文案
+local CARE_COMPLETE_TITLE = { Feed = "投喂完成", Clean = "清洁完成" } -- 各项基础照料完成后的面板标题
 local CARE_NEXT_STEP = { Feed = 2, Clean = 3, Play = 4 } -- 护理完成后的下一步序号
 local CARE_TYPE_AREA = { Feed = "Feed", Clean = "Clean", Play = "Play" } -- 护理类型对应的传送区域
 local TUTORIAL_AREA_POSITIONS = { Feed = true, Clean = true, Play = true, Work = true } -- 服务端允许的新手引导传送区域
 local TUTORIAL_TOTAL_STEPS = 8 -- 新手引导总步骤数
 local TUTORIAL_MESSAGE_DURATION = 5.0 -- 降级Tips单条提示显示时长
+local TUTORIAL_COMPLETION_REWARD = 10000 -- 完成或跳过新手教程时发放的金币奖励
 local TUTORIAL_UI_CLASS_PATH = "Asset/Blueprint/Prefabs/UI/NewPlayerTutorialPanelMCP.NewPlayerTutorialPanelMCP_C" -- 新手引导UI类路径
 local TUTORIAL_UI_ZORDER = 1100 -- 新手引导UI视口层级
+local MAIN_HELP_UI_CLASS_PATH = "Asset/Blueprint/Prefabs/UI/HelpUI/MainHelpUI.MainHelpUI_C" -- 游戏百科UI类路径
+local MAIN_HELP_UI_ZORDER = 1000 -- 游戏百科UI视口层级
 local TUTORIAL_WIDGET_LAYOUT_PATH = "Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C" -- 新手引导期间使用的和平主界面布局路径
 local DEFAULT_WIDGET_LAYOUT_PATH = "Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C" -- 引导结束后恢复的默认主界面布局路径
 
@@ -138,6 +146,88 @@ local function RequestTutorialTeleport(controller, areaName)
         return false
     end
     --[[ output log disabled ]]
+    return true
+end
+
+--- 请求服务端发放一次性新手教程金币奖励。
+--- @param controller UGCPlayerController_C 当前玩家控制器
+--- @param claimReason string 领奖原因，支持complete或skip
+--- @return boolean requested 是否成功发出领奖请求
+local function RequestTutorialReward(controller, claimReason)
+    local funcName = "RequestTutorialReward" -- 当前函数名
+    local normalizedReason = tostring(claimReason or "") -- 归一化后的领奖原因
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [请求新手教程奖励]开始 ===")
+    if not IsClientController(controller, funcName) then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 当前不是客户端控制器，未发送领奖请求")
+        return false
+    end
+    if normalizedReason ~= "complete" and normalizedReason ~= "skip" then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 非法领奖原因, claimReason=" .. tostring(normalizedReason))
+        return false
+    end
+    if not UnrealNetwork or not UnrealNetwork.CallUnrealRPC then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: UnrealNetwork.CallUnrealRPC不可用")
+        return false
+    end
+
+    local callOk, callError = pcall(function() -- 客户端到服务端教程领奖RPC结果
+        UnrealNetwork.CallUnrealRPC(controller, controller, "KHDRPC_Call", "ServerRPC_ClaimTutorialReward", normalizedReason)
+    end)
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: claimReason=" .. tostring(normalizedReason) .. ", rewardGold=" .. tostring(TUTORIAL_COMPLETION_REWARD) .. ", self=" .. tostring(controller) .. ", HasAuthority=false, callOk=" .. tostring(callOk) .. ", callError=" .. tostring(callError))
+    if not callOk then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 新手教程领奖请求发送失败, error=" .. tostring(callError))
+        return false
+    end
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [请求新手教程奖励]完毕：成功 ===")
+    return true
+end
+
+--- 在客户端打开游戏百科MainHelpUI，并避免重复创建实例。
+--- @param controller UGCPlayerController_C 当前玩家控制器
+--- @param openReason string 打开原因，支持complete或skip
+--- @return boolean shown 是否成功显示游戏百科UI
+local function OpenMainHelpUI(controller, openReason)
+    local funcName = "OpenMainHelpUI" -- 当前函数名
+    local normalizedReason = tostring(openReason or "") -- 归一化后的打开原因
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [打开游戏百科]开始 ===")
+    if not IsClientController(controller, funcName) then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 当前不是客户端控制器，未打开MainHelpUI")
+        return false
+    end
+    if normalizedReason ~= "complete" and normalizedReason ~= "skip" then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 非法打开原因, openReason=" .. tostring(normalizedReason))
+        return false
+    end
+
+    local existingHelpUI = controller._NewPlayerTutorialHelpUI -- 当前教程流程已经创建的游戏百科UI实例
+    if existingHelpUI and UGCObjectUtility.IsObjectValid(existingHelpUI) then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: MainHelpUI已存在，不重复创建, existingHelpUI=" .. tostring(existingHelpUI))
+        return true
+    end
+
+    local createOk, createResult = pcall(function() -- MainHelpUI类加载、实例创建和入视口结果
+        local fullPath = UGCGameSystem.GetUGCResourcesFullPath(MAIN_HELP_UI_CLASS_PATH) -- MainHelpUI完整资源路径
+        if not fullPath then
+            error("MainHelpUI完整资源路径为空")
+        end
+        local helpUIClass = UE.LoadClass(fullPath) -- MainHelpUI蓝图类
+        if not helpUIClass then
+            error("MainHelpUI蓝图类加载失败")
+        end
+        local helpUI = UserWidget.NewWidgetObjectBP(controller, helpUIClass) -- 新创建的MainHelpUI实例
+        if not helpUI then
+            error("MainHelpUI实例创建失败")
+        end
+        helpUI:AddToViewport(MAIN_HELP_UI_ZORDER)
+        controller._NewPlayerTutorialHelpUI = helpUI
+        return helpUI
+    end)
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: openReason=" .. tostring(normalizedReason) .. ", self=" .. tostring(controller) .. ", HasAuthority=false, createOk=" .. tostring(createOk) .. ", createResult=" .. tostring(createResult) .. ", zOrder=" .. tostring(MAIN_HELP_UI_ZORDER))
+    if not createOk then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: MainHelpUI创建或显示失败, error=" .. tostring(createResult))
+        return false
+    end
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [打开游戏百科]完毕：成功 ===")
     return true
 end
 
@@ -463,7 +553,7 @@ function NewPlayerTutorial.BeginAfterAdopt(controller)
     state.started = true
     state.stage = "intro"
     state.care = {}
-    local message = "欢迎来到宠物乐园！第一步：进入食品区，完成一次投喂。" -- 首条引导内容
+    local message = "欢迎来到宠物乐园！完成入门挑战，学习照料宠物，成为一名合格的宠物管理员吧！第一步：前往食品区，完成一次宠物投喂。" -- 首条引导内容
     local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "欢迎来到宠物乐园", BuildStepText(1), 1, TUTORIAL_TOTAL_STEPS) -- 首条面板显示结果
     --[[ output log disabled ]]
     ugcprint("【NewPlayerTutorial+BeginAfterAdopt】=== [启动领养后新手引导]完毕：" .. (shown and "成功" or "失败") .. " ===")
@@ -508,20 +598,20 @@ function NewPlayerTutorial.OnCareCompleted(controller, careType)
     --[[ output log disabled ]]
     local nextCareType = GetNextCareType(state) -- 下一项未完成护理类型
     if nextCareType then
-        local nextCareText = CARE_TYPE_TEXT[nextCareType] -- 下一项护理显示文本
         local nextStep = CARE_NEXT_STEP[careType] or 2 -- 下一项面板步骤
         local nextAreaName = CARE_TYPE_AREA[nextCareType] -- 下一项护理对应的传送区域
         local teleportRequested = RequestTutorialTeleport(controller, nextAreaName) -- 传送到下一项护理区域
         --[[ output log disabled ]]
-        local message = "做得好！已完成" .. careText .. "。下一步：进入" .. nextCareText .. "。" -- 下一步引导内容
-        local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "照料宠物", BuildStepText(nextStep), nextStep, TUTORIAL_TOTAL_STEPS) -- 下一步面板显示结果
+        local message = CARE_COMPLETE_MESSAGE[careType] or ("已完成" .. careText .. "，请前往下一处照料区域。") -- 下一步引导内容
+        local title = CARE_COMPLETE_TITLE[careType] or "照料完成" -- 下一步面板标题
+        local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, title, BuildStepText(nextStep), nextStep, TUTORIAL_TOTAL_STEPS) -- 下一步面板显示结果
         --[[ output log disabled ]]
     else
         state.stage = "work"
         local teleportRequested = RequestTutorialTeleport(controller, "Work") -- 三项护理完成后传送到打工区
         --[[ output log disabled ]]
-        local message = "三项基础照料已完成！前往初级打工区，点击继续后选择宠物。" -- 打工准备阶段引导内容
-        local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "准备开始打工", BuildStepText(4), 4, TUTORIAL_TOTAL_STEPS) -- 打工准备面板显示结果
+        local message = "互动完成！宠物收获了满满的快乐！三项基础照料已全部完成。接下来前往初级打工区，点击【继续】，挑选参与打工的宠物。" -- 打工准备阶段引导内容
+        local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "互动完成", BuildStepText(4), 4, TUTORIAL_TOTAL_STEPS) -- 打工准备面板显示结果
         --[[ output log disabled ]]
     end
     --[[ output log disabled ]]
@@ -559,20 +649,24 @@ function NewPlayerTutorial.OnTutorialPanelNext(controller)
         return hidden
     elseif state.stage == "work" then
         state.stage = "work_ready"
-        local message = "请在初级打工区选择一只宠物，并点击开始打工。" -- 选择宠物阶段引导内容
+        local message = "挑选一只心仪的宠物，点击【开始打工】，赚取乐园收益吧！" -- 选择宠物阶段引导内容
         local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "选择宠物", BuildStepText(5), 5, TUTORIAL_TOTAL_STEPS) -- 选择宠物面板显示结果
         --[[ output log disabled ]]
         return shown
     elseif state.stage == "rewarded" then
         state.stage = "complete"
-        local message = "首轮新手引导完成！继续照顾宠物，解锁更高收益的打工区吧！" -- 引导完成内容
+        local rewardRequested = RequestTutorialReward(controller, "complete") -- 完成教程后的金币奖励请求结果
+        local message = rewardRequested
+            and "入门挑战全部完成！10000金币奖励正在发放。继续照顾宠物、积累经验，向优秀宠物管理员迈进吧！"
+            or "入门挑战全部完成！金币奖励请求发送失败，请稍后重试或查看日志。" -- 引导完成内容
         local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "新手引导完成", BuildStepText(8), 8, TUTORIAL_TOTAL_STEPS) -- 完成面板显示结果
-        --[[ output log disabled ]]
+        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】数据: rewardRequested=" .. tostring(rewardRequested) .. ", claimReason=complete")
         return shown
     elseif state.stage == "complete" then
         local hidden = HideTutorialUI(controller) -- 完成面板隐藏结果
-        --[[ output log disabled ]]
-        return hidden
+        local helpShown = OpenMainHelpUI(controller, "complete") -- 完成教程后游戏百科显示结果
+        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】数据: hidden=" .. tostring(hidden) .. ", helpShown=" .. tostring(helpShown) .. ", openReason=complete")
+        return hidden and helpShown
     else
         local hidden = HideTutorialUI(controller) -- 当前提示隐藏结果
         --[[ output log disabled ]]
@@ -593,10 +687,12 @@ function NewPlayerTutorial.Skip(controller)
     state.started = true
     state.skipped = true
     state.stage = "skipped"
+    local rewardRequested = RequestTutorialReward(controller, "skip") -- 跳过教程后的金币奖励请求结果
     local hidden = HideTutorialUI(controller) -- 跳过后面板隐藏结果
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
-    return hidden
+    local helpShown = OpenMainHelpUI(controller, "skip") -- 跳过教程后游戏百科显示结果
+    ugcprint("【NewPlayerTutorial+Skip】数据: rewardRequested=" .. tostring(rewardRequested) .. ", hidden=" .. tostring(hidden) .. ", helpShown=" .. tostring(helpShown) .. ", claimReason=skip, self=" .. tostring(controller) .. ", HasAuthority=false")
+    ugcprint("【NewPlayerTutorial+Skip】=== [跳过新手引导]完毕：" .. (hidden and helpShown and "成功" or "失败") .. " ===")
+    return hidden and helpShown
 end
 
 --- 处理一次打工开始事件。
@@ -622,47 +718,48 @@ function NewPlayerTutorial.OnWorkStarted(controller)
         return true
     end
 
-    state.stage = "working"
-    local message = "打工已开始！等待本次打工收益到账。" -- 打工进行中引导内容
-    local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "开始打工", BuildStepText(6), 6, TUTORIAL_TOTAL_STEPS) -- 打工进行中面板显示结果
+    state.stage = "surprise_box"
+    local message = "打工已开始！宠物会自动完成工作。现在前往惊喜礼盒，使用武器攻击礼盒，即可按伤害获得金币收益！" -- 惊喜礼盒收益引导内容
+    local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "攻击惊喜礼盒", BuildStepText(6), 6, TUTORIAL_TOTAL_STEPS) -- 惊喜礼盒引导面板显示结果
     --[[ output log disabled ]]
     ugcprint("【NewPlayerTutorial+OnWorkStarted】=== [处理打工开始]完毕：" .. (shown and "成功" or "失败") .. " ===")
     return shown
 end
 
---- 处理一次打工收益到账事件，先展示奖励步骤，等待玩家确认完成。
+--- 处理一次惊喜礼盒金币到账事件，展示实际收益并等待玩家确认完成。
 --- @param controller UGCPlayerController_C 当前玩家控制器
---- @param finalGold number 本次获得金币
---- @param finalExp number 本次获得经验
+--- @param rewardGold number 本次从惊喜礼盒获得的金币
 --- @return boolean handled 是否被本次引导处理
-function NewPlayerTutorial.OnWorkRewardClaimed(controller, finalGold, finalExp)
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
-    if not IsClientController(controller, "OnWorkRewardClaimed") then
-        ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】错误: 端侧校验未通过，未处理收益事件")
+function NewPlayerTutorial.OnSurpriseBoxReward(controller, rewardGold)
+    ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】=== [处理惊喜礼盒收益]开始 ===")
+    if not IsClientController(controller, "OnSurpriseBoxReward") then
+        ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】错误: 端侧校验未通过，未处理惊喜礼盒收益事件")
         return false
     end
     local state = GetTutorialState(controller) -- 当前玩家的本局引导状态
     if state.skipped then
-        --[[ output log disabled ]]
+        ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】分支: 玩家已跳过新手引导")
         return true
     end
     if not state.started then
-        --[[ output log disabled ]]
+        ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】分支: 新手引导尚未开始")
         return false
     end
-    if state.stage == "complete" then
-        --[[ output log disabled ]]
+    if state.stage == "rewarded" or state.stage == "complete" then
+        ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】分支: 惊喜礼盒收益步骤已完成, stage=" .. tostring(state.stage))
         return true
+    end
+    if state.stage ~= "surprise_box" then
+        ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】分支: 当前阶段不等待惊喜礼盒收益, stage=" .. tostring(state.stage))
+        return false
     end
 
     state.stage = "rewarded"
-    local goldValue = math.floor(tonumber(finalGold) or 0) -- 归一化后的金币奖励
-    local expValue = math.floor(tonumber(finalExp) or 0) -- 归一化后的经验奖励
-    local message = string.format("收益已到账：金币 +%d，打工经验 +%d。点击知道了完成本轮引导。", goldValue, expValue) -- 奖励到账引导内容
-    local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "收益到账", BuildStepText(7), 7, TUTORIAL_TOTAL_STEPS) -- 奖励到账面板显示结果
-    --[[ output log disabled ]]
-    ugcprint("【NewPlayerTutorial+OnWorkRewardClaimed】=== [处理打工收益]完毕：" .. (shown and "成功" or "失败") .. " ===")
+    local goldValue = math.max(math.floor(tonumber(rewardGold) or 0), 0) -- 归一化后的惊喜礼盒金币奖励
+    local message = string.format("攻击成功！本次从惊喜礼盒获得金币 +%d。持续提升战力，就能通过攻击礼盒获得更多收益！", goldValue) -- 惊喜礼盒收益到账内容
+    local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "礼盒收益到账", BuildStepText(7), 7, TUTORIAL_TOTAL_STEPS) -- 惊喜礼盒收益面板显示结果
+    ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】数据: rewardGold=" .. tostring(goldValue) .. ", self=" .. tostring(controller) .. ", HasAuthority=false")
+    ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】=== [处理惊喜礼盒收益]完毕：" .. (shown and "成功" or "失败") .. " ===")
     return shown
 end
 

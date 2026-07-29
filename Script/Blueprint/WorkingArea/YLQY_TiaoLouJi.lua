@@ -116,7 +116,7 @@ function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
 		WorkingBtn.AreaRideType = AreaRideType
 		WorkingBtn:AddToViewport(50)
 		--[[ output log disabled ]]
-		PlayerController:SetWorkArea(self)
+		PlayerController:SetWorkArea(self, false)
 		PlayerController.AreaCareType = AreaCareType
 		PlayerController.AreaRideType = AreaRideType
 	end

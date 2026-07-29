@@ -283,6 +283,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
 
     local loadSuccess = false -- 本次玩家与宠物存档是否恢复完成
     local runtimeResetStarted = false -- 是否已经开始替换旧运行时宠物状态
+    local archivedExitTimeForSettlement = 0 -- 本次读档保留给离线结算的精确退出时间戳，禁止经过Float属性中转
     local loadSummary = { PetCount = 0, HasPlayerAttributes = false, EmptyArchive = false } -- 本次读档恢复摘要
     local success, err = pcall(function() -- 完整读取、清理旧状态与恢复新状态的保护执行结果
         -- 通过玩家Pawn获取玩家UID
@@ -360,6 +361,8 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
         end
         loadSummary.PetCount = #PlayerData
         loadSummary.HasPlayerAttributes = type(playerAttributes) == "table"
+        archivedExitTimeForSettlement = tonumber(playerAttributes and playerAttributes.ExitTime) or 0
+        ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: archivedExitTimeForSettlement=" .. tostring(archivedExitTimeForSettlement) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", HasAuthority=" .. tostring(hasAuthority))
         --[[ output log disabled ]]
 
         if playerAttributes == nil or type(playerAttributes) == "table" then
@@ -791,11 +794,13 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
     --[[ output log disabled ]]
     if Controller then
         Controller._PlayerArchiveLoaded = loadSuccess -- 将本轮读档完成结果提供给登录离线结算使用
+        Controller._LoadedArchiveExitTime = loadSuccess and archivedExitTimeForSettlement > 0 and archivedExitTimeForSettlement or nil -- 重试流程使用的精确退出时间戳缓存
+        ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: loadSuccess=" .. tostring(loadSuccess) .. ", cachedPreciseExitTime=" .. tostring(Controller._LoadedArchiveExitTime) .. ", Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority))
         --[[ output log disabled ]]
         if loadSuccess and PlayerPawn then
             local PlayerLogin = require("Script.gamemode.PlayerLogin") -- 读档完成后负责执行离线收益结算的模块
             local settleOk, settleResultOrError = pcall(function() -- 读档完成补触发离线结算的保护执行结果
-                return PlayerLogin.Execute({ Player = PlayerPawn, IsArchiveReady = true })
+                return PlayerLogin.Execute({ Player = PlayerPawn, IsArchiveReady = true, PreciseExitTime = archivedExitTimeForSettlement })
             end)
             ugcprint("【PetActorDic+LoadPlayerArchive】数据: archiveReadySettlementOk=" .. tostring(settleOk) .. ", archiveReadySettlementResult=" .. tostring(settleResultOrError) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", HasAuthority=" .. tostring(PlayerPawn and PlayerPawn:HasAuthority() or false))
             if settleOk then

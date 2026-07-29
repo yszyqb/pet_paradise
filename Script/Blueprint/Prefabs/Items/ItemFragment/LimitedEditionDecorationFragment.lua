@@ -29,7 +29,7 @@ local CommonFoodFragment = {}
 --- func 能否更新此物品实例，可重载并自定义(服务端生效)
 ---@param NewItemCount number 新物品数量
 ---@param OldItemCount number 旧物品数量
----@return @是否允许物品数量更新，若不允许，物品添加或移除操作可能失败
+---@return boolean 是否允许物品数量更新，若不允许，物品添加或移除操作可能失败
 function CommonFoodFragment:CanUpdateItemCountV2(NewItemCount, OldItemCount)
     return CommonFoodFragment.SuperClass.CanUpdateItemCountV2(self, NewItemCount, OldItemCount);
 end
@@ -42,7 +42,7 @@ function CommonFoodFragment:OnUpdateItemCountV2(NewItemCount, OldItemCount)
 end
 
 --- func 能否使用物品，可重载并自定义(服务端生效)
----@return @物品是否能够被使用
+---@return boolean 物品是否能够被使用
 function CommonFoodFragment:CanUseV2()
     return true;
     

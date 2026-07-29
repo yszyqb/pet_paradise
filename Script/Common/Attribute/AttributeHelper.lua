@@ -1,4 +1,4 @@
----@module AttributeHelper
+---@module 'AttributeHelper'
 ---@author 玩家自定义
 ---@description 属性系统封装工具类，提供通用的属性操作功能
 local AttributeHelper = {}

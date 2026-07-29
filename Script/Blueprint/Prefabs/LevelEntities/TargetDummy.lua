@@ -27,10 +27,11 @@ end
 ---@param Damage float 伤害值
 ---@param DamageContext FGameMagnitudeContext 伤害上下文
 function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
+    ugcprint("【TargetDummy+PostTakeDamageEvent】=== [处理惊喜礼盒受击收益]开始 ===")
     -- 兼容旧版 Damage-first 和当前 Damager-first 两种事件参数顺序。
-    local DamageCauser = Arg1
-    local EventInstigator = Arg2
-    local Damage = Arg3
+    local DamageCauser = Arg1 -- 伤害来源Actor
+    local EventInstigator = Arg2 -- 伤害来源控制器
+    local Damage = Arg3 -- 本次伤害值
     if type(Arg1) == "number" then
         Damage = Arg1
         EventInstigator = Arg2
@@ -39,14 +40,17 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
     --[[ output log disabled ]]
 
     
-    if not self:HasAuthority() then
-        ugcprint("TargetDummy:PostTakeDamageEvent -- 错误: 仅在服务端生效")
+    if self:HasAuthority() then
+        ugcprint("【TargetDummy+PostTakeDamageEvent】分支: 服务端处理惊喜礼盒受击收益")
+    else
+        ugcprint("【TargetDummy+PostTakeDamageEvent】分支: 客户端不发放惊喜礼盒收益, self=" .. tostring(self) .. ", HasAuthority=false")
+        ugcprint("【TargetDummy+PostTakeDamageEvent】=== [处理惊喜礼盒受击收益]完毕：客户端跳过 ===")
         return
     end
     --[[ output log disabled ]]
     -- 优先使用事件控制器；事件控制器缺失时从DamageContext还原攻击者。
-    local ContextInstigator = nil
-    local ContextCauser = nil
+    local ContextInstigator = nil -- 从伤害上下文恢复的攻击者控制器
+    local ContextCauser = nil -- 从伤害上下文恢复的伤害来源Actor
     if DamageContext then
         pcall(function()
             ContextInstigator = UGCAttributeSystem.GetInstigatorFromContext(DamageContext)
@@ -57,32 +61,61 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
     DamageCauser = DamageCauser or ContextCauser
 
     -- 获取攻击者玩家Pawn
-    local AttackerPawn = nil
+    local AttackerPawn = nil -- 实际获得惊喜礼盒金币的玩家Pawn
     pcall(function()
         AttackerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(EventInstigator)
     end)
     --[[ output log disabled ]]
     if not AttackerPawn then
-        ugcprint("TargetDummy:PostTakeDamageEvent -- 错误: 无法通过EventInstigator获取AttackerPawn, 尝试通过DamageCauser获取")
+        ugcprint("【TargetDummy+PostTakeDamageEvent】错误: 无法通过EventInstigator获取AttackerPawn，尝试通过DamageCauser获取")
         -- 备用方案：通过DamageCauser获取Pawn
-        local DamageCauserPawn = nil
+        local DamageCauserPawn = nil -- 通过伤害来源Actor恢复的玩家Pawn
         pcall(function()
-            local DamageCauserController = UGCGameSystem.GetPlayerControllerByPawn(DamageCauser)
+            local DamageCauserController = UGCGameSystem.GetPlayerControllerByPawn(DamageCauser) -- 伤害来源Actor对应的玩家控制器
             DamageCauserPawn = UGCGameSystem.GetPlayerPawnByPlayerController(DamageCauserController)
         end)
         if not DamageCauserPawn then
-            ugcprint("TargetDummy:PostTakeDamageEvent -- 错误: 两种方式都无法获取攻击者Pawn")
+            ugcprint("【TargetDummy+PostTakeDamageEvent】错误: 两种方式都无法获取攻击者Pawn")
+            ugcprint("【TargetDummy+PostTakeDamageEvent】=== [处理惊喜礼盒受击收益]完毕：无法识别攻击者 ===")
             return
         end
         AttackerPawn = DamageCauserPawn
     end
     
-    -- 给玩家添加等量伤害的金币（ItemID=8310001）
-    local GoldCount = math.floor((tonumber(Damage) or 0) / 10)
-    --[[ output log disabled ]]
+    -- 给玩家添加伤害值十分之一的金币，并通知对应客户端推进新手引导。
+    local GoldCount = math.floor((tonumber(Damage) or 0) / 10) -- 本次攻击惊喜礼盒获得的金币
+    ugcprint("【TargetDummy+PostTakeDamageEvent】数据: Damage=" .. tostring(Damage) .. ", GoldCount=" .. tostring(GoldCount) .. ", AttackerPawn=" .. tostring(AttackerPawn) .. ", EventInstigator=" .. tostring(EventInstigator) .. ", self=" .. tostring(self) .. ", HasAuthority=true")
     if GoldCount > 0 then
-        UGCAttributeSystem.AddGameAttributeValue(AttackerPawn, "Gold", GoldCount)
+        local addOk, addError = pcall(function() -- 惊喜礼盒金币属性增加结果
+            UGCAttributeSystem.AddGameAttributeValue(AttackerPawn, "Gold", GoldCount)
+        end)
+        if not addOk then
+            ugcprint("【TargetDummy+PostTakeDamageEvent】错误: 惊喜礼盒金币发放失败, error=" .. tostring(addError) .. ", GoldCount=" .. tostring(GoldCount))
+        else
+            local AttackerController = EventInstigator -- 接收惊喜礼盒收益通知的玩家控制器
+            if not AttackerController then
+                local controllerOk, controllerResult = pcall(function() -- 从攻击者Pawn恢复玩家控制器的结果
+                    return UGCGameSystem.GetPlayerControllerByPawn(AttackerPawn)
+                end)
+                if controllerOk then
+                    AttackerController = controllerResult
+                else
+                    ugcprint("【TargetDummy+PostTakeDamageEvent】错误: 获取攻击者控制器失败, error=" .. tostring(controllerResult))
+                end
+            end
+            if AttackerController then
+                local rpcOk, rpcError = pcall(function() -- 服务端通知客户端惊喜礼盒收益的RPC结果
+                    UnrealNetwork.CallUnrealRPC(AttackerController, AttackerController, "FWDRPC_Call", "ClientTutorialSurpriseBoxReward", GoldCount)
+                end)
+                ugcprint("【TargetDummy+PostTakeDamageEvent】数据: rpcOk=" .. tostring(rpcOk) .. ", rpcError=" .. tostring(rpcError) .. ", AttackerController=" .. tostring(AttackerController))
+            else
+                ugcprint("【TargetDummy+PostTakeDamageEvent】错误: AttackerController为空，无法通知客户端推进惊喜礼盒教程")
+            end
+        end
+    else
+        ugcprint("【TargetDummy+PostTakeDamageEvent】分支: 本次伤害不足10点，GoldCount=0，不发放收益且不推进教程")
     end
+    ugcprint("【TargetDummy+PostTakeDamageEvent】=== [处理惊喜礼盒受击收益]完毕 ===")
 end
 
 ---死亡事件：通知SpawnBox管理器，3秒后重生
