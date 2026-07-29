@@ -274,19 +274,36 @@ local function TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, A
                 end)
                 --[[ output log disabled ]]
                 if bLocationOk and PlayerLocation then
-                    --[[ output log disabled ]]
-                    local TargetLocation = { X = (PlayerLocation.X or 0) + 120, Y = PlayerLocation.Y or 0, Z = PlayerLocation.Z or 0 } -- 宠物传送目标点，默认放在玩家X轴前方约120单位
-                    --[[ output log disabled ]]
-                    local bTeleportOk, TeleportErrorMessage = pcall(function()
-                        ResolvedPetActor:K2_SetActorLocation(TargetLocation, false, nil, true)
+                    local playerRotation = nil
+                    local bRotationOk, rotationError = pcall(function()
+                        playerRotation = PlayerPawn:K2_GetActorRotation()
                     end)
-                    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】数据: bTeleportOk=" .. tostring(bTeleportOk) .. ", TeleportErrorMessage=" .. tostring(TeleportErrorMessage))
-                    if bTeleportOk then
-                        --[[ output log disabled ]]
-                        bSuccess = true
-                    else
-                        ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】错误: " .. tostring(TeleportErrorMessage))
+                    if not bRotationOk or not playerRotation then
+                        ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】错误: 读取玩家朝向失败, error=" .. tostring(rotationError))
                         bSuccess = false
+                    else
+                        local yaw = tonumber(playerRotation.Yaw) or 0
+                        local yawRadians = math.rad(yaw)
+                        local forwardX = math.cos(yawRadians)
+                        local forwardY = math.sin(yawRadians)
+                        local targetDistance = 100
+                        local TargetLocation = {
+                            X = (PlayerLocation.X or 0) + forwardX * targetDistance,
+                            Y = (PlayerLocation.Y or 0) + forwardY * targetDistance,
+                            Z = PlayerLocation.Z or 0,
+                        }
+                        ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】目标位置: playerLocation=(" .. tostring(PlayerLocation.X) .. "," .. tostring(PlayerLocation.Y) .. "," .. tostring(PlayerLocation.Z) .. "), playerYaw=" .. tostring(yaw) .. ", distance=" .. tostring(targetDistance) .. ", targetLocation=(" .. tostring(TargetLocation.X) .. "," .. tostring(TargetLocation.Y) .. "," .. tostring(TargetLocation.Z) .. ")")
+                        local bTeleportOk, TeleportErrorMessage = pcall(function()
+                            ResolvedPetActor:K2_SetActorLocation(TargetLocation, false, nil, true)
+                        end)
+                        ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】数据: bTeleportOk=" .. tostring(bTeleportOk) .. ", TeleportErrorMessage=" .. tostring(TeleportErrorMessage))
+                        if bTeleportOk then
+                            --[[ output log disabled ]]
+                            bSuccess = true
+                        else
+                            ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】错误: " .. tostring(TeleportErrorMessage))
+                            bSuccess = false
+                        end
                     end
                 else
                     ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】错误: 读取玩家位置失败，PlayerLocation=" .. tostring(PlayerLocation))
@@ -306,6 +323,60 @@ local function TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, A
     end
     ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】=== [传送护理宠物到玩家身边]完毕：" .. tostring(bSuccess and "成功" or "失败") .. " ===")
     return bSuccess
+end
+
+-- 护理开始前只让宠物朝向玩家，玩家保持点击瞬间的原始朝向。
+local function FacePlayerAndCarePet(PlayerPawn, PetActor)
+    if not PlayerPawn or not PetActor then
+        return false
+    end
+    local playerLocation = nil
+    local petLocation = nil
+    local locationOk, locationError = pcall(function()
+        playerLocation = PlayerPawn:K2_GetActorLocation()
+        petLocation = PetActor:K2_GetActorLocation()
+    end)
+    if not locationOk or not playerLocation or not petLocation then
+        ugcprint("【CF_KHDRPC+FacePlayerAndCarePet】错误: 读取玩家/宠物位置失败, error=" .. tostring(locationError))
+        return false
+    end
+
+    local function CalculateYaw(fromLocation, toLocation)
+        local dx = (toLocation.X or 0) - (fromLocation.X or 0)
+        local dy = (toLocation.Y or 0) - (fromLocation.Y or 0)
+        if dx == 0 and dy == 0 then
+            return 0
+        end
+        if dx == 0 then
+            return dy > 0 and 90 or -90
+        end
+        local yaw = math.deg(math.atan(dy / dx))
+        if dx < 0 then
+            yaw = yaw + 180
+        end
+        return yaw
+    end
+    local playerYaw = CalculateYaw(playerLocation, petLocation)
+    local petRotation = { Pitch = 0, Yaw = CalculateYaw(petLocation, playerLocation), Roll = 0 }
+    local function SetRotationCompat(actor, rotation)
+        local k2Ok, k2Error = pcall(function()
+            actor:K2_SetActorRotation(rotation, true)
+        end)
+        if k2Ok then
+            return true, nil
+        end
+        local setOk, setError = pcall(function()
+            actor:SetActorRotation(rotation, false)
+        end)
+        if setOk then
+            return true, "K2_SetActorRotation failed: " .. tostring(k2Error)
+        end
+        return false, "K2_SetActorRotation=" .. tostring(k2Error) .. "; SetActorRotation=" .. tostring(setError)
+    end
+    local petSetOk, petSetError = SetRotationCompat(PetActor, petRotation)
+    ugcprint("【CF_KHDRPC+FacePlayerAndCarePet】护理开始仅设置宠物朝向玩家: ok=" .. tostring(petSetOk) .. ", error=" .. tostring(petSetError)
+        .. ", playerTargetYaw未应用=" .. tostring(playerYaw) .. ", petYaw=" .. tostring(petRotation.Yaw))
+    return petSetOk
 end
 
 local PET_STATUS_DISPLAY_NAME_MAP = { -- 宠物四项属性对应的提示文本名称
@@ -570,7 +641,8 @@ end
 --- @param AreaCareType string 护理类型："Feed"喂食 / "Clean"清洗 / "Play"娱乐
 --- @param AreaRideType string 游乐设施类型（仅Play时使用）："FerrisWheel"摩天轮 / "Muma"木马 / "Tiaolouji"跳楼机
 --- @param PetActor AActor 待护理的宠物Actor
-function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, PetActor)
+--- @param afterMovementDelay boolean 是否已完成点击后的0.2秒等待
+function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, PetActor, afterMovementDelay)
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
@@ -589,6 +661,45 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                     ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: 用餐区已满，护理未启动，不创建3秒定时器")
                     self.CurrentAreaCareType = nil
                     self.CurrentAreaRideType = nil
+                    return
+                end
+                if (AreaCareType == "Feed" or AreaCareType == "Clean") and afterMovementDelay ~= true then
+                    self._AreaCareStartToken = (tonumber(self._AreaCareStartToken) or 0) + 1
+                    local startToken = self._AreaCareStartToken
+                    if PlayerPawn then
+                        pcall(function()
+                            self._AreaCareLockedPlayerRotationServer = PlayerPawn:K2_GetActorRotation()
+                        end)
+                        self:SetIgnoreMoveInput(true)
+                        if PlayerPawn.CharacterMovement then
+                            PlayerPawn.CharacterMovement:SetMovementMode(0)
+                        end
+                    end
+                    local clientLockOk, clientLockError = pcall(function()
+                        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientBeginAreaCareMovementLock", AreaCareType)
+                    end)
+                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】客户端移动锁定RPC: ok=" .. tostring(clientLockOk) .. ", error=" .. tostring(clientLockError) .. ", AreaCareType=" .. tostring(AreaCareType))
+                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】玩家点击护理，立即禁止移动，0.2秒后传送宠物: AreaCareType=" .. tostring(AreaCareType) .. ", token=" .. tostring(startToken)
+                        .. ", lockedYaw=" .. tostring(self._AreaCareLockedPlayerRotationServer and self._AreaCareLockedPlayerRotationServer.Yaw))
+                    local timerOk, timerHandle = pcall(function()
+                        return UGCGameSystem.SetTimer(self, function()
+                            if self._AreaCareStartToken ~= startToken then
+                                ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】0.2秒延迟回调已失效，跳过旧护理请求: token=" .. tostring(startToken))
+                                return
+                            end
+                            ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】0.2秒延迟结束，开始传送宠物和后续护理流程: AreaCareType=" .. tostring(AreaCareType) .. ", token=" .. tostring(startToken))
+                            CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, ResolvedPetActor, true)
+                        end, 0.2, false)
+                    end)
+                    if not timerOk or not timerHandle then
+                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: 0.2秒护理启动定时器创建失败，恢复玩家移动")
+                        self:SetIgnoreMoveInput(false)
+                        if PlayerPawn and PlayerPawn.CharacterMovement then
+                            PlayerPawn.CharacterMovement:SetMovementMode(1)
+                        end
+                        self.CurrentAreaCareType = nil
+                        self.CurrentAreaRideType = nil
+                    end
                     return
                 end
                 -- 检查宠物是否正在打工（Behavior==3），如果是则先停止打工再执行护理
@@ -610,8 +721,6 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                 else
                     --[[ output log disabled ]]
                 end
-                local bTeleportCarePetSuccess = TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, AreaCareType) -- 喂食/清洗开始时宠物传送结果，用于日志追踪
-                --[[ output log disabled ]]
                 local AttributeName = GetAreaCareAttributeName(AreaCareType) -- 当前区域护理对应的宠物属性名
                 self._AreaCarePetActor = ResolvedPetActor -- 绑定当前区域护理定时器的宠物Actor
                 --[[ output log disabled ]]
@@ -633,20 +742,28 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                             PlayerPawn:SetActorLocation(TargetLocation, false)
                             --[[ output log disabled ]]
                         end
-                        -- 面向用餐区中心
-                        if WorkArea and PlayerPawn then
-                            local CenterLocation = WorkArea:GetActorLocation()
-                            local PlayerLoc = TargetLocation or PlayerPawn:GetActorLocation()
-                            local LookAtRot = UKismetMathLibrary.FindLookAtRotation(PlayerLoc, CenterLocation)
-                            PlayerPawn:K2_SetActorRotation(LookAtRot, true)
-                            --[[ output log disabled ]]
-                        end
+                        -- 喂食时不再强制旋转玩家，保留玩家当前镜头/朝向。
+                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】喂食玩家位置已设置，保持玩家原有朝向")
                         -- 递增使用人数
                         WorkArea.UsedNum = UsedNum + 1
                         --[[ output log disabled ]]
                     else
                         ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】警告: self.WorkArea为空，无法分配用餐区椅子")
                     end
+                end
+                if PlayerPawn and self._AreaCareLockedPlayerRotationServer then
+                    local restorePlayerRotationOk, restorePlayerRotationError = pcall(function()
+                        PlayerPawn:K2_SetActorRotation(self._AreaCareLockedPlayerRotationServer, true)
+                    end)
+                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】宠物传送前保持玩家原朝向: ok=" .. tostring(restorePlayerRotationOk)
+                        .. ", error=" .. tostring(restorePlayerRotationError)
+                        .. ", yaw=" .. tostring(self._AreaCareLockedPlayerRotationServer.Yaw))
+                end
+                local bTeleportCarePetSuccess = TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, AreaCareType) -- 玩家最终落位后，将宠物传送到玩家面朝方向100单位处
+                ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】宠物传送到玩家面朝位置结果: success=" .. tostring(bTeleportCarePetSuccess) .. ", AreaCareType=" .. tostring(AreaCareType))
+                if AreaCareType == "Feed" or AreaCareType == "Clean" then
+                    local faceOk = FacePlayerAndCarePet(PlayerPawn, ResolvedPetActor)
+                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】护理开始宠物朝向玩家结果: ok=" .. tostring(faceOk) .. ", 玩家保持原朝向, AreaCareType=" .. tostring(AreaCareType))
                 end
                 if PlayerPawn then
                     --[[ output log disabled ]]
@@ -688,8 +805,22 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                 -- 喂食/清洁护理成功后，通知客户端播放对应护理动画
                 if AreaCareType == "Feed" or AreaCareType == "Clean" then
                     --[[ output log disabled ]]
+                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】发送护理动画RPC, AreaCareType=" .. tostring(AreaCareType) .. ", PetActor=" .. tostring(ResolvedPetActor))
                     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayFeedAnimation", ResolvedPetActor, AreaCareType)
-                    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayPetWorkAnimation", ResolvedPetActor, AreaCareType)
+                    local resolvedPetPath = ""
+                    pcall(function()
+                        resolvedPetPath = ResolvedPetActor.PetPath or ""
+                    end)
+                    if tostring(resolvedPetPath) == "" then
+                        -- 兼容旧存档/旧 Actor 未复制 PetPath 的情况，至少把类路径传给客户端做动画映射。
+                        pcall(function()
+                            local petClass = ResolvedPetActor:GetClass()
+                            if petClass then
+                                resolvedPetPath = petClass:GetPathName()
+                            end
+                        end)
+                    end
+                    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayPetWorkAnimation", ResolvedPetActor, AreaCareType, resolvedPetPath)
                     --[[ output log disabled ]]
                 else
                     --[[ output log disabled ]]
@@ -744,6 +875,15 @@ function CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
             else
                 ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】错误: PlayerPawn为空，仅恢复IgnoreMoveInput")
             end
+            if PlayerPawn and self._AreaCareLockedPlayerRotationServer then
+                local restoreRotationOk, restoreRotationError = pcall(function()
+                    PlayerPawn:K2_SetActorRotation(self._AreaCareLockedPlayerRotationServer, true)
+                end)
+                ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】护理结束保持玩家原朝向: ok=" .. tostring(restoreRotationOk)
+                    .. ", error=" .. tostring(restoreRotationError)
+                    .. ", yaw=" .. tostring(self._AreaCareLockedPlayerRotationServer.Yaw))
+            end
+            self._AreaCareLockedPlayerRotationServer = nil
             if AreaCareType == "Play" then
                 --[[ output log disabled ]]
                 local StopRPC = GetAreaRideStopRPC(AreaRideType)
@@ -1421,6 +1561,97 @@ local function RestoreMovementBeforeTutorialTeleport(self)
     end
 end
 
+-- 记录传送前处于跟随状态的宠物及其相对玩家位置。
+-- 传送接口只移动玩家Pawn，不会自动移动宠物Actor，因此需要在传送完成后补回位置。
+local function CaptureFollowPetsForMapTeleport(self)
+    if not self or not self:HasAuthority() then
+        return {}
+    end
+
+    local playerPawn = GetCareZonePlayerPawn(self)
+    if not playerPawn then
+        ugcprint("【CF_KHDRPC+CaptureFollowPetsForMapTeleport】错误: 无法获取玩家Pawn")
+        return {}
+    end
+
+    local playerLocation = nil
+    local locationOk = pcall(function()
+        playerLocation = playerPawn:K2_GetActorLocation()
+    end)
+    if not locationOk or not playerLocation then
+        ugcprint("【CF_KHDRPC+CaptureFollowPetsForMapTeleport】错误: 无法读取玩家位置")
+        return {}
+    end
+
+    local captured = {}
+    local seen = {}
+    local function capturePet(petActor)
+        if not petActor or seen[petActor] then
+            return
+        end
+        seen[petActor] = true
+        local behavior = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "Behavior")) or 0
+        if behavior ~= 1 or petActor.IsWorking == true then
+            return
+        end
+        local petLocation = nil
+        local petLocationOk = pcall(function()
+            petLocation = petActor:K2_GetActorLocation()
+        end)
+        if not petLocation then
+            ugcprint("【CF_KHDRPC+CaptureFollowPetsForMapTeleport】错误: 无法读取跟随宠物位置, Pet=" .. tostring(petActor) .. ", ok=" .. tostring(petLocationOk))
+            return
+        end
+        table.insert(captured, {
+            Actor = petActor,
+            Offset = {
+                X = (petLocation.X or 0) - (playerLocation.X or 0),
+                Y = (petLocation.Y or 0) - (playerLocation.Y or 0),
+                Z = (petLocation.Z or 0) - (playerLocation.Z or 0),
+            },
+        })
+        ugcprint("【CF_KHDRPC+CaptureFollowPetsForMapTeleport】记录跟随宠物: Pet=" .. tostring(petActor) .. ", Behavior=1")
+    end
+
+    local petList = PetSkillTargetHelper.GetPetActorList(self)
+    for _, petActor in ipairs(petList) do
+        capturePet(petActor)
+    end
+    capturePet(self._currentPetActor)
+    if self.PetStateUI then
+        capturePet(self.PetStateUI.PetActor)
+    end
+    return captured
+end
+
+-- 玩家传送完成后，将传送前记录的跟随宠物放到玩家的新位置附近，并恢复跟随行为树。
+local function TeleportCapturedFollowPets(self, capturedPets, playerLocation)
+    if not self or not self:HasAuthority() or not capturedPets or #capturedPets == 0 or not playerLocation then
+        return
+    end
+    for _, entry in ipairs(capturedPets) do
+        local petActor = entry.Actor
+        local offset = entry.Offset or {}
+        local behavior = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "Behavior")) or 0
+        if petActor and behavior == 1 and petActor.IsWorking ~= true then
+            local targetLocation = {
+                X = (playerLocation.X or 0) + (offset.X or 120),
+                Y = (playerLocation.Y or 0) + (offset.Y or 0),
+                Z = (playerLocation.Z or 0) + (offset.Z or 0),
+            }
+            local moveOk, moveError = pcall(function()
+                petActor:K2_SetActorLocation(targetLocation, false, nil, true)
+            end)
+            if moveOk and petActor.ApplyBehaviorFollowState then
+                pcall(function()
+                    petActor:ApplyBehaviorFollowState()
+                end)
+            end
+            ugcprint("【CF_KHDRPC+TeleportCapturedFollowPets】跟随宠物传送: Pet=" .. tostring(petActor) .. ", Behavior=" .. tostring(behavior) .. ", ok=" .. tostring(moveOk) .. ", error=" .. tostring(moveError))
+        end
+    end
+end
+
 -- 传送前清理所有护理/娱乐/打工状态，避免宠物和玩家动作残留在原区域。
 local function ResetPetsAndCareStateForMapTeleport(self)
     if not self or not self:HasAuthority() then
@@ -1548,6 +1779,7 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
     end
 
     RestoreMovementBeforeTutorialTeleport(self)
+    local capturedFollowPets = CaptureFollowPetsForMapTeleport(self)
     ResetPetsAndCareStateForMapTeleport(self)
     local offsetX, offsetY, playerId, slotIndex = GetTutorialTeleportOffset(self) -- 当前玩家多人分散偏移
     local applyPlayerOffset = targetPosition.ApplyPlayerOffset ~= false -- 当前区域是否应用多人分散偏移
@@ -1566,6 +1798,14 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
         ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】错误: UGCPlayerControllerSystem.TeleportTo调用失败")
         return false
     end
+    local playerPawnAfterTeleport = GetCareZonePlayerPawn(self)
+    local playerLocationAfterTeleport = nil
+    if playerPawnAfterTeleport then
+        pcall(function()
+            playerLocationAfterTeleport = playerPawnAfterTeleport:K2_GetActorLocation()
+        end)
+    end
+    TeleportCapturedFollowPets(self, capturedFollowPets, playerLocationAfterTeleport or { X = targetX, Y = targetY, Z = targetZ })
     local clientRestoreOk, clientRestoreError = pcall(function()
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientRestoreMovementAfterTutorialTeleport")
     end)
@@ -2188,8 +2428,11 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 --- @param num number 1=打工 / 2=清洗 / 3=用餐区 / 4=娱乐区
 function CF_KHDRPC.Map(self, num)
+    local capturedFollowPets = nil
+    local mapTargetLocation = nil
     if self and self:HasAuthority() then
         RestoreMovementBeforeTutorialTeleport(self)
+        capturedFollowPets = CaptureFollowPetsForMapTeleport(self)
         ResetPetsAndCareStateForMapTeleport(self)
     end
     local PlayerCharacter = UGCPlayerControllerSystem.GetPlayerCharacter(self)
@@ -2197,15 +2440,23 @@ function CF_KHDRPC.Map(self, num)
         return
     end
     if num == 1 then
-        PlayerCharacter:K2_SetActorLocation({ X = -36492.949219, Y = -10778.742188, Z = -2.572693 })
+        mapTargetLocation = { X = -36492.949219, Y = -10778.742188, Z = -2.572693 }
     elseif num == 2 then
-        PlayerCharacter:K2_SetActorLocation({ X = 21372.585938, Y = 37403.554688, Z = 524.444702 })
+        mapTargetLocation = { X = 21372.585938, Y = 37403.554688, Z = 524.444702 }
     elseif num == 3 then
-        PlayerCharacter:K2_SetActorLocation({ X = 24050.417969, Y = 40459.285156, Z = 300 })
+        mapTargetLocation = { X = 24050.417969, Y = 40459.285156, Z = 300 }
     elseif num == 4 then
-        PlayerCharacter:K2_SetActorLocation({ X = 19119.066406, Y = 37994.769531, Z = 275.316925 })
+        mapTargetLocation = { X = 19119.066406, Y = 37994.769531, Z = 275.316925 }
+    end
+    if mapTargetLocation then
+        PlayerCharacter:K2_SetActorLocation(mapTargetLocation)
     end
     if self and self:HasAuthority() then
+        local playerLocationAfterTeleport = nil
+        pcall(function()
+            playerLocationAfterTeleport = PlayerCharacter:K2_GetActorLocation()
+        end)
+        TeleportCapturedFollowPets(self, capturedFollowPets, playerLocationAfterTeleport or mapTargetLocation)
         local clientRestoreOk, clientRestoreError = pcall(function()
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientRestoreMovementAfterTutorialTeleport")
         end)

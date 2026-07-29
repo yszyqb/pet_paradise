@@ -85,7 +85,7 @@ function ExclusiveTitle:Tick(MyGeometry, InDeltaTime)
         -- ugcprint("【ExclusiveTitle+Tick】错误: " .. tostring(err))
         -- ugcprint("【ExclusiveTitle+Tick】=== 实时刷新专属称号完毕：失败 ===")
     else
-         ugcprint("【ExclusiveTitle+Tick】=== 实时刷新专属称号完毕：成功 ===")
+        --  ugcprint("【ExclusiveTitle+Tick】=== 实时刷新专属称号完毕：成功 ===")
     end
 end
 
