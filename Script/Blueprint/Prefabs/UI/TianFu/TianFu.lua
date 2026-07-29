@@ -83,7 +83,7 @@ local TALENT_CONFIG = {
 	PetHungerMaxAdd			= { increment = 1,    initialValue = 100, maxLimit = nil },
 	PetMoodMaxAdd			= { increment = 1,    initialValue = 100, maxLimit = nil },
 	PetCleanMaxAdd			= { increment = 1,    initialValue = 100, maxLimit = nil },
-	PetWorkTimeReduceTotal	= { increment = 1,    initialValue = 0,   maxLimit = 55, basePrice = 1000000 },
+	PetWorkTimeReduceTotal	= { increment = 1,    initialValue = 0,   maxLimit = 10, basePrice = 1000000, priceMultiplier = 10 },
 	PlayerDamageRateAdd		= { increment = 0.01, initialValue = 0,   maxLimit = nil },
 }
 
@@ -230,7 +230,8 @@ function TianFu:HandleTalentUpgrade(attrName)
 	--[[ output log disabled ]]
 
 	local basePrice = config.basePrice or BASE_PRICE -- 当前天赋的基础升级价格，缩短打工时间天赋单独从1000000金币起步
-	local price = math.floor(basePrice * (1.1 ^ level)) -- 当前等级本次升级所需金币
+	local priceMultiplier = config.priceMultiplier or 1.1 -- 当前天赋每级价格倍率，极速工作每级追加一个0
+	local price = math.floor(basePrice * (priceMultiplier ^ level)) -- 当前等级本次升级所需金币
 	--[[ output log disabled ]]
 
 	local currentGold = UGCAttributeSystem.GetGameAttributeValue(self.PlayerPawn, "Gold") or 0 -- 玩家当前持有金币
@@ -277,7 +278,7 @@ function TianFu:HandleTalentUpgrade(attrName)
 		--[[ output log disabled ]]
 		local newLevel = level + 1 -- 乐观更新后的天赋等级
 		local newValue = currentValue + config.increment -- 乐观更新后的天赋属性值
-		local newPrice = math.floor(basePrice * (1.1 ^ newLevel)) -- 下一级升级所需金币
+		local newPrice = math.floor(basePrice * (priceMultiplier ^ newLevel)) -- 下一级升级所需金币
 		local isNewMaxed = (config.maxLimit and newValue >= config.maxLimit) or false -- 乐观更新后是否达到天赋上限
 		self.TalentCache[attrName] = {
 			level = newLevel,
@@ -301,7 +302,7 @@ function TianFu:HandleTalentUpgrade(attrName)
 end
 
 
---- 检测PetWorkTimeReduceTotal是否已达上限（55），若已达上限则切换图片并禁用升级按钮
+--- 检测PetWorkTimeReduceTotal是否已达上限（10），若已达上限则切换图片并禁用升级按钮
 --- 每次打开UI时执行，每次升级PetWorkTimeReduceTotal后立即执行
 function TianFu:CheckPetWorkTimeMaxState()
 	local funcName = "CheckPetWorkTimeMaxState" -- 当前函数名，用于统一日志前缀
@@ -318,7 +319,7 @@ function TianFu:CheckPetWorkTimeMaxState()
 		end
 
 		local currentValue = UGCAttributeSystem.GetGameAttributeValue(self.PlayerPawn, "PetWorkTimeReduceTotal") or 0 -- 当前打工用时缩减天赋值
-		local maxLimit = 55 -- 打工用时缩减天赋上限
+		local maxLimit = 10 -- 打工用时缩减天赋上限
 		--[[ output log disabled ]]
 		if currentValue >= maxLimit then
 			--[[ output log disabled ]]
@@ -368,7 +369,8 @@ function TianFu:RefreshTalentDisplay()
 			local currentValue = UGCAttributeSystem.GetGameAttributeValue(self.PlayerPawn, attrName) or config.initialValue -- 当前遍历天赋的属性值
 			local level = math.floor((currentValue - config.initialValue) / config.increment + 0.5) -- 当前遍历天赋的等级
 			local basePrice = config.basePrice or BASE_PRICE -- 当前天赋的基础升级价格，用于生成界面价格缓存
-			local price = math.floor(basePrice * (1.1 ^ level)) -- 当前遍历天赋本次升级所需金币
+			local priceMultiplier = config.priceMultiplier or 1.1 -- 当前天赋每级价格倍率
+			local price = math.floor(basePrice * (priceMultiplier ^ level)) -- 当前遍历天赋本次升级所需金币
 			local isMaxed = false -- 当前遍历天赋是否已达到属性上限
 			if config.maxLimit and currentValue >= config.maxLimit then
 				--[[ output log disabled ]]

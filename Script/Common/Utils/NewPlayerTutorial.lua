@@ -10,7 +10,7 @@ local CARE_COMPLETE_MESSAGE = { -- 各项基础照料完成后的引导文案
 local CARE_COMPLETE_TITLE = { Feed = "投喂完成", Clean = "清洁完成" } -- 各项基础照料完成后的面板标题
 local CARE_NEXT_STEP = { Feed = 2, Clean = 3, Play = 4 } -- 护理完成后的下一步序号
 local CARE_TYPE_AREA = { Feed = "Feed", Clean = "Clean", Play = "Play" } -- 护理类型对应的传送区域
-local TUTORIAL_AREA_POSITIONS = { Feed = true, Clean = true, Play = true, Work = true } -- 服务端允许的新手引导传送区域
+local TUTORIAL_AREA_POSITIONS = { Feed = true, Clean = true, Play = true, Work = true, SurpriseBox = true } -- 服务端允许的新手引导传送区域
 local TUTORIAL_TOTAL_STEPS = 8 -- 新手引导总步骤数
 local TUTORIAL_MESSAGE_DURATION = 5.0 -- 降级Tips单条提示显示时长
 local TUTORIAL_COMPLETION_REWARD = 10000 -- 完成或跳过新手教程时发放的金币奖励
@@ -118,7 +118,7 @@ end
 
 --- 请求服务端将当前玩家传送到新手引导下一个任务区域。
 --- @param controller UGCPlayerController_C 当前玩家控制器
---- @param areaName string 目标区域名称，支持 Feed、Clean、Play、Work
+--- @param areaName string 目标区域名称，支持 Feed、Clean、Play、Work、SurpriseBox
 --- @return boolean requested 是否成功发出传送请求
 local function RequestTutorialTeleport(controller, areaName)
     local funcName = "RequestTutorialTeleport" -- 当前函数名
@@ -719,6 +719,13 @@ function NewPlayerTutorial.OnWorkStarted(controller)
     end
 
     state.stage = "surprise_box"
+    local teleportRequested = RequestTutorialTeleport(controller, "SurpriseBox") -- 打工开始后传送到惊喜礼盒攻击区域
+    ugcprint("【NewPlayerTutorial+OnWorkStarted】数据: self=" .. tostring(controller) .. ", HasAuthority=false, areaName=SurpriseBox, teleportRequested=" .. tostring(teleportRequested))
+    if not teleportRequested then
+        ugcprint("【NewPlayerTutorial+OnWorkStarted】错误: 惊喜礼盒区域传送请求失败，继续显示攻击引导")
+    else
+        ugcprint("【NewPlayerTutorial+OnWorkStarted】分支: 惊喜礼盒区域传送请求已发送")
+    end
     local message = "打工已开始！宠物会自动完成工作。现在前往惊喜礼盒，使用武器攻击礼盒，即可按伤害获得金币收益！" -- 惊喜礼盒收益引导内容
     local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "攻击惊喜礼盒", BuildStepText(6), 6, TUTORIAL_TOTAL_STEPS) -- 惊喜礼盒引导面板显示结果
     --[[ output log disabled ]]
