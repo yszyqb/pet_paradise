@@ -2,8 +2,8 @@
 ---@field Box UBoxComponent
 ---@field Sphere UStaticMeshComponent
 ---@field Level int32
----@field BaseWorkExp float
 ---@field BaseWorkGold float
+---@field BaseWorkExp float
 ---@field IsSupremeArea bool
 ---@field WorkingLevel int32
 --Edit Below--

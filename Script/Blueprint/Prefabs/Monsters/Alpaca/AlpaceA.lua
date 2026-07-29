@@ -18,7 +18,7 @@ function AlpaceA:ReceiveBeginPlay()
     -- 服务端不执行视觉特效
     if not self:HasAuthority() then
         ugcprint("[AlpaceA+ReceiveBeginPlay] 客户端开始生成宠物特效装饰")
-        self:SpawnPetEffects()
+        -- self:SpawnPetEffects()
     end
 end
 

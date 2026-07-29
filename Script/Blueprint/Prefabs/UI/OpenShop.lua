@@ -740,9 +740,9 @@ local function GetOpenShopCurrentAreaCareType(WidgetSelf)
 			--[[ output log disabled ]]
 		end
 	end)
-	ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】数据: self=" .. tostring(BindingSelf) .. ", PlayerController=" .. tostring(PlayerController) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", CurrentAreaCareType=" .. tostring(CurrentAreaCareType) .. ", bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
+	-- ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】数据: self=" .. tostring(BindingSelf) .. ", PlayerController=" .. tostring(PlayerController) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", CurrentAreaCareType=" .. tostring(CurrentAreaCareType) .. ", bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
 	if not bOk then
-		ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】错误: 获取当前区域行为失败, Error=" .. tostring(ErrorMessage))
+		-- ugcprint("【OpenShop+GetOpenShopCurrentAreaCareType】错误: 获取当前区域行为失败, Error=" .. tostring(ErrorMessage))
 		CurrentAreaCareType = nil
 	else
 		--[[ output log disabled ]]

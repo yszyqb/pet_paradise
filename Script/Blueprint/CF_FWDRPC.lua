@@ -12,6 +12,173 @@ local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig") -- 背包
 
 local CF_FWDRPC = {}
 
+local FEED_EFFECT_ACTOR_PATH = "Asset/Particles/EatActor.EatActor_C" -- 喂食时在玩家手部生成的实体
+
+local function DestroyClientFeedEffectActor(playerController)
+    if not playerController then
+        return
+    end
+    local effectActor = playerController._ActiveCareEffectActor
+    playerController._ActiveCareEffectActor = nil
+    if effectActor then
+        pcall(function()
+            UGCActorComponentUtility.DestroyActor(effectActor)
+        end)
+    end
+end
+
+local function SpawnClientFeedEffectBetweenPlayerAndPet(playerController, playerPawn, petActor)
+    if not playerController or not playerPawn or not petActor then
+        return nil
+    end
+    if playerController._ActiveCareEffectActor then
+        return playerController._ActiveCareEffectActor
+    end
+    local playerLocation = nil
+    local petLocation = nil
+    local locationOk, locationError = pcall(function()
+        playerLocation = playerPawn:K2_GetActorLocation()
+        petLocation = petActor:K2_GetActorLocation()
+    end)
+    if not locationOk or not playerLocation or not petLocation then
+        ugcprint("【CF_FWDRPC+SpawnClientFeedEffectBetweenPlayerAndPet】错误: 读取玩家/宠物位置失败, error=" .. tostring(locationError))
+        return nil
+    end
+    local midpoint = {
+        X = ((playerLocation.X or 0) + (petLocation.X or 0)) * 0.5,
+        Y = ((playerLocation.Y or 0) + (petLocation.Y or 0)) * 0.5,
+        Z = ((playerLocation.Z or 0) + (petLocation.Z or 0)) * 0.5,
+    }
+    local classPath = UGCGameSystem.GetUGCResourcesFullPath(FEED_EFFECT_ACTOR_PATH)
+    local effectClass = classPath and UGCObjectUtility.LoadClass(classPath) or nil
+    if not effectClass then
+        ugcprint("【CF_FWDRPC+SpawnClientFeedEffectBetweenPlayerAndPet】错误: EatActor类加载失败, path=" .. tostring(classPath))
+        return nil
+    end
+    local rotation = { Pitch = 0, Yaw = 0, Roll = 0 }
+    pcall(function() rotation = playerPawn:K2_GetActorRotation() or rotation end)
+    local spawnOk, effectActor = pcall(function()
+        return UGCActorComponentUtility.SpawnActor(
+            playerController,
+            effectClass,
+            midpoint,
+            rotation,
+            { X = 1, Y = 1, Z = 1 }
+        )
+    end)
+    if not spawnOk or not effectActor then
+        ugcprint("【CF_FWDRPC+SpawnClientFeedEffectBetweenPlayerAndPet】错误: EatActor生成失败, error=" .. tostring(effectActor))
+        return nil
+    end
+    local collisionOk, collisionError = pcall(function()
+        effectActor:SetActorEnableCollision(false)
+        local rootComponent = effectActor:K2_GetRootComponent()
+        if rootComponent and rootComponent.SetCollisionEnabled then
+            rootComponent:SetCollisionEnabled(0)
+        end
+    end)
+    playerController._ActiveCareEffectActor = effectActor
+    ugcprint("【CF_FWDRPC+SpawnClientFeedEffectBetweenPlayerAndPet】喂食实体已创建在玩家与宠物中间: actor=" .. tostring(effectActor)
+        .. ", location=(" .. tostring(midpoint.X) .. "," .. tostring(midpoint.Y) .. "," .. tostring(midpoint.Z)
+        .. "), collisionDisabled=true, collisionOk=" .. tostring(collisionOk) .. ", collisionError=" .. tostring(collisionError)
+        .. ", playerLocation=(" .. tostring(playerLocation.X) .. "," .. tostring(playerLocation.Y) .. "," .. tostring(playerLocation.Z)
+        .. "), petLocation=(" .. tostring(petLocation.X) .. "," .. tostring(petLocation.Y) .. "," .. tostring(petLocation.Z) .. ")")
+    return effectActor
+end
+
+-- 客户端护理开始时只让宠物朝向玩家，玩家保持点击瞬间的原始朝向。
+local function FacePlayerAndCarePetClient(playerPawn, petActor)
+    if not playerPawn or not petActor then
+        return false
+    end
+    local playerLocation = nil
+    local petLocation = nil
+    local locationOk, locationError = pcall(function()
+        playerLocation = playerPawn:K2_GetActorLocation()
+        petLocation = petActor:K2_GetActorLocation()
+    end)
+    if not locationOk or not playerLocation or not petLocation then
+        ugcprint("【CF_FWDRPC+FacePlayerAndCarePetClient】错误: 读取玩家/宠物位置失败, error=" .. tostring(locationError))
+        return false
+    end
+    local function CalculateYaw(fromLocation, toLocation)
+        local dx = (toLocation.X or 0) - (fromLocation.X or 0)
+        local dy = (toLocation.Y or 0) - (fromLocation.Y or 0)
+        if dx == 0 and dy == 0 then
+            return 0
+        end
+        if dx == 0 then
+            return dy > 0 and 90 or -90
+        end
+        local yaw = math.deg(math.atan(dy / dx))
+        if dx < 0 then
+            yaw = yaw + 180
+        end
+        return yaw
+    end
+    local playerYaw = CalculateYaw(playerLocation, petLocation)
+    local petRotation = { Pitch = 0, Yaw = CalculateYaw(petLocation, playerLocation), Roll = 0 }
+    local function SetRotationCompat(actor, rotation)
+        local k2Ok, k2Error = pcall(function()
+            actor:K2_SetActorRotation(rotation, true)
+        end)
+        if k2Ok then
+            return true, nil
+        end
+        local setOk, setError = pcall(function()
+            actor:SetActorRotation(rotation, false)
+        end)
+        if setOk then
+            return true, "K2_SetActorRotation failed: " .. tostring(k2Error)
+        end
+        return false, "K2_SetActorRotation=" .. tostring(k2Error) .. "; SetActorRotation=" .. tostring(setError)
+    end
+    local petSetOk, petSetError = SetRotationCompat(petActor, petRotation)
+    ugcprint("【CF_FWDRPC+FacePlayerAndCarePetClient】护理开始宠物朝向玩家: ok=" .. tostring(petSetOk) .. ", error=" .. tostring(petSetError)
+        .. ", playerTargetYaw未应用=" .. tostring(playerYaw) .. ", petYaw=" .. tostring(petRotation.Yaw))
+    return petSetOk
+end
+
+local function RestoreAreaCarePlayerRotation(playerController, playerPawn, context)
+    local lockedRotation = playerController and playerController._AreaCareLockedPlayerRotation or nil
+    if not lockedRotation or not playerPawn then
+        return false
+    end
+    local restoreOk, restoreError = pcall(function()
+        playerPawn:K2_SetActorRotation(lockedRotation, true)
+    end)
+    if not restoreOk then
+        restoreOk, restoreError = pcall(function()
+            playerPawn:SetActorRotation(lockedRotation, false)
+        end)
+    end
+    ugcprint("【CF_FWDRPC+RestoreAreaCarePlayerRotation】保持护理玩家原朝向: ok=" .. tostring(restoreOk)
+        .. ", error=" .. tostring(restoreError) .. ", context=" .. tostring(context)
+        .. ", yaw=" .. tostring(lockedRotation.Yaw))
+    return restoreOk
+end
+
+-- 给旋转提交留出0.5秒，再开始护理实体/动画逻辑。
+local function ScheduleClientCareAfterFacing(owner, callback)
+    ugcprint("【CF_FWDRPC+ScheduleClientCareAfterFacing】已完成初始朝向，0.5秒后开始护理后续逻辑")
+    local callbackWrapper = function()
+        ugcprint("【CF_FWDRPC+ScheduleClientCareAfterFacing】0.5秒延迟结束，开始播放护理动作")
+        local callbackOk, callbackError = pcall(callback)
+        if not callbackOk then
+            ugcprint("【CF_FWDRPC+ScheduleClientCareAfterFacing】护理后续逻辑执行失败: " .. tostring(callbackError))
+        end
+    end
+    local timerOk, timerHandle = pcall(function()
+        return UGCGameSystem.SetTimer(owner, callbackWrapper, 0.5, false)
+    end)
+    if not timerOk or not timerHandle then
+        -- 定时器不可用时仍执行一次，避免护理动画丢失。
+        callbackWrapper()
+        return false
+    end
+    return true
+end
+
 --- 客户端处理DS正常结束断开，避免DS关闭后继续检测长连接。
 --- @param self UGCPlayerController_C 控制器实例
 --- @param reason string 断开原因
@@ -324,6 +491,19 @@ function CF_FWDRPC.ClientAreaCareStopped(self, careType)
         return
     end
 
+    if careType == "Feed" then
+        DestroyClientFeedEffectActor(self)
+    end
+
+    -- 无论玩家动画恢复是否成功，护理结束都必须先销毁客户端记录的宠物粒子。
+    if careType == "Feed" or careType == "Clean" then
+        local activePetActor = self._ActiveCarePetActor or self._AreaCarePetActor or self._currentPetActor
+        if activePetActor and activePetActor.StopCareParticleEffect then
+            pcall(function() activePetActor:StopCareParticleEffect() end)
+        end
+        self._ActiveCarePetActor = nil
+    end
+
     local bOk, errorMessage = pcall(function()
         if stopButton then
             local hideOk, hideError = pcall(function() UGCWidgetManagerSystem.HideWidget(stopButton) end) -- 停止按钮隐藏结果
@@ -357,6 +537,29 @@ function CF_FWDRPC.ClientAreaCareStopped(self, careType)
     --[[ output log disabled ]]
 end
 
+--- 客户端：护理点击后立即锁定玩家移动，等待服务端0.2秒传送宠物。
+function CF_FWDRPC.ClientBeginAreaCareMovementLock(self, careType)
+    if not self or self:HasAuthority() then
+        return
+    end
+    local PlayerPawn = UGCPlayerControllerSystem.GetPlayerCharacter(self)
+    if not PlayerPawn then
+        PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
+    end
+    local lockOk, lockError = pcall(function()
+        if PlayerPawn then
+            self._AreaCareLockedPlayerRotation = PlayerPawn:K2_GetActorRotation()
+        end
+        self:SetIgnoreMoveInput(true)
+        if PlayerPawn and PlayerPawn.CharacterMovement then
+            PlayerPawn.CharacterMovement:SetMovementMode(0)
+        end
+        RestoreAreaCarePlayerRotation(self, PlayerPawn, "ClientBeginAreaCareMovementLock")
+    end)
+    ugcprint("【CF_FWDRPC+ClientBeginAreaCareMovementLock】客户端立即锁定移动: ok=" .. tostring(lockOk) .. ", error=" .. tostring(lockError) .. ", CareType=" .. tostring(careType) .. ", PlayerPawn=" .. tostring(PlayerPawn)
+        .. ", lockedYaw=" .. tostring(self._AreaCareLockedPlayerRotation and self._AreaCareLockedPlayerRotation.Yaw))
+end
+
 --- 客户端：新手引导传送完成后恢复玩家移动输入和移动组件。
 --- @param wasInRide boolean 传送前是否处于娱乐设施，仅用于诊断日志
 function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide)
@@ -369,6 +572,7 @@ function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide)
         --[[ output log disabled ]]
         return
     end
+    DestroyClientFeedEffectActor(self)
 
     local bOk, ErrorMessage = pcall(function()
         local PlayerPawn = UGCPlayerControllerSystem.GetPlayerCharacter(self)
@@ -1110,6 +1314,11 @@ function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor, CareType)
         return
     end
     local bOk, ErrorMessage = pcall(function()
+        local careType = tostring(CareType or "Feed")
+        if careType == "Feed" then
+            self._ActiveCarePetActor = PetActor
+        end
+        ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】收到护理动画RPC, CareType=" .. tostring(CareType) .. ", PetActor=" .. tostring(PetActor))
         -- 获取本地玩家角色
         local PlayerPawn = UGCPlayerControllerSystem.GetPlayerCharacter(self)
         if not PlayerPawn then
@@ -1120,37 +1329,64 @@ function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor, CareType)
             ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 无法获取玩家角色")
             return
         end
-        -- 获取玩家角色的骨骼网格组件
-        local SkeletalMesh = PlayerPawn.Mesh
-        if not SkeletalMesh then
-            SkeletalMesh = PlayerPawn.SkeletalMesh
+        RestoreAreaCarePlayerRotation(self, PlayerPawn, "ClientPlayFeedAnimation.BeforeDelay")
+        if careType == "Feed" or careType == "Clean" then
+            FacePlayerAndCarePetClient(PlayerPawn, PetActor)
         end
-        if not SkeletalMesh then
-            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 玩家角色没有SkeletalMesh/Mesh组件")
-            return
-        end
-        local careType = tostring(CareType or "Feed")
-        local careAnimationPath = careType == "Clean"
-            and 'Asset/Blueprint/PwanDH/DDDZ.DDDZ'
-            or 'Asset/Blueprint/PwanDH/WSDH.WSDH'
-        local AnimPath = UGCGameSystem.GetUGCResourcesFullPath(careAnimationPath)
-        --[[ output log disabled ]]
-        local AnimAsset = UGCObjectUtility.LoadObject(AnimPath)
-        if not AnimAsset then
-            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 无法加载护理动画资源, CareType=" .. careType .. ", path=" .. tostring(AnimPath))
-            return
-        end
-        local bGetModeOk, OriginalAnimationMode = pcall(function() return SkeletalMesh:GetAnimationMode() end) -- 播放前缓存玩家角色原动画模式
-        --[[ output log disabled ]]
-        if bGetModeOk then
+        ScheduleClientCareAfterFacing(self, function()
+            RestoreAreaCarePlayerRotation(self, PlayerPawn, "ClientPlayFeedAnimation.BeforePlay")
+            FacePlayerAndCarePetClient(PlayerPawn, PetActor)
+            if careType == "Feed" then
+                SpawnClientFeedEffectBetweenPlayerAndPet(self, PlayerPawn, PetActor)
+            end
+            -- 获取玩家角色的骨骼网格组件
+            local SkeletalMesh = PlayerPawn.Mesh
+            if not SkeletalMesh then
+                SkeletalMesh = PlayerPawn.SkeletalMesh
+            end
+            if not SkeletalMesh then
+                ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 玩家角色没有SkeletalMesh/Mesh组件")
+                return
+            end
+            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】解析护理类型, CareType=" .. careType)
+            local careAnimationPath = careType == "Clean"
+                and 'Asset/Blueprint/PwanDH/DDDZ.DDDZ'
+                or 'Asset/Blueprint/PwanDH/WSDH.WSDH'
+            local AnimPath = UGCGameSystem.GetUGCResourcesFullPath(careAnimationPath)
+            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】资源路径, CareType=" .. careType .. ", relativePath=" .. careAnimationPath .. ", fullPath=" .. tostring(AnimPath))
             --[[ output log disabled ]]
-            self._FeedAnimationOriginalMode = OriginalAnimationMode
-        else
-            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】分支: 原动画模式缓存失败，停止时使用AnimationBlueprint模式0兜底恢复")
-            self._FeedAnimationOriginalMode = nil
-        end
-        --[[ output log disabled ]]
-        SkeletalMesh:PlayAnimation(AnimAsset, false)
+            local AnimAsset = UGCObjectUtility.LoadObject(AnimPath)
+            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】资源加载结果, CareType=" .. careType .. ", AnimAsset=" .. tostring(AnimAsset))
+            if not AnimAsset then
+                ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 无法加载护理动画资源, CareType=" .. careType .. ", path=" .. tostring(AnimPath))
+                return
+            end
+            local bGetModeOk, OriginalAnimationMode = pcall(function() return SkeletalMesh:GetAnimationMode() end) -- 播放前缓存玩家角色原动画模式
+            --[[ output log disabled ]]
+            if bGetModeOk then
+                --[[ output log disabled ]]
+                self._FeedAnimationOriginalMode = OriginalAnimationMode
+            else
+                ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】分支: 原动画模式缓存失败，停止时使用AnimationBlueprint模式0兜底恢复")
+                self._FeedAnimationOriginalMode = nil
+            end
+            self._FeedAnimationOriginalAnimInstanceClass = nil
+            pcall(function()
+                self._FeedAnimationOriginalAnimInstanceClass = SkeletalMesh.AnimClass
+            end)
+            pcall(function()
+                local animInstance = SkeletalMesh:GetAnimInstance()
+                if not self._FeedAnimationOriginalAnimInstanceClass and animInstance then
+                    self._FeedAnimationOriginalAnimInstanceClass = animInstance:GetClass()
+                end
+            end)
+            --[[ output log disabled ]]
+            local playOk, playError = pcall(function()
+                SkeletalMesh:PlayAnimation(AnimAsset, false)
+            end)
+            RestoreAreaCarePlayerRotation(self, PlayerPawn, "ClientPlayFeedAnimation.AfterPlay")
+            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】玩家动画播放结果, CareType=" .. careType .. ", playOk=" .. tostring(playOk) .. ", error=" .. tostring(playError))
+        end)
         --[[ output log disabled ]]
     end)
     if not bOk then
@@ -1170,6 +1406,12 @@ function CF_FWDRPC.ClientStopFeedAnimation(self, PetActor)
         --[[ output log disabled ]]
         return
     end
+    DestroyClientFeedEffectActor(self)
+    local activeCarePetActor = PetActor or self._ActiveCarePetActor or self._AreaCarePetActor or self._currentPetActor
+    if activeCarePetActor and activeCarePetActor.StopCareParticleEffect then
+        pcall(function() activeCarePetActor:StopCareParticleEffect() end)
+    end
+    self._ActiveCarePetActor = nil
     local bOk, ErrorMessage = pcall(function()
         -- 获取本地玩家角色
         local PlayerPawn = UGCPlayerControllerSystem.GetPlayerCharacter(self)
@@ -1211,14 +1453,31 @@ function CF_FWDRPC.ClientStopFeedAnimation(self, PetActor)
         else
             --[[ output log disabled ]]
         end
-        local bRestoreOk, RestoreErrorMessage = pcall(function() SkeletalMesh:SetAnimationMode(RestoreAnimationMode) end) -- 恢复动画模式执行结果
-        ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】数据: bRestoreOk=" .. tostring(bRestoreOk) .. ", RestoreErrorMessage=" .. tostring(RestoreErrorMessage))
+        local classRestoreOk, classRestoreError = true, nil
+        if self._FeedAnimationOriginalAnimInstanceClass then
+            classRestoreOk, classRestoreError = pcall(function()
+                SkeletalMesh:SetAnimInstanceClass(self._FeedAnimationOriginalAnimInstanceClass, true)
+                SkeletalMesh:SetAnimationMode(RestoreAnimationMode)
+            end)
+        end
+        local modeRestoreOk, modeRestoreError = pcall(function()
+            SkeletalMesh:SetAnimationMode(RestoreAnimationMode)
+        end)
+        local bRestoreOk = classRestoreOk and modeRestoreOk
+        local RestoreErrorMessage = classRestoreError or modeRestoreError
+        ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】数据: classRestoreOk=" .. tostring(classRestoreOk) .. ", classRestoreError=" .. tostring(classRestoreError) .. ", modeRestoreOk=" .. tostring(modeRestoreOk) .. ", modeRestoreError=" .. tostring(modeRestoreError))
         if bRestoreOk then
             --[[ output log disabled ]]
         else
             ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】错误: " .. tostring(RestoreErrorMessage))
         end
+        RestoreAreaCarePlayerRotation(self, PlayerPawn, "ClientStopFeedAnimation")
+        self._AreaCareLockedPlayerRotation = nil
         self._FeedAnimationOriginalMode = nil
+        self._FeedAnimationOriginalAnimInstanceClass = nil
+        if PetActor and PetActor.StopWorkAnimation then
+            pcall(function() PetActor:StopWorkAnimation() end)
+        end
         --[[ output log disabled ]]
     end)
     if not bOk then
@@ -1232,7 +1491,8 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 宠物Actor，在其骨骼网格上播放护理动作
 --- @param CareType string 护理类型：Feed/Clean
-function CF_FWDRPC.ClientPlayPetWorkAnimation(self, PetActor, CareType)
+--- @param PetPath string 宠物蓝图路径（用于客户端无法读取 GetClass 时识别动画）
+function CF_FWDRPC.ClientPlayPetWorkAnimation(self, PetActor, CareType, PetPath)
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     if self:HasAuthority() then
@@ -1244,35 +1504,53 @@ function CF_FWDRPC.ClientPlayPetWorkAnimation(self, PetActor, CareType)
             ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: PetActor为空")
             return
         end
+        if PetPath and tostring(PetPath) ~= "" then
+            pcall(function() PetActor.PetPath = PetPath end)
+        end
         local careType = tostring(CareType or "Feed")
-        if careType == "Feed" then
-            -- 喂食开始时将叫声绑定到宠物Actor，声音位置会随宠物移动。
-            local SoundPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/WwiseEvent/dogjiaochuan.dogjiaochuan')
-            local SoundEvent = SoundPath and UGCObjectUtility.LoadObject(SoundPath) or nil
-            if SoundEvent then
-                local soundOk, soundResult = pcall(function()
-                    return UGCSoundManagerSystem.PlaySoundAttachActor(SoundEvent, PetActor, true)
+        self._ActiveCarePetActor = PetActor -- 记录本次护理宠物，停止 RPC 缺少 Actor 时用于兜底销毁粒子
+        local PlayerPawn = UGCPlayerControllerSystem.GetPlayerCharacter(self)
+        if not PlayerPawn then
+            PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
+        end
+        if careType == "Feed" or careType == "Clean" then
+            FacePlayerAndCarePetClient(PlayerPawn, PetActor)
+        end
+        ScheduleClientCareAfterFacing(self, function()
+            FacePlayerAndCarePetClient(PlayerPawn, PetActor)
+            if careType == "Feed" then
+                local soundPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/WwiseEvent/dogjiaochuan.dogjiaochuan')
+                local soundEvent = soundPath and UGCObjectUtility.LoadObject(soundPath) or nil
+                if soundEvent then
+                    pcall(function() UGCSoundManagerSystem.PlaySoundAttachActor(soundEvent, PetActor, true) end)
+                end
+            end
+            ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】收到宠物护理动画RPC, CareType=" .. careType .. ", PetPath=" .. tostring(PetPath) .. ", PetActor=" .. tostring(PetActor))
+            if careType ~= "Feed" and PetActor.SetCareParticleEffect then
+                local particleOk, particleResult = pcall(function()
+                    return PetActor:SetCareParticleEffect(careType)
                 end)
-                --[[ output log disabled ]]
-
+                ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】护理粒子切换, CareType=" .. careType .. ", ok=" .. tostring(particleOk) .. ", result=" .. tostring(particleResult))
+            end
+            local playOk, playResult = false, nil
+            if PetActor.PlayCareAnimation then
+                playOk, playResult = PetActor:PlayCareAnimation(careType, PetPath)
+            elseif PetActor.PlayWorkAnimation then
+                playOk, playResult = PetActor:PlayWorkAnimation()
             else
-                ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: 无法加载喂食音效, SoundPath=" .. tostring(SoundPath))
+                local CritTag = UGCGameplayTagSystem.RequestGameplayTag("GenericCharacterAnim.ExtendAnim")
+                if CritTag then
+                    playOk, playResult = pcall(function()
+                        return UGCGenericCharacterSystem.PlayAnimMontageByTag(PetActor, CritTag, 2)
+                    end)
+                end
             end
-        end
-        local playOk, playResult = false, nil
-        if PetActor.PlayWorkAnimation then
-            playOk, playResult = PetActor:PlayWorkAnimation()
-        else
-            local CritTag = UGCGameplayTagSystem.RequestGameplayTag("GenericCharacterAnim.ExtendAnim")
-            if CritTag then
-                playOk, playResult = pcall(function()
-                    return UGCGenericCharacterSystem.PlayAnimMontageByTag(PetActor, CritTag, 2)
-                end)
+            if not playOk then
+                ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: 宠物打工动画播放失败, result=" .. tostring(playResult))
+            else
+                ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】宠物护理动画播放成功, CareType=" .. careType .. ", result=" .. tostring(playResult))
             end
-        end
-        if not playOk then
-            ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: 宠物打工动画播放失败, result=" .. tostring(playResult))
-        end
+        end)
     end)
     if not bOk then
         ugcprint("【CF_FWDRPC+ClientPlayPetWorkAnimation】错误: " .. tostring(ErrorMessage))

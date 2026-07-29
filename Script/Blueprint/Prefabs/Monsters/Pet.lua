@@ -4,6 +4,7 @@
 ---@field VelocitySimulatorSmoothComp UVelocitySimulatorSmoothComp
 ---@field HitBox UCapsuleComponent
 ---@field Name FString
+---@field PetPath FString
 ---@field Player BP_PlayerPawn_C
 ---@field time FTimerHandle
 --Edit Below--
@@ -53,19 +54,15 @@ local FOLLOW_REFRESH_RETRY_DELAY = 0.5
 local FOLLOW_REFRESH_MAX_RETRIES = 1
 local PET_BEHAVIOR_TREE_PATH = "/Game/UGC/UGCGame/NPC/Mob_Base/BehaviorTree/BT_UGC_GenericMob_MainTree.BT_UGC_GenericMob_MainTree"
 local PET_PARTICLE_EFFECT_PATHS = {
-    Feed = "Asset/Particles/Eat.Eat",
     LevelUp = "Asset/Particles/LevelUP.LevelUP",
     Clean = "Asset/Particles/Clean.Clean",
     Work = "Asset/Particles/Work.Work",
 }
 local PET_BEHAVIOR_PARTICLE_EFFECT_MAP = {
-    [4] = "Feed",
     [5] = "Clean",
 }
 
--- 旧宠物（鸡、马、兔、羊、牛、猫、羊驼）没有使用新宠物的通用打工 Montage，
--- 它们的打工动作保存在各自的 AnimSequence 中。优先使用对应序列，避免只按
--- GenericCharacterAnim.ExtendAnim 查找时因旧蓝图动画映射失效而完全不播放。
+-- 旧宠物打工动作继续使用各自的 *_Anim_Attack AnimSequence。
 local LEGACY_WORK_ANIMATION_PATHS = {
     chicken_C = "animals/chike/chicken/Chicken_Anim_Attack.Chicken_Anim_Attack",
     chickA_C = "animals/chike/chickA/Chick_Anim_Attack.Chick_Anim_Attack",
@@ -81,63 +78,241 @@ local LEGACY_WORK_ANIMATION_PATHS = {
     AlpaceB_C = "animals/Alpaca/alpacaB/AlpacaB_Anim_Attack.AlpacaB_Anim_Attack",
 }
 
-local function GetPetClassName(petActor)
-    local className = nil
+-- 旧宠物使用各自的 *_Anim_Eat / *_Anim_Damage AnimSequence。
+local LEGACY_CARE_ANIMATION_PATHS = {
+    chicken_C = { Feed = "animals/chike/chicken/Chicken_Anim_Eat.Chicken_Anim_Eat", Clean = "animals/chike/chicken/Chicken_Anim_Damage.Chicken_Anim_Damage" },
+    chickA_C = { Feed = "animals/chike/chickA/Chick_Anim_Eat.Chick_Anim_Eat", Clean = "animals/chike/chickA/Chick_Anim_Damage.Chick_Anim_Damage" },
+    horseA_C = { Feed = "animals/horse/horseA/Horse_Anim_Eat.Horse_Anim_Eat", Clean = "animals/horse/horseA/Horse_Anim_Damage.Horse_Anim_Damage" },
+    horseB_C = { Feed = "animals/horse/horseB/HorseB_Anim_Eat.HorseB_Anim_Eat", Clean = "animals/horse/horseB/HorseB_Anim_Damage.HorseB_Anim_Damage" },
+    rabbitA_C = { Feed = "animals/rabbit/rabbitA/Rabbit_Anim_Eat.Rabbit_Anim_Eat", Clean = "animals/rabbit/rabbitA/Rabbit_Anim_Damage.Rabbit_Anim_Damage" },
+    sheepA_C = { Feed = "animals/sheep/sheepA/Sheep_Anim_Eat.Sheep_Anim_Eat", Clean = "animals/sheep/sheepA/Sheep_Anim_Damage.Sheep_Anim_Damage" },
+    sheepC_C = { Feed = "animals/sheep/sheepC/SheepC_Anim_Eat.SheepC_Anim_Eat", Clean = "animals/sheep/sheepC/SheepC_Anim_Damage.SheepC_Anim_Damage" },
+    COW_C = { Feed = "animals/COW/COW/Cow_Anim_Eat.Cow_Anim_Eat", Clean = "animals/COW/COW/Cow_Anim_Damage.Cow_Anim_Damage" },
+    CatA_C = { Feed = "animals/cat/catA/Cat_Anim_Eat.Cat_Anim_Eat", Clean = "animals/cat/catA/Cat_Anim_Damage.Cat_Anim_Damage" },
+    CatB_C = { Feed = "animals/cat/catB/CatB_Anim_Eat.CatB_Anim_Eat", Clean = "animals/cat/catB/CatB_Anim_Damage.CatB_Anim_Damage" },
+    AlpaceA_C = { Feed = "animals/Alpaca/alpacaA/Alpaca_Anim_Eat.Alpaca_Anim_Eat", Clean = "animals/Alpaca/alpacaA/Alpaca_Anim_Damage.Alpaca_Anim_Damage" },
+    AlpaceB_C = { Feed = "animals/Alpaca/alpacaB/AlpacaB_Anim_Eat.AlpacaB_Anim_Eat" },
+}
+
+-- 新宠物统一使用各自目录下的 Eat / Clean AnimSequence。
+local NEW_CARE_ANIMATION_PATHS = {
+    BHA_C = { Feed = "animals/Baihu/Eat.Eat", Clean = "animals/Baihu/Clean.Clean" },
+    CSA_C = { Feed = "animals/CS/Eat.Eat", Clean = "animals/CS/Clean.Clean" },
+    HLA_C = { Feed = "animals/JWH/Eat.Eat", Clean = "animals/JWH/Clean.Clean" },
+    QLA_C = { Feed = "animals/QL/Eat.Eat", Clean = "animals/QL/Clean.Clean" },
+}
+
+-- JSON 中使用 AnimationSingleNode 的旧宠物，护理结束后恢复其蓝图默认 Idle 循环。
+-- 这些宠物没有可直接复用的通用 AnimBlueprint，不能统一切到 AnimationBlueprint。
+local LEGACY_IDLE_ANIMATION_PATHS = {
+    chicken_C = "animals/chike/chicken/Chicken_Anim_Idle.Chicken_Anim_Idle",
+    chickA_C = "animals/chike/chickA/Chick_Anim_Idle.Chick_Anim_Idle",
+    horseA_C = "animals/horse/horseA/Horse_Anim_Idle.Horse_Anim_Idle",
+    horseB_C = "animals/horse/horseB/HorseB_Anim_Idle.HorseB_Anim_Idle",
+    rabbitA_C = "animals/rabbit/rabbitA/Rabbit_Anim_Idle.Rabbit_Anim_Idle",
+    sheepA_C = "animals/sheep/sheepA/Sheep_Anim_Idle.Sheep_Anim_Idle",
+    sheepC_C = "animals/sheep/sheepC/SheepC_Anim_Idle.SheepC_Anim_Idle",
+    COW_C = "animals/COW/COW/Cow_Anim_Idle.Cow_Anim_Idle",
+    CatA_C = "animals/cat/catA/Cat_Anim_Idle.Cat_Anim_Idle",
+    CatB_C = "animals/cat/catB/CatB_Anim_Idle.CatB_Anim_Idle",
+    AlpaceA_C = "animals/Alpaca/alpacaA/Alpaca_Anim_Idle.Alpaca_Anim_Idle",
+    AlpaceB_C = "animals/Alpaca/alpacaB/AlpacaB_Anim_Idle.AlpacaB_Anim_Idle",
+}
+
+-- PetPath 是生成宠物时写入 Actor 的完整蓝图路径，客户端 GetClass 可能为空，优先用路径识别宠物。
+local PET_PATH_ANIMATION_KEYS = {
+    { "monsters/chike/chicken", "chicken_C" },
+    { "monsters/chike/chicka", "chickA_C" },
+    { "monsters/horse/horsea", "horseA_C" },
+    { "monsters/horse/horseb", "horseB_C" },
+    { "monsters/rabbit/rabbita", "rabbitA_C" },
+    { "monsters/sheep/sheepa", "sheepA_C" },
+    { "monsters/sheep/sheepc", "sheepC_C" },
+    { "monsters/cow/cow", "COW_C" },
+    { "monsters/cat/cata", "CatA_C" },
+    { "monsters/cat/catb", "CatB_C" },
+    { "monsters/alpaca/alpacea", "AlpaceA_C" },
+    { "monsters/alpaca/alpaceb", "AlpaceB_C" },
+    { "monsters/bh/bha", "BHA_C" },
+    { "monsters/cs/csa", "CSA_C" },
+    { "monsters/hl/hla", "HLA_C" },
+    { "monsters/ql/qla", "QLA_C" },
+}
+
+local function GetPetPath(petActor)
+    local petPath = ""
     pcall(function()
-        className = petActor:GetClass():GetName()
+        petPath = petActor.PetPath or ""
     end)
+    return tostring(petPath or "")
+end
+
+local function ResolvePetAnimationKey(petActor, className, petPathOverride)
+    local petPath = tostring(petPathOverride or "")
+    if petPath == "" then
+        petPath = GetPetPath(petActor)
+    end
+    petPath = string.lower(petPath)
+    for _, pathEntry in ipairs(PET_PATH_ANIMATION_KEYS) do
+        if string.find(petPath, pathEntry[1], 1, true) then
+            ugcprint("【Pet+ResolvePetAnimationKey】路径匹配, petPath=" .. petPath .. ", key=" .. pathEntry[2])
+            return pathEntry[2]
+        end
+    end
+    ugcprint("【Pet+ResolvePetAnimationKey】路径未匹配, petPath=" .. petPath .. ", className=" .. tostring(className))
     return className
 end
 
-local function GetLegacyWorkAnimationPath(className)
+local function GetPetClassName(petActor)
+    local className = nil
+    local actorText = tostring(petActor)
+    ugcprint("【Pet+GetPetClassName】开始解析, actor=" .. actorText)
+    local getClassOk, getClassError = pcall(function()
+        local classObject = petActor:GetClass()
+        if classObject then
+            className = classObject:GetName()
+        end
+    end)
+    if not className or tostring(className) == "" then
+        pcall(function()
+            className = petActor:GetName()
+        end)
+    end
+    if not className or tostring(className) == "" then
+        -- 客户端部分 UGC Actor 不暴露 GetClass，使用 ud_object[ClassName /Path] 格式兜底解析。
+        className = string.match(actorText, "ud_object%[([%w_]+)")
+        if not className or tostring(className) == "" then
+            className = string.match(actorText, "/([%w_]+_C)[_%d]*/")
+        end
+        if not className or tostring(className) == "" then
+            local classMaps = { NEW_CARE_ANIMATION_PATHS, LEGACY_CARE_ANIMATION_PATHS, LEGACY_WORK_ANIMATION_PATHS }
+            for _, animationMap in ipairs(classMaps) do
+                for knownClassName, _ in pairs(animationMap) do
+                    if string.find(actorText, knownClassName, 1, true) then
+                        className = knownClassName
+                        break
+                    end
+                end
+                if className then
+                    break
+                end
+            end
+        end
+    end
+    ugcprint("【Pet+GetPetClassName】解析结果, getClassOk=" .. tostring(getClassOk) .. ", error=" .. tostring(getClassError) .. ", className=" .. tostring(className))
+    return className
+end
+
+local function GetAnimationPath(className, animationMap, careType)
     if not className then
         return nil
     end
-    local exactPath = LEGACY_WORK_ANIMATION_PATHS[className]
-    if exactPath then
-        return exactPath
+    local animationValue = animationMap[className]
+    if animationValue then
+        if type(animationValue) == "table" then
+            return animationValue[careType]
+        end
+        return animationValue
     end
-    for classPrefix, animationPath in pairs(LEGACY_WORK_ANIMATION_PATHS) do
+    for classPrefix, classAnimationValue in pairs(animationMap) do
         if string.find(className, classPrefix, 1, true) == 1 then
-            return animationPath
+            if type(classAnimationValue) == "table" then
+                return classAnimationValue[careType]
+            end
+            return classAnimationValue
         end
     end
     return nil
 end
 
--- 播放打工动作：旧宠物走专属 AnimSequence，新宠物继续走通用 Montage 标签。
+local function GetSkeletalMeshAnimationClass(SkeletalMesh)
+    local animationClass = nil
+    pcall(function()
+        animationClass = SkeletalMesh.AnimClass
+    end)
+    if animationClass then
+        return animationClass
+    end
+    pcall(function()
+        local animInstance = SkeletalMesh:GetAnimInstance()
+        if animInstance then
+            animationClass = animInstance:GetClass()
+        end
+    end)
+    return animationClass
+end
+
+local function IsAnimationSingleNodeMode(animationMode)
+    local modeText = string.lower(tostring(animationMode or ""))
+    return animationMode == 1
+        or string.find(modeText, "animationsinglenode", 1, true) ~= nil
+end
+
+local function CacheWorkAnimationRestoreState(self, SkeletalMesh, animationKey)
+    if self._WorkAnimationOriginalMode ~= nil then
+        return
+    end
+
+    local modeOk, originalMode = pcall(function()
+        return SkeletalMesh:GetAnimationMode()
+    end)
+    if modeOk then
+        self._WorkAnimationOriginalMode = originalMode
+    end
+    self._WorkAnimationOriginalAnimInstanceClass = GetSkeletalMeshAnimationClass(SkeletalMesh)
+    if IsAnimationSingleNodeMode(self._WorkAnimationOriginalMode) then
+        self._WorkAnimationRestoreIdlePath = GetAnimationPath(animationKey, LEGACY_IDLE_ANIMATION_PATHS)
+    end
+    ugcprint("【Pet+CacheWorkAnimationRestoreState】缓存, mode=" .. tostring(self._WorkAnimationOriginalMode)
+        .. ", animClass=" .. tostring(self._WorkAnimationOriginalAnimInstanceClass)
+        .. ", idlePath=" .. tostring(self._WorkAnimationRestoreIdlePath)
+        .. ", animationKey=" .. tostring(animationKey))
+end
+
+local function PlaySequenceAnimation(self, animationPath, animationLogName)
+    local SkeletalMesh = self.Mesh or self.SkeletalMesh
+    if not SkeletalMesh then
+        ugcprint("【Pet+PlaySequenceAnimation】失败: SkeletalMesh为空, name=" .. tostring(animationLogName))
+        return false, "SkeletalMesh为空"
+    end
+
+    local fullPath = UGCGameSystem.GetUGCResourcesFullPath(animationPath)
+    ugcprint("【Pet+PlaySequenceAnimation】开始加载, name=" .. tostring(animationLogName) .. ", relativePath=" .. tostring(animationPath) .. ", fullPath=" .. tostring(fullPath))
+    local AnimAsset = fullPath and UGCObjectUtility.LoadObject(fullPath) or nil
+    if AnimAsset then
+        ugcprint("【Pet+PlaySequenceAnimation】资源加载成功, name=" .. tostring(animationLogName) .. ", asset=" .. tostring(AnimAsset))
+        CacheWorkAnimationRestoreState(self, SkeletalMesh, GetPetClassName(self))
+        local playOk, playError = pcall(function()
+            SkeletalMesh:PlayAnimation(AnimAsset, false)
+        end)
+        ugcprint("【Pet+PlaySequenceAnimation】播放结果, name=" .. tostring(animationLogName) .. ", playOk=" .. tostring(playOk) .. ", error=" .. tostring(playError))
+        if playOk then
+            return true, animationLogName
+        end
+        ugcprint("【Pet+PlaySequenceAnimation】动画序列播放失败，name=" .. tostring(animationLogName) .. ", error=" .. tostring(playError))
+    else
+        ugcprint("【Pet+PlaySequenceAnimation】动画序列加载失败，name=" .. tostring(animationLogName) .. ", path=" .. tostring(fullPath))
+    end
+    return false, "sequence_play_failed"
+end
+
+-- 播放宠物打工动作：旧宠物使用 *_Anim_Attack，新宠物继续使用通用 Montage。
 function Pet:PlayWorkAnimation()
+    local className = GetPetClassName(self)
+    local animationKey = ResolvePetAnimationKey(self, className)
+    local workAnimationPath = GetAnimationPath(animationKey, LEGACY_WORK_ANIMATION_PATHS)
+    if workAnimationPath then
+        local SkeletalMesh = self.Mesh or self.SkeletalMesh
+        if SkeletalMesh then
+            CacheWorkAnimationRestoreState(self, SkeletalMesh, animationKey)
+        end
+        return PlaySequenceAnimation(self, workAnimationPath, "work_attack:" .. tostring(animationKey))
+    end
+
     local SkeletalMesh = self.Mesh or self.SkeletalMesh
     if not SkeletalMesh then
         return false, "SkeletalMesh为空"
     end
-
-    local className = GetPetClassName(self)
-    local legacyPath = GetLegacyWorkAnimationPath(className)
-    if legacyPath then
-        local fullPath = UGCGameSystem.GetUGCResourcesFullPath(legacyPath)
-        local AnimAsset = fullPath and UGCObjectUtility.LoadObject(fullPath) or nil
-        if AnimAsset then
-            if self._WorkAnimationOriginalMode == nil then
-                local modeOk, originalMode = pcall(function()
-                    return SkeletalMesh:GetAnimationMode()
-                end)
-                if modeOk then
-                    self._WorkAnimationOriginalMode = originalMode
-                end
-            end
-            local playOk, playError = pcall(function()
-                SkeletalMesh:PlayAnimation(AnimAsset, false)
-            end)
-            if playOk then
-                return true, "legacy_sequence:" .. tostring(className)
-            end
-            ugcprint("【Pet+PlayWorkAnimation】旧宠物序列播放失败，class=" .. tostring(className) .. ", error=" .. tostring(playError))
-        else
-            ugcprint("【Pet+PlayWorkAnimation】旧宠物序列加载失败，class=" .. tostring(className) .. ", path=" .. tostring(fullPath))
-        end
-    end
-
     local tagNames = { "GenericCharacterAnim.ExtendAnim", "GenericCharacterAnim.ExtendAnim.x" }
     for _, tagName in ipairs(tagNames) do
         local tagOk, tag = pcall(function()
@@ -148,12 +323,48 @@ function Pet:PlayWorkAnimation()
                 UGCGenericCharacterSystem.PlayAnimMontageByTag(self, tag, 2)
             end)
             if playOk then
-                return true, "montage_tag:" .. tagName
+                return true, "work_montage_tag:" .. tagName
             end
             ugcprint("【Pet+PlayWorkAnimation】Montage播放失败，tag=" .. tostring(tagName) .. ", error=" .. tostring(playError))
         end
     end
     return false, "no_work_animation"
+end
+
+-- 播放护理动作：Feed使用Eat，Clean使用Damage/Clean。
+function Pet:PlayCareAnimation(careType, petPathOverride)
+    local className = GetPetClassName(self)
+    local animationKey = ResolvePetAnimationKey(self, className, petPathOverride)
+    local normalizedCareType = tostring(careType or "Feed")
+    if string.lower(normalizedCareType) == "clean" then
+        normalizedCareType = "Clean"
+    else
+        normalizedCareType = "Feed"
+    end
+    ugcprint("【Pet+PlayCareAnimation】开始, className=" .. tostring(className) .. ", animationKey=" .. tostring(animationKey) .. ", careType=" .. normalizedCareType)
+    local careAnimationMap = NEW_CARE_ANIMATION_PATHS
+    local careAnimationPath = GetAnimationPath(animationKey, careAnimationMap, normalizedCareType)
+    if not careAnimationPath then
+        careAnimationPath = GetAnimationPath(animationKey, LEGACY_CARE_ANIMATION_PATHS, normalizedCareType)
+    end
+    if careAnimationPath then
+        ugcprint("【Pet+PlayCareAnimation】映射成功, animationKey=" .. tostring(animationKey) .. ", careType=" .. normalizedCareType .. ", path=" .. tostring(careAnimationPath))
+        local SkeletalMesh = self.Mesh or self.SkeletalMesh
+        if SkeletalMesh then
+            CacheWorkAnimationRestoreState(self, SkeletalMesh, animationKey)
+        end
+        return PlaySequenceAnimation(self, careAnimationPath, "care_" .. normalizedCareType .. ":" .. tostring(animationKey))
+    end
+    ugcprint("【Pet+PlayCareAnimation】映射失败, animationKey=" .. tostring(animationKey) .. ", careType=" .. normalizedCareType)
+    return false, "no_care_animation"
+end
+
+-- 兼容旧调用：不传类型时按打工动作处理。
+function Pet:PlayWorkAnimationLegacy(careType)
+    if careType == "Feed" or careType == "Clean" then
+        return self:PlayCareAnimation(careType)
+    end
+    return self:PlayWorkAnimation()
 end
 
 function Pet:StopWorkAnimation()
@@ -162,13 +373,85 @@ function Pet:StopWorkAnimation()
         self._WorkAnimationOriginalMode = nil
         return
     end
-    pcall(function() SkeletalMesh:Stop() end)
     local originalMode = self._WorkAnimationOriginalMode
-    if originalMode == nil then
-        originalMode = 0
+    local originalAnimInstanceClass = self._WorkAnimationOriginalAnimInstanceClass
+    local restoreIdlePath = self._WorkAnimationRestoreIdlePath
+    if originalMode == nil and originalAnimInstanceClass == nil and restoreIdlePath == nil then
+        -- 护理动画未成功播放时，不要停止当前走路状态或凭空切换蓝图配置。
+        ugcprint("【Pet+StopWorkAnimation】没有缓存恢复配置，跳过停止和恢复")
+        return
     end
-    pcall(function() SkeletalMesh:SetAnimationMode(originalMode) end)
+    pcall(function() SkeletalMesh:Stop() end)
+    local classRestoreOk, classRestoreError = true, nil
+    local modeRestoreOk, modeRestoreError = true, nil
+    local animListResetOk, animListResetError = true, nil
+
+    -- AnimationSingleNode 宠物按 JSON 的默认 Idle 资源恢复，避免切到不兼容的通用 AnimBP。
+    if restoreIdlePath then
+        local idleFullPath = UGCGameSystem.GetUGCResourcesFullPath(restoreIdlePath)
+        local idleAsset = idleFullPath and UGCObjectUtility.LoadObject(idleFullPath) or nil
+        if idleAsset then
+            modeRestoreOk, modeRestoreError = pcall(function()
+                SkeletalMesh:SetAnimationMode(1)
+                SkeletalMesh:PlayAnimation(idleAsset, true)
+            end)
+        else
+            modeRestoreOk, modeRestoreError = false, "idle_asset_load_failed:" .. tostring(idleFullPath)
+            pcall(function()
+                if originalMode ~= nil then
+                    SkeletalMesh:SetAnimationMode(originalMode)
+                end
+            end)
+        end
+    else
+        -- 通用宠物继承 Pet.json 的 ABP_UGC_MobMainAnimInstance_C。
+        local restoreMode = originalMode
+        if restoreMode == nil then
+            restoreMode = 0
+        end
+        classRestoreOk, classRestoreError = pcall(function()
+            if originalAnimInstanceClass then
+                SkeletalMesh:SetAnimInstanceClass(originalAnimInstanceClass, true)
+            end
+            SkeletalMesh:SetAnimationMode(restoreMode)
+        end)
+        modeRestoreOk = classRestoreOk
+        modeRestoreError = classRestoreError
+        if classRestoreOk then
+            if self.AnimListComp and self.AnimListComp.ResetAnim then
+                -- HorseA 等宠物的移动 BlendSpace 配置保存在 AnimListComp；AnimBP 重建后需要重新灌入映射。
+                animListResetOk, animListResetError = pcall(function()
+                    self.AnimListComp:ResetAnim()
+                end)
+            else
+                animListResetOk = false
+                animListResetError = "AnimListComp.ResetAnim unavailable"
+            end
+        end
+    end
+    local currentMode = nil
+    local currentAnimInstanceClass = nil
+    pcall(function()
+        currentMode = SkeletalMesh:GetAnimationMode()
+        local currentAnimInstance = SkeletalMesh:GetAnimInstance()
+        if currentAnimInstance then
+            currentAnimInstanceClass = currentAnimInstance:GetClass()
+        end
+    end)
+    ugcprint("【Pet+StopWorkAnimation】恢复动画配置, classOk=" .. tostring(classRestoreOk)
+        .. ", classError=" .. tostring(classRestoreError)
+        .. ", modeOk=" .. tostring(modeRestoreOk)
+        .. ", modeError=" .. tostring(modeRestoreError)
+        .. ", animListResetOk=" .. tostring(animListResetOk)
+        .. ", animListResetError=" .. tostring(animListResetError)
+        .. ", originalMode=" .. tostring(originalMode)
+        .. ", originalAnimClass=" .. tostring(originalAnimInstanceClass)
+        .. ", currentMode=" .. tostring(currentMode)
+        .. ", currentAnimClass=" .. tostring(currentAnimInstanceClass)
+        .. ", idlePath=" .. tostring(restoreIdlePath))
     self._WorkAnimationOriginalMode = nil
+    self._WorkAnimationOriginalAnimInstanceClass = nil
+    self._WorkAnimationRestoreIdlePath = nil
 end
 
 local function IsValidActor(actor)
@@ -552,22 +835,32 @@ function Pet:StopBehaviorParticleEffect()
         pcall(function() ObjectExtend.DestroyDelegate(self._BehaviorParticleEffectRestartDelegate) end)
         self._BehaviorParticleEffectRestartDelegate = nil
     end
-    local component = self._BehaviorParticleEffectComponent
+    local component = self._BehaviorParticleEffectComponent or self._CareParticleEffectComponent
     self._BehaviorParticleEffectComponent = nil
+    self._CareParticleEffectComponent = nil
     self._BehaviorParticleEffectType = nil
     if component then
+        pcall(function() component:DeactivateSystem() end)
+        pcall(function() component:Deactivate() end)
+        pcall(function() component:SetActive(false) end)
         pcall(function() component:DestroyComponent(false) end)
     end
 end
 
 -- 持续粒子资源本身未设置 Looping 时，按资源实际时长重新激活，保持蓝图原始发射数量和缩放。
-function Pet:ScheduleBehaviorParticleRestart(effectType, emitterComponent)
+function Pet:ScheduleBehaviorParticleRestart(effectType, emitterComponent, particleSystem)
     local duration = 0
     pcall(function()
         duration = tonumber(emitterComponent:GetDuration()) or 0
     end)
+    if duration <= 0 and particleSystem then
+        pcall(function()
+            duration = tonumber(particleSystem:GetDuration()) or 0
+        end)
+    end
     if duration <= 0 then
-        duration = 1.0
+        -- 资源未返回有限时长时，按蓝图循环/持续系统处理，不人为按固定秒数重启。
+        return false
     end
 
     local restartDelegate = nil
@@ -594,7 +887,7 @@ function Pet:ScheduleBehaviorParticleRestart(effectType, emitterComponent)
     end
 end
 
--- 客户端在宠物身上播放指定粒子；Feed/Clean 为持续特效，LevelUp/Work 为一次性特效。
+-- 客户端在宠物身上播放指定粒子；Clean 为持续特效，LevelUp/Work 为一次性特效。
 function Pet:PlayPetParticleEffect(effectType, bPersistent)
     if self:HasAuthority() then
         return false
@@ -613,17 +906,29 @@ function Pet:PlayPetParticleEffect(effectType, bPersistent)
         --[[ output log disabled ]]
         return false
     end
-
+    local persistent = bPersistent == true or bPersistent == 1 or tostring(bPersistent) == "true" -- 兼容 RPC/属性传入的布尔值
+    local bAutoDestroy = not persistent -- 持续喂食/清洁由行为结束时手动销毁，一次性特效播放完自动销毁
+    if persistent then
+        -- 先清理旧护理粒子，再生成新的 Clean 组件，避免重复引用。
+        self:StopBehaviorParticleEffect()
+    end
+    local particleScale = { X = 1, Y = 1, Z = 1 } -- 保持粒子资源蓝图中的原始尺寸，不叠加脚本缩放
+    local particleRotation = effectType == "Clean"
+        and { X = 0, Y = 0, Z = 180 }
+        or { X = 0, Y = 0, Z = 0 }
+    ugcprint("【Pet+PlayPetParticleEffect】开始生成粒子，effectType=" .. tostring(effectType)
+        .. ", bPersistent=" .. tostring(persistent) .. ", bAutoDestroy=" .. tostring(bAutoDestroy)
+        .. ", rotationZ=" .. tostring(particleRotation.Z))
     local spawnOk, emitterComponent = pcall(function()
         return UGCGameSystem.SpawnEmitterAttached(
             particleSystem,
             rootComponent,
             "None",
             { X = 0, Y = 0, Z = 0 },
-            { X = 0, Y = 0, Z = 0 },
-            { X = 1, Y = 1, Z = 1 },
-            0,
-            not bPersistent
+            particleRotation,
+            particleScale,
+            EAttachLocation.KeepRelativeOffset,
+            false
         )
     end)
     if not spawnOk or not emitterComponent then
@@ -631,14 +936,39 @@ function Pet:PlayPetParticleEffect(effectType, bPersistent)
         return false
     end
 
-    if bPersistent then
-        self:StopBehaviorParticleEffect()
+    if persistent then
         self._BehaviorParticleEffectComponent = emitterComponent
+        self._CareParticleEffectComponent = emitterComponent
         self._BehaviorParticleEffectType = effectType
-        self:ScheduleBehaviorParticleRestart(effectType, emitterComponent)
+        self:ScheduleBehaviorParticleRestart(effectType, emitterComponent, particleSystem)
     end
     --[[ output log disabled ]]
     return true
+end
+
+-- 护理开始时按明确的护理类型切换粒子，避免客户端收到延迟 Behavior 事件后播放错误特效。
+function Pet:SetCareParticleEffect(careType)
+    if self:HasAuthority() then
+        return false
+    end
+    local effectType = tostring(careType or "Feed") == "Clean" and "Clean" or nil
+    self._CareParticleEffectType = effectType
+    self._CareParticleEffectSuppressed = false
+    self:StopBehaviorParticleEffect()
+    if not effectType then
+        -- 喂食仅播放宠物护理动作，不再生成 Eat 粒子。
+        return false
+    end
+    return self:PlayPetParticleEffect(effectType, true)
+end
+
+-- 护理结束时立即停止粒子，并抑制尚未到达的旧 Behavior 事件重新生成特效。
+function Pet:StopCareParticleEffect()
+    if self:HasAuthority() then
+        return
+    end
+    self._CareParticleEffectSuppressed = true
+    self:StopBehaviorParticleEffect()
 end
 
 -- 按宠物 Behavior 同步喂食/清洁持续粒子。
@@ -650,7 +980,22 @@ function Pet:RefreshBehaviorParticleEffect(currentBehavior)
     if behavior == nil then
         behavior = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Behavior")) or 0
     end
+    if behavior == 4 then
+        -- 喂食行为只播放护理动画，不再生成 Eat 粒子。
+        self._CareParticleEffectType = nil
+        self:StopBehaviorParticleEffect()
+        return
+    end
     local effectType = PET_BEHAVIOR_PARTICLE_EFFECT_MAP[behavior]
+    if behavior ~= 4 and behavior ~= 5 then
+        self._CareParticleEffectType = nil
+        self._CareParticleEffectSuppressed = false
+    elseif self._CareParticleEffectSuppressed then
+        self:StopBehaviorParticleEffect()
+        return
+    elseif self._CareParticleEffectType then
+        effectType = self._CareParticleEffectType
+    end
     if not effectType then
         self:StopBehaviorParticleEffect()
         return
@@ -2754,7 +3099,7 @@ end
 --- @return table string[] 需要复制的字段名称列表
 function Pet:GetReplicatedProperties()
     --[[ output log disabled ]]
-    local replicatedProperties = { "Name" } -- 宠物权威显示名称，供旁观客户端的名称3DUI实时读取。
+    local replicatedProperties = { "Name", "PetPath" } -- 名称和蓝图路径供客户端显示及护理动画识别。
     --[[ output log disabled ]]
 
 

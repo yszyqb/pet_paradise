@@ -16,7 +16,7 @@ SourceTemplateDisplayName=
 [FeatureFlags]
 bOpenItemEditorV1=0
 bOpenSkillEditorV1=0
-bOpenParticleEditorV1=0
+bOpenParticleEditorV1=1
 
 [MatchSetting]
 NumberOfTeams=1
