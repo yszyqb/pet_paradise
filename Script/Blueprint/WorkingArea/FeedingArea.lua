@@ -104,7 +104,7 @@ function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
 		--[[ output log disabled ]]
 		WorkingBtn:AddToViewport(50)
 		--[[ output log disabled ]]
-		PlayerController:SetWorkArea(self)
+		PlayerController:SetWorkArea(self, false)
 		if not WorkingBtn then
 			ugcprint("[WorkingArea] 错误: 无法加载PetChoice类")
 			return nil;

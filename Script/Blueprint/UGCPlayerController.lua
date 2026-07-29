@@ -102,19 +102,23 @@ function UGCPlayerController:SetBaseWorkGold(gold)
     --[[ output log disabled ]]
 end
 
---- 设置当前打工区域 Actor，并在所有宠物打工等级均不足时显示提示。
---- @param workArea AActor 当前打工区域对象。
+--- 设置当前区域 Actor，并按需在所有宠物打工等级均不足时显示提示。
+--- @param workArea AActor 当前区域对象。
+--- @param shouldCheckWorkLevel boolean|nil 是否检查普通打工区域等级，默认检查。
 --- @return nil 无返回值。
-function UGCPlayerController:SetWorkArea(workArea)
+function UGCPlayerController:SetWorkArea(workArea, shouldCheckWorkLevel)
     local funcName = "SetWorkArea" -- 当前函数名，用于统一日志前缀
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
+    local needCheckWorkLevel = shouldCheckWorkLevel ~= false -- 是否需要执行普通打工区域宠物等级检查
     local requiredWorkingLevel = workArea and tonumber(workArea.WorkingLevel) or 1 -- 当前打工区域要求的打工等级
     local highestPetWorkingLevel = 0 -- 玩家全部宠物中的最高打工等级
     local petCount = 0 -- 本次参与等级检查的有效宠物数量
-    ugcprint("【UGCPlayerController+" .. funcName .. "】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", workArea=" .. tostring(workArea))
+    ugcprint("【UGCPlayerController+" .. funcName .. "】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", workArea=" .. tostring(workArea) .. ", needCheckWorkLevel=" .. tostring(needCheckWorkLevel))
     self.WorkArea = workArea
     if hasAuthority then
         ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 服务端仅记录打工区域，不调用客户端UI")
+    elseif not needCheckWorkLevel then
+        ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 当前为清洁、喂食或娱乐区域，跳过普通打工等级提示")
     else
         local checkOk, checkError = pcall(function() -- 宠物打工等级检查的保护结果及错误信息
             if self.PetDataArr then
