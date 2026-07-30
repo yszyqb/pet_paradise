@@ -391,13 +391,15 @@ local PET_STATUS_DISPLAY_NAME_MAP = { -- 宠物四项属性对应的提示文本
 ---@param petActor AActor 已恢复属性的宠物Actor
 ---@param attributeName string 已恢复的宠物属性名
 ---@param restoreAmount number|nil 实际恢复数值，旧调用不传时保持兼容文本
+---@param currentValue number|nil 恢复后的宠物当前属性值
 ---@return boolean bSent 是否成功发出提示RPC
-local function NotifyPetStatusRestored(self, petActor, attributeName, restoreAmount)
+local function NotifyPetStatusRestored(self, petActor, attributeName, restoreAmount, currentValue)
     --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() == true -- 当前控制器是否具有服务端权限
     local displayAttributeName = PET_STATUS_DISPLAY_NAME_MAP[attributeName] -- 当前属性对应的中文显示名称
     local petName = petActor and tostring(petActor.Name or "") or "" -- 宠物Actor的权威显示名称
     local numericRestoreAmount = tonumber(restoreAmount) -- 实际恢复数值
+    local numericCurrentValue = tonumber(currentValue) -- 恢复后的宠物当前属性值
     --[[ output log disabled ]]
     if not hasAuthority then
         ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】错误: 当前不是服务端，拒绝发送服务端到客户端提示RPC")
@@ -417,9 +419,20 @@ local function NotifyPetStatusRestored(self, petActor, attributeName, restoreAmo
         petName = "宠物" -- 所有名称来源为空时使用可读兜底名称
         --[[ output log disabled ]]
     end
-    local tipText = petName .. "的" .. displayAttributeName .. "已恢复" -- TiShiUI最终显示文本，旧调用的兼容兜底
+    if numericCurrentValue == nil then
+        local currentReadOk, currentReadResult = pcall(function() -- 读取恢复后宠物当前属性的保护结果
+            return UGCAttributeSystem.GetGameAttributeValue(petActor, attributeName)
+        end)
+        if currentReadOk then
+            numericCurrentValue = tonumber(currentReadResult)
+        else
+            ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】错误: 读取恢复后宠物当前属性失败, AttributeName=" .. tostring(attributeName) .. ", Error=" .. tostring(currentReadResult))
+        end
+    end
+    local currentValueText = numericCurrentValue and string.format("当前%s=%.2f", displayAttributeName, numericCurrentValue) or "当前属性值读取失败" -- 提示中展示的恢复后当前属性文本
+    local tipText = petName .. "的" .. displayAttributeName .. "已恢复，" .. currentValueText -- TiShiUI最终显示文本，始终包含恢复后的当前属性
     if numericRestoreAmount and numericRestoreAmount > 0 then
-        tipText = petName .. "的" .. displayAttributeName .. "恢复了" .. string.format("%.2f", numericRestoreAmount) .. "点" -- 区域护理实际恢复数值提示，固定保留两位小数
+        tipText = petName .. "的" .. displayAttributeName .. "恢复了" .. string.format("%.2f", numericRestoreAmount) .. "点，" .. currentValueText -- 区域护理实际恢复数值与最新当前属性提示
     end
     local callOk, callError = pcall(function()
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", tipText)
@@ -545,7 +558,7 @@ local function ApplyAreaCareStatusDelta(self, petActor, attributeName, delta, so
     if moodFull then
         if not self._moodFullTipSent then
             local tipOk, tipError = pcall(function() -- 娱乐区满心情提示发送保护
-                UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物心情已回满")
+                NotifyPetStatusRestored(self, petActor, attributeName)
             end)
             self._moodFullTipSent = true -- 本次娱乐行为已发送满心情提示
             ugcprint("【CF_KHDRPC+ApplyAreaCareStatusDelta】分支: 娱乐区心情已回满, TipOk=" .. tostring(tipOk) .. ", TipError=" .. tostring(tipError) .. ", Mood=" .. tostring(newValue) .. ", MoodMax=" .. tostring(maxValue))
@@ -553,7 +566,7 @@ local function ApplyAreaCareStatusDelta(self, petActor, attributeName, delta, so
             --[[ output log disabled ]]
         end
     elseif appliedDelta > 0 then
-        local tipSent = NotifyPetStatusRestored(self, petActor, attributeName, appliedDelta) -- 只为实际增加的属性发送带数值提示
+        local tipSent = NotifyPetStatusRestored(self, petActor, attributeName, appliedDelta, newValue) -- 只为实际增加的属性发送带最新当前值提示
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
@@ -2508,6 +2521,29 @@ end
 --- 服务端RPC：设置玩家选中的称号并广播给所有客户端
 --- @param self UGCPlayerController_C 玩家控制器
 --- @param TitleName string 称号名称
+--- 服务端响应称号选择界面打开事件，重新检测并同步排行榜称号资格。
+--- @param self UGCPlayerController_C 玩家控制器。
+--- @return nil 无返回值。
+function CF_KHDRPC.ServerRPC_RequestRankingTitleEligibility(self)
+    local hasAuthority = self and self:HasAuthority() or false -- 当前请求是否在服务端执行。
+    ugcprint("【CF_KHDRPC+ServerRPC_RequestRankingTitleEligibility】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    if hasAuthority then
+        local checkOk, checkResult = pcall(function() -- 排行榜资格检测保护结果与返回值。
+            return self:CheckPlayerRankingFirstPlace()
+        end)
+        if checkOk then
+            ugcprint("【CF_KHDRPC+ServerRPC_RequestRankingTitleEligibility】关键数据: CheckResult=" .. tostring(checkResult))
+        else
+            ugcprint("【CF_KHDRPC+ServerRPC_RequestRankingTitleEligibility】错误: 排行榜资格检测异常, Error=" .. tostring(checkResult))
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncRankingTitleEligibility", false)
+        end
+    else
+        ugcprint("【CF_KHDRPC+ServerRPC_RequestRankingTitleEligibility】错误: 非服务端收到客户端到服务端 RPC, self=" .. tostring(self))
+    end
+    ugcprint("【CF_KHDRPC+ServerRPC_RequestRankingTitleEligibility】出口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    return nil
+end
+
 function CF_KHDRPC.ServerRPC_SetSelectedChenHao(self, TitleName)
     local hasAuthority = self and self:HasAuthority() or false -- 当前 RPC 是否在服务端执行
     local requestedTitle = tostring(TitleName or "") -- 客户端请求选择的称号名称

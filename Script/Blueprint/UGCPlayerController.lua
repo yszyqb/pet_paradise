@@ -110,36 +110,63 @@ function UGCPlayerController:SetWorkArea(workArea, shouldCheckWorkLevel)
     local funcName = "SetWorkArea" -- 当前函数名，用于统一日志前缀
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
     local needCheckWorkLevel = shouldCheckWorkLevel ~= false -- 是否需要执行普通打工区域宠物等级检查
-    local requiredWorkingLevel = workArea and tonumber(workArea.WorkingLevel) or 1 -- 当前打工区域要求的打工等级
+    local requiredWorkingLevel = 1 -- 当前打工区域要求的打工等级
+    local requiredLevelSource = "default" -- 当前打工区域等级的读取来源
     local highestPetWorkingLevel = 0 -- 玩家全部宠物中的最高打工等级
     local petCount = 0 -- 本次参与等级检查的有效宠物数量
+    local petListCount = 0 -- 本次用于等级检查的候选宠物数量
+    local areaLevelReadOk = false -- 打工区域属性读取是否成功
+    local areaLevelReadError = nil -- 打工区域属性读取失败时的错误信息
     ugcprint("【UGCPlayerController+" .. funcName .. "】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", workArea=" .. tostring(workArea) .. ", needCheckWorkLevel=" .. tostring(needCheckWorkLevel))
+    if workArea then
+        local areaLevelValue = nil -- 当前打工区域通过属性系统读取到的等级
+        areaLevelReadOk, areaLevelValue = pcall(function()
+            return UGCAttributeSystem.GetGameAttributeValue(workArea, "WorkingLevel")
+        end)
+        if areaLevelReadOk and tonumber(areaLevelValue) and tonumber(areaLevelValue) > 0 then
+            requiredWorkingLevel = tonumber(areaLevelValue) or 1
+            requiredLevelSource = "attribute"
+        else
+            requiredWorkingLevel = tonumber(workArea.WorkingLevel) or 1
+            requiredLevelSource = "field_fallback"
+            areaLevelReadError = areaLevelValue
+        end
+    end
+    ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: requiredWorkingLevel=" .. tostring(requiredWorkingLevel) .. ", requiredLevelSource=" .. tostring(requiredLevelSource) .. ", areaLevelReadOk=" .. tostring(areaLevelReadOk) .. ", areaLevelReadError=" .. tostring(areaLevelReadError))
     self.WorkArea = workArea
     if hasAuthority then
         ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 服务端仅记录打工区域，不调用客户端UI")
     elseif not needCheckWorkLevel then
         ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 当前为清洁、喂食或娱乐区域，跳过普通打工等级提示")
     else
+        local petList = {} -- 从宠物追踪列表和仓库数据合并得到的候选宠物列表
+        local petListReadOk, petListOrError = pcall(function()
+            return PetSkillTargetHelper.GetPetActorList(self)
+        end)
+        if petListReadOk and type(petListOrError) == "table" then
+            petList = petListOrError
+        else
+            ugcprint("【UGCPlayerController+" .. funcName .. "】错误: 宠物候选列表读取失败, Error=" .. tostring(petListOrError))
+        end
+        petListCount = #petList
+        ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: petListCount=" .. tostring(petListCount) .. ", source=PetSkillTargetHelper.GetPetActorList")
         local checkOk, checkError = pcall(function() -- 宠物打工等级检查的保护结果及错误信息
-            if self.PetDataArr then
-                for petIndex = 1, #self.PetDataArr do
-                    local petActor = self.PetDataArr[petIndex] -- 当前检查的玩家宠物 Actor
-                    if petActor then
-                        local petWorkingLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "WorkingLevel")) or 0 -- 当前宠物打工等级
-                        petCount = petCount + 1
-                        highestPetWorkingLevel = math.max(highestPetWorkingLevel, petWorkingLevel)
-                        ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: petIndex=" .. tostring(petIndex) .. ", petActor=" .. tostring(petActor) .. ", petWorkingLevel=" .. tostring(petWorkingLevel))
-                    else
-                        ugcprint("【UGCPlayerController+" .. funcName .. "】分支: petIndex=" .. tostring(petIndex) .. " 对应宠物为空，继续检查其他宠物")
-                    end
+            for petIndex, petActor in ipairs(petList) do
+                if petActor then
+                    local petWorkingLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "WorkingLevel")) or 0 -- 当前宠物打工等级
+                    petCount = petCount + 1
+                    highestPetWorkingLevel = math.max(highestPetWorkingLevel, petWorkingLevel)
+                    ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: petIndex=" .. tostring(petIndex) .. ", petActor=" .. tostring(petActor) .. ", petWorkingLevel=" .. tostring(petWorkingLevel))
+                else
+                    ugcprint("【UGCPlayerController+" .. funcName .. "】分支: petIndex=" .. tostring(petIndex) .. " 对应宠物为空，继续检查其他宠物")
                 end
-            else
-                ugcprint("【UGCPlayerController+" .. funcName .. "】分支: PetDataArr为空，按无可用宠物处理")
             end
         end)
-        ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: requiredWorkingLevel=" .. tostring(requiredWorkingLevel) .. ", highestPetWorkingLevel=" .. tostring(highestPetWorkingLevel) .. ", petCount=" .. tostring(petCount) .. ", checkOk=" .. tostring(checkOk))
+        ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: requiredWorkingLevel=" .. tostring(requiredWorkingLevel) .. ", highestPetWorkingLevel=" .. tostring(highestPetWorkingLevel) .. ", petCount=" .. tostring(petCount) .. ", petListCount=" .. tostring(petListCount) .. ", checkOk=" .. tostring(checkOk))
         if not checkOk then
             ugcprint("【UGCPlayerController+" .. funcName .. "】错误: 宠物打工等级检查失败, Error=" .. tostring(checkError))
+        elseif petCount <= 0 then
+            ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 当前没有读取到有效宠物等级，可能仍在同步，跳过最高等级不足提示")
         elseif highestPetWorkingLevel < requiredWorkingLevel then
             ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 最高宠物打工等级未达到区域要求，显示TiShiUI")
             CF_FWDRPC("ClientShowTiShi", self, "最高等级的宠物未达到打工要求")
@@ -678,6 +705,17 @@ end
 --- @return boolean isFirstPlace 当前排行榜缓存中是否至少有一个第一名。
 function UGCPlayerController:CheckPlayerRankingFirstPlace()
     local hasAuthority = self and self:HasAuthority() or false -- 当前检查是否在服务端执行
+    local function SyncEligibilityToClient(isEligible) -- 将本次服务端检测结果同步给所属客户端。
+        local syncValue = isEligible == true -- 需要同步的严格布尔资格值。
+        local syncOk, syncError = pcall(function() -- 客户端 RPC 调用保护结果与错误信息。
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncRankingTitleEligibility", syncValue)
+        end)
+        if syncOk then
+            ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】关键数据: 客户端资格同步已发送, IsEligible=" .. tostring(syncValue))
+        else
+            ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: 客户端资格同步失败, IsEligible=" .. tostring(syncValue) .. ", Error=" .. tostring(syncError))
+        end
+    end
     ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
     if hasAuthority then
         local globalActor = GetGlobalActor() -- 排行榜模板的服务端全局 Actor
@@ -704,6 +742,7 @@ function UGCPlayerController:CheckPlayerRankingFirstPlace()
                 isFirstPlace = false
             end
             ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】出口: UID=" .. tostring(uid) .. ", IsFirstPlace=" .. tostring(isFirstPlace))
+            SyncEligibilityToClient(isFirstPlace)
             return isFirstPlace
         elseif not globalActor then
             ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: 排行榜GlobalActor为空, self=" .. tostring(self))
@@ -712,6 +751,9 @@ function UGCPlayerController:CheckPlayerRankingFirstPlace()
         end
     else
         ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】错误: 客户端禁止执行服务端排行榜资格检查, self=" .. tostring(self))
+    end
+    if hasAuthority then
+        SyncEligibilityToClient(false)
     end
     ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】出口: IsFirstPlace=false")
     return false

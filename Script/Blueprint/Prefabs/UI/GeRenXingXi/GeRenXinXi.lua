@@ -57,6 +57,15 @@ function GeRenXinXi:Construct()
 	-- 初始化头像控件：显示玩家QQ/微信头像
 	local PlayerController = UGCGameSystem.GetLocalPlayerController()
 	if PlayerController then
+		PlayerController._rankingTitleEligibilityConfirmed = false -- 本次打开界面的排行榜资格尚未由服务端确认。
+		PlayerController._rankingTitleEligible = false -- 服务端返回前默认不可选择排行榜称号。
+		ugcprint("【GeRenXinXi+Construct】关键数据: 重置排行榜称号资格并请求服务端检测, PlayerController=" .. tostring(PlayerController) .. ", HasAuthority=" .. tostring(PlayerController:HasAuthority()))
+		local requestOk, requestError = pcall(function() -- 打开界面时请求服务端复核排行榜资格的保护结果。
+			UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "KHDRPC_Call", "ServerRPC_RequestRankingTitleEligibility")
+		end)
+		if not requestOk then
+			ugcprint("【GeRenXinXi+Construct】错误: 排行榜称号资格检测请求发送失败, Error=" .. tostring(requestError))
+		end
 		local PlayerState = UGCGameSystem.GetPlayerStateByPlayerController(PlayerController)
 		if PlayerState and self.Common_Avatar_BP then
 			-- Style=1, UID=PlayerKey, IconURL=头像URL, Gender=性别,
@@ -127,7 +136,7 @@ function GeRenXinXi:PaiHangBanZT_Visibility(ReturnValue)
 		-- ugcprint("【GeRenXinXi+PaiHangBanZT_Visibility】错误: PlayerController为空")
 		return ESlateVisibility.Collapsed
 	end
-	local PaiHangBan = PlayerController.ChenHaoShuJu.PaiHangBan or false
+	local PaiHangBan = PlayerController._rankingTitleEligibilityConfirmed == true and PlayerController._rankingTitleEligible == true -- 服务端已确认的排行榜称号资格。
 	local SelectedTitle = _G.GlobalSelectedTitle
 	-- ugcprint("【GeRenXinXi+PaiHangBanZT_Visibility】PaiHangBan=" .. tostring(PaiHangBan) .. ", SelectedTitle=" .. tostring(SelectedTitle))
 	if not PaiHangBan then
@@ -188,11 +197,14 @@ function GeRenXinXi:PaiHangBan_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 		-- ugcprint("【GeRenXinXi+PaiHangBan_OnMouseButtonDownEvent】错误: PlayerController为空")
 		return nil
 	end
-	local PaiHangBan = PlayerController.ChenHaoShuJu.PaiHangBan or false
+	local eligibilityConfirmed = PlayerController._rankingTitleEligibilityConfirmed == true -- 本次界面打开后的服务端检测是否已返回。
+	local PaiHangBan = eligibilityConfirmed and PlayerController._rankingTitleEligible == true -- 服务端确认后可使用的排行榜称号资格。
+	ugcprint("【GeRenXinXi+PaiHangBan_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", PlayerController=" .. tostring(PlayerController) .. ", HasAuthority=" .. tostring(PlayerController:HasAuthority()) .. ", Confirmed=" .. tostring(eligibilityConfirmed) .. ", Eligible=" .. tostring(PaiHangBan))
 	-- ugcprint("【GeRenXinXi+PaiHangBan_OnMouseButtonDownEvent】PaiHangBan=" .. tostring(PaiHangBan))
 	-- 不论是否激活，都记录点击的称号（供ChenHao2/ChenHaoJieShao显示）
 	_G.GlobalClickedTitle = "PaiHangBan"
 	if not PaiHangBan then
+		ugcprint("【GeRenXinXi+PaiHangBan_OnMouseButtonDownEvent】分支: 排行榜资格未确认或玩家不是第一名，拒绝选择, Confirmed=" .. tostring(eligibilityConfirmed) .. ", Eligible=" .. tostring(PaiHangBan))
 		-- ugcprint("【GeRenXinXi+PaiHangBan_OnMouseButtonDownEvent】排行榜未激活，忽略点击")
 		-- ugcprint("【GeRenXinXi+PaiHangBan_OnMouseButtonDownEvent】=== [排行榜称号点击]完毕(未激活) ===")
 		return nil
@@ -290,7 +302,7 @@ function GeRenXinXi:PaiHangBanZT_Brush(ReturnValue)
 		-- ugcprint("【GeRenXinXi+PaiHangBanZT_Brush】错误: PlayerController为空")
 		return {}
 	end
-	local PaiHangBan = PlayerController.ChenHaoShuJu.PaiHangBan or false
+	local PaiHangBan = PlayerController._rankingTitleEligibilityConfirmed == true and PlayerController._rankingTitleEligible == true -- 服务端已确认的排行榜称号资格。
 	local SelectedTitle = _G.GlobalSelectedTitle
 	-- ugcprint("【GeRenXinXi+PaiHangBanZT_Brush】PaiHangBan=" .. tostring(PaiHangBan) .. ", SelectedTitle=" .. tostring(SelectedTitle))
 	local TexturePath = nil
