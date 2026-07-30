@@ -17,5 +17,6 @@
     "intelliSense": {
         "traceFieldResolve": true,
         "traceLocalResolve": true
-    }
+    },
+    "workspace.maxPreload": 10000
 }

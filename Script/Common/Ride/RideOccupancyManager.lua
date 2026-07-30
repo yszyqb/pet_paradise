@@ -18,9 +18,17 @@ function RideOccupancyManager.RegisterPlayer(RideType, Actor, PC)
         return false -- 幂等：重复进入/重复RPC不重复登记
     end
     if current and current.Actor ~= Actor then
-        --[[ output log disabled ]]
-
+        local oldActor = current.Actor
         PlayerRides[PC] = nil
+        local leaveOk, leaveError = pcall(function()
+            if oldActor and oldActor.LeavePlayer then
+                oldActor:LeavePlayer(PC)
+            end
+        end)
+        if not leaveOk then
+            ugcprint("【RideOccupancyManager+RegisterPlayer】释放旧设施失败: PC=" .. tostring(PC)
+                .. ", Error=" .. tostring(leaveError))
+        end
     end
 
     PlayerRides[PC] = { RideType = RideType, Actor = Actor }

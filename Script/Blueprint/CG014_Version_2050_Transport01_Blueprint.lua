@@ -149,6 +149,7 @@ function CG014:ReceiveBeginPlay()
     self.AttachedPC = nil
     self._PlayerCount = 0
     self._OccupiedSeats = {}
+    self._SeatOwners = {}     -- 座椅序号 -> PC
     self._PlayerSeat = {}     -- PC → 座椅序号
     self._RidingPlayers = {}
     self._PlayerPetSeat = {}  -- PC → 宠物座椅序号（宠物占用的座椅）
@@ -316,24 +317,47 @@ function CG014:ClearAutoRestartTimers()
     --[[ output log disabled ]]
 end
 -- ====== 座椅占用管理 ======
---- 标记座椅已占用
-function CG014:_MarkSeatOccupied(seatIndex)
-    if seatIndex then
-        self._OccupiedSeats = self._OccupiedSeats or {}
-        self._OccupiedSeats[seatIndex] = true
+--- 标记座椅已占用，并记录占用玩家
+function CG014:_MarkSeatOccupied(seatIndex, PC)
+    if not seatIndex or not PC then
+        return false
     end
-end
---- 取消标记座椅
-function CG014:_UnmarkSeatOccupied(seatIndex)
-    if seatIndex and self._OccupiedSeats then
-        self._OccupiedSeats[seatIndex] = nil
+    self._OccupiedSeats = self._OccupiedSeats or {}
+    self._SeatOwners = self._SeatOwners or {}
+    local currentOwner = self._SeatOwners[seatIndex]
+    if currentOwner and currentOwner ~= PC then
+        return false
     end
+    self._OccupiedSeats[seatIndex] = true
+    self._SeatOwners[seatIndex] = PC
+    return true
 end
---- 获取随机空闲座椅序号
-function CG014:_GetRandomUnoccupiedSeat()
+--- 取消座椅占用；传入 PC 时只允许占用者释放
+function CG014:_UnmarkSeatOccupied(seatIndex, PC)
+    if not seatIndex then
+        return false
+    end
+    self._OccupiedSeats = self._OccupiedSeats or {}
+    self._SeatOwners = self._SeatOwners or {}
+    local currentOwner = self._SeatOwners[seatIndex]
+    if PC and currentOwner and currentOwner ~= PC then
+        return false
+    end
+    self._OccupiedSeats[seatIndex] = nil
+    self._SeatOwners[seatIndex] = nil
+    return true
+end
+--- 获取玩家的原座椅，或随机选择一个未被其他玩家占用的座椅
+function CG014:_GetRandomUnoccupiedSeat(PC)
+    self._PlayerSeat = self._PlayerSeat or {}
+    self._SeatOwners = self._SeatOwners or {}
+    local existingSeat = PC and self._PlayerSeat[PC] or nil
+    if existingSeat and self._SeatOwners[existingSeat] == PC then
+        return existingSeat
+    end
     local candidates = {}
     for i = 1, SEAT_COUNT do
-        if not (self._OccupiedSeats or {})[i] then
+        if not self._SeatOwners[i] then
             table.insert(candidates, i)
         end
     end
@@ -409,6 +433,17 @@ function CG014:_AttachPawn(PC, seatIndex)
         ugcprint("【CG014_跳楼机+_AttachPawn】错误: PC为nil，无法附着")
         return
     end
+    self._PlayerSeat = self._PlayerSeat or {}
+    self._SeatOwners = self._SeatOwners or {}
+    local existingSeatIndex = self._PlayerSeat[PC]
+    if existingSeatIndex and self._SeatOwners[existingSeatIndex] == PC then
+        ugcprint("【CG014_跳楼机+_AttachPawn】重复请求沿用原座椅: PC=" .. tostring(PC)
+            .. ", SeatIndex=" .. tostring(existingSeatIndex))
+        return existingSeatIndex
+    end
+    if existingSeatIndex then
+        self._PlayerSeat[PC] = nil
+    end
     -- ====== 惰性初始化：如果 _SeatPositions 为空（ReceiveBeginPlay 未执行），立即填充 ======
     if not self._SeatPositions or #self._SeatPositions == 0 then
         --[[ output log disabled ]]
@@ -434,7 +469,7 @@ function CG014:_AttachPawn(PC, seatIndex)
     --[[ output log disabled ]]
     -- 分配座椅
     if not seatIndex then
-        seatIndex = self:_GetRandomUnoccupiedSeat()
+        seatIndex = self:_GetRandomUnoccupiedSeat(PC)
     end
     if not seatIndex then
         ugcprint("【CG014_跳楼机+_AttachPawn】错误: 没有空闲座椅可用")
@@ -444,6 +479,12 @@ function CG014:_AttachPawn(PC, seatIndex)
             for k, _ in pairs(self._SeatPositions) do seatCount = seatCount + 1 end
         end
         --[[ output log disabled ]]
+        return
+    end
+    local seatOwner = self._SeatOwners[seatIndex]
+    if seatOwner and seatOwner ~= PC then
+        ugcprint("【CG014_跳楼机+_AttachPawn】错误: 指定座椅已被占用, SeatIndex=" .. tostring(seatIndex)
+            .. ", Owner=" .. tostring(seatOwner) .. ", PC=" .. tostring(PC))
         return
     end
     local seat = self._SeatPositions[seatIndex]
@@ -459,6 +500,9 @@ function CG014:_AttachPawn(PC, seatIndex)
         return
     end
     --[[ output log disabled ]]
+
+    -- 先释放玩家在其他设施中的占用，再开始本设施的传送和附着。
+    RideOccupancyManager.RegisterPlayer("Tiaolouji", self, PC)
 
     -- 首个玩家记录到单玩家引用
     if not self.PawnAttached then
@@ -499,10 +543,13 @@ function CG014:_AttachPawn(PC, seatIndex)
     --[[ output log disabled ]]
 
     -- 记录座椅占用
-    self:_MarkSeatOccupied(seatIndex)
+    if not self:_MarkSeatOccupied(seatIndex, PC) then
+        ugcprint("【CG014_跳楼机+_AttachPawn】错误: 座椅占用记录失败, SeatIndex=" .. tostring(seatIndex)
+            .. ", PC=" .. tostring(PC))
+        return
+    end
     self._PlayerSeat[PC] = seatIndex
     self._RidingPlayers[PC] = true
-    RideOccupancyManager.RegisterPlayer("Tiaolouji", self, PC)
     self.PawnAttached = true
 
     -- 本地玩家可能不会及时应用自动 AttachmentReplication，使用项目标准 FWDRPC 在所属客户端显式附着。
@@ -592,101 +639,98 @@ end
 function CG014:_DetachPawn(PC)
     --[[ output log disabled ]]
     if PC then
-        -- 分离指定玩家
         local localPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
-        if not localPawn then
-            --[[ output log disabled ]]
-            return
-        end
-
         local DismountLoc = RidePetSelector.GetDismountLocation("DropTower")
-        --[[ output log disabled ]]
+        if localPawn then
+            PC:ResetIgnoreLookInput()
+            PC:SetIgnoreMoveInput(false)
+            localPawn:K2_DetachFromActor(1, 1, 1)
+            if localPawn.CharacterMovement then
+                localPawn.CharacterMovement:SetMovementMode(1)
+                localPawn.CharacterMovement.GravityScale = 1
+                localPawn.CharacterMovement.bOrientRotationToMovement = false
+                localPawn.CharacterMovement.bUseControllerDesiredRotation = true
+                if localPawn.bUseControllerRotationYaw ~= nil then
+                    localPawn.bUseControllerRotationYaw = false
+                end
+            end
+            self:_RestorePawnRideFacingLock(localPawn, self._PlayerFacingOldValues and self._PlayerFacingOldValues[PC])
+            localPawn:SetActorEnableCollision(true)
+            localPawn:SetReplicateMovement(true)
+            localPawn:K2_SetActorLocation(DismountLoc, false, nil, false)
 
-
-        PC:ResetIgnoreLookInput()
-        PC:SetIgnoreMoveInput(false)
-        localPawn:K2_DetachFromActor(1, 1, 1)
-        if localPawn.CharacterMovement then
-            localPawn.CharacterMovement:SetMovementMode(1)
-            localPawn.CharacterMovement.GravityScale = 1
-            localPawn.CharacterMovement.bOrientRotationToMovement = false
-            localPawn.CharacterMovement.bUseControllerDesiredRotation = true
-            if localPawn.bUseControllerRotationYaw ~= nil then
-                localPawn.bUseControllerRotationYaw = false
+            local clientDetachRpcOk, clientDetachRpcError = pcall(function()
+                UnrealNetwork.CallUnrealRPC(PC, PC, "FWDRPC_Call", "ClientDetachDropTowerPawn",
+                    DismountLoc.X, DismountLoc.Y, DismountLoc.Z)
+            end)
+            if not clientDetachRpcOk then
+                ugcprint("【CG014_跳楼机+_DetachPawn】错误: ClientDetachDropTowerPawn发送失败 ErrorMessage=" .. tostring(clientDetachRpcError))
             end
         else
-            --[[ output log disabled ]]
+            ugcprint("【CG014_跳楼机+_DetachPawn】Pawn已失效，继续释放座椅: PC=" .. tostring(PC))
         end
-        self:_RestorePawnRideFacingLock(localPawn, self._PlayerFacingOldValues and self._PlayerFacingOldValues[PC])
-        localPawn:SetActorEnableCollision(true)
-        localPawn:SetReplicateMovement(true)
-        localPawn:K2_SetActorLocation(DismountLoc, false, nil, false)
-        --[[ output log disabled ]]
 
-        local clientDetachRpcOk, clientDetachRpcError = pcall(function() -- 客户端显式解除附着 RPC 的发送结果与错误信息
-            UnrealNetwork.CallUnrealRPC(PC, PC, "FWDRPC_Call", "ClientDetachDropTowerPawn",
-                DismountLoc.X, DismountLoc.Y, DismountLoc.Z)
-        end)
-        if clientDetachRpcOk then
-            --[[ output log disabled ]]
-        else
-            ugcprint("【CG014_跳楼机+_DetachPawn】错误: ClientDetachDropTowerPawn发送失败 ErrorMessage=" .. tostring(clientDetachRpcError))
-        end
-        
         -- 分离该玩家的宠物（使用缓存的 PetActor）
-        local PetActor = self._PlayerPetActor[PC]
+        local PetActor = self._PlayerPetActor and self._PlayerPetActor[PC] or nil
         if PetActor then
-            RidePetSelector.DetachPet(PetActor)
-            if PetActor.CharacterMovement then
-                --[[ output log disabled ]]
-                PetActor.CharacterMovement:SetMovementMode(1)
-                PetActor.CharacterMovement.GravityScale = 1
-                PetActor.CharacterMovement.bOrientRotationToMovement = true
-            else
-                --[[ output log disabled ]]
-            end
-            PetActor:K2_SetActorLocation(DismountLoc, false, nil, false)
-            --[[ output log disabled ]]
-        else
-            --[[ output log disabled ]]
+            pcall(function()
+                RidePetSelector.DetachPet(PetActor)
+                if PetActor.CharacterMovement then
+                    PetActor.CharacterMovement:SetMovementMode(1)
+                    PetActor.CharacterMovement.GravityScale = 1
+                    PetActor.CharacterMovement.bOrientRotationToMovement = true
+                end
+                PetActor:K2_SetActorLocation(DismountLoc, false, nil, false)
+            end)
         end
-        
+
         -- 清理座椅占用
-        local seatIndex = self._PlayerSeat[PC]
-        self:_UnmarkSeatOccupied(seatIndex)
+        local seatIndex = self._PlayerSeat and self._PlayerSeat[PC] or nil
+        self:_UnmarkSeatOccupied(seatIndex, PC)
         self._PlayerSeat[PC] = nil
         self._PlayerPetSeat[PC] = nil
         self._PlayerPetActor[PC] = nil
+        self._RidingPlayers[PC] = nil
+        RideOccupancyManager.UnregisterPlayer(PC, self)
         if self._PlayerFacingOldValues then
             self._PlayerFacingOldValues[PC] = nil
-            --[[ output log disabled ]]
-        else
-            --[[ output log disabled ]]
         end
-        
+
         -- 如果是首个玩家，清理单玩家引用
         if PC == self.AttachedPC then
             self.PawnAttached = false
             self.AttachedPawn = nil
             self.AttachedPC = nil
             self._AttachedPet = nil
-            --[[ output log disabled ]]
         end
-        --[[ output log disabled ]]
         return
     end
-    
+
     -- 不传PC：分离所有玩家（流程结束时调用）
-    --[[ output log disabled ]]
+    local detachPlayers = {}
     for detachPC, _ in pairs(self._PlayerSeat or {}) do
+        table.insert(detachPlayers, detachPC)
+    end
+    for detachPC, _ in pairs(self._RidingPlayers or {}) do
+        if not (self._PlayerSeat and self._PlayerSeat[detachPC]) then
+            table.insert(detachPlayers, detachPC)
+        end
+    end
+    for _, detachPC in ipairs(detachPlayers) do
         self:_DetachPawn(detachPC)
     end
     -- 清理残留状态
+    self._OccupiedSeats = {}
+    self._SeatOwners = {}
+    self._PlayerSeat = {}
+    self._RidingPlayers = {}
+    self._PlayerPetSeat = {}
+    self._PlayerPetActor = {}
+    self._PlayerFacingOldValues = {}
     self.PawnAttached = false
     self.AttachedPawn = nil
     self.AttachedPC = nil
     self._AttachedPet = nil
-    --[[ output log disabled ]]
 end
 --- 启动一个运动流程（不负责附着玩家，玩家已在 StartAllTimers/JoinPlayer 中附着）
 function CG014:_StartFlow(runPhase, resetOrigin)

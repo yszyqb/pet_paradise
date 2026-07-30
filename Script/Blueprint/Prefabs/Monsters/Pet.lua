@@ -1357,24 +1357,24 @@ function Pet:StatusChange(value, Attribute)
         else
             --[[ output log disabled ]]
             self:PreReduce(false)
+        end
 
-            if hunger < 60 or cleanliness < 60 or health < 60 or mood < 60 then
-                --[[ output log disabled ]]
-                local setCanWorkOk, setCanWorkErr = pcall(function()
-                    UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 2)
-                end)
-                if not setCanWorkOk then
-                    ugcprint("【Pet+StatusChange】错误: 设置CanWork=2失败 err=" .. tostring(setCanWorkErr))
-                end
+        -- CanWork只在四项状态有任一项降到0时置为不可工作；大于0即可保持可工作。
+        if hunger <= 0 or cleanliness <= 0 or health <= 0 or mood <= 0 then
+            --[[ output log disabled ]]
+            local setCanWorkOk, setCanWorkErr = pcall(function()
+                UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 2)
+            end)
+            if not setCanWorkOk then
+                ugcprint("【Pet+StatusChange】错误: 设置CanWork=2失败 err=" .. tostring(setCanWorkErr))
             end
-            if hunger >= 60 and cleanliness >= 60 and health >= 60 and mood >= 60 then
-                --[[ output log disabled ]]
-                local setCanWorkOk, setCanWorkErr = pcall(function()
-                    UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 1)
-                end)
-                if not setCanWorkOk then
-                    ugcprint("【Pet+StatusChange】错误: 设置CanWork=1失败 err=" .. tostring(setCanWorkErr))
-                end
+        else
+            --[[ output log disabled ]]
+            local setCanWorkOk, setCanWorkErr = pcall(function()
+                UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 1)
+            end)
+            if not setCanWorkOk then
+                ugcprint("【Pet+StatusChange】错误: 设置CanWork=1失败 err=" .. tostring(setCanWorkErr))
             end
         end
 
@@ -2407,6 +2407,45 @@ function Pet:RegisterPetSizeAddRateDelegate()
     end
 end
 
+-- 服务端监听打工中的四项状态；任一状态降到0时立即结束打工。
+function Pet:RegisterWorkStatusStopDelegates()
+    if not self:HasAuthority() or self.WorkStatusStopDelegates then
+        return
+    end
+
+    self.WorkStatusStopDelegates = {}
+    local statusAttributes = { "Mood", "Cleanliness", "Hunger", "HP" }
+    for _, attributeName in ipairs(statusAttributes) do
+        local addOk, delegateOrError = pcall(function()
+            return UGCAttributeSystem.AddGameAttributeChangedDelegate(self, attributeName, function(_, _, currentValue)
+                if self.IsWorking ~= true or self._EndingWork then
+                    return
+                end
+
+                local numericValue = tonumber(currentValue)
+                if numericValue == nil then
+                    numericValue = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, attributeName))
+                end
+                if numericValue and numericValue <= 0 then
+                    self._StopWorkReason = "StatusCritical"
+                    local endOk, endError = pcall(function()
+                        self:EndWork()
+                    end)
+                    if not endOk then
+                        ugcprint("【Pet+WorkStatusChanged】状态归零后结束打工失败, Attribute=" .. tostring(attributeName) .. ", Error=" .. tostring(endError))
+                    end
+                end
+            end)
+        end)
+
+        if addOk and delegateOrError then
+            self.WorkStatusStopDelegates[attributeName] = delegateOrError
+        else
+            ugcprint("【Pet+RegisterWorkStatusStopDelegates】注册失败, Attribute=" .. tostring(attributeName) .. ", Error=" .. tostring(delegateOrError))
+        end
+    end
+end
+
 -- 计算并存储打工金倍率和经验倍率（无需参数，内部获取主人属性，仅服务端执行）
 function Pet:CalculateWorkRates()
     --ugcprint("【Pet+CalculateWorkRates】=== 开始[计算宠物打工倍率] ===")
@@ -2646,15 +2685,18 @@ function Pet:Timer()
         local cleanlinessAfter = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Cleanliness")) or 0 -- 结算后宠物清洁值
         local healthAfter = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "HP")) or 0 -- 结算后宠物生命值
         local moodAfter = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Mood")) or 0 -- 结算后宠物心情值
-        local statusAllowsContinue = hungerAfter >= 60 and cleanlinessAfter >= 60 and healthAfter >= 60 and moodAfter >= 60 -- 四项状态是否仍满足继续打工条件
+        local statusAllowsContinue = hungerAfter > 0 and cleanlinessAfter > 0 and healthAfter > 0 and moodAfter > 0 -- 打工中四项状态均大于0才允许继续
         if canWorkAfter == 2 and statusAllowsContinue then
             UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 1)
             canWorkAfter = 1
             --[[ output log disabled ]]
         end
         --[[ output log disabled ]]
-        if workCountAfter <= 0 or not statusAllowsContinue then
+        if (workCountAfter <= 0 or not statusAllowsContinue) and self.IsWorking == true then
             --[[ output log disabled ]]
+            if not statusAllowsContinue then
+                self._StopWorkReason = "StatusCritical"
+            end
             self:EndWork()
         else
             --[[ output log disabled ]]
@@ -2664,6 +2706,13 @@ end
 
 function Pet:EndWork()
     --[[ output log disabled ]]
+
+    if self._EndingWork then
+        return
+    end
+    self._EndingWork = true
+    local stopWorkReason = self._StopWorkReason
+    self._StopWorkReason = nil
 
     -- if not self.IsWorking then
     --     -- ugcprint("[Pet+EndWork] 当前未在打工，跳过")
@@ -2735,6 +2784,27 @@ function Pet:EndWork()
         else
             --[[ output log disabled ]]
         end
+        if stopWorkReason == "StatusCritical" then
+            local ownerPC = self.PlayerController
+            if not ownerPC then
+                local ownerPawn = self.Player or UGCActorComponentUtility.GetOwner(self)
+                if ownerPawn then
+                    ownerPC = UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)
+                end
+            end
+            if ownerPC then
+                local petName = tostring(self.Name or "")
+                if petName == "" then
+                    petName = "宠物"
+                end
+                local notifyOk, notifyError = pcall(function()
+                    UnrealNetwork.CallUnrealRPC(ownerPC, ownerPC, "FWDRPC_Call", "ClientShowStopWorkUI", petName)
+                end)
+                ugcprint("【Pet+EndWork】状态极差提示UI通知: petName=" .. petName .. ", ok=" .. tostring(notifyOk) .. ", error=" .. tostring(notifyError))
+            else
+                ugcprint("【Pet+EndWork】状态极差提示UI通知失败: 未找到宠物主人控制器")
+            end
+        end
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
@@ -2748,6 +2818,7 @@ function Pet:EndWork()
             --[[ output log disabled ]]
         end
     end)
+    self._EndingWork = nil
     --[[ output log disabled ]]
 end
 
@@ -2908,6 +2979,7 @@ function Pet:ReceiveBeginPlay()
     self.Player = GetOwnerPawn(self)
     self.IsWorking = false
     self._playersInUITrigger = {} -- 记录当前处于UI触发器范围内的玩家控制器。
+    self:RegisterWorkStatusStopDelegates()
     self.LastFinalScale = self:GetFinalScale(UGCAttributeSystem.GetGameAttributeValue(self, "Size") or 1)
     self:UpdateUIHight() -- 初始化UIHight属性（按宠物类型）
     self:BindBehaviorFollowListener()
@@ -3089,6 +3161,18 @@ function Pet:ReceiveEndPlay()
     if self.SizeChangedDelegate then
         UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self, "Size", self.SizeChangedDelegate)
         self.SizeChangedDelegate = nil
+    end
+
+    -- 清理服务端打工状态归零监听
+    if self.WorkStatusStopDelegates then
+        for attributeName, delegate in pairs(self.WorkStatusStopDelegates) do
+            if delegate then
+                pcall(function()
+                    UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self, attributeName, delegate)
+                end)
+            end
+        end
+        self.WorkStatusStopDelegates = nil
     end
 
     -- 清理PetSizeAddRate属性变化代理

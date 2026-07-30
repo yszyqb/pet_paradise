@@ -42,6 +42,16 @@ motianlunNew._RidingPlayers = {}
 -- ====== 实例初始化 ======
 
 function motianlunNew:ReceiveBeginPlay()
+    -- 乘员与轿厢占用必须按 Actor 实例初始化，避免类表在多个实例间共享状态。
+    self._JoinedPlayers = {}
+    self._RidingPlayers = {}
+    self._PlayerCabin = {}       -- PC -> Cabin
+    self._OccupiedCabins = {}    -- Cabin -> PC
+    self._PlayerCount = 0
+    self.PawnAttached = false
+    self.AttachedPawn = nil
+    self.AttachedPC = nil
+    self._AttachedPet = nil
     self.Phase = "maintaining"
     self.PhaseElapsed = 0
     self.CurrentSpeed = MAX_SPEED
@@ -68,6 +78,54 @@ function motianlunNew:GetCabinList()
         end
     end
     return Cabins
+end
+
+--- 为玩家随机预留一个未占用轿厢。同一玩家重复请求时返回原轿厢。
+function motianlunNew:ReserveRandomCabin(PC)
+    if not PC then
+        return nil
+    end
+    self._PlayerCabin = self._PlayerCabin or {}
+    self._OccupiedCabins = self._OccupiedCabins or {}
+    local existingCabin = self._PlayerCabin[PC]
+    if existingCabin and self._OccupiedCabins[existingCabin] == PC then
+        ugcprint("【motianlunNew+ReserveRandomCabin】重复请求沿用原轿厢: PC=" .. tostring(PC) .. ", Cabin=" .. tostring(existingCabin))
+        return existingCabin
+    end
+
+    local candidates = {}
+    for _, cabin in ipairs(self:GetCabinList()) do
+        if not self._OccupiedCabins[cabin] then
+            table.insert(candidates, cabin)
+        end
+    end
+    if #candidates == 0 then
+        ugcprint("【motianlunNew+ReserveRandomCabin】错误: 没有空闲轿厢, PC=" .. tostring(PC))
+        return nil
+    end
+    local cabin = candidates[math.random(1, #candidates)]
+    self._PlayerCabin[PC] = cabin
+    self._OccupiedCabins[cabin] = PC
+    ugcprint("【motianlunNew+ReserveRandomCabin】随机分配空闲轿厢: PC=" .. tostring(PC)
+        .. ", Cabin=" .. tostring(cabin) .. ", CandidateCount=" .. tostring(#candidates))
+    return cabin
+end
+
+--- 释放指定玩家占用的轿厢。
+function motianlunNew:ReleasePlayerCabin(PC, reason)
+    self._PlayerCabin = self._PlayerCabin or {}
+    self._OccupiedCabins = self._OccupiedCabins or {}
+    local cabin = self._PlayerCabin[PC]
+    if not cabin and self._JoinedPlayers and self._JoinedPlayers[PC] then
+        cabin = self._JoinedPlayers[PC].Cabin
+    end
+    if cabin and self._OccupiedCabins[cabin] == PC then
+        self._OccupiedCabins[cabin] = nil
+    end
+    self._PlayerCabin[PC] = nil
+    ugcprint("【motianlunNew+ReleasePlayerCabin】释放玩家轿厢: PC=" .. tostring(PC)
+        .. ", Cabin=" .. tostring(cabin) .. ", Reason=" .. tostring(reason))
+    return cabin ~= nil
 end
 
 --- 启动座位锁定定时器：高频纠正玩家/宠物相对轿厢位姿，防止飞出
@@ -314,9 +372,11 @@ function motianlunNew:StartAllTimers(PC)
         local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
         if not Pawn then return end
 
-        local Cabins = self:GetCabinList()
-        if #Cabins == 0 then return end
-        local Cabin = Cabins[1]
+        local Cabin = self:ReserveRandomCabin(PC)
+        if not Cabin then return end
+
+        -- 先释放玩家在其他设施中的占用，再开始本设施的附着。
+        RideOccupancyManager.RegisterPlayer("Motianlun", self, PC)
 
         self.AttachedPC = PC
         self.AttachedPawn = Pawn
@@ -387,9 +447,12 @@ function motianlunNew:StartAllTimers(PC)
         }
         self._RidingPlayers[PC] = true
         self._PlayerCount = (self._PlayerCount or 0) + 1
-        RideOccupancyManager.RegisterPlayer("Motianlun", self, PC)
     end)
     if not ok then
+        if PC and not self._JoinedPlayers[PC] then
+            self:ReleasePlayerCabin(PC, "StartAllTimersAttachFailed")
+            RideOccupancyManager.UnregisterPlayer(PC, self)
+        end
         ugcprint("motianlunNew: 附着失败 " .. tostring(err))
     end
     if not PC or not self._JoinedPlayers[PC] then
@@ -414,13 +477,13 @@ function motianlunNew:JoinPlayer(PC)
     local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
     if not Pawn then return end
     
-    local Cabins = self:GetCabinList()
-    if #Cabins == 0 then return end
-    -- 若有多个轿厢，分配到不同轿厢
-    local cabinIndex = math.min(self._PlayerCount, #Cabins)
-    local Cabin = Cabins[cabinIndex]
+    local Cabin = self:ReserveRandomCabin(PC)
+    if not Cabin then return end
+
+    -- 先释放玩家在其他设施中的占用，再开始本设施的附着。
+    RideOccupancyManager.RegisterPlayer("Motianlun", self, PC)
     
-    pcall(function()
+    local joinOk, joinError = pcall(function()
         PC:SetIgnoreLookInput(true)
         PC:SetIgnoreMoveInput(true)
         if Pawn.CharacterMovement then
@@ -470,8 +533,13 @@ function motianlunNew:JoinPlayer(PC)
         }
         self._RidingPlayers[PC] = true
         self._PlayerCount = (self._PlayerCount or 0) + 1
-        RideOccupancyManager.RegisterPlayer("Motianlun", self, PC)
     end)
+    if not joinOk or not self._JoinedPlayers[PC] then
+        self:ReleasePlayerCabin(PC, "JoinPlayerAttachFailed")
+        RideOccupancyManager.UnregisterPlayer(PC, self)
+        ugcprint("【motianlunNew+JoinPlayer】错误: 玩家附着失败, PC=" .. tostring(PC) .. ", Error=" .. tostring(joinError))
+        return
+    end
     -- 确保座位锁定定时器已启动（可能玩家1加入时已启动，但确保覆盖所有情况）
     if not self._SeatLockTimer then
         self:StartSeatLockTimer()
@@ -483,7 +551,9 @@ end
 function motianlunNew:LeavePlayer(PC)
     if not PC then return end
     self._JoinedPlayers = self._JoinedPlayers or {}
-    local wasRegistered = (self._RidingPlayers and self._RidingPlayers[PC]) or self._JoinedPlayers[PC]
+    local wasRegistered = (self._RidingPlayers and self._RidingPlayers[PC])
+        or self._JoinedPlayers[PC]
+        or (self._PlayerCabin and self._PlayerCabin[PC])
     RideOccupancyManager.UnregisterPlayer(PC, self)
     if not wasRegistered then
         --[[ output log disabled ]]
@@ -492,6 +562,7 @@ function motianlunNew:LeavePlayer(PC)
     self._RidingPlayers = self._RidingPlayers or {}
     self._RidingPlayers[PC] = nil
     self._PlayerCount = math.max(0, (self._PlayerCount or 0) - 1)
+    self:ReleasePlayerCabin(PC, "LeavePlayer")
     --[[ output log disabled ]]
     
     -- 恢复该玩家控制
@@ -626,6 +697,9 @@ function motianlunNew:StopAllTimers()
     -- 清理状态
     self._JoinedPlayers = {}
     self._RidingPlayers = {}
+    self._PlayerCabin = {}
+    self._OccupiedCabins = {}
+    self._PlayerCount = 0
     self.PawnAttached = false
     self.AttachedPawn = nil
     self.AttachedPC = nil

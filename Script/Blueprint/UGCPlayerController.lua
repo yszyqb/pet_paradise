@@ -30,6 +30,7 @@ local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local CF_KHDRPC = require("Script.Blueprint.CF_KHDRPC")
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一最终存档与UID幂等状态模块
+local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager")
 
 --- 获取排行榜管理全局 Actor。
 --- @return AActor|nil GlobalActor 排行榜管理全局 Actor，未加载时返回 nil。
@@ -543,6 +544,7 @@ function UGCPlayerController:ReceiveEndPlay()
     --[[ output log disabled ]]
     if hasAuthority then
         --[[ output log disabled ]]
+        RideOccupancyManager.RemovePlayerFromAllRides(self, "ControllerReceiveEndPlay")
         local saveOk, saveMessage = ControllerExitGame.SaveAllPlayerArchive(self, playerPawn, "ControllerReceiveEndPlay") -- Controller EndPlay最终存档结果与说明
         --[[ output log disabled ]]
         if saveOk then
