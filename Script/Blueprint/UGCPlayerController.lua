@@ -119,17 +119,23 @@ function UGCPlayerController:SetWorkArea(workArea, shouldCheckWorkLevel)
     local areaLevelReadError = nil -- 打工区域属性读取失败时的错误信息
     ugcprint("【UGCPlayerController+" .. funcName .. "】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", workArea=" .. tostring(workArea) .. ", needCheckWorkLevel=" .. tostring(needCheckWorkLevel))
     if workArea then
+        local areaLevelField = tonumber(workArea.Level) -- 实际开始打工校验使用的区域等级字段
         local areaLevelValue = nil -- 当前打工区域通过属性系统读取到的等级
-        areaLevelReadOk, areaLevelValue = pcall(function()
-            return UGCAttributeSystem.GetGameAttributeValue(workArea, "WorkingLevel")
-        end)
-        if areaLevelReadOk and tonumber(areaLevelValue) and tonumber(areaLevelValue) > 0 then
-            requiredWorkingLevel = tonumber(areaLevelValue) or 1
-            requiredLevelSource = "attribute"
+        if areaLevelField and areaLevelField > 0 then
+            requiredWorkingLevel = areaLevelField
+            requiredLevelSource = "field_Level"
         else
-            requiredWorkingLevel = tonumber(workArea.WorkingLevel) or 1
-            requiredLevelSource = "field_fallback"
-            areaLevelReadError = areaLevelValue
+            areaLevelReadOk, areaLevelValue = pcall(function()
+                return UGCAttributeSystem.GetGameAttributeValue(workArea, "WorkingLevel")
+            end)
+            if areaLevelReadOk and tonumber(areaLevelValue) and tonumber(areaLevelValue) > 0 then
+                requiredWorkingLevel = tonumber(areaLevelValue) or 1
+                requiredLevelSource = "attribute_WorkingLevel"
+            else
+                requiredWorkingLevel = tonumber(workArea.WorkingLevel) or 1
+                requiredLevelSource = "field_WorkingLevel_fallback"
+                areaLevelReadError = areaLevelValue
+            end
         end
     end
     ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: requiredWorkingLevel=" .. tostring(requiredWorkingLevel) .. ", requiredLevelSource=" .. tostring(requiredLevelSource) .. ", areaLevelReadOk=" .. tostring(areaLevelReadOk) .. ", areaLevelReadError=" .. tostring(areaLevelReadError))
@@ -153,10 +159,16 @@ function UGCPlayerController:SetWorkArea(workArea, shouldCheckWorkLevel)
         local checkOk, checkError = pcall(function() -- 宠物打工等级检查的保护结果及错误信息
             for petIndex, petActor in ipairs(petList) do
                 if petActor then
-                    local petWorkingLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "WorkingLevel")) or 0 -- 当前宠物打工等级
-                    petCount = petCount + 1
-                    highestPetWorkingLevel = math.max(highestPetWorkingLevel, petWorkingLevel)
-                    ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: petIndex=" .. tostring(petIndex) .. ", petActor=" .. tostring(petActor) .. ", petWorkingLevel=" .. tostring(petWorkingLevel))
+                    local petLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "Level")) or 0 -- 当前宠物等级
+                    local petWorkingLevel = 0 -- 根据宠物等级计算得到的打工等级
+                    if petLevel > 0 then
+                        petWorkingLevel = math.floor(petLevel / 10) + 1
+                        petCount = petCount + 1
+                        highestPetWorkingLevel = math.max(highestPetWorkingLevel, petWorkingLevel)
+                        ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: petIndex=" .. tostring(petIndex) .. ", petActor=" .. tostring(petActor) .. ", petLevel=" .. tostring(petLevel) .. ", petWorkingLevel=" .. tostring(petWorkingLevel))
+                    else
+                        ugcprint("【UGCPlayerController+" .. funcName .. "】错误: 宠物等级无效，跳过该宠物, petIndex=" .. tostring(petIndex) .. ", petActor=" .. tostring(petActor) .. ", petLevel=" .. tostring(petLevel))
+                    end
                 else
                     ugcprint("【UGCPlayerController+" .. funcName .. "】分支: petIndex=" .. tostring(petIndex) .. " 对应宠物为空，继续检查其他宠物")
                 end

@@ -1750,7 +1750,7 @@ function Pet:StartWork(workArea, count)
     self.PlayerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(self:GetOwner())
     --[[ output log disabled ]]
     
-    local workingLevel = (math.floor((UGCAttributeSystem.GetGameAttributeValue(self, "Level") - 1) / 10) + 1) / 1.0
+    local workingLevel = (math.floor(UGCAttributeSystem.GetGameAttributeValue(self, "Level") / 10) + 1) / 1.0
     --[[ output log disabled ]]
 
     if workingLevel < workArea.Level then
