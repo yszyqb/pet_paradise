@@ -78,19 +78,19 @@ local LEGACY_WORK_ANIMATION_PATHS = {
     AlpaceB_C = "animals/Alpaca/alpacaB/AlpacaB_Anim_Attack.AlpacaB_Anim_Attack",
 }
 
--- 旧宠物使用各自的 *_Anim_Eat / *_Anim_Damage AnimSequence。
+-- 旧宠物使用各自的 *_Anim_Eat / *_Anim_Eat AnimSequence。
 local LEGACY_CARE_ANIMATION_PATHS = {
-    chicken_C = { Feed = "animals/chike/chicken/Chicken_Anim_Eat.Chicken_Anim_Eat", Clean = "animals/chike/chicken/Chicken_Anim_Damage.Chicken_Anim_Damage" },
-    chickA_C = { Feed = "animals/chike/chickA/Chick_Anim_Eat.Chick_Anim_Eat", Clean = "animals/chike/chickA/Chick_Anim_Damage.Chick_Anim_Damage" },
-    horseA_C = { Feed = "animals/horse/horseA/Horse_Anim_Eat.Horse_Anim_Eat", Clean = "animals/horse/horseA/Horse_Anim_Damage.Horse_Anim_Damage" },
-    horseB_C = { Feed = "animals/horse/horseB/HorseB_Anim_Eat.HorseB_Anim_Eat", Clean = "animals/horse/horseB/HorseB_Anim_Damage.HorseB_Anim_Damage" },
-    rabbitA_C = { Feed = "animals/rabbit/rabbitA/Rabbit_Anim_Eat.Rabbit_Anim_Eat", Clean = "animals/rabbit/rabbitA/Rabbit_Anim_Damage.Rabbit_Anim_Damage" },
-    sheepA_C = { Feed = "animals/sheep/sheepA/Sheep_Anim_Eat.Sheep_Anim_Eat", Clean = "animals/sheep/sheepA/Sheep_Anim_Damage.Sheep_Anim_Damage" },
-    sheepC_C = { Feed = "animals/sheep/sheepC/SheepC_Anim_Eat.SheepC_Anim_Eat", Clean = "animals/sheep/sheepC/SheepC_Anim_Damage.SheepC_Anim_Damage" },
-    COW_C = { Feed = "animals/COW/COW/Cow_Anim_Eat.Cow_Anim_Eat", Clean = "animals/COW/COW/Cow_Anim_Damage.Cow_Anim_Damage" },
-    CatA_C = { Feed = "animals/cat/catA/Cat_Anim_Eat.Cat_Anim_Eat", Clean = "animals/cat/catA/Cat_Anim_Damage.Cat_Anim_Damage" },
-    CatB_C = { Feed = "animals/cat/catB/CatB_Anim_Eat.CatB_Anim_Eat", Clean = "animals/cat/catB/CatB_Anim_Damage.CatB_Anim_Damage" },
-    AlpaceA_C = { Feed = "animals/Alpaca/alpacaA/Alpaca_Anim_Eat.Alpaca_Anim_Eat", Clean = "animals/Alpaca/alpacaA/Alpaca_Anim_Damage.Alpaca_Anim_Damage" },
+    chicken_C = { Feed = "animals/chike/chicken/Chicken_Anim_Eat.Chicken_Anim_Eat", Clean = "animals/chike/chicken/Chicken_Anim_Eat.Chicken_Anim_Eat" },
+    chickA_C = { Feed = "animals/chike/chickA/Chick_Anim_Eat.Chick_Anim_Eat", Clean = "animals/chike/chickA/Chick_Anim_Eat.Chick_Anim_Eat" },
+    horseA_C = { Feed = "animals/horse/horseA/Horse_Anim_Eat.Horse_Anim_Eat", Clean = "animals/horse/horseA/Horse_Anim_Eat.Horse_Anim_Eat" },
+    horseB_C = { Feed = "animals/horse/horseB/HorseB_Anim_Eat.HorseB_Anim_Eat", Clean = "animals/horse/horseB/HorseB_Anim_Eat.HorseB_Anim_Eat" },
+    rabbitA_C = { Feed = "animals/rabbit/rabbitA/Rabbit_Anim_Eat.Rabbit_Anim_Eat", Clean = "animals/rabbit/rabbitA/Rabbit_Anim_Eat.Rabbit_Anim_Eat" },
+    sheepA_C = { Feed = "animals/sheep/sheepA/Sheep_Anim_Eat.Sheep_Anim_Eat", Clean = "animals/sheep/sheepA/Sheep_Anim_Eat.Sheep_Anim_Eat" },
+    sheepC_C = { Feed = "animals/sheep/sheepC/SheepC_Anim_Eat.SheepC_Anim_Eat", Clean = "animals/sheep/sheepC/SheepC_Anim_Eat.SheepC_Anim_Eat" },
+    COW_C = { Feed = "animals/COW/COW/Cow_Anim_Eat.Cow_Anim_Eat", Clean = "animals/COW/COW/Cow_Anim_Eat.Cow_Anim_Eat" },
+    CatA_C = { Feed = "animals/cat/catA/Cat_Anim_Eat.Cat_Anim_Eat", Clean = "animals/cat/catA/Cat_Anim_Eat.Cat_Anim_Eat" },
+    CatB_C = { Feed = "animals/cat/catB/CatB_Anim_Eat.CatB_Anim_Eat", Clean = "animals/cat/catB/CatB_Anim_Eat.CatB_Anim_Eat" },
+    AlpaceA_C = { Feed = "animals/Alpaca/alpacaA/Alpaca_Anim_Eat.Alpaca_Anim_Eat", Clean = "animals/Alpaca/alpacaA/Alpaca_Anim_Eat.Alpaca_Anim_Eat" },
     AlpaceB_C = { Feed = "animals/Alpaca/alpacaB/AlpacaB_Anim_Eat.AlpacaB_Anim_Eat" },
 }
 
