@@ -12,6 +12,145 @@ local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig") -- 背包
 
 local CF_FWDRPC = {}
 
+local WORK_REWARD_TIP_DURATION = 2.0 -- 单条打工收益提示的可见时长。
+local WORK_REWARD_TIP_QUEUE_GAP = 0.3 -- 单条提示结束后等待动画清理的间隔。
+local workRewardTipQueues = {} -- 按客户端控制器保存打工收益提示队列。
+
+--- 获取指定客户端控制器的打工收益提示队列。
+---@param playerController UGCPlayerController_C 客户端控制器实例。
+---@return table queue 打工收益提示队列状态。
+local function GetWorkRewardTipQueue(playerController)
+    local queue = workRewardTipQueues[playerController] -- 当前控制器对应的提示队列。
+    if not queue then
+        queue = {
+            Messages = {}, -- 等待展示的提示文本列表。
+            IsShowing = false, -- 当前是否已有提示正在展示。
+            CurrentUI = nil, -- 当前正在展示的收益提示控件。
+            Timer = nil, -- 当前队列推进定时器。
+        }
+        workRewardTipQueues[playerController] = queue
+    end
+    return queue
+end
+
+--- 延迟推进打工收益提示队列，确保前一条提示已完成退出动画。
+---@param playerController UGCPlayerController_C 客户端控制器实例。
+---@param queue table 打工收益提示队列状态。
+---@param delay number 延迟秒数。
+---@param advanceFunction function 队列推进函数。
+---@return boolean success 是否成功创建推进定时器。
+local function ScheduleWorkRewardTipAdvance(playerController, queue, delay, advanceFunction)
+    local timerOk, timerHandle = pcall(function() -- 队列推进定时器的调用结果与句柄。
+        return UGCGameSystem.SetTimer(playerController, function()
+            queue.Timer = nil
+            advanceFunction(playerController, queue)
+        end, delay, false)
+    end) -- 队列推进定时器创建保护。
+    if timerOk and timerHandle then
+        queue.Timer = timerHandle
+        ugcprint("【CF_FWDRPC+ScheduleWorkRewardTipAdvance】数据: playerController=" .. tostring(playerController) .. ", delay=" .. tostring(delay) .. ", timerHandle=" .. tostring(timerHandle))
+        return true
+    end
+    ugcprint("【CF_FWDRPC+ScheduleWorkRewardTipAdvance】错误: 收益提示队列定时器创建失败, playerController=" .. tostring(playerController) .. ", delay=" .. tostring(delay) .. ", timerOk=" .. tostring(timerOk) .. ", timerError=" .. tostring(timerHandle))
+    return false
+end
+
+--- 串行展示一条打工收益提示，并在退出后继续展示下一条。
+---@param playerController UGCPlayerController_C 客户端控制器实例。
+---@param queue table 打工收益提示队列状态。
+---@return nil 无返回值。
+local function AdvanceWorkRewardTipQueue(playerController, queue)
+    if queue.IsShowing then
+        ugcprint("【CF_FWDRPC+AdvanceWorkRewardTipQueue】分支: 当前已有收益提示展示中，等待当前定时器, playerController=" .. tostring(playerController) .. ", pendingCount=" .. tostring(#queue.Messages))
+        return nil
+    end
+
+    local message = table.remove(queue.Messages, 1) -- 从队列头取出下一条收益提示文本。
+    if not message then
+        ugcprint("【CF_FWDRPC+AdvanceWorkRewardTipQueue】出口: 队列为空，无需创建提示, playerController=" .. tostring(playerController))
+        return nil
+    end
+
+    queue.IsShowing = true
+    local ok, uiOrError = pcall(function() -- 收益提示控件创建结果与控件或错误信息。
+        local tipsUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath("Asset/Blueprint/Prefabs/UI/TipsUI.TipsUI_C")) -- 收益提示控件类。
+        if not tipsUIClass then
+            error("TipsUIClass 加载失败")
+        end
+        local ui = UserWidget.NewWidgetObjectBP(playerController, tipsUIClass) -- 新建当前收益提示控件。
+        if not ui then
+            error("TipsUI 控件创建失败")
+        end
+        local rewardUiZOrder = 2000 -- 收益提示高于仓库 UI 的层级。
+        ui:AddToViewport(rewardUiZOrder)
+        local slotOk, slotError = pcall(function() -- 收益提示挂载到主界面低层槽位的保护结果。
+            UGCWidgetManagerSystem.AddToSlot(ui, "UI.UISlot.MainUISlot_Low", 2)
+        end)
+        ugcprint("【CF_FWDRPC+AdvanceWorkRewardTipQueue】数据: RewardUIZOrder=" .. tostring(rewardUiZOrder) .. ", SlotOk=" .. tostring(slotOk) .. ", SlotError=" .. tostring(slotError) .. ", message=" .. tostring(message))
+
+        UGCGameSystem.SetTimer(ui, function()
+            local valid = false -- 延迟定位时的控件有效性结果。
+            local validOk, validResult = pcall(function() -- 控件有效性查询结果与返回值。
+                return UE.IsValid(ui)
+            end)
+            valid = validOk and validResult == true
+            if not valid then
+                ugcprint("【CF_FWDRPC+AdvanceWorkRewardTipQueue】错误: 延迟定位时收益提示控件无效, validOk=" .. tostring(validOk) .. ", validResult=" .. tostring(validResult) .. ", ui=" .. tostring(ui))
+                return
+            end
+            local viewportSize = WidgetLayoutLibrary.GetViewportSize(ui) -- 当前客户端视口尺寸。
+            local posX = (viewportSize and viewportSize.X or 1920) * 0.1 -- 收益提示 X 位置。
+            local posY = (viewportSize and viewportSize.Y or 1080) * 0.067 -- 收益提示 Y 位置。
+            ui:SetRenderTranslation({ X = posX, Y = posY })
+            ugcprint("【CF_FWDRPC+AdvanceWorkRewardTipQueue】数据: UI位置设置完成, posX=" .. tostring(posX) .. ", posY=" .. tostring(posY) .. ", message=" .. tostring(message))
+        end, 0.05, false)
+        return ui
+    end)
+
+    if not ok or not uiOrError then
+        queue.IsShowing = false
+        ugcprint("【CF_FWDRPC+AdvanceWorkRewardTipQueue】错误: 收益提示创建失败, playerController=" .. tostring(playerController) .. ", message=" .. tostring(message) .. ", error=" .. tostring(uiOrError))
+        if #queue.Messages > 0 then
+            ScheduleWorkRewardTipAdvance(playerController, queue, 0.05, AdvanceWorkRewardTipQueue)
+        end
+        return nil
+    end
+
+    queue.CurrentUI = uiOrError
+    local showOk, showError = pcall(function() -- 收益提示展示结果与错误信息。
+        uiOrError:Show(message, WORK_REWARD_TIP_DURATION, nil)
+    end) -- 收益提示文本与动画展示保护。
+    if not showOk then
+        queue.IsShowing = false
+        queue.CurrentUI = nil
+        ugcprint("【CF_FWDRPC+AdvanceWorkRewardTipQueue】错误: 收益提示展示失败, playerController=" .. tostring(playerController) .. ", message=" .. tostring(message) .. ", showError=" .. tostring(showError))
+        pcall(function()
+            uiOrError:HideAndCleanup(true)
+        end)
+        if #queue.Messages > 0 then
+            ScheduleWorkRewardTipAdvance(playerController, queue, 0.05, AdvanceWorkRewardTipQueue)
+        end
+        return nil
+    end
+
+    local advanceOk = ScheduleWorkRewardTipAdvance(playerController, queue, WORK_REWARD_TIP_DURATION + WORK_REWARD_TIP_QUEUE_GAP, AdvanceWorkRewardTipQueue) -- 当前提示完成后推进队列的结果。
+    if not advanceOk then
+        queue.IsShowing = false
+        queue.CurrentUI = nil
+        ugcprint("【CF_FWDRPC+AdvanceWorkRewardTipQueue】错误: 无法安排下一条收益提示，当前提示强制清理, playerController=" .. tostring(playerController) .. ", pendingCount=" .. tostring(#queue.Messages))
+        pcall(function()
+            uiOrError:HideAndCleanup(true)
+        end)
+        if #queue.Messages > 0 then
+            AdvanceWorkRewardTipQueue(playerController, queue)
+        end
+        return nil
+    end
+
+    ugcprint("【CF_FWDRPC+AdvanceWorkRewardTipQueue】出口: 当前收益提示已展示, playerController=" .. tostring(playerController) .. ", pendingCount=" .. tostring(#queue.Messages))
+    return nil
+end
+
 local FEED_EFFECT_ACTOR_PATH = "Asset/Particles/EatActor.EatActor_C" -- 喂食时在玩家手部生成的实体
 
 local function DestroyClientFeedEffectActor(playerController)
@@ -2077,40 +2216,44 @@ end
 --- @param finalExp number 获得经验数
 function CF_FWDRPC.ClientNotifyWorkReward(self, petName, finalGold, finalExp)
     if self:HasAuthority() then
-        --[[ output log disabled ]]
+        ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】错误: 收益提示 RPC 在服务端执行，已拒绝, self=" .. tostring(self) .. ", HasAuthority=true")
         return
     end
-    --[[ output log disabled ]]
-    -- 直接创建 TipsUI 显示打工收益，不依赖 OpenShop
-    local message = "【" .. tostring(petName) .. "】完成一次打工，获得" .. tostring(finalGold) .. "金币，" .. tostring(finalExp) .. "经验"
-    local ok, tipsUI = pcall(function()
-        local TipsUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/TipsUI.TipsUI_C'))
-        if not TipsUIClass then ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】错误: TipsUIClass 加载失败") return nil end
-        local ui = UserWidget.NewWidgetObjectBP(self, TipsUIClass)
-        if not ui then ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】错误: 创建 TipsUI 控件失败") return nil end
-        local rewardUiZOrder = 2000 -- 收益提示高于仓库UI当前使用的1000层级
-        ui:AddToViewport(rewardUiZOrder)
-        local slotOk, slotError = pcall(function() -- 收益提示挂载到高于仓库的UI槽位保护
-            UGCWidgetManagerSystem.AddToSlot(ui, "UI.UISlot.MainUISlot_Low", 2)
-        end)
-        ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】数据: RewardUIZOrder=" .. tostring(rewardUiZOrder) .. ", SlotOk=" .. tostring(slotOk) .. ", SlotError=" .. tostring(slotError))
-        -- 延迟一帧等布局完成后设置位置（屏幕上方三分之一处居中）
-        UGCGameSystem.SetTimer(ui, function()
-            if not UE.IsValid(ui) then return end
-            local viewportSize = WidgetLayoutLibrary.GetViewportSize(ui)
-            local posX = (viewportSize and viewportSize.X or 1920) * 0.1
-            local posY = (viewportSize and viewportSize.Y or 1080) * 0.067
-            --[[ output log disabled ]]
-            ui:SetRenderTranslation({ X = posX, Y = posY })
-        end, 0.05, false)
-        return ui
-    end)
-    if ok and tipsUI then
-        tipsUI:Show(message, 2.0, nil)
-        --[[ output log disabled ]]
+    local message = "【" .. tostring(petName) .. "】完成一次打工，获得" .. tostring(finalGold) .. "金币，" .. tostring(finalExp) .. "经验" -- 本次打工收益提示文本。
+    local queue = GetWorkRewardTipQueue(self) -- 当前客户端控制器的收益提示队列。
+    table.insert(queue.Messages, message)
+    ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】入口: 收到打工收益提示, self=" .. tostring(self) .. ", HasAuthority=false, petName=" .. tostring(petName) .. ", finalGold=" .. tostring(finalGold) .. ", finalExp=" .. tostring(finalExp) .. ", pendingCount=" .. tostring(#queue.Messages) .. ", isShowing=" .. tostring(queue.IsShowing))
+    if not queue.IsShowing then
+        AdvanceWorkRewardTipQueue(self, queue)
     else
-        ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】错误: TipsUI 创建/显示失败")
+        ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】分支: 当前已有提示展示，已加入队列等待, self=" .. tostring(self) .. ", pendingCount=" .. tostring(#queue.Messages))
     end
+    ugcprint("【CF_FWDRPC+ClientNotifyWorkReward】出口: 收益提示已进入串行队列, self=" .. tostring(self) .. ", pendingCount=" .. tostring(#queue.Messages) .. ", isShowing=" .. tostring(queue.IsShowing))
+end
+
+--- 客户端接收服务端确认的排行榜称号资格。
+--- @param self UGCPlayerController_C 客户端控制器实例。
+--- @param IsEligible boolean 当前玩家是否为任一目标榜单第一名。
+--- @return nil 无返回值。
+function CF_FWDRPC.ClientSyncRankingTitleEligibility(self, IsEligible)
+    local hasAuthority = self and self:HasAuthority() or false -- 当前 RPC 是否错误地在服务端执行。
+    local isEligible = IsEligible == true -- 服务端下发的排行榜称号资格布尔值。
+    ugcprint("【CF_FWDRPC+ClientSyncRankingTitleEligibility】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", IsEligible=" .. tostring(IsEligible))
+    if hasAuthority then
+        ugcprint("【CF_FWDRPC+ClientSyncRankingTitleEligibility】错误: 客户端 RPC 在服务端执行，拒绝写入, self=" .. tostring(self))
+    else
+        local syncOk, syncError = pcall(function() -- 客户端资格状态写入保护结果与错误信息。
+            self._rankingTitleEligibilityConfirmed = true
+            self._rankingTitleEligible = isEligible
+        end)
+        if syncOk then
+            ugcprint("【CF_FWDRPC+ClientSyncRankingTitleEligibility】关键数据: Confirmed=true, Eligible=" .. tostring(isEligible))
+        else
+            ugcprint("【CF_FWDRPC+ClientSyncRankingTitleEligibility】错误: 客户端资格状态写入失败, Error=" .. tostring(syncError))
+        end
+    end
+    ugcprint("【CF_FWDRPC+ClientSyncRankingTitleEligibility】出口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", Eligible=" .. tostring(isEligible))
+    return nil
 end
 
 local _functionList = nil
