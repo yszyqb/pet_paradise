@@ -6,6 +6,7 @@
 ---@field Common_Avatar_BP Common_Avatar_BP_C
 ---@field DiTu UImage
 ---@field HelpBtn UImage
+---@field Image_22 UImage
 ---@field Image_36 UImage
 ---@field Image_69 UImage
 ---@field Image_125 UImage

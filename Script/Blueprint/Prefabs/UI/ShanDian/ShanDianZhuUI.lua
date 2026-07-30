@@ -25,6 +25,7 @@
 ---@field MainUI_LookAround_C_0 MainUI_LookAround_C
 ---@field MainUI_Map_C_0 MainUI_Map_C
 ---@field MainUI_Microphone_Btn_C_0 MainUI_Microphone_Btn_C
+---@field MainUI_Navigator_C_0 MainUI_Navigator_C
 ---@field MainUI_Pickup_32_C_0 MainUI_Pickup_32_C
 ---@field MainUI_PickupBox_30_C_0 MainUI_PickupBox_30_C
 ---@field MainUI_Pistol_C_0 MainUI_Pistol_C
