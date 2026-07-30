@@ -2353,7 +2353,7 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
             --[[ output log disabled ]]
             return false
         else
-            local petStatusThreshold = 60 -- 宠物允许开始打工的四项状态最低阈值（必须严格大于该值）
+            local petStatusThreshold = 0 -- 宠物允许开始打工的四项状态最低阈值（四项均需大于0）
             local petStatusValues = {} -- 服务端权威读取到的宠物四项状态值
             local readStatusOk, readStatusError = pcall(function() -- 宠物状态读取结果及错误信息
                 petStatusValues.HP = tonumber(UGCAttributeSystem.GetGameAttributeValue(resolvedPetActor, "HP")) or 0 -- 宠物健康值
@@ -2368,17 +2368,17 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
                 ugcprint("【CF_KHDRPC+StartWork】出口: result=false, reason=宠物状态读取失败")
                 return false
             end
-            local allPetStatusesAboveThreshold = petStatusValues.HP >= petStatusThreshold
-                and petStatusValues.Hunger >= petStatusThreshold
-                and petStatusValues.Cleanliness >= petStatusThreshold
-                and petStatusValues.Mood >= petStatusThreshold -- 四项状态是否都严格大于60
+            local allPetStatusesAboveThreshold = petStatusValues.HP > petStatusThreshold
+                and petStatusValues.Hunger > petStatusThreshold
+                and petStatusValues.Cleanliness > petStatusThreshold
+                and petStatusValues.Mood > petStatusThreshold -- 四项状态是否都大于0
             if not allPetStatusesAboveThreshold then
-                ugcprint("【CF_KHDRPC+StartWork】分支: 宠物至少一项状态不大于60，拒绝开始打工")
-                UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物状态低于60不能打工")
+                ugcprint("【CF_KHDRPC+StartWork】分支: 宠物至少一项状态已降到0，拒绝开始打工")
+                UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物状态为0不能打工")
                 ugcprint("【CF_KHDRPC+StartWork】出口: result=false, reason=宠物状态不足")
                 return false
             end
-            ugcprint("【CF_KHDRPC+StartWork】分支: 宠物四项状态均大于60，继续开始打工流程")
+            ugcprint("【CF_KHDRPC+StartWork】分支: 宠物四项状态均大于0，继续开始打工流程")
         end
         if resolvedPetActor.IsWorking == true and resolvedPetActor.WorkArea == WorkArea then
             --[[ output log disabled ]]

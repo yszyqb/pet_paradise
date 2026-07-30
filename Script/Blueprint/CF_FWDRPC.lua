@@ -1324,6 +1324,36 @@ function CF_FWDRPC.ClientNotifyWorkEnd(self, PetActor)
     return nil
 end
 
+--- 客户端：宠物因状态归零停止打工时显示提示。
+--- @param self UGCPlayerController_C 宠物主人控制器
+--- @param PetName string 宠物名称
+function CF_FWDRPC.ClientShowStopWorkUI(self, PetName)
+    if not self or self:HasAuthority() then
+        return nil
+    end
+    local petName = tostring(PetName or "宠物")
+    if petName == "" then
+        petName = "宠物"
+    end
+    local tipText = petName .. "状态极差，停止打工"
+    local loadOk, uiOrError = pcall(function()
+        return UIUtils:LoadUI(self, "StopWorkUI", "Asset/Blueprint/Prefabs/UI/StopWorkUI.StopWorkUI_C", 100000)
+    end)
+    if not loadOk then
+        ugcprint("【CF_FWDRPC+ClientShowStopWorkUI】错误: 加载UI失败, error=" .. tostring(uiOrError))
+        return nil
+    end
+    if not uiOrError then
+        ugcprint("【CF_FWDRPC+ClientShowStopWorkUI】错误: UI实例为空")
+        return nil
+    end
+    local initOk, initError = pcall(function()
+        uiOrError:InitUI(tipText)
+    end)
+    ugcprint("【CF_FWDRPC+ClientShowStopWorkUI】显示停止打工提示: text=" .. tipText .. ", loadOk=" .. tostring(loadOk) .. ", initOk=" .. tostring(initOk) .. ", error=" .. tostring(initError))
+    return nil
+end
+
 --- 客户端：播放护理动画（Feed使用WSDH，Clean使用DDDZ）
 --- 服务端在喂食/清洁护理成功后通过FWDRPC调用此函数
 --- @param self UGCPlayerController_C 控制器实例
