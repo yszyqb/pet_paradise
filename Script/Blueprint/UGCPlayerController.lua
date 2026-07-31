@@ -55,6 +55,103 @@ end
 
 local UGCPlayerController = {}
 
+local BACKGROUND_MUSIC_PATH = "Asset/WwiseEvent/BackgroudMusic.BackgroudMusic" -- 玩家本地循环背景音乐资源路径
+_G.GM_BackgroundMusicEnabled = _G.GM_BackgroundMusicEnabled ~= false -- GM调试开关：false时禁止播放背景音乐
+
+--- 客户端启动本地背景音乐，声音挂载到当前玩家控制器，避免广播给其他玩家。
+function UGCPlayerController:StartLocalBackgroundMusic()
+    if self:HasAuthority() or self._BackgroundMusicStarted or _G.GM_BackgroundMusicEnabled == false then
+        return self._BackgroundMusicStarted == true
+    end
+
+    local localPlayerController = UGCGameSystem.GetLocalPlayerController()
+    if localPlayerController and localPlayerController ~= self then
+        return false
+    end
+
+    local soundPath = UGCGameSystem.GetUGCResourcesFullPath(BACKGROUND_MUSIC_PATH)
+    local soundEvent = soundPath and UGCObjectUtility.LoadObject(soundPath) or nil
+    if not soundEvent then
+        ugcprint("【UGCPlayerController+StartLocalBackgroundMusic】背景音乐资源加载失败, Path=" .. tostring(soundPath))
+        return false
+    end
+
+    local playOk, soundIdOrError = pcall(function()
+        return UGCSoundManagerSystem.PlaySoundAttachActor(soundEvent, self, true)
+    end)
+    if not playOk then
+        ugcprint("【UGCPlayerController+StartLocalBackgroundMusic】背景音乐播放失败, Error=" .. tostring(soundIdOrError))
+        return false
+    end
+
+    self._BackgroundMusicStarted = true
+    self._BackgroundMusicSoundId = soundIdOrError
+    return true
+end
+
+--- GM调试：切换当前客户端背景音乐开关。
+--- @param enabled boolean true=允许播放，false=停止并禁止播放
+function UGCPlayerController:SetGMBackgroundMusicEnabled(enabled)
+    if self:HasAuthority() then
+        return false
+    end
+    _G.GM_BackgroundMusicEnabled = enabled == true
+    if _G.GM_BackgroundMusicEnabled then
+        self:ScheduleLocalBackgroundMusic(1.0)
+        return true
+    end
+    self:StopLocalBackgroundMusic()
+    return false
+end
+
+--- 延迟启动本地背景音乐，给领养完成后的客户端资源和界面留出初始化时间。
+function UGCPlayerController:ScheduleLocalBackgroundMusic(delaySeconds)
+    if self:HasAuthority() or _G.GM_BackgroundMusicEnabled == false then
+        return false
+    end
+
+    if self._BackgroundMusicStarted then
+        return true
+    end
+    if self._BackgroundMusicStartTimer then
+        pcall(function()
+            UGCGameSystem.ClearTimer(self, self._BackgroundMusicStartTimer)
+        end)
+        self._BackgroundMusicStartTimer = nil
+    end
+
+    local delayedStartDelegate = ObjectExtend.CreateDelegate(self, function()
+        self._BackgroundMusicStartTimer = nil
+        self:StartLocalBackgroundMusic()
+    end)
+    self._BackgroundMusicStartTimer = KismetSystemLibrary.K2_SetTimerDelegateForLua(
+        delayedStartDelegate,
+        self,
+        tonumber(delaySeconds) or 1.0,
+        false
+    )
+    return true
+end
+
+--- 停止当前玩家控制器上挂载的本地背景音乐。
+function UGCPlayerController:StopLocalBackgroundMusic()
+    if self._BackgroundMusicStartTimer then
+        pcall(function()
+            UGCGameSystem.ClearTimer(self, self._BackgroundMusicStartTimer)
+        end)
+        self._BackgroundMusicStartTimer = nil
+    end
+    if not self._BackgroundMusicStarted then
+        return
+    end
+
+    pcall(function()
+        UGCSoundManagerSystem.StopSoundByActor(self)
+    end)
+    self._BackgroundMusicStarted = nil
+    self._BackgroundMusicSoundId = nil
+end
+
 --- 获取护理区域逻辑使用的玩家 Pawn。
 --- @param self UGCPlayerController 当前玩家控制器实例。
 --- @return AActor|nil playerPawn 玩家角色 Pawn，获取失败时返回 nil。
@@ -540,6 +637,9 @@ end
 function UGCPlayerController:ReceiveEndPlay()
     --[[ output log disabled ]]
     local hasAuthority = self:HasAuthority() -- 当前控制器是否具有服务端权限
+    if not hasAuthority then
+        self:StopLocalBackgroundMusic()
+    end
     local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 控制器结束时仍可获取到的玩家 Pawn
     --[[ output log disabled ]]
     if hasAuthority then

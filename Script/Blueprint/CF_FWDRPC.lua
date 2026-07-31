@@ -547,6 +547,12 @@ function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName)
         UI:SetModelName(modelName, petName)
         --[[ output log disabled ]]
     end
+    local musicScheduleOk, musicScheduleResult = pcall(function()
+        return self:ScheduleLocalBackgroundMusic(1.0)
+    end)
+    if not musicScheduleOk then
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】背景音乐延迟挂载失败, Error=" .. tostring(musicScheduleResult))
+    end
 end
 
 --- 客户端：打开首次领养宠物UI（FirstAdoptPet）
