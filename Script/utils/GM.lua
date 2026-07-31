@@ -8,6 +8,7 @@ local CommandModules = {
     require("Script.utils.GMModules.PetCommands"),
     require("Script.utils.GMModules.GoldCommands"),
     require("Script.utils.GMModules.TipsCommands"),
+    require("Script.utils.GMModules.BackgroundMusicCommands"),
     require("Script.utils.GMModules.DataCommands"),
     require("Script.utils.GMModules.AttrCommands"),
     require("Script.utils.GMModules.ChenHaoCommands"),

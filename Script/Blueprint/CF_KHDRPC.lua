@@ -620,7 +620,7 @@ local function StartAreaCareTimer(self, areaCareType, areaRideType, petActor)
             --[[ output log disabled ]]
             CF_KHDRPC.ServerRPC_StopAreaCare(self, areaCareType, areaRideType)
         else
-            local restoreOk = ApplyAreaCareStatusDelta(self, petActor, careAttribute, 1, "Play 1秒心情恢复") -- 娱乐区每秒恢复1点心情
+            local restoreOk = ApplyAreaCareStatusDelta(self, petActor, careAttribute, 5, "Play 1秒心情恢复") -- 娱乐区每秒恢复5点心情
             --[[ output log disabled ]]
             if not restoreOk then
                 ClearAreaCareTimer(self, "娱乐区属性恢复失败")
@@ -2053,7 +2053,7 @@ end
 -- 打工奖励 RPC
 ----------------------------------------------------------------------
 
---- 服务端RPC：领取每日打工奖励（打工次数≥10时，领取500金币+1完美打工卡）
+--- 服务端RPC：领取每日打工奖励（打工次数≥10时，领取10000金币+1完美打工卡）
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_ClaimDayWorkReward(self)
     if not self:HasAuthority() then
@@ -2071,12 +2071,12 @@ function CF_KHDRPC.ServerRPC_ClaimDayWorkReward(self)
     if DaylityWorkCount < 10 then
         return
     end
-    UGCAttributeSystem.AddGameAttributeValue(PlayerPawn, "Gold", 500)
+    UGCAttributeSystem.AddGameAttributeValue(PlayerPawn, "Gold", 10000)
     UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310012, 1)
     UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "DaylityWorkCount", 9999999)
 end
 
---- 服务端RPC：领取完美打工奖励（完美打工次数≥5时，领取500金币+1完美打工卡）
+--- 服务端RPC：领取完美打工奖励（完美打工次数≥5时，领取20000金币+1完美打工卡）
 --- @param self UGCPlayerController_C 玩家控制器
 function CF_KHDRPC.ServerRPC_ClaimPerfectWorkReward(self)
     if not self:HasAuthority() then
@@ -2094,7 +2094,7 @@ function CF_KHDRPC.ServerRPC_ClaimPerfectWorkReward(self)
     if DaylityPerfectWorkCount < 5 then
         return
     end
-    UGCAttributeSystem.AddGameAttributeValue(PlayerPawn, "Gold", 500)
+    UGCAttributeSystem.AddGameAttributeValue(PlayerPawn, "Gold", 20000)
     UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310012, 1)
     UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "DaylityPerfectWorkCount", 9999999)
 end

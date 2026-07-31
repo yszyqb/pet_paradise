@@ -43,6 +43,9 @@ local function ScheduleWorkRewardTipAdvance(playerController, queue, delay, adva
     local timerOk, timerHandle = pcall(function() -- 队列推进定时器的调用结果与句柄。
         return UGCGameSystem.SetTimer(playerController, function()
             queue.Timer = nil
+            queue.IsShowing = false
+            queue.CurrentUI = nil
+            ugcprint("【CF_FWDRPC+ScheduleWorkRewardTipAdvance】分支: 当前提示周期结束，已释放展示状态并推进队列, playerController=" .. tostring(playerController) .. ", pendingCount=" .. tostring(#queue.Messages))
             advanceFunction(playerController, queue)
         end, delay, false)
     end) -- 队列推进定时器创建保护。
@@ -543,6 +546,12 @@ function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName)
     if UI and modelName and UI.SetModelName then
         UI:SetModelName(modelName, petName)
         --[[ output log disabled ]]
+    end
+    local musicScheduleOk, musicScheduleResult = pcall(function()
+        return self:ScheduleLocalBackgroundMusic(1.0)
+    end)
+    if not musicScheduleOk then
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】背景音乐延迟挂载失败, Error=" .. tostring(musicScheduleResult))
     end
 end
 

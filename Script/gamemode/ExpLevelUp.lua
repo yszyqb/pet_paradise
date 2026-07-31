@@ -78,11 +78,11 @@ function ExpLevelUp:Execute(...)
     --[[ output log disabled ]]
     UGCAttributeSystem.SetGameAttributeValue(pet, "Level", Level)
     --[[ output log disabled ]]
-    local workingLevel = UGCAttributeSystem.GetGameAttributeValue(pet, "WorkingLevel")
+    local workingLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(pet, "WorkingLevel")) or 0 -- 当前已记录的宠物打工等级
     --[[ output log disabled ]]
-    local newWorkingLevel = (math.floor((Level - 1) / 20) + 1) / 1.0
+    local newWorkingLevel = (math.floor(Level / 10) + 1) / 1.0
     --[[ output log disabled ]]
-    if workingLevel < Level then
+    if workingLevel < newWorkingLevel then
         UGCAttributeSystem.SetGameAttributeValue(pet, "WorkingLevel", newWorkingLevel)
         --[[ output log disabled ]]
     end

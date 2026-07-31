@@ -12,6 +12,9 @@ function MenuRegistry.BuildMenu(DebugUI)
             ["调试说明"] = {
                 { UGCGMUI.ItemTypeEnum.Button, { { "GM调试说明" }, { "弹出客户端 GM 调试测试常用说明" } }, "C_ShowGMDebugTips" },
             },
+            ["背景音乐"] = {
+                { UGCGMUI.ItemTypeEnum.Button, { { "切换背景音乐" }, { "点击切换当前玩家背景音乐开关，循环由Wwise事件配置控制" } }, "C_ToggleBackgroundMusic" },
+            },
         },
         ["宠物调试"] = {
             ["生成测试"] = {
