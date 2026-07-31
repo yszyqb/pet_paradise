@@ -43,6 +43,9 @@ local function ScheduleWorkRewardTipAdvance(playerController, queue, delay, adva
     local timerOk, timerHandle = pcall(function() -- 队列推进定时器的调用结果与句柄。
         return UGCGameSystem.SetTimer(playerController, function()
             queue.Timer = nil
+            queue.IsShowing = false
+            queue.CurrentUI = nil
+            ugcprint("【CF_FWDRPC+ScheduleWorkRewardTipAdvance】分支: 当前提示周期结束，已释放展示状态并推进队列, playerController=" .. tostring(playerController) .. ", pendingCount=" .. tostring(#queue.Messages))
             advanceFunction(playerController, queue)
         end, delay, false)
     end) -- 队列推进定时器创建保护。
