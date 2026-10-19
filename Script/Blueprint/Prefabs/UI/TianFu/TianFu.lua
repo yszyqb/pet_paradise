@@ -70,6 +70,7 @@
 ---@field XQ_1 UImage
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local TianFu = { bInitDoOnce = false }
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
 
 -- 天赋配置表
@@ -101,8 +102,31 @@ local TALENT_ROW_DATA = {
 	SH = { Name = "巨兽打击", Introduction = "每一等级玩家造成的伤害提升1%", PropertyName = "PlayerDamageRateAdd" },
 }
 
+-- 天赋图控件的「原始大小」= 蓝图 TianFu.uasset 里 RenderTransform.Scale 的设计值。
+-- 来源（2026-09-18 实测）：_JsonOutput/Asset/Blueprint/Prefabs/UI/TianFu/TianFu.json
+-- 导出项 [80..123]，TX/XQ/SH/DGSC/DGSY/JE/JK 及其 _1 均为 {X:1.75, Y:1.75}；
+-- QJ/QJ_1 未序列化该属性，即引擎默认 1.0。
+-- 动效终值必须回到这里：写成 1.0 会把 1.75 的控件压到原尺寸 57% 且永不恢复。
+local TALENT_BASE_SCALE = {
+	TX = 1.75,
+	DGSY = 1.75,
+	JK = 1.75,
+	JE = 1.75,
+	XQ = 1.75,
+	QJ = 1.0,
+	DGSC = 1.75,
+	SH = 1.75,
+}
+
 
 function TianFu:Construct()
+	-- 先落选中态字段：InitMotion 会读 SelectedTalentImageName 拼接选中指示器控件名，
+	-- 早于此处调用会因字段为 nil 触发字符串拼接异常并中断整个 Construct
+	self.TalentCache = {}
+	self.SelectedTalentImageName = "TX"
+	self.SelectedTalentInfo = TALENT_ROW_DATA.TX
+
+	self:InitMotion()
 	--ugcprint("【TianFu+Construct】=== 开始[天赋UI构建] ===")
 	local shopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
 	--ugcprint(string.format("【TianFu+Construct】数据层: shopLayoutPath=%s", tostring(shopLayoutPath)))
@@ -115,10 +139,6 @@ function TianFu:Construct()
 	end
 	--ugcprint(string.format("【TianFu+Construct】PlayerController=%s, PlayerPawn=%s",tostring(self.PlayerController), tostring(self.PlayerPawn)))
 		
-
-	self.TalentCache = {}
-	self.SelectedTalentImageName = "TX"
-	self.SelectedTalentInfo = TALENT_ROW_DATA.TX
 
 	self:LuaInit();
 
@@ -418,8 +438,30 @@ function TianFu:SelectTalent(imageName)
 	local selectOk, selectResult = pcall(function() -- 选择天赋保护执行结果与业务结果
 		if talentInfo then
 			--[[ output log disabled ]]
+			local PrevSelected = self.SelectedTalentImageName
 			self.SelectedTalentImageName = imageName
 			self.SelectedTalentInfo = talentInfo
+			-- 天赋点击反馈（按下回弹 + 释放过冲）
+			local TalentImg = self[imageName]
+			if TalentImg then
+				UIMotionKit.PlayButtonTap(self, TalentImg, "talent-" .. tostring(imageName), nil, TALENT_BASE_SCALE[imageName])
+			end
+			-- 旧选中态停止呼吸，新选中态开始呼吸
+			if PrevSelected and PrevSelected ~= imageName then
+				local PrevInd = self[PrevSelected .. "_1"]
+				if PrevInd then
+					UIMotionKit.ResetWidgetRender(PrevInd, TALENT_BASE_SCALE[PrevSelected])
+				end
+				-- 上一个天赋图一并复位：选中态切换后旧图不应停留在点击回压的缩放值
+				local PrevImg = self[PrevSelected]
+				if PrevImg then
+					UIMotionKit.ResetWidgetRender(PrevImg, TALENT_BASE_SCALE[PrevSelected])
+				end
+			end
+			local NewInd = self[imageName .. "_1"]
+			if NewInd then
+				UIMotionKit.PlayAttention(self, NewInd, { ExtraKey = "talent-selected", BaseScale = TALENT_BASE_SCALE[imageName] })
+			end
 			if self.TalentCache then
 				--[[ output log disabled ]]
 			else
@@ -584,6 +626,7 @@ end
 
 function TianFu:TX_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	--ugcprint(string.format("【TianFu+TX_OnMouseButtonDownEvent】=== 开始[选择TX天赋] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
+
 	self:SelectTalent("TX")
 	--ugcprint("【TianFu+TX_OnMouseButtonDownEvent】=== [选择TX天赋]完毕 ===")
 	return nil
@@ -591,6 +634,7 @@ end
 
 function TianFu:SH_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	ugcprint(string.format("【TianFu+SH_OnMouseButtonDownEvent】=== 开始[选择SH天赋] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
+
 	self:SelectTalent("SH")
 	ugcprint("【TianFu+SH_OnMouseButtonDownEvent】=== [选择SH天赋]完毕 ===")
 	return nil
@@ -598,6 +642,7 @@ end
 
 function TianFu:QJ_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	ugcprint(string.format("【TianFu+QJ_OnMouseButtonDownEvent】=== 开始[选择QJ天赋] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
+
 	self:SelectTalent("QJ")
 	ugcprint("【TianFu+QJ_OnMouseButtonDownEvent】=== [选择QJ天赋]完毕 ===")
 	return nil
@@ -605,6 +650,7 @@ end
 
 function TianFu:DGSC_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	ugcprint(string.format("【TianFu+DGSC_OnMouseButtonDownEvent】=== 开始[选择DGSC天赋] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
+
 	self:SelectTalent("DGSC")
 	ugcprint("【TianFu+DGSC_OnMouseButtonDownEvent】=== [选择DGSC天赋]完毕 ===")
 	return nil
@@ -612,6 +658,7 @@ end
 
 function TianFu:XQ_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	ugcprint(string.format("【TianFu+XQ_OnMouseButtonDownEvent】=== 开始[选择XQ天赋] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
+
 	self:SelectTalent("XQ")
 	ugcprint("【TianFu+XQ_OnMouseButtonDownEvent】=== [选择XQ天赋]完毕 ===")
 	return nil
@@ -619,6 +666,7 @@ end
 
 function TianFu:JE_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	ugcprint(string.format("【TianFu+JE_OnMouseButtonDownEvent】=== 开始[选择JE天赋] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
+
 	self:SelectTalent("JE")
 	ugcprint("【TianFu+JE_OnMouseButtonDownEvent】=== [选择JE天赋]完毕 ===")
 	return nil
@@ -626,6 +674,7 @@ end
 
 function TianFu:JK_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	ugcprint(string.format("【TianFu+JK_OnMouseButtonDownEvent】=== 开始[选择JK天赋] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
+
 	self:SelectTalent("JK")
 	ugcprint("【TianFu+JK_OnMouseButtonDownEvent】=== [选择JK天赋]完毕 ===")
 	return nil
@@ -633,6 +682,7 @@ end
 
 function TianFu:DGSY_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	--ugcprint(string.format("【TianFu+DGSY_OnMouseButtonDownEvent】=== 开始[选择DGSY天赋] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
+
 	self:SelectTalent("DGSY")
 	--ugcprint("【TianFu+DGSY_OnMouseButtonDownEvent】=== [选择DGSY天赋]完毕 ===")
 	return nil
@@ -647,7 +697,7 @@ function TianFu:Image_422_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnV
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	--ugcprint("【TianFu+Image_422_OnMouseButtonDownEvent】=== [关闭天赋UI]完毕 ===")
-	return nil
+return nil
 end
 
 
@@ -663,7 +713,11 @@ function TianFu:Image_118_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnV
 		--[[ output log disabled ]]
 	end
 	--[[ output log disabled ]]
-	return nil
+		local Img_img_118 = self.Image_118
+	if Img_img_118 then
+		UIMotionKit.PlayButtonTap(self, Img_img_118, "image_118-tap")
+	end
+return nil
 end
 
 
@@ -760,5 +814,37 @@ function TianFu:PetCleanMaxAddDJ_Text(ReturnValue)
 end
 
 -- [Editor Generated Lua] function define End;
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function TianFu:InitMotion()
+	-- 登记天赋图控件的原始缩放：点击反馈与呼吸动效的终值以它为基准。
+	-- 未登记时会回落 1.0，把设计缩放 1.75 的控件压到原尺寸 57% 并一直停在缩小态。
+	for name, scale in pairs(TALENT_BASE_SCALE) do
+		local Img = self[name] -- 天赋图控件
+		if Img then
+			UIMotionKit.SetBaseScale(Img, scale)
+		end
+		local Ind = self[name .. "_1"] -- 同名选中指示器控件
+		if Ind then
+			UIMotionKit.SetBaseScale(Ind, scale)
+		end
+	end
+	UIMotionKit.PlayPanelOpen(self, self)
+	-- 8 个天赋项错峰入场（淡入 + 上移），避免整屏同时刷新
+	UIMotionKit.PlayListStagger(self, { self.TX, self.DGSY, self.JK, self.JE, self.XQ, self.QJ, self.DGSC, self.SH })
+	-- 已选中天赋的指示器呼吸高亮（初始默认 TX）；兜底取值避免字段未初始化时拼接 nil
+	local selectedName = self.SelectedTalentImageName or "TX"
+	local SelectedInd = self[selectedName .. "_1"]
+	if SelectedInd then
+		UIMotionKit.PlayAttention(self, SelectedInd, { ExtraKey = "talent-selected", BaseScale = TALENT_BASE_SCALE[selectedName] })
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function TianFu:Destruct()
+	UIMotionKit.Release(self)
+end
 
 return TianFu

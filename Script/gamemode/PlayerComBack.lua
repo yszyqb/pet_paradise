@@ -3,6 +3,7 @@ local PlayerComBack = {
 }
 
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
+local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 玩家存档串行更新入口
 
 -- 计算两个日期字符串之间的天数差
@@ -36,6 +37,14 @@ function PlayerComBack:Execute(...)
         return false
     end
 
+    -- 【项5】回归礼包前置容量拦截：背包满时提示并跳过本次登录日期更新，下次登录可重新判定发放
+    local rewardBlocked, rewardTip = BackpackCapacityHelper.CheckGrantBlocked(PlayerPawn, 8310012)
+    if rewardBlocked then
+        ugcprint("【PlayerComBack+Execute】分支: 背包已满，本次跳过回归礼包与登录日期更新")
+        BackpackCapacityHelper.NotifyTip(PlayerController, rewardTip)
+        ugcprint("【PlayerComBack+Execute】出口: executeSucceeded=true(礼包延后)")
+        return true
+    end
     local updateOk, updateReason = ControllerExitGame.UpdatePlayerArchive(PlayerController, "PlayerComBackLogin", function(PlayerData, PlayerUID) -- 回归登录日期存档更新结果与原因
         local previousLoadTime = type(PlayerData.LoadTime) == "string" and PlayerData.LoadTime or nil -- 上次登录日期字符串
         if previousLoadTime then
@@ -52,9 +61,9 @@ function PlayerComBack:Execute(...)
         return false
     end
     if shouldGrantReward then
-        UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310012, 5)
-        UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310005, 3)
-        UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310007, 1)
+        BackpackCapacityHelper.TryAddItem(PlayerPawn, 8310012, 5, "PlayerComBack.Reward") -- 【项5】
+        BackpackCapacityHelper.TryAddItem(PlayerPawn, 8310005, 3, "PlayerComBack.Reward") -- 【项5】
+        BackpackCapacityHelper.TryAddItem(PlayerPawn, 8310007, 1, "PlayerComBack.Reward") -- 【项5】
         ugcprint("【PlayerComBack+Execute】分支: 回归礼包发放调用完成, DaysOffline=" .. tostring(DaysOffline))
     else
         ugcprint("【PlayerComBack+Execute】分支: 未达到回归礼包条件, DaysOffline=" .. tostring(DaysOffline))

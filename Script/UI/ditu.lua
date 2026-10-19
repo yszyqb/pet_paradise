@@ -8,7 +8,9 @@
 ---@field Image_264 UImage
 --Edit Below--
 local ditu = { bInitDoOnce = false } 
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 function ditu:Construct()
+	self:InitMotion()
 	self:LuaInit();
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
 	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
@@ -75,4 +77,35 @@ function ditu:Button_413_OnClicked()
 	return nil;
 end
 -- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function ditu:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	if self.Button_93 then
+		UIMotionKit.BindButton(self, self.Button_93, { ExtraKey = "button_93" })
+	end
+	if self.Button_162 then
+		UIMotionKit.BindButton(self, self.Button_162, { ExtraKey = "button_162" })
+	end
+	if self.Button_260 then
+		UIMotionKit.BindButton(self, self.Button_260, { ExtraKey = "button_260" })
+	end
+	if self.Button_353 then
+		UIMotionKit.BindButton(self, self.Button_353, { ExtraKey = "button_353" })
+	end
+	if self.Button_413 then
+		UIMotionKit.BindButton(self, self.Button_413, { ExtraKey = "button_413" })
+	end
+	-- 地图节点解锁反馈（节点控件存在时才播）
+	if self.Image_264 then
+		UIMotionKit.PlayNodeUnlock(self, self.Image_264)
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function ditu:Destruct()
+	UIMotionKit.Release(self)
+end
+
 return ditu

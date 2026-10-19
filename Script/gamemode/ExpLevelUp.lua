@@ -104,6 +104,11 @@ function ExpLevelUp:Execute(...)
     UGCAttributeSystem.SetGameAttributeValue(pet, "Size", newSize)
     --[[ output log disabled ]]
 
+    -- 升级按等级重算体型，体型恢复后清除缩小标记，避免缩小惩罚(B7)继续生效
+    if tonumber(UGCAttributeSystem.GetGameAttributeValue(pet, "Reducing")) == 1 then
+        UGCAttributeSystem.SetGameAttributeValue(pet, "Reducing", 0)
+    end
+
     -- 统一调用宠物体型流程，包含根组件缩放、显示网格处理和底部锚点校正
     local scaleOk, scaleError = pcall(function() -- 统一宠物缩放调用与异常保护
         pet:ApplyPetScale(newSize)

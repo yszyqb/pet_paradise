@@ -102,12 +102,14 @@
 ---@field WorkCount int32
 --Edit Below--
 local PetChoiceDining = { bInitDoOnce = false } -- 区域宠物选择UI脚本对象，用于选择宠物并确认执行喂食、清洗或娱乐效果
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local LastSelected = 1 -- 当前选中的宠物槽位索引，默认选择第1个槽位
 local PlayerControllers = nil -- 本地玩家控制器缓存，用于读取宠物仓库数据与发起服务端RPC
 local DefaultAreaCareType = "Feed" -- 默认区域护理类型，未传入上下文时按喂食处理
 local DefaultAreaRideType = "" -- 默认游乐设施类型，非娱乐区为空
 local StopButtonUIPath = 'Asset/Blueprint/Prefabs/UI/AN_TZ.AN_TZ_C' -- 停止按钮UI资源路径，用于护理行为中显示停止按钮
 function PetChoiceDining:Construct()
+	self:InitMotion()
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     LastSelected = 1
@@ -599,4 +601,24 @@ function PetChoiceDining:Button_112_OnReleased()
 end
 
 -- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function PetChoiceDining:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	-- 宠物选择卡片数量较多，用循环绑定，避免重复代码
+	for Index = 1, 27 do
+		local PetButton = self["Button_" .. tostring(Index)]
+		if PetButton then
+			UIMotionKit.BindButton(self, PetButton,
+				{ ExtraKey = "pet" .. tostring(Index) })
+		end
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function PetChoiceDining:Destruct()
+	UIMotionKit.Release(self)
+end
+
 return PetChoiceDining

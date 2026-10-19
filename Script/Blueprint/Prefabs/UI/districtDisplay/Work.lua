@@ -91,7 +91,7 @@ local function RefreshWorkTexts(self)
 			self.TextBlock_227:SetText("基础打工金币：0")
 		end
 		if self.TextBlock_101 then
-			self.TextBlock_101:SetText("打工区等级：0")
+			self.TextBlock_101:SetText("宠物打工等级需求：0")
 		end
 		-- ugcprint("【Work+RefreshWorkTexts】=== [刷新打工区文本]完毕：target为空 ===")
 		return
@@ -99,29 +99,35 @@ local function RefreshWorkTexts(self)
 
 	local exp = targetActor.BaseWorkExp or 0
 	local gold = targetActor.BaseWorkGold or 0
-	-- 打工区等级优先使用 Actor 蓝图字段 WorkingLevel（用户指定）
-	local level = targetActor.WorkingLevel
-	--ugcprint("【Work+RefreshWorkTexts】数据: 字段 WorkingLevel=" .. tostring(level))
+	-- 宠物打工等级需求使用 Pet:StartWork 中实际校验的 workArea.Level
+	local level = targetActor.Level
+	--ugcprint("【Work+RefreshWorkTexts】数据: 字段 Level=" .. tostring(level))
 
 	-- 字段为空/0 时再尝试 GameAttribute（网络同步兜底），但 0 也可能是合法等级前的未初始化
 	if level == nil then
 		local okLevel, levelResult = pcall(function()
-			return UGCAttributeSystem.GetGameAttributeValue(targetActor, "WorkingLevel")
+			return UGCAttributeSystem.GetGameAttributeValue(targetActor, "Level")
 		end)
 		if okLevel and levelResult ~= nil then
 			level = levelResult
 			-- 回写到字段，后续 Tick 直接用变量
-			targetActor.WorkingLevel = level
-			-- ugcprint("【Work+RefreshWorkTexts】分支: 字段为空，使用属性 WorkingLevel=" .. tostring(level) .. " 并回写字段")
+			targetActor.Level = level
+			-- ugcprint("【Work+RefreshWorkTexts】分支: 字段为空，使用属性 Level=" .. tostring(level) .. " 并回写字段")
 		else
 			level = 0
 			-- ugcprint("【Work+RefreshWorkTexts】分支: 字段与属性均不可用，level=0, err=" .. tostring(levelResult))
 		end
 	else
-		-- ugcprint("【Work+RefreshWorkTexts】分支: 使用 Actor.WorkingLevel 字段=" .. tostring(level))
+		-- ugcprint("【Work+RefreshWorkTexts】分支: 使用 Actor.Level 字段=" .. tostring(level))
 	end
 
-	--ugcprint("【Work+RefreshWorkTexts】数据: BaseWorkExp=" .. tostring(exp).. ", BaseWorkGold=" .. tostring(gold).. ", WorkingLevel=" .. tostring(level))
+	-- 宠物打工等级限制：Pet:StartWork 用 floor(宠物Level / 10) + 1 与 workArea.Level 比较
+	local requiredPetLevel = 0 -- 当前区域要求的宠物最低等级
+	local normalizedLevel = tonumber(level) or 0 -- 归一化后的 workArea.Level
+	if normalizedLevel > 0 then
+		requiredPetLevel = (normalizedLevel - 1) * 10
+	end
+	--ugcprint("【Work+RefreshWorkTexts】数据: BaseWorkExp=" .. tostring(exp).. ", BaseWorkGold=" .. tostring(gold).. ", Level=" .. tostring(level) .. ", RequiredPetLevel=" .. tostring(requiredPetLevel))
 
 	if self.TextBlock_228 then
 		self.TextBlock_228:SetText("基础打工经验：" .. tostring(exp))
@@ -138,7 +144,7 @@ local function RefreshWorkTexts(self)
 	end
 
 	if self.TextBlock_101 then
-		self.TextBlock_101:SetText("打工区等级：" .. tostring(level))
+		self.TextBlock_101:SetText("宠物打工等级需求：" .. tostring(requiredPetLevel))
 		--ugcprint("【Work+RefreshWorkTexts】分支: 已设置等级文本")
 	else
 		-- ugcprint("【Work+RefreshWorkTexts】分支: TextBlock_101 为空")
@@ -220,7 +226,7 @@ local function RefreshDropRateText(self)
 	end
 
 	local targetActor = self.TargetWorkArea -- 当前绑定的打工区 Actor
-	local level = targetActor and targetActor.WorkingLevel or 0 -- 当前打工区等级
+	local level = targetActor and targetActor.Level or 0 -- 当前打工区等级（掉率配置按区域等级索引）
 	local dropRateText = BuildDropRateText(self, level) -- 根据等级生成的完整掉落说明文本
 	local ok, err = pcall(function()
 		self.TextBlock_DropRate:SetText(dropRateText)

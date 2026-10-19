@@ -131,30 +131,80 @@ function UGCPlayerPawn:ugcprint()
     --[[ output log disabled ]]
 end
 
+-- 称号 3DUI 蓝图目录（按称号名加载同名 Widget 蓝图）
+local TITLE_WIDGET_DIR = 'Asset/Blueprint/Prefabs/UI/GeRenXingXi/ChenHao/'
+-- 头顶留白（厘米）：取到头部骨骼时，称号锚点落在头部骨骼之上该高度
+local TITLE_HEAD_MARGIN_Z = 40
+-- 回退偏移高度（厘米）：取不到头部骨骼时，沿用相对 Actor 原点的固定高度
+local TITLE_FALLBACK_OFFSET_Z = 120
+-- 头部骨骼名，用于把称号锚点抬到角色头部高度
+local TITLE_HEAD_SOCKET_NAME = "head"
+-- 头部相对 Actor 原点的合理高度区间（厘米），超出视为取点异常并回退固定高度
+local TITLE_HEAD_MIN_HEIGHT = 50
+local TITLE_HEAD_MAX_HEIGHT = 350
+
+--- 计算称号 3DUI 的头顶锚点偏移：优先用头部骨骼高度，失败或数值异常时回退固定高度
+--- ObjectPositionWidget 的 Offset 相对 Actor 原点计算，因此这里换算为 Actor 原点到头顶的世界偏移
+--- @param self UGCPlayerPawn_C 当前 Pawn
+--- @return table 偏移表 { X = number, Y = number, Z = number }
+function UGCPlayerPawn:ResolveTitleAnchorOffset()
+    local offsetZ = TITLE_FALLBACK_OFFSET_Z -- 回退偏移高度
+    local resolveOk, headDeltaZ = pcall(function()
+        local mesh = self.Mesh or self.SkeletalMesh -- 角色骨骼网格组件
+        if not mesh then
+            return nil
+        end
+        local headLocation = mesh:GetSocketLocation(TITLE_HEAD_SOCKET_NAME) -- 头部骨骼世界坐标
+        local actorLocation = self:K2_GetActorLocation() -- Pawn 根节点世界坐标
+        if not headLocation or not actorLocation then
+            return nil
+        end
+        local deltaZ = headLocation.Z - actorLocation.Z -- 头部相对 Actor 原点的高度差
+        if deltaZ < TITLE_HEAD_MIN_HEIGHT or deltaZ > TITLE_HEAD_MAX_HEIGHT then
+            return nil
+        end
+        return deltaZ
+    end)
+    if resolveOk and headDeltaZ then
+        offsetZ = headDeltaZ + TITLE_HEAD_MARGIN_Z
+        ugcprint("【UGCPlayerPawn+ResolveTitleAnchorOffset】分支: 使用头部骨骼锚点, HeadSocket=" .. TITLE_HEAD_SOCKET_NAME .. ", DeltaZ=" .. string.format("%.1f", headDeltaZ) .. ", OffsetZ=" .. string.format("%.1f", offsetZ))
+    else
+        ugcprint("【UGCPlayerPawn+ResolveTitleAnchorOffset】分支: 回退固定高度, OffsetZ=" .. tostring(offsetZ) .. ", ResolveOk=" .. tostring(resolveOk) .. ", HeadDeltaZ=" .. tostring(headDeltaZ))
+    end
+    return { X = 0, Y = 0, Z = offsetZ }
+end
+
 --- 挂载称号3DUI：清除旧Widget后，按TitleName加载同名Widget蓝图
 --- 蓝图路径: Asset/Blueprint/Prefabs/UI/GeRenXingXi/ChenHao/{TitleName}.{TitleName}_C
 --- @param TitleName string 称号名（如 "YueKa"、"PaiHangBan"），传空串则仅清除
 function UGCPlayerPawn:SetActiveTitleWidget(TitleName)
+    local hasAuthority = self:HasAuthority() -- 当前 Pawn 是否为服务端权威实例
+    ugcprint("【UGCPlayerPawn+SetActiveTitleWidget】入口: self=" .. tostring(self) .. ", TitleName=" .. tostring(TitleName) .. ", HasAuthority=" .. tostring(hasAuthority))
     -- 先清除旧的称号Widget
     self:ClearActiveTitleWidget()
     if not TitleName or TitleName == "" then
+        ugcprint("【UGCPlayerPawn+SetActiveTitleWidget】分支: 称号名为空，仅清除旧Widget")
         return
     end
     local WidgetPath = UGCGameSystem.GetUGCResourcesFullPath(
-        'Asset/Blueprint/Prefabs/UI/GeRenXingXi/ChenHao/' .. TitleName .. '.' .. TitleName .. '_C'
+        TITLE_WIDGET_DIR .. TitleName .. '.' .. TitleName .. '_C'
     )
+    local anchorOffset = self:ResolveTitleAnchorOffset() -- 本次挂载使用的头顶锚点偏移
     self.ActiveTitleWidgetIndex = UGCWidgetManagerSystem.AddObjectPositionUI(
-        self, WidgetPath, { X = 0, Y = 0, Z = 120 }, true, false, false, true
+        self, WidgetPath, anchorOffset, true, false, false, true
     )
-    -- ugcprint("【UGCPlayerPawn+SetActiveTitleWidget】挂载称号Widget: TitleName=" .. TitleName .. ", InstanceIndex=" .. tostring(self.ActiveTitleWidgetIndex))
+    ugcprint("【UGCPlayerPawn+SetActiveTitleWidget】出口: TitleName=" .. tostring(TitleName) .. ", WidgetPath=" .. tostring(WidgetPath) .. ", InstanceIndex=" .. tostring(self.ActiveTitleWidgetIndex) .. ", OffsetZ=" .. string.format("%.1f", anchorOffset.Z))
 end
 
 --- 清除当前挂载的称号3DUI
 function UGCPlayerPawn:ClearActiveTitleWidget()
     if self.ActiveTitleWidgetIndex then
+        local removedIndex = self.ActiveTitleWidgetIndex -- 本次被卸载的实例索引
         UGCWidgetManagerSystem.RemoveObjectPositionUI(self, self.ActiveTitleWidgetIndex)
-        -- ugcprint("【UGCPlayerPawn+ClearActiveTitleWidget】清除称号Widget: InstanceIndex=" .. tostring(self.ActiveTitleWidgetIndex))
         self.ActiveTitleWidgetIndex = nil
+        ugcprint("【UGCPlayerPawn+ClearActiveTitleWidget】出口: 已卸载称号Widget, InstanceIndex=" .. tostring(removedIndex))
+    else
+        ugcprint("【UGCPlayerPawn+ClearActiveTitleWidget】分支: 当前无已挂载称号Widget，跳过卸载")
     end
 end
 

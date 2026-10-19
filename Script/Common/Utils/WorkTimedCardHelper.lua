@@ -7,6 +7,19 @@ local WorkTimedCardHelper = {}
 WorkTimedCardHelper.CARD_DURATION_SEC = 24 * 60 * 60
 WorkTimedCardHelper.WORK_INCOME_ARCHIVE_KEY = "WorkIncomeCardEndTime"
 WorkTimedCardHelper.WORK_INCOME_ATTR = "WorkIncome"
+-- 宠物清理卡：UGCBattleItem 8310014 描述为 1 小时内宠物拉屎自动清理、不扣金币、不降清洁度。
+-- 商业化测试用例口径：宠物清理卡时长 1 小时（3600 秒），2026-09-18 由 24 小时订正为 1 小时。
+-- 全工程统一显示名为“宠物清理卡”，旧显示名“粪便清理卡”仅作兼容别名保留。
+-- 该卡尚未在属性系统中登记专用属性，因此只落存档结束时间，运行时通过 IsShitAutoCleanActive 查询。
+WorkTimedCardHelper.SHIT_AUTO_CLEAN_ARCHIVE_KEY = "ShitAutoCleanCardEndTime"
+WorkTimedCardHelper.SHIT_AUTO_CLEAN_ATTR = nil
+-- 宠物清理卡对玩家展示的统一文案，所有使用入口必须引用以下常量，禁止各处另写一份文本。
+WorkTimedCardHelper.PET_CLEAN_CARD_NAME = "宠物清理卡"
+-- 清理卡默认续期秒数（兜底值）：与 BatchUseItemConfig.ShitAutoCleanSecondsPerItem 同口径，均为 1 小时。
+-- 正式时长以 BatchUseItemConfig 为准，本常量仅在调用方未传秒数时兜底。
+WorkTimedCardHelper.SHIT_AUTO_CLEAN_DEFAULT_DURATION_SEC = 3600
+WorkTimedCardHelper.PET_CLEAN_CARD_ACTIVE_TIP = "宠物清理卡已生效，1 小时内宠物清洁度不会下降"
+WorkTimedCardHelper.PET_CLEAN_CARD_FAIL_TIP = "宠物清理卡生效失败，请重试"
 
 local function TryCall(callback, defaultValue)
     local ok, result = pcall(callback)
@@ -141,7 +154,9 @@ function WorkTimedCardHelper.ActivateTimedCard(playerOwner, archiveKey, attrName
         return false, currentEndTime
     end
 
-    AttributeHelper.setValue(ownerPawn, attrName, 1)
+    if type(attrName) == "string" and attrName ~= "" then
+        AttributeHelper.setValue(ownerPawn, attrName, 1) -- 未登记属性的限时卡（如宠物清理卡）跳过属性写入，仅依赖存档结束时间
+    end
     return true, nextEndTime
 end
 
@@ -179,7 +194,9 @@ function WorkTimedCardHelper.RefreshTimedCardState(playerOwner, archiveKey, attr
         end
     end
 
-    AttributeHelper.setValue(ownerPawn, attrName, isActive and 1 or 0)
+    if type(attrName) == "string" and attrName ~= "" then
+        AttributeHelper.setValue(ownerPawn, attrName, isActive and 1 or 0)
+    end
     return isActive, endTime
 end
 
@@ -197,9 +214,15 @@ function WorkTimedCardHelper.RefreshAllWorkCardStates(playerOwner)
         --[[ output log disabled ]]
     end
 
+    -- 宠物清理卡与打工收益卡一起在登录/重进时刷新，避免过期状态残留
+    local shitAutoCleanActive, shitAutoCleanEndTime = WorkTimedCardHelper.RefreshShitAutoCleanState(playerOwner)
+    ugcprint("【WorkTimedCardHelper+RefreshAllWorkCardStates】数据: shitAutoCleanActive=" .. tostring(shitAutoCleanActive) .. ", shitAutoCleanEndTime=" .. tostring(shitAutoCleanEndTime))
+
     return {
         workIncomeActive = workIncomeActive,
         workIncomeEndTime = workIncomeEndTime,
+        shitAutoCleanActive = shitAutoCleanActive,
+        shitAutoCleanEndTime = shitAutoCleanEndTime,
     }
 end
 
@@ -218,6 +241,52 @@ function WorkTimedCardHelper.ActivateWorkIncomeCard(playerOwner)
         end
     end
     return ok, nextEndTime
+end
+
+--- 激活宠物清理卡：在服务端把结束时间续期指定秒数，未激活时从当前时间起算。
+--- @param playerOwner userdata|table 玩家Pawn或控制器
+--- @param durationSec number|nil 本次续期秒数，默认 1 小时（SHIT_AUTO_CLEAN_DEFAULT_DURATION_SEC）
+--- @return boolean ok 是否续期成功
+--- @return number nextEndTime 续期后的结束时间戳
+function WorkTimedCardHelper.ActivateShitAutoCleanCard(playerOwner, durationSec)
+    -- 清理卡与打工收益卡（24 小时）时长不同，不能复用 CARD_DURATION_SEC，必须用清理卡专用兜底常量。
+    local duration = tonumber(durationSec) or WorkTimedCardHelper.SHIT_AUTO_CLEAN_DEFAULT_DURATION_SEC -- 本次续期秒数
+    local ok, nextEndTime = WorkTimedCardHelper.ActivateTimedCard(
+        playerOwner,
+        WorkTimedCardHelper.SHIT_AUTO_CLEAN_ARCHIVE_KEY,
+        WorkTimedCardHelper.SHIT_AUTO_CLEAN_ATTR,
+        duration
+    )
+    ugcprint("【WorkTimedCardHelper+ActivateShitAutoCleanCard】出口: ok=" .. tostring(ok) .. ", nextEndTime=" .. tostring(nextEndTime) .. ", durationSec=" .. tostring(duration))
+    return ok, nextEndTime
+end
+
+--- 刷新并清理过期的宠物清理卡状态。
+--- @param playerOwner userdata|table 玩家Pawn或控制器
+--- @return boolean isActive 当前是否处于有效期内
+--- @return number endTime 结束时间戳，未激活为 0
+function WorkTimedCardHelper.RefreshShitAutoCleanState(playerOwner)
+    local isActive, endTime = WorkTimedCardHelper.RefreshTimedCardState(
+        playerOwner,
+        WorkTimedCardHelper.SHIT_AUTO_CLEAN_ARCHIVE_KEY,
+        WorkTimedCardHelper.SHIT_AUTO_CLEAN_ATTR
+    )
+    return isActive, endTime
+end
+
+--- 查询玩家当前是否持有有效的宠物清理卡（只读存档，不做过期清理）。
+--- 宠物清洁度下降逻辑（Pet:StatusChange 中 Cleanliness 为负）应在扣减前调用本接口。
+--- @param playerOwner userdata|table 玩家Pawn或控制器
+--- @return boolean isActive 有效期内返回 true
+--- @return number endTime 结束时间戳
+function WorkTimedCardHelper.IsShitAutoCleanActive(playerOwner)
+    local ownerPawn, playerController, uid, playerData = WorkTimedCardHelper.GetArchiveData(playerOwner) -- 当前玩家Pawn、控制器、UID与最新存档
+    if not ownerPawn or not uid or type(playerData) ~= "table" then
+        return false, 0
+    end
+    local endTime = tonumber(playerData[WorkTimedCardHelper.SHIT_AUTO_CLEAN_ARCHIVE_KEY]) or 0 -- 宠物清理卡结束时间戳
+    local isActive = endTime > WorkTimedCardHelper.GetCurrentTimeSec() -- 结束时间晚于当前时间即视为有效
+    return isActive, endTime
 end
 
 return WorkTimedCardHelper

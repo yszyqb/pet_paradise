@@ -12,6 +12,7 @@ local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig") -- 背包
 
 local CF_FWDRPC = {}
 
+local TUTORIAL_HATCH_UI_ZORDER = 1200 -- 新手教程宠物孵化UI层级，覆盖百科说明UI
 local WORK_REWARD_TIP_DURATION = 2.0 -- 单条打工收益提示的可见时长。
 local WORK_REWARD_TIP_QUEUE_GAP = 0.3 -- 单条提示结束后等待动画清理的间隔。
 local workRewardTipQueues = {} -- 按客户端控制器保存打工收益提示队列。
@@ -321,30 +322,37 @@ local function ScheduleClientCareAfterFacing(owner, callback)
     return true
 end
 
---- 客户端处理DS正常结束断开，避免DS关闭后继续检测长连接。
+--- 客户端处理DS正常结束：断开长连接检测并主动返回大厅，避免客户端停留在对局界面。
 --- @param self UGCPlayerController_C 控制器实例
 --- @param reason string 断开原因
 --- @return nil 无返回值
 function CF_FWDRPC.ClientDisconnectForGameEnd(self, reason)
-    --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
     local disconnectReason = tostring(reason or "DSCloseNotify") -- 本次客户端断开原因
-    --[[ output log disabled ]]
+    ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】入口: self=" .. tostring(self) .. ", Reason=" .. tostring(disconnectReason) .. ", HasAuthority=" .. tostring(hasAuthority))
     if hasAuthority == false then
-        --[[ output log disabled ]]
         local disconnectOk, disconnectError = pcall(function() -- 客户端断开连接执行结果及错误信息
             UGCGameSystem.DisconnectClient()
         end)
         if disconnectOk then
-            --[[ output log disabled ]]
-            --[[ output log disabled ]]
+            ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】分支: DisconnectClient 调用完成, Reason=" .. tostring(disconnectReason))
         else
             ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】错误: " .. tostring(disconnectError))
-            ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】=== [断开正常结束客户端连接]完毕：失败 ===")
+        end
+
+        -- 实机验证结论：仅断开长连接不会结束本地对局；必须继续调用 ReturnToLobby 才能真正返回大厅。
+        local lobbyOk, lobbyError = pcall(function() -- 客户端主动返回大厅保护结果及错误信息
+            UGCGameSystem.ReturnToLobby()
+        end)
+        if lobbyOk then
+            ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】出口: DisconnectClient + ReturnToLobby 已调用, Reason=" .. tostring(disconnectReason))
+        else
+            ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】错误: ReturnToLobby 调用失败, Error=" .. tostring(lobbyError) .. ", Reason=" .. tostring(disconnectReason))
+            ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】出口: 客户端结束收尾失败")
         end
     else
-        --[[ output log disabled ]]
-        --[[ output log disabled ]]
+        ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】错误: 客户端结束 RPC 在服务端执行，拒绝调用客户端接口, Reason=" .. tostring(disconnectReason))
+        ugcprint("【CF_FWDRPC+ClientDisconnectForGameEnd】出口: 异常端结束")
     end
     return nil
 end
@@ -540,12 +548,40 @@ end
 --- @param petName string 宠物名称
 function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName)
     ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】=== 开始[打开抽取UI] ===")
+    local displayModelName = modelName -- 当前开蛋结果使用的3D展示模型名
+    if (not displayModelName or displayModelName == "") and petName == "纽莱" then
+        displayModelName = "nuilai1"
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】分支: 纽莱modelName为空，使用固定展示模型名=" .. displayModelName)
+    end
+    ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】数据: modelName=" .. tostring(modelName) .. ", displayModelName=" .. tostring(displayModelName) .. ", petName=" .. tostring(petName) .. ", HasAuthority=" .. tostring(self and self:HasAuthority() or false))
     local shopUI = UIUtils:GetLoadedUI("ShanDian_CWJB")
 
-    local UI = UIUtils:LoadUI(self, "ChongWuChouQu", "ShanDian/QueRen", 1000)
-    if UI and modelName and UI.SetModelName then
-        UI:SetModelName(modelName, petName)
+    local hatchSequenceStarted = false -- 本次开蛋是否成功进入引导暂停状态
+    local hatchBeginOk, hatchBeginResult = pcall(function() -- 开蛋期间暂停/延迟新手引导
+        return NewPlayerTutorial.BeginHatchSequence(self, "ClientOpenChongWuChouQu")
+    end)
+    if hatchBeginOk and hatchBeginResult == true then
+        hatchSequenceStarted = true
+    else
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】警告: 开蛋序列暂停新手引导失败, hatchBeginOk=" .. tostring(hatchBeginOk) .. ", hatchBeginResult=" .. tostring(hatchBeginResult))
+    end
+
+    local UI = UIUtils:LoadUI(self, "ChongWuChouQu", "ShanDian/QueRen", TUTORIAL_HATCH_UI_ZORDER)
+    if UI and displayModelName and displayModelName ~= "" and UI.SetModelName then
+        UI:SetModelName(displayModelName, petName)
         --[[ output log disabled ]]
+    elseif UI and (not displayModelName or displayModelName == "") then
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】错误: 展示模型名为空，仅播放ChongWuChouQu开蛋帧动画, petName=" .. tostring(petName))
+    elseif UI and not UI.SetModelName then
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】错误: ChongWuChouQu缺少SetModelName，无法创建3D展示模型, displayModelName=" .. tostring(displayModelName))
+    elseif not UI then
+        if hatchSequenceStarted then
+            local hatchEndOk, hatchEndError = pcall(function() -- 开蛋UI加载失败时恢复新手引导
+                return NewPlayerTutorial.EndHatchSequence(self, "ClientOpenChongWuChouQuLoadFailed")
+            end)
+            ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】数据: 开蛋UI加载失败，恢复引导结果 hatchEndOk=" .. tostring(hatchEndOk) .. ", hatchEndError=" .. tostring(hatchEndError))
+        end
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】错误: ChongWuChouQu加载失败，无法展示宠物模型, displayModelName=" .. tostring(displayModelName))
     end
     local musicScheduleOk, musicScheduleResult = pcall(function()
         return self:ScheduleLocalBackgroundMusic(1.0)
@@ -816,18 +852,74 @@ function CF_FWDRPC.ClientTutorialWorkStarted(self)
     --[[ output log disabled ]]
 end
 
---- 客户端：接收服务端确认的惊喜礼盒金币收益并推动新手引导。
+--- 客户端：接收服务端确认的惊喜礼盒金币收益，在玩家身上播放金币粒子并推动新手引导。
 --- @param self UGCPlayerController_C 当前玩家控制器
 --- @param rewardGold number 本次惊喜礼盒金币收益
 --- @return nil 无返回值
 function CF_FWDRPC.ClientTutorialSurpriseBoxReward(self, rewardGold)
-    ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】=== [处理惊喜礼盒收益引导]开始 ===")
+    ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】=== [处理惊喜礼盒收益表现与引导]开始 ===")
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
     local goldValue = math.max(math.floor(tonumber(rewardGold) or 0), 0) -- 归一化后的惊喜礼盒金币收益
     ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】数据: rewardGold=" .. tostring(goldValue) .. ", self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
     if hasAuthority then
-        ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】分支: 异常服务端端侧，禁止访问客户端引导UI")
+        ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】分支: 异常服务端端侧，禁止播放客户端金币粒子和访问引导UI")
     else
+        local pawnOk, pawnResult = pcall(function() -- 获取当前客户端玩家Pawn的保护结果与返回值
+            return UGCGameSystem.GetPlayerPawnByPlayerController(self)
+        end)
+        local playerPawn = pawnOk and pawnResult or nil -- 播放金币粒子的当前客户端玩家Pawn
+        ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】数据: pawnOk=" .. tostring(pawnOk) .. ", playerPawn=" .. tostring(playerPawn) .. ", pawnResult=" .. tostring(pawnResult))
+        if not playerPawn then
+            ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】错误: 无法获取当前玩家Pawn，跳过金币粒子播放")
+        else
+            local effectRelativePath = "Asset/Particles/COIN.COIN" -- 金币粒子工程内相对资源路径
+            local pathOk, pathResult = pcall(function() -- 获取金币粒子完整路径的保护结果与返回值
+                return UGCGameSystem.GetUGCResourcesFullPath(effectRelativePath)
+            end)
+            local effectFullPath = pathOk and pathResult or nil -- 金币粒子完整资源路径
+            ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】数据: pathOk=" .. tostring(pathOk) .. ", effectRelativePath=" .. tostring(effectRelativePath) .. ", effectFullPath=" .. tostring(effectFullPath) .. ", pathResult=" .. tostring(pathResult))
+            if not effectFullPath then
+                ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】错误: 无法获取金币粒子完整资源路径")
+            else
+                local loadOk, loadResult = pcall(function() -- 加载金币粒子的保护结果与返回值
+                    return UGCObjectUtility.LoadObject(effectFullPath)
+                end)
+                local particleSystem = loadOk and loadResult or nil -- 加载完成的金币粒子系统
+                ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】数据: loadOk=" .. tostring(loadOk) .. ", particleSystem=" .. tostring(particleSystem) .. ", loadResult=" .. tostring(loadResult))
+                if not particleSystem then
+                    ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】错误: 金币粒子资源加载失败, effectFullPath=" .. tostring(effectFullPath))
+                else
+                    local rootOk, rootResult = pcall(function() -- 获取玩家根组件的保护结果与返回值
+                        return playerPawn:K2_GetRootComponent()
+                    end)
+                    local attachComponent = rootOk and rootResult or nil -- 金币粒子附加的玩家根组件
+                    if not attachComponent then
+                        ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】错误: 无法获取玩家根组件，跳过金币粒子播放, rootOk=" .. tostring(rootOk) .. ", rootResult=" .. tostring(rootResult))
+                    else
+                        local spawnOk, spawnResult = pcall(function() -- 在玩家身上生成金币粒子的保护结果与返回组件
+                            return UGCGameSystem.SpawnEmitterAttached(
+                                particleSystem,
+                                attachComponent,
+                                "None",
+                                { X = 0, Y = 0, Z = 80 },
+                                { X = 0, Y = 0, Z = 0 },
+                                { X = 5, Y = 5, Z = 5 },
+                                EAttachLocation.KeepRelativeOffset,
+                                true
+                            )
+                        end)
+                        local emitterComponent = spawnOk and spawnResult or nil -- 已生成的金币粒子组件
+                        ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】数据: spawnOk=" .. tostring(spawnOk) .. ", emitterComponent=" .. tostring(emitterComponent) .. ", spawnResult=" .. tostring(spawnResult) .. ", attachComponent=" .. tostring(attachComponent))
+                        if not emitterComponent then
+                            ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】错误: 金币粒子生成失败")
+                        else
+                            ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】分支: 金币粒子已在当前玩家身上播放")
+                        end
+                    end
+                end
+            end
+        end
+
         local tutorialOk, tutorialResult = pcall(function() -- 惊喜礼盒收益引导处理结果
             return NewPlayerTutorial.OnSurpriseBoxReward(self, goldValue)
         end)
@@ -836,7 +928,7 @@ function CF_FWDRPC.ClientTutorialSurpriseBoxReward(self, rewardGold)
             ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】错误: 处理惊喜礼盒收益引导失败, error=" .. tostring(tutorialResult))
         end
     end
-    ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】=== [处理惊喜礼盒收益引导]完毕 ===")
+    ugcprint("【CF_FWDRPC+ClientTutorialSurpriseBoxReward】=== [处理惊喜礼盒收益表现与引导]完毕 ===")
 end
 
 --- 客户端：显示 TiShi 提示 UI。
@@ -886,7 +978,9 @@ function CF_FWDRPC.ClientSyncPetEggPurchaseFlags(self, flags)
         return
     end
     --[[ output log disabled ]]
-    self._petEggPurchaseFlags = flags
+    local purchaseFlags = tonumber(flags) or 0
+    self._petEggPurchaseFlags = purchaseFlags
+    UGCEventSystem:SendEvent("PetEggPurchaseFlagsUpdated", purchaseFlags)
 end
 
 --- 客户端：同步青龙、白虎和九尾狐三只绿洲币宠物的售罄标记。
@@ -902,6 +996,7 @@ function CF_FWDRPC.ClientSyncOasisPetPurchaseFlags(self, flags)
         --[[ output log disabled ]]
     else
         self._oasisPetPurchaseFlags = safeFlags
+        UGCEventSystem:SendEvent("OasisPetPurchaseFlagsUpdated", safeFlags)
         --[[ output log disabled ]]
     end
     --[[ output log disabled ]]
@@ -964,10 +1059,23 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @param offset number 时间偏移量（秒）
 function CF_FWDRPC.C_SyncTimeOffsetForDebug(self, offset)
+    -- TimeUtils 偏移已改为全局共享存储（_G），require 与 UGCRequire 任意实例读写同一偏移
     local TimeUtils = require("Script.Common.Utils.TimeUtils")
     TimeUtils.SetTimeOffset(offset)
-    TimeUtils.DebugPrintTimeInfo()
-    --[[ output log disabled ]]
+    -- 签到官方组件通过 UGCRequire 加载 TimeUtils，全局共享后无需再单独设置，这里仅做兼容兜底
+    local ugcTimeUtils = UGCGameSystem.UGCRequire("Script.Common.Utils.TimeUtils")
+    if ugcTimeUtils and ugcTimeUtils ~= TimeUtils then
+        ugcTimeUtils.SetTimeOffset(offset)
+    end
+    ugcprint("【CF_FWDRPC+C_SyncTimeOffsetForDebug】客户端已设置偏移=" .. tostring(offset) .. ", 当前时间=" .. os.date("%Y-%m-%d %H:%M:%S", TimeUtils.GetCurrentTimeSec()))
+    -- 时间模拟可能使活动从不可见变为可见；强制重新打开并刷新签到主界面。
+    pcall(function()
+        local SignInEventManager = UGCGameSystem.UGCRequire("ExtendResource.SignInEvent.OfficialPackage.Script.SignInEvent.SignInEventManager")
+        local Comp = SignInEventManager and SignInEventManager:GetLocalComponent()
+        if Comp and Comp.RefreshMainUI then
+            Comp:RefreshMainUI(true)
+        end
+    end)
 end
 
 --- 客户端：接收服务端同步的 DS 剩余时间，并写入 OpenShop UI。
@@ -1220,6 +1328,33 @@ function CF_FWDRPC.ClientSetFireBtnVisible(self, bShow)
         _G._UGCWidgetLayout:SetFireBtnVisible(bShow)
     end
     self:ShowFireBtn(bShow)
+end
+
+--- 客户端：关闭官方辅助瞄准，避免持续射击时准星被其他玩家吸附。
+--- @param self UGCPlayerController_C 控制器实例
+function CF_FWDRPC.ClientDisableAutoAim(self)
+    if self:HasAuthority() then
+        ugcprint("【CF_FWDRPC+ClientDisableAutoAim】错误: FWDRPC在服务端执行, self=" .. tostring(self))
+        return
+    end
+
+    local PlayerPawn = UGCPlayerControllerSystem.GetPlayerCharacter(self)
+    if not PlayerPawn then
+        ugcprint("【CF_FWDRPC+ClientDisableAutoAim】错误: PlayerPawn为空, self=" .. tostring(self))
+        return
+    end
+
+    local getOk, beforeEnabled = pcall(UGCGunSystem.GetIsAutoAimEnabled, PlayerPawn)
+    local setOk, setError = pcall(UGCGunSystem.SetIsAutoAimEnabled, PlayerPawn, false)
+    ugcprint("【CF_FWDRPC+ClientDisableAutoAim】关键数据: self=" .. tostring(self)
+        .. ", PlayerPawn=" .. tostring(PlayerPawn)
+        .. ", getOk=" .. tostring(getOk)
+        .. ", beforeEnabled=" .. tostring(beforeEnabled)
+        .. ", setOk=" .. tostring(setOk)
+        .. ", setError=" .. tostring(setError))
+    if not setOk then
+        ugcprint("【CF_FWDRPC+ClientDisableAutoAim】错误: SetIsAutoAimEnabled调用失败, error=" .. tostring(setError))
+    end
 end
 
 --- 客户端：打开宠物助力UI
@@ -2110,6 +2245,13 @@ function CF_FWDRPC.ClientDetachMumaPawn(self, worldX, worldY, worldZ)
                 if old.bIsSkipCheckMeshRotate ~= nil then Pawn.bIsSkipCheckMeshRotate = old.bIsSkipCheckMeshRotate end
             end
             Pawn:K2_SetActorLocation({ X = worldX, Y = worldY, Z = worldZ }, false, nil, true)
+            -- 恢复本地移动组件 Tick（骑乘期间被停用，必须在这里恢复，否则下车后无法移动）
+            local tickRestoreOk = pcall(function()
+                Pawn.CharacterMovement:SetComponentTickEnabled(true)
+            end)
+            if not tickRestoreOk then
+                ugcprint("【CF_FWDRPC+ClientDetachMotianlunPawn】警告: 恢复本地移动组件Tick失败，将由摩天轮Tick兜底重试")
+            end
         end)
     end
     self:SetIgnoreMoveInput(false)
@@ -2120,6 +2262,184 @@ function CF_FWDRPC.ClientDetachMumaPawn(self, worldX, worldY, worldZ)
         MumaActor._ClientFacingOldValues = nil
     end
     self._MumaActor = nil
+    return nil
+end
+
+--- 客户端显式附着本地玩家到摩天轮轿厢，并启用摩天轮本地每帧锁位兜底。
+--- 与木马 ClientAttachMumaPawn 同一套思路：服务端附着完成后立即在所属客户端建立同样的附着关系，
+--- 避免客户端 Pawn 被本地角色移动组件带离轿厢后，在下一次 AttachmentReplication 到达时发生大跳变
+--- （真机日志证据：骑乘期间 Pawn 附着复制约 12 次/秒重发，世界坐标单次跳变约 6000 单位）。
+--- @param self UGCPlayerController_C 客户端玩家控制器
+--- @param MotianlunActor AActor 摩天轮 Actor
+--- @param CabinActor AActor 目标轿厢 Actor
+--- @param relX number 相对轿厢位置 X（服务端与客户端共用同一常量）
+--- @param relY number 相对轿厢位置 Y
+--- @param relZ number 相对轿厢位置 Z
+--- @param relPitch number 相对轿厢旋转 Pitch
+--- @param relYaw number 相对轿厢旋转 Yaw
+--- @param relRoll number 相对轿厢旋转 Roll
+--- @return nil 无返回值
+function CF_FWDRPC.ClientAttachMotianlunPawn(self, MotianlunActor, CabinActor, relX, relY, relZ, relPitch, relYaw, relRoll)
+    if self:HasAuthority() then
+        ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】=== [客户端附着玩家到摩天轮]完毕：失败-非客户端 ===")
+        return nil
+    end
+    if not MotianlunActor or not CabinActor or relX == nil or relY == nil or relZ == nil then
+        ugcprint(string.format("【CF_FWDRPC+ClientAttachMotianlunPawn】错误: 参数不足 MotianlunActor=%s CabinActor=%s rel=(%s,%s,%s)",
+            tostring(MotianlunActor), tostring(CabinActor), tostring(relX), tostring(relY), tostring(relZ)))
+        ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】=== [客户端附着玩家到摩天轮]完毕：失败-参数不足 ===")
+        return nil
+    end
+    local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前客户端本地玩家 Pawn
+    if not Pawn then
+        ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】错误: 本地Pawn为空")
+        ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】=== [客户端附着玩家到摩天轮]完毕：失败-Pawn为空 ===")
+        return nil
+    end
+
+    local seatRelativeLoc = { X = relX, Y = relY, Z = relZ } -- 本地锁位使用的相对位置
+    local seatRelativeRot = { Pitch = relPitch or 0, Yaw = relYaw or 0, Roll = relRoll or 0 } -- 本地锁位使用的相对旋转
+    ugcprint(string.format("【CF_FWDRPC+ClientAttachMotianlunPawn】入口: Pawn=%s Cabin=%s rel=(%.2f,%.2f,%.2f)",
+        tostring(Pawn), tostring(CabinActor), relX, relY, relZ))
+
+    local attachOk, attachError = pcall(function() -- 客户端本地附着执行结果与错误信息
+        -- 仅锁定移动输入（视角锁由服务端 SetIgnoreLookInput 负责，客户端不再叠加计数，避免计数栈无法归零）
+        self:SetIgnoreMoveInput(true)
+        if Pawn.CharacterMovement then
+            Pawn.CharacterMovement:SetMovementMode(0, 0)
+            Pawn.CharacterMovement.GravityScale = 0
+            Pawn.CharacterMovement.bOrientRotationToMovement = false
+        end
+        Pawn:SetActorEnableCollision(false)
+        Pawn:SetReplicateMovement(false)
+        Pawn:K2_DetachFromActor(1, 1, 1)
+        Pawn:K2_AttachToActor(CabinActor, nil, 2, 2, 0, true)
+        Pawn:K2_SetActorRelativeLocation(seatRelativeLoc, false, nil, true)
+        Pawn:K2_SetActorRelativeRotation(seatRelativeRot, false, nil, true)
+        -- 客户端本地锁位依赖摩天轮 ReceiveTick，这里确保本端 Tick 处于开启状态
+        if MotianlunActor.SetActorTickEnabled then
+            MotianlunActor:SetActorTickEnabled(true)
+        end
+    end)
+    if not attachOk then
+        ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】错误: " .. tostring(attachError))
+        ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】=== [客户端附着玩家到摩天轮]完毕：失败-pcall异常 ===")
+        return nil
+    end
+
+    local parentQueryOk, attachParentOrError = pcall(function() -- 客户端附着父级回读结果
+        return Pawn:GetAttachParentActor()
+    end)
+    if not parentQueryOk then
+        ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】错误: 查询客户端附着父级失败 ErrorMessage=" .. tostring(attachParentOrError))
+        ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】=== [客户端附着玩家到摩天轮]完毕：失败-父级查询异常 ===")
+        return nil
+    end
+    if attachParentOrError ~= CabinActor then
+        ugcprint(string.format("【CF_FWDRPC+ClientAttachMotianlunPawn】错误: 客户端附着父级不一致 AttachParent=%s ExpectedParent=%s",
+            tostring(attachParentOrError), tostring(CabinActor)))
+        ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】=== [客户端附着玩家到摩天轮]完毕：失败-父级不一致 ===")
+        return nil
+    end
+
+    -- 真机 DS 日志实测：骑乘期间客户端持续上报 ServerMove（896 次），服务端据此判定
+    -- LocDiff≈2550 并强制拉回本地 Pawn；这里停掉本地移动组件 Tick 从源头阻断。
+    -- 单独 pcall 包裹：即使该接口不可用也不能影响上面的附着结果。
+    if Pawn.CharacterMovement then
+        local tickDisabled = false -- 本地移动组件 Tick 是否成功停用
+        local tickOk, tickError = pcall(function()
+            Pawn.CharacterMovement:SetComponentTickEnabled(false)
+            tickDisabled = true
+        end)
+        MotianlunActor._ClientMovementTickDisableAttempted = true -- 标记本次骑乘已尝试过，避免摩天轮逐帧重复尝试
+        if tickOk and tickDisabled then
+            MotianlunActor._ClientMovementTickDisabledPawn = Pawn
+            ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】分支: 已停用本地移动组件Tick，阻断ServerMove上报")
+        else
+            ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】警告: 停用本地移动组件Tick失败，退回逐帧锁位兜底 Error=" .. tostring(tickError))
+        end
+    end
+
+    MotianlunActor._ClientAttachedPawn = Pawn
+    MotianlunActor._ClientAttachedCabin = CabinActor
+    MotianlunActor._ClientSeatRelativeLoc = seatRelativeLoc
+    MotianlunActor._ClientSeatRelativeRot = seatRelativeRot
+    self._MotianlunActor = MotianlunActor
+    ugcprint(string.format("【CF_FWDRPC+ClientAttachMotianlunPawn】出口: 客户端本地附着成功 AttachParent=%s", tostring(attachParentOrError)))
+    ugcprint("【CF_FWDRPC+ClientAttachMotianlunPawn】=== [客户端附着玩家到摩天轮]完毕：成功 ===")
+    return nil
+end
+
+--- 客户端解除本地玩家与摩天轮的附着并恢复移动。
+--- @param self UGCPlayerController_C 客户端玩家控制器
+--- @param worldX number 下车世界坐标 X
+--- @param worldY number 下车世界坐标 Y
+--- @param worldZ number 下车世界坐标 Z
+--- @return nil 无返回值
+function CF_FWDRPC.ClientDetachMotianlunPawn(self, worldX, worldY, worldZ)
+    if self:HasAuthority() then
+        return nil
+    end
+    local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前客户端本地玩家 Pawn
+    local MotianlunActor = self._MotianlunActor -- 当前客户端缓存的摩天轮 Actor
+    -- 先恢复本地移动组件 Tick：骑乘期间被停用，任何分支都不能把玩家留在无法移动的状态
+    local tickRestoreOk = true -- 本地移动组件 Tick 是否恢复成功
+    local tickWasDisabled = (MotianlunActor and MotianlunActor._ClientMovementTickDisabledPawn == Pawn) -- 骑乘期间是否确实停用过本地 Tick
+    if tickWasDisabled and Pawn and Pawn.CharacterMovement then
+        tickRestoreOk = pcall(function()
+            Pawn.CharacterMovement:SetComponentTickEnabled(true)
+        end)
+        if not tickRestoreOk then
+            ugcprint("【CF_FWDRPC+ClientDetachMotianlunPawn】警告: 恢复本地移动组件Tick失败，交由摩天轮Tick兜底重试")
+        end
+    end
+    if worldX == nil or worldY == nil or worldZ == nil then
+        ugcprint("【CF_FWDRPC+ClientDetachMotianlunPawn】错误: 下车坐标参数不足")
+        ugcprint("【CF_FWDRPC+ClientDetachMotianlunPawn】=== [客户端解除摩天轮附着]完毕：失败-参数不足 ===")
+        return nil
+    end
+    local detachSuccess = true -- 客户端本地分离是否成功（失败时仅记日志，仍继续清理缓存）
+    if Pawn then
+        local detachOk, detachError = pcall(function() -- 客户端本地分离执行结果与错误信息
+            Pawn:K2_DetachFromActor(1, 1, 1)
+            Pawn:SetReplicateMovement(true)
+            Pawn:SetActorEnableCollision(true)
+            if Pawn.CharacterMovement then
+                Pawn.CharacterMovement:SetMovementMode(1, 0)
+                Pawn.CharacterMovement.GravityScale = 1
+                Pawn.CharacterMovement.bOrientRotationToMovement = false
+                Pawn.CharacterMovement.bUseControllerDesiredRotation = true
+                if Pawn.bUseControllerRotationYaw ~= nil then
+                    Pawn.bUseControllerRotationYaw = false
+                end
+            end
+            Pawn:K2_SetActorLocation({ X = worldX, Y = worldY, Z = worldZ }, false, nil, true)
+        end)
+        if not detachOk then
+            detachSuccess = false
+            ugcprint("【CF_FWDRPC+ClientDetachMotianlunPawn】错误: " .. tostring(detachError))
+            ugcprint("【CF_FWDRPC+ClientDetachMotianlunPawn】=== [客户端解除摩天轮附着]完毕：失败-pcall异常 ===")
+        end
+    else
+        detachSuccess = false
+        ugcprint("【CF_FWDRPC+ClientDetachMotianlunPawn】错误: 本地Pawn为空")
+    end
+    self:SetIgnoreMoveInput(false)
+    if MotianlunActor then
+        MotianlunActor._ClientAttachedPawn = nil
+        MotianlunActor._ClientAttachedCabin = nil
+        MotianlunActor._ClientSeatRelativeLoc = nil
+        MotianlunActor._ClientSeatRelativeRot = nil
+        if tickRestoreOk then
+            MotianlunActor._ClientMovementTickDisabledPawn = nil
+        else
+            -- 恢复失败时保留引用，交给摩天轮每帧兜底继续恢复
+            MotianlunActor._ClientMovementTickDisabledPawn = Pawn
+        end
+    end
+    self._MotianlunActor = nil
+    ugcprint("【CF_FWDRPC+ClientDetachMotianlunPawn】出口: 客户端本地附着已清理")
+    ugcprint("【CF_FWDRPC+ClientDetachMotianlunPawn】=== [客户端解除摩天轮附着]完毕：" .. (detachSuccess and "成功" or "失败") .. " ===")
     return nil
 end
 
@@ -2276,6 +2596,31 @@ function CF_FWDRPC.GetFunctionNames()
         end
     end
     return _functionList
+end
+
+--- 【排行榜匿名设置】服务端把控权后的匿名状态同步给客户端，供匿名设置弹窗展示。
+--- @param self UGCPlayerController_C 客户端玩家控制器
+--- @param uid number 玩家 UID
+--- @param state number 匿名状态（0=非匿名上榜，1=匿名上榜）
+function CF_FWDRPC.ClientSyncRankPrivacyState(self, uid, state)
+    if self == nil then
+        ugcprint("【CF_FWDRPC+ClientSyncRankPrivacyState】错误: self 为空，无法同步匿名状态")
+        return
+    end
+    local RankPrivacyHelper = require("Script.Common.Utils.RankPrivacyHelper") -- 匿名状态工程侧存储
+    local effectiveUID = uid -- 广播状态所属玩家 UID
+    local effectiveState = state -- 广播状态
+    if effectiveState == nil then
+        effectiveUID = nil
+        effectiveState = uid
+    end
+    local saved = false -- 客户端缓存写入结果
+    if effectiveUID ~= nil then
+        saved = RankPrivacyHelper.SetStateByUID(effectiveUID, effectiveState)
+    else
+        saved = RankPrivacyHelper.SetLocalState(self, effectiveState)
+    end
+    ugcprint("【CF_FWDRPC+ClientSyncRankPrivacyState】出口: UID=" .. tostring(effectiveUID) .. ", State=" .. tostring(effectiveState) .. ", Saved=" .. tostring(saved))
 end
 
 setmetatable(CF_FWDRPC, {

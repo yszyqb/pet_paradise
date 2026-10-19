@@ -536,6 +536,18 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
                     ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: Controller数据合并失败，不提交存档")
                     return
                 end
+                -- 【项3】跨局背包快照合并：把当前 V2 背包内容写入存档 PlayerBackpack 字段（失败只记日志，不阻断最终存档）
+                local BackpackArchiveHelper = require("Script.Common.Utils.BackpackArchiveHelper") -- 背包跨局持久化模块
+                local backpackMergeOk = BackpackArchiveHelper.MergeBackpackIntoArchive(PlayerData, PlayerPawn, playerUID, saveReason)
+                if backpackMergeOk then
+                    --[[ output log disabled ]]
+                else
+                    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 背包快照合并未执行，保留存档既有PlayerBackpack, UID=" .. tostring(playerUID))
+                end
+                -- 【BUG4】跨局匿名状态落库：把本局排行榜实际生效的匿名上榜设置写进存档（失败只记日志，不阻断最终存档）
+                local RankPrivacyHelper = require("Script.Common.Utils.RankPrivacyHelper") -- 排行榜匿名状态跨局持久化模块
+                local privacyCaptured = RankPrivacyHelper.CaptureIntoArchive(PlayerData, Controller) -- 匿名状态落库结果
+                ugcprint("【ControllerExitGame+SaveAllPlayerArchive】数据: RankPrivacyCaptured=" .. tostring(privacyCaptured) .. ", UID=" .. tostring(playerUID) .. ", Key=" .. tostring(RankPrivacyHelper.ARCHIVE_KEY) .. ", Value=" .. tostring(PlayerData[RankPrivacyHelper.ARCHIVE_KEY]))
                 local savedPlayerAttributes = type(PlayerData.PlayerAttributes) == "table" and PlayerData.PlayerAttributes or {} -- 合并后待保存的玩家属性表
                 local savedOfflineIncome = type(PlayerData.OfflineIncome) == "table" and PlayerData.OfflineIncome or {} -- 合并后待保存的离线收益表
                 local savedPetData = type(PlayerData.PetData) == "table" and PlayerData.PetData or {} -- 合并后待保存的宠物数据表

@@ -202,6 +202,10 @@ function ChonWuFuHua:Destruct()
 	local PlayerController = UGCGameSystem.GetLocalPlayerController()
 	if PlayerController then
 		CF_FWDRPC.ClientDestroyPreviewModel(PlayerController)
+		local resumeOk, resumeError = pcall(function() -- 预览销毁兜底恢复新手引导
+			return NewPlayerTutorial.EndHatchSequence(PlayerController, "ChonWuFuHuaDestruct")
+		end)
+		ugcprint("【ChonWuFuHua+Destruct】数据: 孵化预览销毁恢复引导, resumeOk=" .. tostring(resumeOk) .. ", resumeError=" .. tostring(resumeError))
 		--[[ output log disabled ]]
 	end
 	self.bRotatingRight = false
@@ -269,6 +273,10 @@ function ChonWuFuHua:Image_126_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
     local tutorialStarted = BeginTutorialAfterPreviewClose() -- 结果预览关闭后启动首次新手引导
     --[[ output log disabled ]]
     --[[ output log disabled ]]
+    local hatchResumeOk, hatchResumeError = pcall(function() -- 预览关闭后恢复孵化期间延迟的引导
+        return NewPlayerTutorial.EndHatchSequence(PlayerController, "ChonWuFuHuaClose")
+    end)
+    ugcprint("【ChonWuFuHua+Image_126_OnMouseButtonDownEvent】数据: 孵化预览关闭恢复引导, resumeOk=" .. tostring(hatchResumeOk) .. ", resumeError=" .. tostring(hatchResumeError) .. ", tutorialStarted=" .. tostring(tutorialStarted))
 	-- 隐藏并销毁自身UI
 	UGCWidgetManagerSystem.HideWidget(self)
 	--[[ output log disabled ]]
@@ -298,6 +306,13 @@ function ChonWuFuHua:Image_0_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retu
     local tutorialStarted = BeginTutorialAfterPreviewClose() -- 结果预览关闭后启动首次新手引导
     --[[ output log disabled ]]
     --[[ output log disabled ]]
+    local playerController = UGCGameSystem.GetLocalPlayerController() -- 当前本地玩家控制器
+    if playerController then
+        local hatchResumeOk, hatchResumeError = pcall(function() -- 预览关闭后恢复孵化期间延迟的引导
+            return NewPlayerTutorial.EndHatchSequence(playerController, "ChonWuFuHuaImageClose")
+        end)
+        ugcprint("【ChonWuFuHua+Image_0_OnMouseButtonDownEvent】数据: 孵化预览关闭恢复引导, resumeOk=" .. tostring(hatchResumeOk) .. ", resumeError=" .. tostring(hatchResumeError) .. ", tutorialStarted=" .. tostring(tutorialStarted))
+    end
 	-- 隐藏并销毁自身UI
 	UGCWidgetManagerSystem.HideWidget(self)
 	--[[ output log disabled ]]

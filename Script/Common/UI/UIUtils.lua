@@ -254,9 +254,21 @@ end
 ---@param UIWidget userdata 控件实例。
 ---@return boolean 控件是否有效。
 function UIUtils:IsWidgetValid(UIWidget)
+    if not UIWidget then
+        return false
+    end
+    -- 先用UE.IsValid判定：仅靠SetVisibility探测会把已销毁控件误判为有效。
+    -- 实测对已销毁的text1_C(invalid)调用SetVisibility只打日志不抛错，pcall仍返回true，
+    -- 于是调用方复用无效实例、ShowWidget失败，表现为"点击仓库打不开UI"。
+    if UE and UE.IsValid then
+        local validOk, valid = pcall(function() return UE.IsValid(UIWidget) end)
+        if validOk and valid == false then
+            return false
+        end
+    end
     local isValid = false
     local callOk = pcall(function()
-        if UIWidget and UIWidget.SetVisibility then
+        if UIWidget.SetVisibility then
             UIWidget:SetVisibility(VISIBILITY.HIDDEN)
             isValid = true
         end

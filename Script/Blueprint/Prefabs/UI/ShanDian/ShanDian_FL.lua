@@ -31,11 +31,23 @@
 local ShanDian_FL = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
+local SeasonCardBenefitConfig = require("Script.Common.SeasonCardBenefitConfig") -- 季卡权益集中配置（含商城详情文案）
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- 统一 UI 动效库（令牌由 MotionConfigTable 驱动）
+local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
 
 function ShanDian_FL:Construct()
+	self:InitMotion()
     self.ChonWuButton_173.OnClicked:Add(self.ChonWuButton_173_OnClicked, self);
 	self.DaoJuButton_174.OnClicked:Add(self.DaoJuButton_174_OnClicked, self);
 	self.FuLiButton_175.OnClicked:Add(self.FuLiButton_175_OnClicked, self);
+	-- 顶栏三页签动效绑定：悬停放大提亮 + 按下回压 + 释放回弹，三键共用同一套令牌与状态矩阵
+	-- 说明：本界面三键点击后即销毁自身（跳转其它页或原地无操作），因此必须在 Destruct 里 Release，
+	--       否则释放回弹/悬停缩放的 Tween 句柄会在控件销毁后悬挂。
+	local CWBound = UIMotionKit.BindButton(self, self.ChonWuButton_173, { ExtraKey = "tab-cw" })
+	local DJBound = UIMotionKit.BindButton(self, self.DaoJuButton_174, { ExtraKey = "tab-dj" })
+	local FLBound = UIMotionKit.BindButton(self, self.FuLiButton_175, { ExtraKey = "tab-fl" })
+	ugcprint("【ShanDian_FL+Construct】页签动效绑定结果: ChonWu=" .. tostring(CWBound)
+		.. ", DaoJu=" .. tostring(DJBound) .. ", FuLi=" .. tostring(FLBound))
 	-- 切换到商店主界面布局
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
 	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
@@ -182,6 +194,13 @@ function ShanDian_FL:Image_528_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 		return nil
 	end
 	-- 发起购买（客户端接口，回调由PlayerGetMSCard.OnBuyMonthOrSeasonCard处理）
+	-- 【项5】购买前置容量拦截：背包已满时提示且不发起扣币，避免扣币不到账
+	local monthCapacityBlocked, monthCapacityTip = BackpackCapacityHelper.CheckGrantBlocked(PlayerController, 9000017)
+	if monthCapacityBlocked then
+		ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】分支: 背包已满或状态异常，拦截月卡购买")
+		BackpackCapacityHelper.NotifyTip(PlayerController, monthCapacityTip)
+		return nil
+	end
 	local ItemIcon = '/pet_paradise/Asset/PhotoUI/CardOfReward/MonthCard.MonthCard'
 	local ItemDesc = '所有打工区域基础收益永久 + 20%，打工经验永久 + 30%每日可免费领取 1 次全能营养剂'
 	UGCCommoditySystem.BuyUGCCommodity2(9000017, ItemIcon, ItemDesc, 1)
@@ -212,8 +231,19 @@ function ShanDian_FL:Image_582_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 		return nil
 	end
 	-- 发起购买（客户端接口，回调由PlayerGetMSCard.OnBuyMonthOrSeasonCard处理）
+	-- 【项5】购买前置容量拦截：背包已满时提示且不发起扣币，避免扣币不到账
+	local seasonCapacityBlocked, seasonCapacityTip = BackpackCapacityHelper.CheckGrantBlocked(PlayerController, 9000018)
+	if seasonCapacityBlocked then
+		ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】分支: 背包已满或状态异常，拦截季卡购买")
+		BackpackCapacityHelper.NotifyTip(PlayerController, seasonCapacityTip)
+		return nil
+	end
 	local ItemIcon = '/pet_paradise/Asset/PhotoUI/CardOfReward/SeasonCard.SeasonCard'
-	local ItemDesc = '打工收益卡 1 张 + 高级托管卡 1 张；所有打工区域基础收益永久 + 50%，打工经验永久 + 60%'
+	-- 【项1】季卡商品详情文案改为从季卡权益集中配置读取，不再就地硬编码：
+	-- 原硬编码字符串漏写了每日奖励条目（每日 1 张完美打工卡 + 每日 8 小时离线托管），
+	-- 与配置表 UGCObject.1021.ItemDesc 脱节，导致商城季卡详情看不到每日奖励。
+	local ItemDesc = SeasonCardBenefitConfig.GetShopDetailText()
+	ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】关键数据: 季卡商品详情文案=" .. tostring(ItemDesc))
 	UGCCommoditySystem.BuyUGCCommodity2(9000018, ItemIcon, ItemDesc, 1)
 	--[[ output log disabled ]]
 	--[[ output log disabled ]]
@@ -236,9 +266,11 @@ end
 
 -- end
 
--- function ShanDian_FL:Destruct()
-
--- end
+-- 控件销毁收尾：停掉本宿主下全部 Tween 并复位渲染状态，避免句柄悬挂（Map.h:586 断言风险）
+function ShanDian_FL:Destruct()
+	local Released = UIMotionKit.Release(self)
+	ugcprint("【ShanDian_FL+Destruct】已释放宿主动效资源，动效数=" .. tostring(Released))
+end
 
 -- [Editor Generated Lua] function define Begin:
 
@@ -279,5 +311,21 @@ function ShanDian_FL:TextBlock_314_Text(ReturnValue)
 end
 
 -- [Editor Generated Lua] function define End;
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function ShanDian_FL:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	if self.ChonWuButton_173 then
+		UIMotionKit.BindButton(self, self.ChonWuButton_173, { ExtraKey = "chonwubutton_173" })
+	end
+	if self.DaoJuButton_174 then
+		UIMotionKit.BindButton(self, self.DaoJuButton_174, { ExtraKey = "daojubutton_174" })
+	end
+	if self.FuLiButton_175 then
+		UIMotionKit.BindButton(self, self.FuLiButton_175, { ExtraKey = "fulibutton_175" })
+	end
+end
 
 return ShanDian_FL

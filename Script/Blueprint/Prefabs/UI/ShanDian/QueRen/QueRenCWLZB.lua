@@ -13,6 +13,7 @@
 --Edit Below--
 local QueRenCWLZB = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC") -- 复用工程内客户端提示通道 ClientShowTiShi
 local OASIS_PET_PURCHASE_BITS = {
 	QLCWD = 1, -- 青龙宠物购买标记
 	BHCWD = 2, -- 白虎宠物购买标记
@@ -177,10 +178,37 @@ function QueRenCWLZB:Button_75_OnReleased()
         return nil
     end
 
+    -- 购买前容量检测：背包格子已满时直接拦截，避免"扣币不到账"。
+    -- 官方依据：UGCBackpackSystemV2.IsCellCapacityFull(Player)，生效范围 服务器&客户端。
+    local PlayerController = UGCGameSystem.GetLocalPlayerController()
+    if not PlayerController then
+        ugcprint("【QueRenCWLZB+Button_75_OnReleased】错误: 未取到本地控制器，取消购买, itemID=" .. tostring(self._productItemID))
+        return nil
+    end
+    local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
+    if not PlayerPawn then
+        ugcprint("【QueRenCWLZB+Button_75_OnReleased】错误: 未取到玩家Pawn，取消购买, itemID=" .. tostring(self._productItemID))
+        return nil
+    end
+
+    local capacityOk, isFull = pcall(function()
+        return UGCBackpackSystemV2.IsCellCapacityFull(PlayerPawn)
+    end)
+    if not capacityOk then
+        -- 容量查询失败属于严重前置异常，必须中断购买并打印原因，禁止静默继续扣币
+        ugcprint("【QueRenCWLZB+Button_75_OnReleased】错误: 背包容量查询失败，已中断购买, itemID=" .. tostring(self._productItemID) .. ", error=" .. tostring(isFull))
+        CF_FWDRPC.ClientShowTiShi(PlayerController, "背包状态异常，请稍后重试")
+        return nil
+    end
+    if isFull == true then
+        ugcprint("【QueRenCWLZB+Button_75_OnReleased】分支: 背包已满，拦截购买, itemID=" .. tostring(self._productItemID))
+        CF_FWDRPC.ClientShowTiShi(PlayerController, "背包已满，请先清理背包再购买")
+        return nil
+    end
+
     -- 绿洲币购买：调用BuyUGCCommodity2（参照QueRen.lua模式）
     --[[ output log disabled ]]
-
-
+    ugcprint("【QueRenCWLZB+Button_75_OnReleased】关键数据: 容量校验通过，发起购买, itemID=" .. tostring(self._productItemID))
 
     UGCCommoditySystem.BuyUGCCommodity2(self._productItemID, self._productTexturePath, self._productIntroduction, 1)
 

@@ -48,13 +48,23 @@ end
 --     BP_BackpackUIComponentV2_Custom.SuperClass.CloseBattleMainPanel(self)
 -- end
 
----打开背包界面逻辑
+---打开背包界面后隐藏容量显示
 ---生效范围：客户端
----@param Style number @0全屏，1半屏
----@param Mode number @1:背包+装备栏 2:背包+仓库 3:背包+装备栏+仓库
--- function BP_BackpackUIComponentV2_Custom:OpenBattleMainPanel(Style, Mode)
---     BP_BackpackUIComponentV2_Custom.SuperClass.OpenBattleMainPanel(self, Style, Mode)
--- end
+---@param Panel UUserWidget @背包主界面控件
+function BP_BackpackUIComponentV2_Custom:OnOpenBattleMainPanel(Panel)
+    local CapacityWidgetNames = {
+        "TextBlock_Content4",
+        "TextBlock_Num",
+        "TextBlock_Sum",
+    }
+
+    for _, WidgetName in ipairs(CapacityWidgetNames) do
+        local Widget = UGCWidgetManagerSystem.GetSubWidget(Panel, WidgetName)
+        if Widget then
+            Widget:SetVisibility(ESlateVisibility.Collapsed)
+        end
+    end
+end
 
 ---打开删除弹窗
 ---生效范围：客户端
@@ -65,11 +75,11 @@ end
 --     BP_BackpackUIComponentV2_Custom.SuperClass.OnOpenDeletePanel(self, InstanceID, type, AdditionData)
 -- end
 
----点击未解锁物品格子响应
+---禁用锁定格扩容入口
 ---生效范围：客户端
 ---@param DataType string @类型 [0:背包数据, 1:仓库数据]
--- function BP_BackpackUIComponentV2_Custom:OnClickLockBackpackItem(DataType)
--- end
+function BP_BackpackUIComponentV2_Custom:OnClickLockBackpackItem(DataType)
+end
 
 ---是否显示丢弃区域
 ---生效范围：客户端
@@ -95,12 +105,18 @@ end
 -- end
 -- "使用"按钮显隐条件（委托给父类内置的 CheckUseItem）
 --- 根据物品自定义类型决定是否显示使用按钮。
+--- BUG5 修复：礼包（GiftPackage）的"使用"与"打开礼包"功能重复，且"使用"点击无响应；
+--- 礼包统一走 OpenGiftPack（IsGiftButtonVisible 的"打开礼包"按钮），此处返回 false 隐藏"使用"按钮。
 ---@param DefineID userdata 物品DefineID。
 ---@param DataType number 背包数据类型。
 ---@return boolean 是否允许使用。
 function BP_BackpackUIComponentV2_Custom:CheckUse(DefineID, DataType)
-    local CustomType = UGCItemSystemV2.GetItemCustomizedTypeV2(DefineID.TypeSpecificID)
+    local CustomType = UGCItemSystemV2.GetItemCustomizedTypeV2(DefineID.TypeSpecificID) -- 当前物品的自定义类型
     if CustomType == "Fragment" then
+        ugcprint("【BP_BackpackUIComponentV2_Custom+CheckUse】分支: 碎片类道具走合成入口，隐藏使用按钮, ItemID=" .. tostring(DefineID.TypeSpecificID) .. ", DataType=" .. tostring(DataType))
+        return false
+    elseif CustomType == "GiftPackage" then
+        ugcprint("【BP_BackpackUIComponentV2_Custom+CheckUse】分支: 礼包走打开礼包入口，隐藏使用按钮, ItemID=" .. tostring(DefineID.TypeSpecificID) .. ", DataType=" .. tostring(DataType))
         return false
     else
         return true

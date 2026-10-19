@@ -1,19 +1,19 @@
 ---@class yi_C:UUserWidget
 --Edit Below--
-local dengjibuzou = { bInitDoOnce = false } 
+local YiUI = { bInitDoOnce = false }
 
 --[==[ Construct
-function dengjibuzou:Construct()
+function YiUI:Construct()
 	
 end
 -- Construct ]==]
 
--- function dengjibuzou:Tick(MyGeometry, InDeltaTime)
+-- function YiUI:Tick(MyGeometry, InDeltaTime)
 
 -- end
 
--- function dengjibuzou:Destruct()
+-- function YiUI:Destruct()
 
 -- end
 
-return dengjibuzou
+return YiUI

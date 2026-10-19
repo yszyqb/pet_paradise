@@ -9,49 +9,49 @@ local GOLD_UNITS = {
     { value = 10000, name = "万" },
 }
 
-function CurrencyFormatter.FormatGold(GoldValue)
+function CurrencyFormatter.FormatGold(goldValue)
     -- ugcprint("【CurrencyFormatter+FormatGold】=== 开始[格式化金币显示] ===")
-    local NumberValue = tonumber(GoldValue) or 0
-    local ResultText = tostring(NumberValue)
-    -- ugcprint("【CurrencyFormatter+FormatGold】数据层: GoldValue=" .. tostring(GoldValue) .. ", NumberValue=" .. tostring(NumberValue))
-    local Success, ErrorMessage = pcall(function()
-        if NumberValue < 10000 then
+    local numberValue = tonumber(goldValue) or 0
+    local resultText = tostring(numberValue)
+    -- ugcprint("【CurrencyFormatter+FormatGold】数据层: goldValue=" .. tostring(goldValue) .. ", numberValue=" .. tostring(numberValue))
+    local success, errorMessage = pcall(function()
+        if numberValue < 10000 then
             -- ugcprint("【CurrencyFormatter+FormatGold】分支: 金币小于1万，只保留整数")
-            ResultText = tostring(math.floor(NumberValue))
+            resultText = tostring(math.floor(numberValue))
         else
-            local SelectedUnit = nil
-            for _, UnitInfo in ipairs(GOLD_UNITS) do
-                local bMatchUnit = NumberValue >= UnitInfo.value
-                -- ugcprint("【CurrencyFormatter+FormatGold】数据层: 检查单位=" .. tostring(UnitInfo.name) .. ", 阈值=" .. tostring(UnitInfo.value) .. ", bMatchUnit=" .. tostring(bMatchUnit))
-                if bMatchUnit then
-                    SelectedUnit = UnitInfo
-                    -- ugcprint("【CurrencyFormatter+FormatGold】分支: 命中最大合适单位=" .. tostring(SelectedUnit.name))
+            local selectedUnit = nil
+            for _, unitInfo in ipairs(GOLD_UNITS) do
+                local isUnitMatched = numberValue >= unitInfo.value
+                -- ugcprint("【CurrencyFormatter+FormatGold】数据层: 检查单位=" .. tostring(unitInfo.name) .. ", 阈值=" .. tostring(unitInfo.value) .. ", isUnitMatched=" .. tostring(isUnitMatched))
+                if isUnitMatched then
+                    selectedUnit = unitInfo
+                    -- ugcprint("【CurrencyFormatter+FormatGold】分支: 命中最大合适单位=" .. tostring(selectedUnit.name))
                     break
                 else
-                    -- ugcprint("【CurrencyFormatter+FormatGold】分支: 当前单位不合适=" .. tostring(UnitInfo.name))
+                    -- ugcprint("【CurrencyFormatter+FormatGold】分支: 当前单位不合适=" .. tostring(unitInfo.name))
                 end
             end
-            if SelectedUnit then
-                local ScaledValue = NumberValue / SelectedUnit.value
-                local TruncatedValue = math.floor(ScaledValue * 10000) / 10000
+            if selectedUnit then
+                local scaledValue = numberValue / selectedUnit.value
+                local truncatedValue = math.floor(scaledValue * 10000) / 10000
                 -- 格式化后的数值文本，最多保留4位小数并移除末尾无效0
-                local FormattedValue = string.format("%.4f", TruncatedValue):gsub("0+$", ""):gsub("%.$", "")
-                ResultText = FormattedValue .. SelectedUnit.name
-                -- ugcprint("【CurrencyFormatter+FormatGold】数据层: ScaledValue=" .. tostring(ScaledValue) .. ", TruncatedValue=" .. tostring(TruncatedValue) .. ", ResultText=" .. tostring(ResultText))
+                local formattedValue = string.format("%.4f", truncatedValue):gsub("0+$", ""):gsub("%.$", "")
+                resultText = formattedValue .. selectedUnit.name
+                -- ugcprint("【CurrencyFormatter+FormatGold】数据层: scaledValue=" .. tostring(scaledValue) .. ", truncatedValue=" .. tostring(truncatedValue) .. ", resultText=" .. tostring(resultText))
             else
-                ResultText = tostring(NumberValue)
+                resultText = tostring(numberValue)
                 -- ugcprint("【CurrencyFormatter+FormatGold】分支: 未命中单位，返回原始数值")
             end
         end
     end)
-    if Success then
-        -- ugcprint("【CurrencyFormatter+FormatGold】分支: 格式化成功, ResultText=" .. tostring(ResultText))
+    if success then
+        -- ugcprint("【CurrencyFormatter+FormatGold】分支: 格式化成功, resultText=" .. tostring(resultText))
     else
-        -- ugcprint("【CurrencyFormatter+FormatGold】错误: " .. tostring(ErrorMessage))
-        ResultText = tostring(NumberValue)
+        -- ugcprint("【CurrencyFormatter+FormatGold】错误: " .. tostring(errorMessage))
+        resultText = tostring(numberValue)
     end
     -- ugcprint("【CurrencyFormatter+FormatGold】=== [格式化金币显示]完毕 ===")
-    return ResultText
+    return resultText
 end
 
 return CurrencyFormatter

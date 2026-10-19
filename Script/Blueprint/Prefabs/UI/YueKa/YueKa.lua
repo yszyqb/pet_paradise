@@ -113,16 +113,24 @@ function YueKa:OnYueKaTimerComplete()
 	-- 2. 读取玩家月卡和季卡属性
 	local MonthlyCard = 0
 	local SeasonalCard = 0
+	local hasAuthoritativeValues = false -- 是否命中RPC下发的服务端权威天数缓存
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
+		local cachedValues = PlayerController._MonthlySeasonCardUIValues -- 统一弹窗RPC写入的权威天数缓存
+		if type(cachedValues) == "table" then
+			MonthlyCard = tonumber(cachedValues.MonthlyCard) or 0
+			SeasonalCard = tonumber(cachedValues.SeasonalCard) or 0
+			hasAuthoritativeValues = true
+		end
 		local PlayerPawn = PlayerController:K2_GetPawn()
-		if PlayerPawn then
+		if PlayerPawn and not hasAuthoritativeValues then
 			MonthlyCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "MonthlyCard") or 0
 			SeasonalCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "SeasonalCard") or 0
-			MonthlyCard = math.floor(tonumber(MonthlyCard) or 0)
-			SeasonalCard = math.floor(tonumber(SeasonalCard) or 0)
 		end
 	end
+	MonthlyCard = math.floor(tonumber(MonthlyCard) or 0)
+	SeasonalCard = math.floor(tonumber(SeasonalCard) or 0)
+	ugcprint("【YueKa+OnYueKaTimerComplete】关键数据: MonthlyCard=" .. tostring(MonthlyCard) .. ", SeasonalCard=" .. tostring(SeasonalCard) .. ", HasAuthoritativeValues=" .. tostring(hasAuthoritativeValues))
 	--[[ output log disabled ]]
 	
 	-- 3. 根据条件显示对应子UI

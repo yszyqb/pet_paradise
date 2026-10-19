@@ -28,6 +28,19 @@ local PlayerAttributeDefaultValueMap = {
     WorkMaxCount = 100,
 }
 
+-- 合法 0 值属性名单：这些属性会被业务正常扣减到 0，0 是有效读数。
+-- 禁止把它们当成“读取失败”并用业务默认值补齐，否则玩家用尽后退出重进会被刷新。
+local PlayerAttributeZeroAllowedMap = {
+    BoostNum = true, -- 剩余助力次数，用尽为 0
+}
+
+--- 判断指定属性是否允许合法的 0 值。
+--- @param attrName string 属性名
+--- @return boolean allowed 允许 0 值时返回 true
+function PlayerExitGame.IsZeroValueAllowed(attrName)
+    return PlayerAttributeZeroAllowedMap[attrName] == true
+end
+
 PlayerExitGame.PlayerAttributeNames = PlayerAttributeNames -- 导出统一名单，供读档/监听/GM 复用，避免字段漂移
 
 --- 获取玩家属性的业务默认值。
@@ -215,7 +228,8 @@ function PlayerExitGame.CapturePlayerAttributes(PlayerPawn, playerUID, Reason)
                             local attributeValue, readError = PlayerExitGame.TryGetAttr(PlayerPawn, attrName) -- 仅接受真实读数，失败返回 nil
                             if attributeValue ~= nil then
                                 -- 业务初始值属性：仅当读到明确无效（<=0）且缓存也无有效值时，才用默认值补齐；禁止用默认值覆盖缓存
-                                if attributeDefaultValue > 0 and attributeValue <= 0 then
+                                -- 允许 0 值的属性（如剩余助力次数 BoostNum）用尽后 0 是合法读数，不能用默认值补齐
+                                if attributeDefaultValue > 0 and attributeValue <= 0 and not PlayerExitGame.IsZeroValueAllowed(attrName) then
                                     local cachedValue = existingCache and tonumber(existingCache[attrName]) or nil -- 既有缓存中的有效数值
                                     if cachedValue ~= nil and cachedValue > 0 then
                                         --[[ output log disabled ]]
@@ -312,7 +326,8 @@ function PlayerExitGame.MergePlayerAttributes(PlayerData, PlayerPawn, playerUID,
         if cachedAttributes and cachedAttributes[attrName] ~= nil then
             local cachedNumericValue = tonumber(cachedAttributes[attrName]) -- 缓存值的数值化结果
             -- 对有业务初始值的字段：缓存若是无效 0，优先回退到既有存档有效值，避免监听初始写入 0 污染最终存档
-            if attributeDefaultValue > 0 and (cachedNumericValue == nil or cachedNumericValue <= 0) and existingAttributes[attrName] ~= nil then
+            local zeroAllowed = PlayerExitGame.IsZeroValueAllowed(attrName) -- 当前属性是否允许合法 0 值
+            if attributeDefaultValue > 0 and not zeroAllowed and (cachedNumericValue == nil or cachedNumericValue <= 0) and existingAttributes[attrName] ~= nil then
                 local existingNumericValue = tonumber(existingAttributes[attrName]) -- 既有存档数值
                 if existingNumericValue ~= nil and existingNumericValue > 0 then
                     playerAttributes[attrName] = existingNumericValue
@@ -327,7 +342,7 @@ function PlayerExitGame.MergePlayerAttributes(PlayerData, PlayerPawn, playerUID,
             end
         elseif existingAttributes[attrName] ~= nil then
             local existingNumericValue = tonumber(existingAttributes[attrName]) -- 既有存档数值
-            if attributeDefaultValue > 0 and (existingNumericValue == nil or existingNumericValue <= 0) then
+            if attributeDefaultValue > 0 and not zeroAllowed and (existingNumericValue == nil or existingNumericValue <= 0) then
                 playerAttributes[attrName] = attributeDefaultValue
                 --[[ output log disabled ]]
             else

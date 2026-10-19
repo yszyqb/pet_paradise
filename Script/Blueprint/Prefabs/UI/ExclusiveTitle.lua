@@ -3,6 +3,7 @@
 --Edit Below--
 local ExclusiveTitle = { TargetPawn = nil }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 
 --- 专属称号 3DUI 最大显示距离（厘米），与区域 3DUI 方案一致
 local UI_MAX_SHOW_DISTANCE = 3000
@@ -33,6 +34,7 @@ local function ApplyShowDistanceParams(self)
 end
 
 function ExclusiveTitle:Construct()
+	self:InitMotion()
     -- ugcprint("【ExclusiveTitle+Construct】=== 开始[专属称号3DUI Construct] ===")
     ApplyShowDistanceParams(self)
     pcall(function()
@@ -90,7 +92,15 @@ function ExclusiveTitle:Tick(MyGeometry, InDeltaTime)
 end
 
 function ExclusiveTitle:Destruct()
+	UIMotionKit.Release(self)
     self.TargetPawn = nil
+end
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function ExclusiveTitle:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
 end
 
 return ExclusiveTitle

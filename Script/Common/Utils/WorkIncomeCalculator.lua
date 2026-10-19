@@ -140,8 +140,11 @@ function WorkIncomeCalculator.Calculate(ownerPawn, targetPet, options)
         end
     end
 
-    local levelBonusRate = math.max((tonumber(level) or 1) - 1, 0) * 0.02
-    local levelGoldBonus = baseGold * levelBonusRate
+    -- 商业化测试用例「打工区核心规则-等级每提升1级，打工基础收益永久提升1%」：金币侧固定 0.01。
+    -- 经验侧规范未约束，沿用既有 0.02，与 Pet:CalculateWorkRates 口径保持一致。
+    local levelGoldBonusRate = math.max((tonumber(level) or 1) - 1, 0) * 0.01 -- 等级带来的基础收益加成率
+    local levelExpBonusRate = math.max((tonumber(level) or 1) - 1, 0) * 0.02 -- 等级带来的经验加成率
+    local levelGoldBonus = baseGold * levelGoldBonusRate
 
     local incomeCardBonus = 0
     if workIncome ~= 0 then
@@ -195,7 +198,7 @@ function WorkIncomeCalculator.Calculate(ownerPawn, targetPet, options)
         goldMultiplier = goldMultiplier * 0.5
     end
 
-    local expRate = 1 + levelBonusRate
+    local expRate = 1 + levelExpBonusRate
     if size == 4 then
         expRate = expRate * 1.2
     end

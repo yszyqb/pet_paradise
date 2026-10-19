@@ -1,20 +1,20 @@
 ---@class WorkingName1_C:UUserWidget
 ---@field UTRichTextBlock_104 UUTRichTextBlock
 --Edit Below--
-local Working1 = { bInitDoOnce = false } 
+local WorkingName1 = { bInitDoOnce = false }
 
 --[==[ Construct
-function Working1:Construct()
+function WorkingName1:Construct()
 	
 end
 -- Construct ]==]
 
--- function Working1:Tick(MyGeometry, InDeltaTime)
+-- function WorkingName1:Tick(MyGeometry, InDeltaTime)
 
 -- end
 
--- function Working1:Destruct()
+-- function WorkingName1:Destruct()
 
 -- end
 
-return Working1
+return WorkingName1

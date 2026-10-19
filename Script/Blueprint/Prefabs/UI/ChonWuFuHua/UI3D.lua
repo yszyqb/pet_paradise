@@ -208,7 +208,9 @@ function UI3D:LuaInit()
 	end
 	self.bInitDoOnce = true;
 	-- [Editor Generated Lua] BindingProperty Begin:
-	self.Image_126.OnMouseButtonDownEvent:Bind(self.Image_126_OnMouseButtonDownEvent, self);
+	if self.Image_126 and self.Image_126.OnMouseButtonDownEvent then
+		self.Image_126.OnMouseButtonDownEvent:Bind(self.Image_126_OnMouseButtonDownEvent, self);
+	end
 	-- [Editor Generated Lua] BindingProperty End;
 	
 	-- [Editor Generated Lua] BindingEvent Begin:

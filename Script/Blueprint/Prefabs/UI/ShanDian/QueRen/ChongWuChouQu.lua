@@ -5,6 +5,9 @@
 --Edit Below--
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local ChongWuChouQu = { bInitDoOnce = false }
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
+local NewPlayerTutorial = require("Script.Common.Utils.NewPlayerTutorial") -- 新手引导暂停/恢复状态机
+local HATCH_RESULT_UI_ZORDER = 1200 -- 孵化结果UI层级，覆盖游戏百科说明UI
 
 --- 当前展示的宠物模型名（由 ClientRPC 传入）
 --- FH材质资源（帧序列动画第一帧，MaterialInstanceConstant）
@@ -17,6 +20,7 @@ local ChongWuChouQu = { bInitDoOnce = false }
 --- 点击关闭是否已启用（定时器完成后设为true）
 
 function ChongWuChouQu:Construct()
+	self:InitMotion()
     --[[ output log disabled ]]
 
     -- 状态变量初始值：Image_71可见，Image_241隐藏，ChonWuFuHua隐藏
@@ -145,11 +149,11 @@ function ChongWuChouQu:OnTimerComplete()
     UIUtils.LoadedUIWidgets["ChongWuChouQu"] = nil
     --[[ output log disabled ]]
 
-    -- 3. 在销毁自身前，先独立打开ChonWuFuHua（z-order=1000，盖在当前GUI上方）
+    -- 3. 在销毁自身前，先独立打开ChonWuFuHua（z-order=1200，盖在百科说明上方）
     -- 必须先开新UI再销毁，因为DestroyWidget(self)后代码不执行（坑15）
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
-    if PlayerController and modelName then
-        local chonWuFuHuaUI = UIUtils:LoadUI(PlayerController, "ChonWuFuHua", "ChonWuFuHua", 1000)
+    if PlayerController and modelName and modelName ~= "" then
+        local chonWuFuHuaUI = UIUtils:LoadUI(PlayerController, "ChonWuFuHua", "ChonWuFuHua", HATCH_RESULT_UI_ZORDER)
         if chonWuFuHuaUI then
             -- SetModelName会加载RT并调用客户端本地ClientCreatePreviewModel
             chonWuFuHuaUI:SetModelName(modelName)
@@ -160,7 +164,7 @@ function ChongWuChouQu:OnTimerComplete()
             ugcprint("【ChongWuChouQu+OnTimerComplete】错误: ChonWuFuHua打开失败")
         end
     else
-        ugcprint("【ChongWuChouQu+OnTimerComplete】错误: 无法获取PlayerController或modelName为空")
+        ugcprint("【ChongWuChouQu+OnTimerComplete】分支: modelName为空，保留开蛋帧动画并跳过不存在的3D预览, PlayerController=" .. tostring(PlayerController))
     end
 
     -- 4. 切换Image_241为FH2材质（ChonWuFuHua已盖在上面，FH2一闪而过不会造成白屏）
@@ -187,6 +191,12 @@ function ChongWuChouQu:OnTimerComplete()
 
 
     -- 6. 关闭自身UI
+    if PlayerController and (not modelName or modelName == "") then
+        local resumeOk, resumeError = pcall(function() -- 无3D预览时恢复新手引导
+            return NewPlayerTutorial.EndHatchSequence(PlayerController, "ChongWuChouQuNoPreview")
+        end)
+        ugcprint("【ChongWuChouQu+OnTimerComplete】数据: 无3D预览恢复引导, resumeOk=" .. tostring(resumeOk) .. ", resumeError=" .. tostring(resumeError))
+    end
     --[[ output log disabled ]]
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -227,7 +237,7 @@ function ChongWuChouQu:Image_241_OnMouseButtonDownEvent(MyGeometry, MouseEvent, 
     --[[ output log disabled ]]
 
     --[[ output log disabled ]]
-    
+
     return nil;
 end
 
@@ -276,5 +286,21 @@ end
 
 -- [Editor Generated Lua] function define Begin:
 
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function ChongWuChouQu:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	-- 抽取结果揭晓：节点解锁式过冲（控件存在时才播，不影响抽取逻辑）
+	if self.Image_0 then
+		UIMotionKit.PlayNodeUnlock(self, self.Image_0)
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function ChongWuChouQu:Destruct()
+	UIMotionKit.Release(self)
+end
 
 return ChongWuChouQu

@@ -8,6 +8,7 @@
 ---@field TextBlock_RemainingTime UTextBlock
 ---@field TextBlock_SettledCount UTextBlock
 ---@field TextBlock_Status UTextBlock
+---@field TextBlock_Title UTextBlock
 --Edit Below--
 local RevenueUI = { bInitDoOnce = false } -- 离线收益 UI 脚本实例
 
@@ -22,7 +23,41 @@ local function FormatRemainingDuration(remainingHours)
 	return string.format("%02d:%02d:%02d", hours, minutes, seconds)
 end
 
----初始化离线收益 UI 的默认文本。
+--- 离线收益标题相关常量：标题控件在资产中默认位于原点且尺寸为0，需运行时摆放。
+local OFFLINE_INCOME_TITLE_TEXT = "宠物离线收益" -- 离线收益面板标题文案
+local OFFLINE_TITLE_POSITION = { X = -640, Y = -470 } -- 标题控件在画布中的位置，位于已处理状态文本上方
+local OFFLINE_TITLE_SIZE = { X = 840, Y = 46 } -- 标题控件尺寸，与其他文本控件同宽
+
+--- 运行时校正标题控件布局：资产中新增的 TextBlock_Title 默认位于原点且尺寸为0，需摆放后才能显示。
+--- @param titleWidget userdata 标题文本控件
+--- @param funcName string 调用方函数名，用于日志归属
+--- @return boolean 是否完成布局校正
+local function EnsureTitleLayout(titleWidget, funcName)
+	local layoutReady = titleWidget and titleWidget._OfflineTitleLayoutReady == true -- 本次实例是否已经校正过布局
+	if not (titleWidget and titleWidget.Slot) then
+		ugcprint("【RevenueUI+" .. funcName .. "】分支: 标题控件或Slot不可用，跳过布局校正")
+		return false
+	end
+	if layoutReady then
+		return true
+	end
+	local slot = titleWidget.Slot -- 标题控件的画布槽位
+	local ok, errorInfo = pcall(function() -- 布局校正的保护执行结果及错误信息
+		if slot.SetAutoSize then
+			slot:SetAutoSize(false)
+		end
+		if slot.SetPosition then
+			slot:SetPosition(OFFLINE_TITLE_POSITION)
+		end
+		if slot.SetSize then
+			slot:SetSize(OFFLINE_TITLE_SIZE)
+		end
+	end)
+	titleWidget._OfflineTitleLayoutReady = ok == true
+	ugcprint("【RevenueUI+" .. funcName .. "】数据: 标题布局校正 ok=" .. tostring(ok) .. ", error=" .. tostring(errorInfo))
+	return ok == true
+end
+
 ---@return nil 无返回值
 function RevenueUI:Construct()
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
@@ -66,7 +101,8 @@ function RevenueUI:UpdateOfflineIncome(totalGold, totalExp, settledCount, remain
 
 	local ok, errorMessage = pcall(function() -- 文本控件更新保护结果和错误信息
 		if self.TextBlock_Title and self.TextBlock_Title.SetText then
-			self.TextBlock_Title:SetText("宠物离线收益")
+			self.TextBlock_Title:SetText(OFFLINE_INCOME_TITLE_TEXT)
+			EnsureTitleLayout(self.TextBlock_Title, funcName)
 			--[[ output log disabled ]]
 		else
 			ugcprint("【RevenueUI+" .. funcName .. "】错误: TextBlock_Title 不可用")
@@ -142,10 +178,21 @@ function RevenueUI:LuaInit()
 end
 
 function RevenueUI:Button_57_OnClicked()
-	UGCWidgetManagerSystem.HideWidget(self)
-    UGCWidgetManagerSystem.DestroyWidget(self)
-	UGCWidgetManagerSystem.HideWidget(self)
-	UGCWidgetManagerSystem.DestroyWidget(self)
+	local funcName = "Button_57_OnClicked" -- 当前函数名
+	local alreadyClosed = self._OfflineIncomeClosed == true -- 本次实例是否已经执行过关闭流程
+	ugcprint("【RevenueUI+" .. funcName .. "】入口: self=" .. tostring(self) .. ", alreadyClosed=" .. tostring(alreadyClosed))
+	if alreadyClosed then
+		ugcprint("【RevenueUI+" .. funcName .. "】分支: 面板已关闭，跳过重复的隐藏与销毁，避免访问失效控件")
+		return nil
+	end
+	self._OfflineIncomeClosed = true
+	local hideOk, hideError = pcall(function() -- 隐藏面板的保护执行结果
+		UGCWidgetManagerSystem.HideWidget(self)
+	end)
+	local destroyOk, destroyError = pcall(function() -- 销毁面板的保护执行结果
+		UGCWidgetManagerSystem.DestroyWidget(self)
+	end)
+	ugcprint("【RevenueUI+" .. funcName .. "】出口: hideOk=" .. tostring(hideOk) .. ", hideError=" .. tostring(hideError) .. ", destroyOk=" .. tostring(destroyOk) .. ", destroyError=" .. tostring(destroyError))
 	return nil;
 end
 

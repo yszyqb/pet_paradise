@@ -1,25 +1,25 @@
 ---@class WoringTip_C:UUserWidget
 ---@field TextBlock_166 UTextBlock
 --Edit Below--
-local WorkingBtn = { bInitDoOnce = false } 
+local WorkingTip = { bInitDoOnce = false }
 
 
-function WorkingBtn:Construct()
+function WorkingTip:Construct()
 	self:LuaInit();
 	
 end
 
 
--- function WorkingBtn:Tick(MyGeometry, InDeltaTime)
+-- function WorkingTip:Tick(MyGeometry, InDeltaTime)
 
 -- end
 
--- function WorkingBtn:Destruct()
+-- function WorkingTip:Destruct()
 
 -- end
 
 -- [Editor Generated Lua] function define Begin:
-function WorkingBtn:LuaInit()
+function WorkingTip:LuaInit()
 	if self.bInitDoOnce then
 		return;
 	end
@@ -32,10 +32,10 @@ function WorkingBtn:LuaInit()
 	-- [Editor Generated Lua] BindingEvent End;
 end
 
-function WorkingBtn:Btn_OnClicked()
+function WorkingTip:Btn_OnClicked()
 	return nil;
 end
 
 -- [Editor Generated Lua] function define End;
 
-return WorkingBtn
+return WorkingTip

@@ -2,7 +2,8 @@
 --Edit Below--
 local UGCGameMode = {} -- 游戏模式模块表。
 
-local TARGET_PLAYER_COUNT = 4 -- 局内目标玩家人数。
+local TARGET_PLAYER_COUNT = 4 -- 局内目标玩家人数，与商业化测试用例「成局人数与设定一致-最大人数4」保持一致；如需恢复五人同门口径，改为 5 即可。
+local MAX_PLAYER_COUNT = 4 -- 局内允许的最大玩家人数，超过后只做残留补人申请清理，不再提交新的补人申请。
 local PLAYER_JOIN_DELAY_SECONDS = 5 -- 玩家事件后等待人数稳定的秒数。
 
 --- 获取当前服务端在线玩家数量。

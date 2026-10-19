@@ -14,6 +14,7 @@
 ---@field YueKaZT UImage
 --Edit Below--
 local GeRenXinXi = { bInitDoOnce = false } 
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 -- 缓存的ChenHaoLuJin DataTable路径
 local DataTablePath = nil
 
@@ -52,6 +53,7 @@ end
 
 
 function GeRenXinXi:Construct()
+	self:InitMotion()
 	self:LuaInit();
 	self.Close.OnReleased:Add(self.Close_OnReleased, self);
 	-- 初始化头像控件：显示玩家QQ/微信头像
@@ -562,6 +564,23 @@ function GeRenXinXi:Close_OnReleased()
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	-- ugcprint("【GeRenXinXi+Close_OnReleased】=== [关闭个人信息UI]完毕 ===")
 	return nil
+end
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function GeRenXinXi:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	if self.Close then
+		UIMotionKit.BindButton(self, self.Close, { ExtraKey = "close" })
+	end
+	-- 个人信息分区错峰入场
+	UIMotionKit.PlayListStagger(self, { self.ChenHao, self.PaiHangBan, self.YueKa })
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function GeRenXinXi:Destruct()
+	UIMotionKit.Release(self)
 end
 
 return GeRenXinXi

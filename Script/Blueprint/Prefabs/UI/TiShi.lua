@@ -5,6 +5,8 @@
 --Edit Below--
 local TiShi = { bInitDoOnce = false } 
 
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- 统一 UI 动效库（令牌由 MotionConfigTable 驱动）
+
 local TIPS_VISIBLE_DURATION = 2.0 -- 提示文本的默认可见时长。
 
 --- 清理当前提示的客户端定时器，避免旧提示回调影响新提示。
@@ -99,18 +101,36 @@ end
 
 -- [Editor Generated Lua] function define End;
 
--- 关闭自身UI（移除定时器并隐藏）
+-- 关闭自身UI（先播退场动效再隐藏；用提示代次防止过期退场回调误关新提示）
 function TiShi:CloseSelf()
 	--[[ output log disabled ]]
 	ClearCloseTimer(self)
-	-- 隐藏自身
-	self:SetVisibility(ESlateVisibility.Collapsed)
+	local closeGeneration = self._tipsGeneration -- 本次退场绑定的提示文本代次。
+	-- 退场完成后的隐藏动作：若期间已弹出新提示（代次变化），则放弃隐藏，避免把新提示一起关掉。
+	local function HideSelf()
+		if self._tipsGeneration ~= closeGeneration then
+			ugcprint("【TiShi+CloseSelf.HideSelf】分支: 退场回调已过期，跳过隐藏, self=" .. tostring(self) .. ", currentGeneration=" .. tostring(self._tipsGeneration) .. ", callbackGeneration=" .. tostring(closeGeneration))
+			return
+		end
+		self:SetVisibility(ESlateVisibility.Collapsed)
+		ugcprint("【TiShi+CloseSelf.HideSelf】出口: 提示已隐藏, self=" .. tostring(self))
+	end
+	local motionOk, motionErr = pcall(function()
+		UIMotionKit.PlayPanelClose(self, self.Image_230, { OnFinished = HideSelf })
+	end)
+	ugcprint("【TiShi+CloseSelf】数据: self=" .. tostring(self) .. ", motionOk=" .. tostring(motionOk) .. ", motionErr=" .. tostring(motionErr))
+	if not motionOk then
+		ugcprint("【TiShi+CloseSelf】错误: 退场动效执行失败，改为直接隐藏, Error=" .. tostring(motionErr))
+		HideSelf()
+	end
 	--[[ output log disabled ]]
 end
 
---- 控件销毁时清理提示定时器。
+--- 控件销毁时清理提示定时器并释放残留动效。
 function TiShi:Destruct()
 	ClearCloseTimer(self)
+	local releasedCount = UIMotionKit.Release(self) -- 停掉本宿主残留 Tween 并复位渲染状态，避免句柄悬挂。
+	ugcprint("【TiShi+Destruct】出口: 已释放宿主动效资源, self=" .. tostring(self) .. ", releasedCount=" .. tostring(releasedCount))
 end
 
 -- 外部调用设置提示文本并显示
@@ -131,6 +151,15 @@ function TiShi:InitUI(TipText)
 	end
 	local timerStarted = RestartCloseTimer(self) -- 最新提示文本对应的关闭定时器启动结果。
 	self:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+	-- 入场动效：只缩放可见气泡 Image_230；不碰透明点击区 Image_51，避免点击热区被缩放后点不到。
+	-- 依据 UMG 控件树：Image_51 brush=TouMingDi（全屏点击区）、Image_230 brush=TiShi（可见气泡）。
+	local motionOk, motionErr = pcall(function()
+		UIMotionKit.PlayPanelOpen(self, self.Image_230)
+	end)
+	ugcprint("【TiShi+InitUI】数据: motionOk=" .. tostring(motionOk) .. ", motionErr=" .. tostring(motionErr))
+	if not motionOk then
+		ugcprint("【TiShi+InitUI】错误: 入场动效执行失败，提示仍按无动效显示, Error=" .. tostring(motionErr))
+	end
 	ugcprint("【TiShi+InitUI】=== 初始化完毕, timerStarted=" .. tostring(timerStarted) .. " ===")
 end
 

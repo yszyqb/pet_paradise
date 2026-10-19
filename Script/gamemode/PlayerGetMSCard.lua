@@ -6,16 +6,72 @@ local PlayerGetMSCard = {
 }
 
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
+local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 玩家完整存档的串行字段更新入口
+-- 季卡权益统一发放入口：购买当天同步发放离线托管时长
+local SeasonCardBenefitHelper = require("Script.Common.Utils.SeasonCardBenefitHelper")
+
+-- 商业化测试用例：基础助力上限10次，月卡权益「打工助力上限永久提升至15次」，故增量固定为5。
+local MONTHLY_BOOST_INCREMENT = 5 -- 月卡首次生效时增加的助力次数上限与当前次数（基础10 + 月卡5 = 15）
+-- 商业化测试用例「打工月卡-商品内容」：每日可免费领取1次全能营养剂。
+local MONTHLY_CARD_DAILY_ITEM_ID = 8310009 -- 月卡每日免费领取的奖励道具：全能营养剂×1
+-- 商业化测试用例「打工月卡-商品内容」：打工翻倍卡×1 + 基础托管卡×1（每月1日自动发放）。
+local MONTHLY_CARD_MONTH_GIFT_ITEMS = { { itemID = 8310012, count = 1 }, { itemID = 8310005, count = 1 } } -- 每月1日自动发放的固定礼包
+-- 商业化测试用例「打工季卡-商品内容」：购买后立即获得 打工收益卡×1 + 高级托管卡×1。
+local SEASON_CARD_PURCHASE_ITEM_IDS = { 8310015, 8310003 } -- 季卡购买当天立即发放的两个道具
+-- 月卡/季卡跨天统一采用签到模板口径：本机时区当日 0 点后刷新。
+-- 官方签到模板文档写 5:00，但当前工程模板 Lua 实际以 0 点计算，这里以实际模板代码为准。
+local DAILY_REFRESH_HOUR = 0 -- 每日刷新小时
+
+-- 在线跨天检查：玩家保持在线时按固定间隔轮询刷新点，跨天后自动补扣天数并补发每日权益。
+-- 对齐官方签到模板的“服务器侧定时刷新”模式（SignInEventComponent 的小时级 Timer + RefreshSignInData）。
+local ONLINE_DAILY_CHECK_INTERVAL = 60 -- 在线跨天检查定时器间隔（秒）
+local ONLINE_DAILY_CHECK_FALLBACK_INTERVAL = 3600 -- 无有效刷新点时的兜底全量检查间隔（秒）
+local buyDelegateRegistered = false -- 购买结果监听是否已注册（本模块实例内的快速标记）
+-- 购买结果监听注册标记必须放在进程级全局表：触发器的 Action_Lua 实例（self=userdata）与 require 实例（self=table）
+-- 是两个独立 Lua 实例，模块级标记无法跨实例防重（2026-10-09 实机"购买月卡 +60 天/季卡 +180 天"即两实例各注册一次所致）。
+local BUY_DELEGATE_REGISTERED_KEY = "__UGC_PlayerGetMSCard_BuyDelegateRegistered"
+
+--- 按同一实际增量同步助力上限和当前剩余次数。
+--- @param currentBoostLimit number 当前助力次数上限
+--- @param currentBoostNum number 当前剩余助力次数
+--- @param requestedDelta number 请求调整的助力次数
+--- @return number newBoostLimit 调整后的助力次数上限
+--- @return number newBoostNum 调整后的当前剩余助力次数
+--- @return number actualDelta 实际应用到上限和当前次数的增量
+local function ApplyBoostDelta(currentBoostLimit, currentBoostNum, requestedDelta)
+    local normalizedLimit = math.max(tonumber(currentBoostLimit) or 0, 0) -- 归一化后的当前助力上限
+    local normalizedNum = math.max(tonumber(currentBoostNum) or 0, 0) -- 归一化后的当前剩余助力次数
+    local targetLimit = math.max(normalizedLimit + (tonumber(requestedDelta) or 0), 0) -- 调整后的助力上限
+    local actualDelta = targetLimit - normalizedLimit -- 上限实际发生的增量
+    local targetNum = math.max(normalizedNum + actualDelta, 0) -- 当前次数按同一实际增量同步调整
+    return targetLimit, targetNum, actualDelta
+end
 
 --- 将月卡/季卡业务拥有的字段合并到接口返回的最新完整存档，避免旧快照覆盖其他系统数据。
 --- @param PlayerController UGCPlayerController_C 玩家控制器
 --- @param reason string 保存原因
 --- @param sourceData table 当前月卡/季卡业务数据
+--- @param overrides table|nil 本次仅覆盖到存档副本的字段（不改动业务内存表）
 --- @return boolean 是否完成保存调用
 --- @return string 结果说明
-local function SaveCardArchivePatch(PlayerController, reason, sourceData)
+local function SaveCardArchivePatch(PlayerController, reason, sourceData, overrides)
     local sourceIsTable = type(sourceData) == "table" -- 当前业务数据是否为有效table
+    local effectiveData = sourceIsTable and sourceData or {} -- 实际写入存档的数据来源（不修改业务内存表）
+    if sourceIsTable and type(overrides) == "table" then
+        local attributeOverrides = type(overrides.PlayerAttributes) == "table" and overrides.PlayerAttributes or nil -- 仅本次覆盖的玩家属性
+        for fieldKey, fieldValue in pairs(overrides) do
+            if fieldKey ~= "PlayerAttributes" then
+                effectiveData[fieldKey] = fieldValue
+            end
+        end
+        if attributeOverrides then
+            effectiveData.PlayerAttributes = type(effectiveData.PlayerAttributes) == "table" and effectiveData.PlayerAttributes or {} -- 本次保存的玩家属性表
+            for attributeKey, attributeValue in pairs(attributeOverrides) do
+                effectiveData.PlayerAttributes[attributeKey] = attributeValue
+            end
+        end
+    end
     local hasAuthority = PlayerController and PlayerController:HasAuthority() or false -- 当前控制器是否为服务端权威实例
     ugcprint("【PlayerGetMSCard+SaveCardArchivePatch】入口: PlayerController=" .. tostring(PlayerController) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", Reason=" .. tostring(reason) .. ", SourceIsTable=" .. tostring(sourceIsTable))
     if not PlayerController or not hasAuthority or not sourceIsTable then
@@ -24,26 +80,42 @@ local function SaveCardArchivePatch(PlayerController, reason, sourceData)
         return false, "控制器、端侧或业务数据无效"
     end
     local saveOk, saveReason = ControllerExitGame.UpdatePlayerArchive(PlayerController, reason, function(latestData, playerUID) -- 月卡/季卡字段更新结果与原因
-        if type(sourceData.MonthlyCardGetTime) == "table" then
-            latestData.MonthlyCardGetTime = sourceData.MonthlyCardGetTime
+        if type(effectiveData.MonthlyCardGetTime) == "table" then
+            latestData.MonthlyCardGetTime = effectiveData.MonthlyCardGetTime
         end
-        if type(sourceData.SeasonalCardGetTime) == "table" then
-            latestData.SeasonalCardGetTime = sourceData.SeasonalCardGetTime
+        if type(effectiveData.SeasonalCardGetTime) == "table" then
+            latestData.SeasonalCardGetTime = effectiveData.SeasonalCardGetTime
         end
-        if sourceData.EverBoughtMonthlyCard ~= nil then
-            latestData.EverBoughtMonthlyCard = sourceData.EverBoughtMonthlyCard == true
+        if effectiveData.MonthlyCardNextDayTime ~= nil then
+            latestData.MonthlyCardNextDayTime = tonumber(effectiveData.MonthlyCardNextDayTime) or 0
         end
-        if sourceData.MonthlyBoostApplied ~= nil then
-            latestData.MonthlyBoostApplied = sourceData.MonthlyBoostApplied == true
+        if effectiveData.SeasonalCardNextDayTime ~= nil then
+            latestData.SeasonalCardNextDayTime = tonumber(effectiveData.SeasonalCardNextDayTime) or 0
         end
-        if type(sourceData.BoostRefreshDate) == "table" then
-            latestData.BoostRefreshDate = sourceData.BoostRefreshDate
+        if effectiveData.MonthlyCardLastActiveTime ~= nil then
+            latestData.MonthlyCardLastActiveTime = tonumber(effectiveData.MonthlyCardLastActiveTime) or 0
         end
-        if type(sourceData.ChenHaoShuJu) == "table" and sourceData.ChenHaoShuJu.YueKa ~= nil then
+        if effectiveData.SeasonalCardLastActiveTime ~= nil then
+            latestData.SeasonalCardLastActiveTime = tonumber(effectiveData.SeasonalCardLastActiveTime) or 0
+        end
+        if effectiveData.EverBoughtMonthlyCard ~= nil then
+            latestData.EverBoughtMonthlyCard = effectiveData.EverBoughtMonthlyCard == true
+        end
+        if effectiveData.MonthlyBoostApplied ~= nil then
+            latestData.MonthlyBoostApplied = effectiveData.MonthlyBoostApplied == true
+        end
+        if type(effectiveData.BoostRefreshDate) == "table" then
+            latestData.BoostRefreshDate = effectiveData.BoostRefreshDate
+        end
+        if type(effectiveData.ChenHaoShuJu) == "table" and effectiveData.ChenHaoShuJu.YueKa ~= nil then
             latestData.ChenHaoShuJu = type(latestData.ChenHaoShuJu) == "table" and latestData.ChenHaoShuJu or {}
-            latestData.ChenHaoShuJu.YueKa = sourceData.ChenHaoShuJu.YueKa == true
+            latestData.ChenHaoShuJu.YueKa = effectiveData.ChenHaoShuJu.YueKa == true
         end
-        local sourceAttributes = type(sourceData.PlayerAttributes) == "table" and sourceData.PlayerAttributes or {} -- 当前业务准备保存的玩家属性字段
+        if effectiveData.MonthlyCardMonthGiftKey ~= nil then
+            -- 月卡「每月1日自动发放」去重键（YYYY-MM），保证同一自然月只发一次
+            latestData.MonthlyCardMonthGiftKey = tostring(effectiveData.MonthlyCardMonthGiftKey)
+        end
+        local sourceAttributes = type(effectiveData.PlayerAttributes) == "table" and effectiveData.PlayerAttributes or {} -- 当前业务准备保存的玩家属性字段
         latestData.PlayerAttributes = type(latestData.PlayerAttributes) == "table" and latestData.PlayerAttributes or {}
         local cardAttributeNames = { "MonthlyCard", "SeasonalCard", "WorkMaxCount", "BoostLimit", "BoostNum" } -- 月卡季卡业务允许更新的玩家属性名单
         for _, attrName in ipairs(cardAttributeNames) do
@@ -51,7 +123,9 @@ local function SaveCardArchivePatch(PlayerController, reason, sourceData)
                 latestData.PlayerAttributes[attrName] = sourceAttributes[attrName]
             end
         end
-        ugcprint("【PlayerGetMSCard+SaveCardArchivePatch】关键数据: UID=" .. tostring(playerUID) .. ", MonthlyCard=" .. tostring(latestData.PlayerAttributes.MonthlyCard) .. ", SeasonalCard=" .. tostring(latestData.PlayerAttributes.SeasonalCard) .. ", BoostLimit=" .. tostring(latestData.PlayerAttributes.BoostLimit) .. ", BoostNum=" .. tostring(latestData.PlayerAttributes.BoostNum) .. ", MonthlyBoostApplied=" .. tostring(latestData.MonthlyBoostApplied) .. ", Reason=" .. tostring(reason))
+        local monthlyGetTimeText = type(latestData.MonthlyCardGetTime) == "table" and string.format("%04d-%02d-%02d", tonumber(latestData.MonthlyCardGetTime.year) or 0, tonumber(latestData.MonthlyCardGetTime.month) or 0, tonumber(latestData.MonthlyCardGetTime.day) or 0) or "nil" -- 月卡领取日期日志文本
+        local seasonalGetTimeText = type(latestData.SeasonalCardGetTime) == "table" and string.format("%04d-%02d-%02d", tonumber(latestData.SeasonalCardGetTime.year) or 0, tonumber(latestData.SeasonalCardGetTime.month) or 0, tonumber(latestData.SeasonalCardGetTime.day) or 0) or "nil" -- 季卡领取日期日志文本
+        ugcprint("【PlayerGetMSCard+SaveCardArchivePatch】关键数据: UID=" .. tostring(playerUID) .. ", MonthlyCard=" .. tostring(latestData.PlayerAttributes.MonthlyCard) .. ", SeasonalCard=" .. tostring(latestData.PlayerAttributes.SeasonalCard) .. ", MonthlyCardGetTime=" .. monthlyGetTimeText .. ", SeasonalCardGetTime=" .. seasonalGetTimeText .. ", MonthlyCardNextDayTime=" .. tostring(latestData.MonthlyCardNextDayTime) .. ", SeasonalCardNextDayTime=" .. tostring(latestData.SeasonalCardNextDayTime) .. ", BoostLimit=" .. tostring(latestData.PlayerAttributes.BoostLimit) .. ", BoostNum=" .. tostring(latestData.PlayerAttributes.BoostNum) .. ", MonthlyBoostApplied=" .. tostring(latestData.MonthlyBoostApplied) .. ", Reason=" .. tostring(reason))
         return true
     end)
     ugcprint("【PlayerGetMSCard+SaveCardArchivePatch】出口: saveSucceeded=" .. tostring(saveOk) .. ", saveReason=" .. tostring(saveReason))
@@ -91,22 +165,125 @@ local function UnlockMonthlyCardTitle(PlayerController, PlayerData)
     return unlocked
 end
 
-local function GetCurrentDateInfo()
-    -- 从时间戳通过数学公式计算UTC年/月/日（不依赖 os.date 或蓝图API）
-    local nowTimeStamp = TimeUtils.GetCurrentTimeSec()
-    local z = math.floor(nowTimeStamp / 86400) + 719468  -- 从0000-03-01起的天数
-    local era = math.floor(z / 146097)
-    local doe = z - era * 146097  -- 纪元内天数 [0, 146096]
-    local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
-    local y = yoe + era * 400
-    local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))  -- 年内天数 [0, 365]
-    local mp = math.floor((5 * doy + 2) / 153)  -- 月偏移 [0, 11]
-    local day = doy - math.floor((153 * mp + 2) / 5) + 1  -- 日 [1, 31]
-    local month = mp + (mp < 10 and 3 or -9)  -- 月 [1, 12]
-    local year = y + (month <= 2 and 1 or 0)  -- 年
+--- 从服务器时间戳计算本机时区年/月/日，供每日刷新与存档日期比对复用。
+--- 必须与 GetNextDayTime 使用同一时区口径（本机时区），否则会出现“领取日期比 NextDayTime 早一天”的存档错位。
+--- @param timestamp number 服务器时间戳
+--- @return table dateInfo 年/月/日结构
+--- @return string dateStr 格式化日期字符串
+local function GetDateInfoFromTimestamp(timestamp)
+    local normalizedTimestamp = tonumber(timestamp) or 0 -- 归一化后的时间戳
+    if normalizedTimestamp <= 0 then
+        return { year = 0, month = 0, day = 0 }, "0000-00-00"
+    end
+    -- 与 GetNextDayTime 统一使用 os.date 的本机时区口径，避免 UTC 与本机时区差一天
+    local localDate = os.date("*t", normalizedTimestamp)
+    local year = tonumber(localDate.year) or 0 -- 本机时区年份
+    local month = tonumber(localDate.month) or 0 -- 本机时区月份
+    local day = tonumber(localDate.day) or 0 -- 本机时区日期
     local dateInfo = { year = year, month = month, day = day }
     local dateStr = string.format("%04d-%02d-%02d", year, month, day)
     return dateInfo, dateStr
+end
+
+--- 获取当前本机时区日期结构与格式化日期字符串（与每日刷新口径一致）。
+--- @return table dateInfo 年/月/日结构
+--- @return string dateStr 格式化日期字符串
+local function GetCurrentDateInfo()
+    return GetDateInfoFromTimestamp(TimeUtils.GetCurrentTimeSec())
+end
+
+--- 按签到模板口径计算“下一次每日刷新时间戳”。
+--- 当前工程签到模板实际使用本机时区当日 0 点 + 24 小时，不采用官方文档中的 5 点。
+--- @param timestamp number 作为基准的服务器时间戳
+--- @return number nextDayTime 下一次每日刷新时间戳
+local function GetNextDayTime(timestamp)
+    local normalizedTimestamp = tonumber(timestamp) or 0 -- 归一化后的基准时间戳
+    if normalizedTimestamp <= 0 then
+        return 0
+    end
+    local currentDate = os.date("*t", normalizedTimestamp) -- 本机时区下的当前日期
+    local todayStart = os.time({
+        year = currentDate.year,
+        month = currentDate.month,
+        day = currentDate.day,
+        hour = DAILY_REFRESH_HOUR,
+        min = 0,
+        sec = 0,
+    }) -- 本机时区当日刷新点
+    if not todayStart then
+        return 0
+    end
+    return todayStart + 24 * 60 * 60 -- 下一次每日刷新时间戳
+end
+
+--- 兼容旧存档：把旧的“上次领取日期”迁移为下一次每日刷新时间戳。
+--- @param savedDate table|nil 旧字段中的上次领取日期结构
+--- @param nowTimestamp number 当前服务器时间戳
+--- @return number nextDayTime 迁移后的下一次刷新时间戳；无法迁移时为 0
+local function MigrateLegacyDateToNextDayTime(savedDate, nowTimestamp)
+    if type(savedDate) ~= "table" then
+        return 0
+    end
+    local year = tonumber(savedDate.year) or 0 -- 旧存档年
+    local month = tonumber(savedDate.month) or 0 -- 旧存档月
+    local day = tonumber(savedDate.day) or 0 -- 旧存档日
+    if year <= 0 or month <= 0 or day <= 0 then
+        return 0
+    end
+    local savedDayStart = os.time({ year = year, month = month, day = day, hour = DAILY_REFRESH_HOUR, min = 0, sec = 0 }) -- 旧领取日刷新点
+    if not savedDayStart then
+        return 0
+    end
+    local savedNextDayTime = savedDayStart + 24 * 60 * 60 -- 旧领取日期对应的下一次刷新时间戳
+    if savedNextDayTime > (tonumber(nowTimestamp) or 0) then
+        return savedNextDayTime
+    end
+    return 0
+end
+
+--- 解析某个卡种的下一次每日刷新时间戳。
+--- 优先使用新字段 NextDayTime；旧存档只在尚未跨天时迁移，避免把历史未领取误判为可立即领取。
+--- @param playerData table 玩家完整存档
+--- @param nextDayTimeKey string 新字段名
+--- @param legacyDateKey string 旧日期字段名
+--- @param nowTimestamp number 当前服务器时间戳
+--- @return number nextDayTime 下一次每日刷新时间戳
+--- @return boolean migrated 是否由旧日期字段迁移而来
+local function ResolveNextDayTime(playerData, nextDayTimeKey, legacyDateKey, nowTimestamp)
+    local savedNextDayTime = tonumber(playerData[nextDayTimeKey]) or 0 -- 新字段中的下一次刷新时间戳
+    if savedNextDayTime > 0 then
+        return savedNextDayTime, false
+    end
+    local migratedNextDayTime = MigrateLegacyDateToNextDayTime(playerData[legacyDateKey], nowTimestamp) -- 旧日期字段迁移结果
+    return migratedNextDayTime, migratedNextDayTime > 0
+end
+
+--- 计算卡业务本次应补扣的天数与下一次刷新时间戳。
+--- 新存档存在有效 NextDayTime 时按实际漏过天数补扣；旧存档或新玩家只补当前 1 天。
+--- @param nowTimestamp number 当前服务器时间戳
+--- @param nextDayTime number 存档中的下一次刷新时间戳
+--- @param remainingDays number 当前卡剩余天数
+--- @return number newRemainingDays 补扣后的剩余天数
+--- @return number grantCount 本次应补发的每日奖励次数
+--- @return number newNextDayTime 补扣后的下一次刷新时间戳
+local function CalculateCardDailyGrants(nowTimestamp, nextDayTime, remainingDays)
+    local normalizedNow = tonumber(nowTimestamp) or 0 -- 归一化后的当前时间戳
+    local normalizedNextDayTime = tonumber(nextDayTime) or 0 -- 归一化后的下一次刷新时间戳
+    local normalizedRemainingDays = math.max(math.floor(tonumber(remainingDays) or 0), 0) -- 归一化后的卡剩余天数
+    if normalizedNow <= 0 or normalizedRemainingDays <= 0 or normalizedNow < normalizedNextDayTime then
+        return normalizedRemainingDays, 0, normalizedNextDayTime
+    end
+    if normalizedNextDayTime <= 0 then
+        -- 旧存档或新玩家没有可信 NextDayTime 时，仅补当前 1 天，避免历史日期被误判成大量漏发。
+        return normalizedRemainingDays - 1, 1, 0
+    end
+    local grantCount = 0 -- 本次实际补发的每日奖励次数
+    while normalizedNow >= normalizedNextDayTime and normalizedRemainingDays > 0 do
+        normalizedRemainingDays = normalizedRemainingDays - 1
+        grantCount = grantCount + 1
+        normalizedNextDayTime = normalizedNextDayTime + 24 * 60 * 60
+    end
+    return normalizedRemainingDays, grantCount, normalizedNextDayTime
 end
 
 --- 根据月卡状态同步助力上限，并在跨日时把剩余助力次数刷新为当前上限。
@@ -129,30 +306,38 @@ local function SyncMonthlyBoost(PlayerController, PlayerPawn, PlayerData, Monthl
     local newBoostNum = currentBoostNum -- 同步后的当日剩余助力次数
     local savedBoostDate = type(PlayerData.BoostRefreshDate) == "table" and PlayerData.BoostRefreshDate or { year = 0, month = 0, day = 0 } -- 上次助力次数刷新日期
     local savedBoostDateStr = string.format("%04d-%02d-%02d", tonumber(savedBoostDate.year) or 0, tonumber(savedBoostDate.month) or 0, tonumber(savedBoostDate.day) or 0) -- 格式化后的上次刷新日期
-    local crossedDay = savedBoostDateStr ~= NowDateStr -- 是否已经跨日，需要刷新剩余次数
+    local cardLastActiveTime = math.max(tonumber(PlayerData.MonthlyCardLastActiveTime) or 0, tonumber(PlayerData.SeasonalCardLastActiveTime) or 0) -- 月卡/季卡业务自身的最近活跃时间戳
+    local _, lastActiveDateStr = GetDateInfoFromTimestamp(cardLastActiveTime) -- 月卡/季卡业务最近活跃日期
+    local hasValidLastActiveDate = cardLastActiveTime > 0 and lastActiveDateStr ~= "0000-00-00" -- 是否存在可信的卡业务最后活跃日期
+    local crossedDay = hasValidLastActiveDate and lastActiveDateStr ~= NowDateStr or (not hasValidLastActiveDate and savedBoostDateStr ~= NowDateStr) -- 是否确实跨日，需要刷新剩余次数
+    local staleBoostDate = savedBoostDateStr ~= NowDateStr and not crossedDay -- 日期标记滞后但最后活跃日期已是今天，仅补日期
     local dataChanged = false -- 本次是否产生属性或存档变化
-    ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】入口: PlayerController=" .. tostring(PlayerController) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", MonthlyCard=" .. tostring(monthlyCardDays) .. ", MonthlyCardActive=" .. tostring(monthlyCardActive) .. ", MonthlyBoostApplied=" .. tostring(monthlyBoostApplied) .. ", BoostLimit=" .. tostring(currentBoostLimit) .. ", BoostNum=" .. tostring(currentBoostNum) .. ", SavedBoostDate=" .. tostring(savedBoostDateStr) .. ", NowDate=" .. tostring(NowDateStr))
+    ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】入口: PlayerController=" .. tostring(PlayerController) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", MonthlyCard=" .. tostring(monthlyCardDays) .. ", MonthlyCardActive=" .. tostring(monthlyCardActive) .. ", MonthlyBoostApplied=" .. tostring(monthlyBoostApplied) .. ", BoostLimit=" .. tostring(currentBoostLimit) .. ", BoostNum=" .. tostring(currentBoostNum) .. ", SavedBoostDate=" .. tostring(savedBoostDateStr) .. ", CardLastActiveTime=" .. tostring(cardLastActiveTime) .. ", LastActiveDate=" .. tostring(lastActiveDateStr) .. ", NowDate=" .. tostring(NowDateStr))
     if not PlayerController or not PlayerPawn or not hasAuthority then
         ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】错误: 玩家对象或服务端权限无效")
         ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】出口: syncSucceeded=false, dataChanged=false")
         return false, false
     end
     if monthlyCardActive and not monthlyBoostApplied then
-        newBoostLimit = currentBoostLimit + 15
-        newBoostNum = math.min(currentBoostNum + 15, newBoostLimit)
+        local boostDelta = MONTHLY_BOOST_INCREMENT -- 月卡首次生效时的助力次数增量
+        newBoostLimit, newBoostNum, boostDelta = ApplyBoostDelta(currentBoostLimit, currentBoostNum, boostDelta)
         monthlyBoostApplied = true
         dataChanged = true
-        ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】分支: 月卡生效，助力上限与当天剩余助力次数同步提高15")
+        ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】分支: 月卡生效，助力上限与当天剩余助力次数同步提高" .. tostring(boostDelta))
     elseif not monthlyCardActive and monthlyBoostApplied then
-        newBoostLimit = math.max(currentBoostLimit - 15, 0)
-        newBoostNum = math.min(currentBoostNum, newBoostLimit)
+        local boostDelta = -MONTHLY_BOOST_INCREMENT -- 月卡失效时移除的助力次数增量
+        newBoostLimit, newBoostNum, boostDelta = ApplyBoostDelta(currentBoostLimit, currentBoostNum, boostDelta)
         monthlyBoostApplied = false
         dataChanged = true
-        ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】分支: 月卡失效，移除15点助力上限加成")
+        ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】分支: 月卡失效，助力上限与当天剩余助力次数同步减少" .. tostring(math.abs(boostDelta)))
     else
         ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】分支: 月卡助力上限状态无需变化")
     end
-    if crossedDay then
+    if staleBoostDate then
+        PlayerData.BoostRefreshDate = NowDateInfo
+        dataChanged = true
+        ugcprint("【PlayerGetMSCard+SyncMonthlyBoost】分支: 刷新日期标记滞后但最后退出时间已是今天，只修正日期，不重置剩余助力次数")
+    elseif crossedDay then
         newBoostNum = newBoostLimit
         PlayerData.BoostRefreshDate = NowDateInfo
         dataChanged = true
@@ -182,18 +367,104 @@ local function SyncMonthlyBoost(PlayerController, PlayerPawn, PlayerData, Monthl
     return true, dataChanged
 end
 
+--- 刷新控制器上缓存的“下一次月卡/季卡跨天检查时间”，供在线定时器低成本判断是否到点。
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @param monthlyNextDayTime number 月卡下一次刷新时间戳，0 表示无有效月卡
+--- @param seasonalNextDayTime number 季卡下一次刷新时间戳，0 表示无有效季卡
+local function RefreshOnlineNextCheckTime(PlayerController, monthlyNextDayTime, seasonalNextDayTime)
+    if not PlayerController then
+        return
+    end
+    local monthlyTime = tonumber(monthlyNextDayTime) or 0 -- 归一化后的月卡刷新时间戳
+    local seasonalTime = tonumber(seasonalNextDayTime) or 0 -- 归一化后的季卡刷新时间戳
+    local nextCheckTime = 0 -- 两种卡中最早的下一次刷新时间戳
+    if monthlyTime > 0 then
+        nextCheckTime = monthlyTime
+    end
+    if seasonalTime > 0 and (nextCheckTime == 0 or seasonalTime < nextCheckTime) then
+        nextCheckTime = seasonalTime
+    end
+    PlayerController._MonthlySeasonCardNextCheckTime = nextCheckTime
+    ugcprint("【PlayerGetMSCard+RefreshOnlineNextCheckTime】数据: PlayerController=" .. tostring(PlayerController) .. ", MonthlyNextDayTime=" .. tostring(monthlyTime) .. ", SeasonalNextDayTime=" .. tostring(seasonalTime) .. ", NextCheckTime=" .. tostring(nextCheckTime))
+end
+
+--- 在线跨天检查定时器回调：读档完成后按缓存刷新点判断是否到点，到点后复用 Execute 完成补扣与补发。
+--- @param PlayerController UGCPlayerController_C 定时器绑定的玩家控制器
+local function OnOnlineDailyCheckTick(PlayerController)
+    if not PlayerController or not PlayerController:HasAuthority() then
+        return
+    end
+    if PlayerController._PlayerArchiveLoaded ~= true then
+        return
+    end
+    local nowTimestamp = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳（含 GM 偏移）
+    local nextCheckTime = tonumber(PlayerController._MonthlySeasonCardNextCheckTime) or 0 -- 缓存的最近跨天时间戳
+    local lastFullCheckTime = tonumber(PlayerController._MonthlySeasonCardLastFullCheckTime) or 0 -- 上次完整检查时间戳
+    local dueByBoundary = nextCheckTime > 0 and nowTimestamp >= nextCheckTime -- 已跨过已知刷新点
+    local dueByFallback = nextCheckTime <= 0 and (nowTimestamp - lastFullCheckTime) >= ONLINE_DAILY_CHECK_FALLBACK_INTERVAL -- 无有效刷新点时的兜底检查
+    if not dueByBoundary and not dueByFallback then
+        return
+    end
+    local playerKey = UGCGameSystem.GetPlayerKeyByPlayerController(PlayerController) -- 当前玩家Key
+    if not playerKey then
+        ugcprint("【PlayerGetMSCard+OnOnlineDailyCheckTick】错误: 无法获取PlayerKey, PlayerController=" .. tostring(PlayerController))
+        return
+    end
+    ugcprint("【PlayerGetMSCard+OnOnlineDailyCheckTick】数据: 在线跨天检查到点, PlayerKey=" .. tostring(playerKey) .. ", NowTimestamp=" .. tostring(nowTimestamp) .. ", NextCheckTime=" .. tostring(nextCheckTime) .. ", LastFullCheckTime=" .. tostring(lastFullCheckTime))
+    PlayerGetMSCard.PlayerKey = playerKey
+    PlayerGetMSCard:Execute("OnlineTimer")
+end
+
+--- 注册在线跨天检查定时器：每个玩家控制器仅注册一次，在线跨过刷新点后自动补扣与补发。
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @return boolean 是否已注册或注册成功
+local function EnsureOnlineDailyCheckTimer(PlayerController)
+    if not PlayerController or not PlayerController:HasAuthority() then
+        return false
+    end
+    if PlayerController._MonthlySeasonCardDailyTimerRegistered == true then
+        return true
+    end
+    PlayerController._MonthlySeasonCardDailyTimerRegistered = true
+    local timerOk, timerResult = pcall(function() -- 定时器创建保护执行结果
+        return UGCGameSystem.SetTimer(PlayerController, function() -- 在线跨天检查回调
+            OnOnlineDailyCheckTick(PlayerController)
+        end, ONLINE_DAILY_CHECK_INTERVAL, true)
+    end)
+    if not timerOk or not timerResult then
+        PlayerController._MonthlySeasonCardDailyTimerRegistered = false
+        ugcprint("【PlayerGetMSCard+EnsureOnlineDailyCheckTimer】错误: SetTimer创建失败, Error=" .. tostring(timerResult))
+        return false
+    end
+    PlayerController._MonthlySeasonCardDailyTimer = timerResult
+    ugcprint("【PlayerGetMSCard+EnsureOnlineDailyCheckTimer】数据: 在线跨天检查定时器已注册, 间隔=" .. tostring(ONLINE_DAILY_CHECK_INTERVAL) .. "秒, PlayerController=" .. tostring(PlayerController))
+    return true
+end
+
 -- 触发器激活时，将执行Action的Execute
 function PlayerGetMSCard:Execute(...)
     local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(self.PlayerKey) -- 当前月卡季卡玩家控制器
     -- 监听月卡/季卡购买结果
-    UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyMonthOrSeasonCard, self)
+    local TriggerSource = select(1, ...) -- 触发来源（触发器传 PlayerKey(number)；读档钩子传 "ArchiveReady"；在线定时器传 "OnlineTimer"；GM 手动检测无参）
+    local isTriggerLoginPath = type(TriggerSource) == "number" -- 触发器「登录领取月卡」路径（第一个变参是 PlayerKey）
+    if type(TriggerSource) ~= "string" then
+        TriggerSource = isTriggerLoginPath and "TriggerLogin" or "Execute"
+    end
+    if not buyDelegateRegistered and not _G[BUY_DELEGATE_REGISTERED_KEY] then -- 进程级只注册一次购买结果监听，跨模块实例防重
+        buyDelegateRegistered = true
+        _G[BUY_DELEGATE_REGISTERED_KEY] = true
+        UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyMonthOrSeasonCard, self)
+        ugcprint("【PlayerGetMSCard+Execute】数据: 购买结果监听已注册, TriggerSource=" .. tostring(TriggerSource) .. ", self=" .. tostring(self))
+    else
+        ugcprint("【PlayerGetMSCard+Execute】分支: 购买结果监听已注册（进程级），跳过重复注册, TriggerSource=" .. tostring(TriggerSource) .. ", self=" .. tostring(self))
+    end
     --监听购买宠物结果
     --UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyPet, self)
     local PlayerKey = self.PlayerKey -- 当前玩家Key
     local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerKey(PlayerKey) -- 当前玩家Pawn
     local PlayerUID = UGCGameSystem.GetUIDByPlayerKey(PlayerKey) -- 当前玩家UID
     local hasAuthority = PlayerController and PlayerController:HasAuthority() or false -- 当前是否为服务端权威端
-    ugcprint("【PlayerGetMSCard+Execute】入口: self=" .. tostring(self) .. ", PlayerController=" .. tostring(PlayerController) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", PlayerUID=" .. tostring(PlayerUID) .. ", HasAuthority=" .. tostring(hasAuthority))
+    ugcprint("【PlayerGetMSCard+Execute】入口: TriggerSource=" .. tostring(TriggerSource) .. ", self=" .. tostring(self) .. ", PlayerController=" .. tostring(PlayerController) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", PlayerUID=" .. tostring(PlayerUID) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", ArchiveLoaded=" .. tostring(PlayerController and PlayerController._PlayerArchiveLoaded))
     if not hasAuthority then
         ugcprint("【PlayerGetMSCard+Execute】分支: 客户端仅注册购买结果监听，不执行存档和奖励逻辑")
         ugcprint("【PlayerGetMSCard+Execute】出口: executeSucceeded=true")
@@ -202,6 +473,21 @@ function PlayerGetMSCard:Execute(...)
         ugcprint("【PlayerGetMSCard+Execute】错误: 服务端玩家Pawn或UID无效")
         ugcprint("【PlayerGetMSCard+Execute】出口: executeSucceeded=false")
         return false
+    end
+    -- 注册在线跨天检查定时器：在线跨过刷新点后由定时器补触发每日检测，不再依赖重新进入地图
+    EnsureOnlineDailyCheckTimer(PlayerController)
+    -- 登录期每日检测统一由「读档完成后补检」（ArchiveReady）执行：
+    -- 触发器登录路径只负责注册购买监听与在线定时器，不再执行检测，避免两条登录路径重复扣发（2026-10-10 实机"每日奖励发放两次"反馈）。
+    if isTriggerLoginPath then
+        ugcprint("【PlayerGetMSCard+Execute】分支: 触发器登录路径不再执行每日检测，统一由读档完成后补检处理, TriggerSource=" .. tostring(TriggerSource))
+        ugcprint("【PlayerGetMSCard+Execute】出口: executeSucceeded=true, deferredToArchiveReady=true")
+        return true
+    end
+    -- 读档未完成时玩家属性尚未恢复，直接执行会读到 0 值并可能误判卡状态；交由在线定时器在读档完成后重试
+    if PlayerController._PlayerArchiveLoaded ~= true then
+        ugcprint("【PlayerGetMSCard+Execute】分支: 玩家存档尚未加载完成，跳过本轮每日检测，等待在线定时器重试, TriggerSource=" .. tostring(TriggerSource))
+        ugcprint("【PlayerGetMSCard+Execute】出口: executeSucceeded=true, deferredToOnlineTimer=true")
+        return true
     end
     local readOk, playerDataOrError = pcall(function() -- 玩家月卡季卡存档读取结果
         return UGCPlayerStateSystem.GetPlayerArchiveData(PlayerUID)
@@ -212,7 +498,9 @@ function PlayerGetMSCard:Execute(...)
     elseif type(playerDataOrError) ~= "table" then
         ugcprint("【PlayerGetMSCard+Execute】分支: 新玩家或空存档，使用空表初始化")
     end
+    local NowTimestamp = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳
     local NowDateInfo, NowDateStr = GetCurrentDateInfo() -- 当前UTC日期结构与字符串
+    local NextDayTime = GetNextDayTime(NowTimestamp) -- 当前签到模板口径下的下一次刷新时间戳
     --[[ output log disabled ]]
     local GameState = UGCGameSystem.GetGameState()
     -- 月卡每日领取
@@ -228,47 +516,133 @@ function PlayerGetMSCard:Execute(...)
     else
         ugcprint("【PlayerGetMSCard+Execute】分支: 月卡助力权益无变化，无需保存")
     end
-    local MonthlyCardGetTime = PlayerData.MonthlyCardGetTime or { year = 0, month = 0, day = 0 }
-    local SavedMonthlyDateStr = string.format("%04d-%02d-%02d", MonthlyCardGetTime.year, MonthlyCardGetTime.month,
-        MonthlyCardGetTime.day)
+    local MonthlyCardNextDayTime, monthlyMigrated = ResolveNextDayTime(PlayerData, "MonthlyCardNextDayTime", "MonthlyCardGetTime", NowTimestamp) -- 月卡下一次刷新时间戳
     --[[ output log disabled ]]
-    if SavedMonthlyDateStr ~= NowDateStr and MonthlyCard > 0 then
-        MonthlyCard = MonthlyCard - 1 -- 今天已消耗1天
-        PlayerData.MonthlyCardGetTime = NowDateInfo
-        PlayerData.PlayerAttributes = type(PlayerData.PlayerAttributes) == "table" and PlayerData.PlayerAttributes or {} -- 本次保存的玩家属性表
-        PlayerData.PlayerAttributes.MonthlyCard = MonthlyCard
-        UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, 'MonthlyCard', MonthlyCard)
-        local monthlySaveOk, monthlySaveReason = SaveCardArchivePatch(PlayerController, "DailyMonthlyCard", PlayerData) -- 月卡每日领取状态保存结果
-        if monthlySaveOk then
-            UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310012, 1)
-            UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310005, 1)
-            UnrealNetwork.CallUnrealRPC(PlayerController, GameState, "OnMonthlyCardChanged", MonthlyCard)
+    local newMonthlyCard, monthlyGrantCount, newMonthlyNextDayTime = CalculateCardDailyGrants(NowTimestamp, MonthlyCardNextDayTime, MonthlyCard) -- 月卡补扣与补发结果
+    local shouldRefreshCardUI = false -- 本次是否实际发放月卡/季卡每日权益，用于统一只弹一次窗
+    local cardUiRefreshSource = "" -- 本次统一弹窗的触发来源，便于日志追踪
+    if monthlyGrantCount > 0 then
+        -- 发奖优先：只有物品真正到账才推进领取日期与 NextDayTime，失败保持原刷新点等待下次重试
+        local monthlyAddOk = BackpackCapacityHelper.TryAddItem(PlayerPawn, MONTHLY_CARD_DAILY_ITEM_ID, monthlyGrantCount, "PlayerGetMSCard.MonthlyDaily") -- 【项5】容量前置拦截与到账校验
+        if monthlyAddOk then
+            local monthlyAppliedCard = newMonthlyCard -- 校验通过后再确认扣减后的月卡剩余天数
+            local monthlySaveOk, monthlySaveReason = SaveCardArchivePatch(PlayerController, "DailyMonthlyCard", PlayerData, { -- 月卡每日领取状态保存结果
+                MonthlyCardGetTime = NowDateInfo,
+                MonthlyCardNextDayTime = newMonthlyNextDayTime > 0 and newMonthlyNextDayTime or NextDayTime,
+                MonthlyCardLastActiveTime = NowTimestamp,
+                PlayerAttributes = {
+                    MonthlyCard = monthlyAppliedCard,
+                },
+            })
+            if monthlySaveOk then
+                MonthlyCard = monthlyAppliedCard -- 存档成功后才提交内存中的月卡天数
+                PlayerData.MonthlyCardGetTime = NowDateInfo
+                PlayerData.MonthlyCardNextDayTime = newMonthlyNextDayTime > 0 and newMonthlyNextDayTime or NextDayTime
+                PlayerData.MonthlyCardLastActiveTime = NowTimestamp
+                PlayerData.PlayerAttributes = type(PlayerData.PlayerAttributes) == "table" and PlayerData.PlayerAttributes or {} -- 本次保存的玩家属性表
+                PlayerData.PlayerAttributes.MonthlyCard = monthlyAppliedCard
+                UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, 'MonthlyCard', monthlyAppliedCard)
+                ugcprint("【PlayerGetMSCard+Execute】分支: 月卡每日福利已发放全能营养剂, ItemID=" .. tostring(MONTHLY_CARD_DAILY_ITEM_ID) .. ", GrantCount=" .. tostring(monthlyGrantCount) .. ", RemainingDays=" .. tostring(MonthlyCard))
+                -- 商业化测试用例「打工月卡-每月1日自动发放 打工翻倍卡×1 + 基础托管卡×1」
+                local monthGiftKey = string.format("%04d-%02d", tonumber(NowDateInfo.year) or 0, tonumber(NowDateInfo.month) or 0) -- 当前自然月去重键
+                local savedMonthGiftKey = tostring(PlayerData.MonthlyCardMonthGiftKey or "") -- 存档中上次发放月份
+                if tonumber(NowDateInfo.day) == 1 and savedMonthGiftKey ~= monthGiftKey then
+                    local monthGiftAddOk = true -- 每月礼包全部物品的发放结果
+                    for _, gift in ipairs(MONTHLY_CARD_MONTH_GIFT_ITEMS) do
+                        monthGiftAddOk = BackpackCapacityHelper.TryAddItem(PlayerPawn, gift.itemID, gift.count, "PlayerGetMSCard.MonthGift") and monthGiftAddOk -- 【项5】容量前置拦截与到账校验
+                    end
+                    if monthGiftAddOk then
+                        PlayerData.MonthlyCardMonthGiftKey = monthGiftKey
+                        local monthGiftSaveOk, monthGiftSaveReason = SaveCardArchivePatch(PlayerController, "MonthlyCardMonthGift", PlayerData) -- 每月礼包去重状态保存结果
+                        ugcprint("【PlayerGetMSCard+Execute】分支: 月卡每月1日礼包已发放, MonthKey=" .. monthGiftKey .. ", SaveOk=" .. tostring(monthGiftSaveOk) .. ", Reason=" .. tostring(monthGiftSaveReason))
+                    else
+                        ugcprint("【PlayerGetMSCard+Execute】错误: 月卡每月1日礼包发放失败，保留本月补发机会, MonthKey=" .. monthGiftKey)
+                    end
+                else
+                    ugcprint("【PlayerGetMSCard+Execute】分支: 未到每月1日或本月礼包已发放, Day=" .. tostring(NowDateInfo.day) .. ", MonthKey=" .. monthGiftKey .. ", SavedMonthGiftKey=" .. tostring(savedMonthGiftKey))
+                end
+                shouldRefreshCardUI = true
+                cardUiRefreshSource = "MonthlyDaily"
+            else
+                ugcprint("【PlayerGetMSCard+Execute】错误: 月卡每日福利已发放但领取状态存档失败，保留原刷新点等待下次重试防漏发, reason=" .. tostring(monthlySaveReason))
+            end
         else
-            ugcprint("【PlayerGetMSCard+Execute】错误: 月卡每日领取存档失败，不发放奖励, reason=" .. tostring(monthlySaveReason))
+            ugcprint("【PlayerGetMSCard+Execute】分支: 月卡每日福利发放失败(背包拦截/未就绪/数量校验失败)，保留原刷新点等待下次重试, ItemID=" .. tostring(MONTHLY_CARD_DAILY_ITEM_ID) .. ", GrantCount=" .. tostring(monthlyGrantCount))
         end
+    elseif MonthlyCard > 0 then
+        ugcprint("【PlayerGetMSCard+Execute】分支: 月卡未到下次刷新时间, MonthlyCard=" .. tostring(MonthlyCard) .. ", NextDayTime=" .. tostring(MonthlyCardNextDayTime) .. ", NowTimestamp=" .. tostring(NowTimestamp))
     end
-    -- 季卡每日领取
+    -- 季卡每日权益与天数扣减：与月卡同一条链路（本 Action 已注册并每日执行）。
+    -- 原实现只在 Script/gamemode/MonthlyCardAndSeasonCard.lua 中，该 Action 未挂入关卡动作，
+    -- 全量日志 0 次 Execute 打印，导致季卡天数永不按天递减（永不到期）且每日完美打工卡/离线托管时长永不发放。
+    -- 与 MonthlyCardAndSeasonCard 通过 SeasonalCardNextDayTime 互斥，两处同时启用也不会重复发放。
     local SeasonalCard = tonumber(UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, 'SeasonalCard')) or 0 -- 当前季卡剩余天数
-    --[[ output log disabled ]]
-    local SeasonalCardGetTime = PlayerData.SeasonalCardGetTime or { year = 0, month = 0, day = 0 }
-    local SavedSeasonalDateStr = string.format("%04d-%02d-%02d", SeasonalCardGetTime.year, SeasonalCardGetTime.month,
-        SeasonalCardGetTime.day)
-    if SavedSeasonalDateStr ~= NowDateStr and SeasonalCard > 0 then
-        SeasonalCard = SeasonalCard - 1 -- 今天已消耗1天
-        PlayerData.SeasonalCardGetTime = NowDateInfo
-        PlayerData.PlayerAttributes = type(PlayerData.PlayerAttributes) == "table" and PlayerData.PlayerAttributes or {} -- 本次保存的玩家属性表
-        PlayerData.PlayerAttributes.SeasonalCard = SeasonalCard
-        UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, 'SeasonalCard', SeasonalCard)
-        local seasonalSaveOk, seasonalSaveReason = SaveCardArchivePatch(PlayerController, "DailySeasonalCard", PlayerData) -- 季卡每日领取状态保存结果
-        if seasonalSaveOk then
-            UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310013, 1)
-            UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310015, 1)
-            UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310003, 1)
-            UnrealNetwork.CallUnrealRPC(PlayerController, GameState, "OnSeasonalCardChanged", SeasonalCard)
-        else
-            ugcprint("【PlayerGetMSCard+Execute】错误: 季卡每日领取存档失败，不发放奖励, reason=" .. tostring(seasonalSaveReason))
+    local SeasonalCardNextDayTime, seasonalMigrated = ResolveNextDayTime(PlayerData, "SeasonalCardNextDayTime", "SeasonalCardGetTime", NowTimestamp) -- 季卡下一次刷新时间戳
+    local newSeasonalCard, seasonalGrantCount, newSeasonalNextDayTime = CalculateCardDailyGrants(NowTimestamp, SeasonalCardNextDayTime, SeasonalCard) -- 季卡补扣与补发结果
+    if seasonalGrantCount > 0 then
+        -- 发奖优先：完美打工卡与离线托管时长都校验成功后才推进领取日期与 NextDayTime，失败保留原刷新点等待重试
+        local dailyCardOk = true -- 全部补发日期的完美打工卡发放结果
+        local dailyHoursOk = true -- 全部补发日期的离线托管时长发放结果
+        for grantIndex = 1, seasonalGrantCount do
+            local grantCardOk, grantHoursOk = SeasonCardBenefitHelper.GrantDailyBenefits(PlayerPawn, PlayerUID, "DailySeasonalCard:" .. NowDateStr .. ":" .. tostring(grantIndex))
+            dailyCardOk = dailyCardOk and grantCardOk
+            dailyHoursOk = dailyHoursOk and grantHoursOk
         end
+        if dailyCardOk and dailyHoursOk then
+            local seasonalAppliedCard = newSeasonalCard -- 校验通过后再确认扣减后的季卡剩余天数
+            local seasonalSaveOk, seasonalSaveReason = SaveCardArchivePatch(PlayerController, "DailySeasonalCard", PlayerData, { -- 季卡每日领取状态保存结果
+                SeasonalCardGetTime = NowDateInfo,
+                SeasonalCardNextDayTime = newSeasonalNextDayTime > 0 and newSeasonalNextDayTime or NextDayTime,
+                SeasonalCardLastActiveTime = NowTimestamp,
+                PlayerAttributes = {
+                    SeasonalCard = seasonalAppliedCard,
+                },
+            })
+            if seasonalSaveOk then
+                SeasonalCard = seasonalAppliedCard -- 存档成功后才提交内存中的季卡天数
+                PlayerData.SeasonalCardGetTime = NowDateInfo
+                PlayerData.SeasonalCardNextDayTime = newSeasonalNextDayTime > 0 and newSeasonalNextDayTime or NextDayTime
+                PlayerData.SeasonalCardLastActiveTime = NowTimestamp
+                PlayerData.PlayerAttributes = type(PlayerData.PlayerAttributes) == "table" and PlayerData.PlayerAttributes or {} -- 本次保存的玩家属性表
+                PlayerData.PlayerAttributes.SeasonalCard = seasonalAppliedCard
+                UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, 'SeasonalCard', seasonalAppliedCard)
+                ugcprint("【PlayerGetMSCard+Execute】分支: 季卡每日权益已发放, SeasonalCard=" .. tostring(SeasonalCard) .. ", GrantCount=" .. tostring(seasonalGrantCount) .. ", PerfectWorkCardOk=" .. tostring(dailyCardOk) .. ", OfflineHoursOk=" .. tostring(dailyHoursOk))
+                shouldRefreshCardUI = true
+                cardUiRefreshSource = cardUiRefreshSource == "" and "SeasonalDaily" or "MonthlyAndSeasonalDaily"
+            else
+                ugcprint("【PlayerGetMSCard+Execute】错误: 季卡每日权益已发放但领取状态存档失败，保留原刷新点等待下次重试防漏发, reason=" .. tostring(seasonalSaveReason))
+            end
+        else
+            ugcprint("【PlayerGetMSCard+Execute】分支: 季卡每日权益发放失败(背包拦截/未就绪/属性写入失败/数量校验失败)，保留原刷新点等待下次重试, GrantCount=" .. tostring(seasonalGrantCount) .. ", PerfectWorkCardOk=" .. tostring(dailyCardOk) .. ", OfflineHoursOk=" .. tostring(dailyHoursOk))
+        end
+    elseif SeasonalCard > 0 then
+        ugcprint("【PlayerGetMSCard+Execute】分支: 季卡无需发放每日权益, SeasonalCard=" .. tostring(SeasonalCard) .. ", NextDayTime=" .. tostring(SeasonalCardNextDayTime) .. ", NowTimestamp=" .. tostring(NowTimestamp))
     end
+    -- 月卡/季卡每日权益统一 UI 刷新：两个分支都结算完后只创建一次 YueKa，避免双弹窗。
+    if shouldRefreshCardUI then
+        if GameState then
+            local cardUiRpcOk, cardUiRpcErr = pcall(function()
+                UnrealNetwork.CallUnrealRPC(PlayerController, GameState, "OnMonthlyCardChanged", MonthlyCard, SeasonalCard)
+            end)
+            if cardUiRpcOk then
+                ugcprint("【PlayerGetMSCard+Execute】数据: 月卡/季卡每日权益统一弹窗已发送, Source=" .. tostring(cardUiRefreshSource) .. ", MonthlyCard=" .. tostring(MonthlyCard) .. ", SeasonalCard=" .. tostring(SeasonalCard))
+            else
+                ugcprint("【PlayerGetMSCard+Execute】错误: 月卡/季卡每日权益统一弹窗RPC失败, Source=" .. tostring(cardUiRefreshSource) .. ", Error=" .. tostring(cardUiRpcErr))
+            end
+        else
+            ugcprint("【PlayerGetMSCard+Execute】警告: GameState为空，跳过月卡/季卡统一弹窗, Source=" .. tostring(cardUiRefreshSource))
+        end
+    else
+        ugcprint("【PlayerGetMSCard+Execute】分支: 本次无月卡/季卡每日权益发放，不触发统一弹窗")
+    end
+    if monthlyMigrated or seasonalMigrated then
+        ugcprint("【PlayerGetMSCard+Execute】数据: 已从旧领取日期迁移到 NextDayTime, MonthlyMigrated=" .. tostring(monthlyMigrated) .. ", SeasonalMigrated=" .. tostring(seasonalMigrated))
+    end
+    -- 在线跨天定时器缓存：记录两种卡中最早的下一次刷新时间与本次完整检查时间
+    local effectiveMonthlyNextDayTime = MonthlyCard > 0 and (PlayerData.MonthlyCardNextDayTime or MonthlyCardNextDayTime) or 0 -- 月卡下一次刷新时间戳
+    local effectiveSeasonalNextDayTime = SeasonalCard > 0 and (PlayerData.SeasonalCardNextDayTime or SeasonalCardNextDayTime) or 0 -- 季卡下一次刷新时间戳
+    RefreshOnlineNextCheckTime(PlayerController, effectiveMonthlyNextDayTime, effectiveSeasonalNextDayTime)
+    PlayerController._MonthlySeasonCardLastFullCheckTime = NowTimestamp -- 本次完整检查时间戳（供无有效刷新点时的兜底检查）
     ugcprint("【PlayerGetMSCard+Execute】出口: executeSucceeded=true")
     return true
 end
@@ -313,7 +687,9 @@ function PlayerGetMSCard:OnBuyMonthOrSeasonCard(bSucceeded, PlayerKey, Commodity
             local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController) -- 购买玩家Pawn，用于写入卡天数、上限与发放物品
             if PlayerPawn then
                 --[[ output log disabled ]]
+                local NowTimestamp = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳
                 local NowDateInfo, NowDateStr = GetCurrentDateInfo() -- 当前日期结构与格式化日期字符串
+                local NextDayTime = GetNextDayTime(NowTimestamp) -- 当前签到模板口径下的下一次刷新时间戳
                 --[[ output log disabled ]]
 
         -- 读取玩家存档（获取上次领取时间）
@@ -336,21 +712,50 @@ function PlayerGetMSCard:OnBuyMonthOrSeasonCard(bSucceeded, PlayerKey, Commodity
             --[[ output log disabled ]]
             PlayerData.EverBoughtMonthlyCard = true
             -- 检查月卡今天是否已领取（只判断日期，不判断天数）
-            local MonthlyCardGetTime = PlayerData.MonthlyCardGetTime or { year = 0, month = 0, day = 0 } -- 玩家上次领取月卡奖励的日期结构
-            local SavedMonthlyDateStr = string.format("%04d-%02d-%02d", MonthlyCardGetTime.year, MonthlyCardGetTime
-                .month, MonthlyCardGetTime.day) -- 格式化后的上次月卡领取日期
+            local MonthlyCardNextDayTime = ResolveNextDayTime(PlayerData, "MonthlyCardNextDayTime", "MonthlyCardGetTime", NowTimestamp) -- 月卡下一次刷新时间戳
             --[[ output log disabled ]]
-            if SavedMonthlyDateStr ~= NowDateStr then
-                UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310012, Count)
-                UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310005, Count)
-                --[[ output log disabled ]]
-                NewMonthlyCard = NewMonthlyCard - 1 -- 今天已消耗1天
-                --[[ output log disabled ]]
-                PlayerData.MonthlyCardGetTime = NowDateInfo
+            if NowTimestamp >= MonthlyCardNextDayTime then
+                -- 购买当天按「每日」口径发放当日每日奖励（全能营养剂），与每月1日礼包互不顶替（修复「每日领取奖励不到账」）
+                local monthlyDailyAddOk = BackpackCapacityHelper.TryAddItem(PlayerPawn, MONTHLY_CARD_DAILY_ITEM_ID, Count, "PlayerGetMSCard.BuyMonthly") -- 【项5】容量前置拦截
+                ugcprint("【PlayerGetMSCard+OnBuyMonthOrSeasonCard】数据: 月卡购买当日每日奖励发放, ItemID=" .. tostring(MONTHLY_CARD_DAILY_ITEM_ID) .. ", Count=" .. tostring(Count) .. ", AddOk=" .. tostring(monthlyDailyAddOk))
+                -- 每月1日礼包：仅当购买当天恰为每月1日时发放，并按自然月去重，与 Execute 的每月1日逻辑同口径
+                local buyMonthGiftKey = string.format("%04d-%02d", tonumber(NowDateInfo.year) or 0, tonumber(NowDateInfo.month) or 0) -- 当前自然月去重键
+                local buySavedMonthGiftKey = tostring(PlayerData.MonthlyCardMonthGiftKey or "") -- 存档中上次发放月份
+                local buyMonthGiftAddOk = true -- 购买当天每月礼包的实际发放结果
+                if tonumber(NowDateInfo.day) == 1 and buySavedMonthGiftKey ~= buyMonthGiftKey then
+                    for _, gift in ipairs(MONTHLY_CARD_MONTH_GIFT_ITEMS) do
+                        buyMonthGiftAddOk = BackpackCapacityHelper.TryAddItem(PlayerPawn, gift.itemID, gift.count * Count, "PlayerGetMSCard.BuyMonthly") and buyMonthGiftAddOk -- 【项5】容量前置拦截与到账校验
+                    end
+                    if buyMonthGiftAddOk then
+                        PlayerData.MonthlyCardMonthGiftKey = buyMonthGiftKey
+                        ugcprint("【PlayerGetMSCard+OnBuyMonthOrSeasonCard】数据: 月卡购买当天为每月1日，已按每月礼包口径发放, MonthKey=" .. buyMonthGiftKey)
+                    else
+                        ugcprint("【PlayerGetMSCard+OnBuyMonthOrSeasonCard】错误: 月卡购买当天每月礼包发放失败，保留本月补发机会, MonthKey=" .. buyMonthGiftKey)
+                    end
+                else
+                    ugcprint("【PlayerGetMSCard+OnBuyMonthOrSeasonCard】分支: 购买当天非每月1日或本月礼包已发放，不发每月礼包, Day=" .. tostring(NowDateInfo.day) .. ", MonthKey=" .. buyMonthGiftKey .. ", SavedMonthGiftKey=" .. buySavedMonthGiftKey)
+                end
+                if monthlyDailyAddOk then
+                    --[[ output log disabled ]]
+                    -- 购买当天只标记「今日已领取」，不扣减天数：天数统一由每日跨日检测消耗，保证 30 天有效期完整（修复购买当天 30→29）
+                    ugcprint("【PlayerGetMSCard+OnBuyMonthOrSeasonCard】关键数据: 月卡购买后剩余天数=" .. tostring(NewMonthlyCard) .. ", 今日已标记领取, 不扣减当天天数")
+                    --[[ output log disabled ]]
+                    PlayerData.MonthlyCardGetTime = NowDateInfo
+                    PlayerData.MonthlyCardNextDayTime = NextDayTime
+                    PlayerData.MonthlyCardLastActiveTime = NowTimestamp
+                else
+                    -- 当日奖励未到账时不标记领取，让读档补检按每日口径重新发放，避免永久漏发
+                    ugcprint("【PlayerGetMSCard+OnBuyMonthOrSeasonCard】错误: 月卡购买当日每日奖励发放失败，暂不标记今日已领取, ItemID=" .. tostring(MONTHLY_CARD_DAILY_ITEM_ID) .. ", Count=" .. tostring(Count))
+                end
                 -- 购买月卡成功，弹出TiShi提示
                 UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientShowTiShi", "成功购买月卡")
             else
                 UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientShowTiShi", "成功购买月卡")
+            end
+            -- 购买后刷新在线跨天检查缓存：保证在线定时器在下一次刷新点触发每日检测
+            local cachedMonthlyNextCheckTime = tonumber(PlayerController._MonthlySeasonCardNextCheckTime) or 0 -- 当前缓存的最近刷新时间戳
+            if cachedMonthlyNextCheckTime == 0 or NextDayTime < cachedMonthlyNextCheckTime then
+                PlayerController._MonthlySeasonCardNextCheckTime = NextDayTime
             end
             -- 统一赋值，只触发一次回调
             UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, 'MonthlyCard', NewMonthlyCard)
@@ -380,23 +785,39 @@ function PlayerGetMSCard:OnBuyMonthOrSeasonCard(bSucceeded, PlayerKey, Commodity
             --[[ output log disabled ]]
 
             -- 检查季卡今天是否已领取
-            local SeasonalCardGetTime = PlayerData.SeasonalCardGetTime or { year = 0, month = 0, day = 0 } -- 玩家上次领取季卡奖励的日期结构
-            local SavedSeasonalDateStr = string.format("%04d-%02d-%02d", SeasonalCardGetTime.year,
-                SeasonalCardGetTime.month, SeasonalCardGetTime.day) -- 格式化后的上次季卡领取日期
+            local SeasonalCardNextDayTime = ResolveNextDayTime(PlayerData, "SeasonalCardNextDayTime", "SeasonalCardGetTime", NowTimestamp) -- 季卡下一次刷新时间戳
             --[[ output log disabled ]]
 
-            if SavedSeasonalDateStr ~= NowDateStr then
+            if NowTimestamp >= SeasonalCardNextDayTime then
                 --[[ output log disabled ]]
-                UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310013, 1)
-                UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310015, 1)
-                UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310003, 1)
-                NewSeasonalCard = NewSeasonalCard - 1 -- 今天已消耗1天
-                --[[ output log disabled ]]
-                PlayerData.SeasonalCardGetTime = NowDateInfo
+                -- 商业化测试用例「打工季卡-购买后立即获得：打工收益卡×1 + 高级托管卡×1」（每日完美打工卡由每月/每日权益另行发放，购买礼包不含该道具）
+                for _, seasonItemID in ipairs(SEASON_CARD_PURCHASE_ITEM_IDS) do
+                    BackpackCapacityHelper.TryAddItem(PlayerPawn, seasonItemID, 1, "PlayerGetMSCard.SeasonPurchase") -- 【项5】容量前置拦截
+                    ugcprint("【PlayerGetMSCard+OnBuyMonthOrSeasonCard】数据: 季卡购买礼包发放, ItemID=" .. tostring(seasonItemID) .. ", Count=1")
+                end
+                -- 购买当天同步发放季卡权益：离线托管时长（与每日领取同口径，靠 SeasonalCardGetTime 互斥避免重复）
+                -- 购买当天按「每日」口径发放当日全部季卡每日权益（完美打工卡 8310013 + 离线托管时长），修复购买当天漏发完美打工卡
+                local purchaseCardOk, purchaseHoursOk = SeasonCardBenefitHelper.GrantDailyBenefits(PlayerPawn, UID, "PurchaseSeasonalCard:" .. NowDateStr) -- 购买当天季卡每日权益发放结果
+                if purchaseCardOk and purchaseHoursOk then
+                    -- 购买当天只标记「今日已领取」，不扣减天数：天数统一由每日跨日检测消耗，保证 90 天有效期完整（修复购买当天 90→89）
+                    ugcprint("【PlayerGetMSCard+OnBuyMonthOrSeasonCard】关键数据: 季卡购买后剩余天数=" .. tostring(NewSeasonalCard) .. ", 今日已标记领取, 不扣减当天天数")
+                    --[[ output log disabled ]]
+                    PlayerData.SeasonalCardGetTime = NowDateInfo
+                    PlayerData.SeasonalCardNextDayTime = NextDayTime
+                    PlayerData.SeasonalCardLastActiveTime = NowTimestamp
+                else
+                    -- 当日权益未完整到账时不标记领取，让读档补检按每日口径重新发放，避免永久漏发
+                    ugcprint("【PlayerGetMSCard+OnBuyMonthOrSeasonCard】错误: 季卡购买当日权益发放失败，暂不标记今日已领取, PerfectWorkCardOk=" .. tostring(purchaseCardOk) .. ", OfflineHoursOk=" .. tostring(purchaseHoursOk))
+                end
                 -- 购买季卡成功，弹出TiShi提示
                 UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientShowTiShi", "成功购买季卡")
             else
                 UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientShowTiShi", "成功购买季卡")
+            end
+            -- 购买后刷新在线跨天检查缓存：保证在线定时器在下一次刷新点触发每日检测
+            local cachedSeasonalNextCheckTime = tonumber(PlayerController._MonthlySeasonCardNextCheckTime) or 0 -- 当前缓存的最近刷新时间戳
+            if cachedSeasonalNextCheckTime == 0 or NextDayTime < cachedSeasonalNextCheckTime then
+                PlayerController._MonthlySeasonCardNextCheckTime = NextDayTime
             end
             -- 统一赋值，只触发一次回调
             UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, 'SeasonalCard', NewSeasonalCard)

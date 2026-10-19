@@ -1,3 +1,5 @@
+local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
+
 local DailyWorkCount = {
     -- 可配置参数定义，参数将显示在Action配置面板
     -- 例：
@@ -31,7 +33,8 @@ function DailyWorkCount:Execute(...)
             if CurValue % 10 == 0 then
                 local GamePartActor = UGCGamePartSystem.GetGamePartGlobalActor("VirtualItemManager");
                 local ItemID = GamePartActor:GetMappedItemID(1016)
-                UGCBackpackSystemV2.AddItemV2(PlayerPawn, ItemID, 1)
+                -- 【项5】背包容量前置拦截：满包时提示玩家且不发奖励
+                BackpackCapacityHelper.TryAddItem(PlayerPawn, ItemID, 1, "DailyWorkCount.LevelUpReward")
             end
         end
     )

@@ -3,20 +3,27 @@
 local BatchUseItemConfig = {} -- 批量使用道具配置模块
 
 local sweepCardConfig = { ItemID = 8310071, AllowBatch = true, WorkRewardMultiplier = 10 } -- 扫荡卡实际商品配置。
-local premiumCannedFoodConfig = { ItemID = 8310076, AllowBatch = true, RestoreAttributes = { "Hunger" } } -- 精致罐头实际商品配置。
+-- 精致罐头：UGCBattleItem 8310076 描述为“给选择的宠物增加15点饱食度”，按增量恢复而非拉满。
+local premiumCannedFoodConfig = { ItemID = 8310076, AllowBatch = true, RestoreAttributes = { "Hunger" }, RestoreValuePerItem = 15 } -- 精致罐头实际商品配置。
+-- 宠物清理卡：UGCBattleItem 8310014 描述为“1 小时内，宠物拉屎自动清理，不扣金币、不降清洁度”，走限时卡而非状态恢复。
+-- 商业化测试用例口径：宠物清理卡时长 1 小时（3600 秒），2026-09-18 由 24 小时订正为 1 小时。
+-- 全工程统一显示名为“宠物清理卡”，旧显示名“粪便清理卡”仅作兼容别名保留。
+local shitCleanCardConfig = { ItemID = 8310014, AllowBatch = false, ShitAutoCleanSecondsPerItem = 3600 } -- 宠物清理卡实际商品配置（1 小时）。
 local ITEM_CONFIGS = { -- 支持打开宠物选择界面的可使用道具配置
-    ["宠物清理卡"] = { ItemID = 8310014, AllowBatch = false, RestoreAttributes = { "Cleanliness" } },
+    ["宠物清理卡"] = shitCleanCardConfig, -- UGCBattleItem 8310014 的统一显示名。
+    ["粪便清理卡"] = shitCleanCardConfig, -- 兼容旧脚本与旧存档传入的历史显示名。
     ["经验卡小"] = { ItemID = 8310008, AllowBatch = true, ExpPerItem = 1000 },
     ["经验卡中"] = { ItemID = 8310007, AllowBatch = true, ExpPerItem = 5000 },
     ["经验卡大"] = { ItemID = 8310006, AllowBatch = true, ExpPerItem = 10000 },
     ["全能营养"] = { ItemID = 8310009, AllowBatch = false, RestoreAttributes = { "Hunger", "Cleanliness", "HP", "Mood" } },
     ["宠物急救"] = { ItemID = 8310011, AllowBatch = false, RestoreAttributes = { "HP" } },
-    ["完美打工卡"] = { ItemID = 8310013, AllowBatch = true, PerfectWorkSecondsPerItem = 129600 },
+    ["完美打工卡"] = { ItemID = 8310013, AllowBatch = true, PerfectWorkSecondsPerItem = 86400 }, -- 商业化测试用例：使用后24小时内宠物四大状态永久≥90
     ["扫荡卡"] = sweepCardConfig,
     ["十倍打工卡"] = sweepCardConfig, -- 兼容上一版本脚本传入的旧显示名。
-    ["基础干粮"] = { ItemID = 8310075, AllowBatch = true, RestoreAttributes = { "Hunger" } },
-    ["便捷毛刷"] = { ItemID = 8310074, AllowBatch = true, RestoreAttributes = { "Cleanliness" } },
-    ["柔顺喷雾"] = { ItemID = 8310061, AllowBatch = true, RestoreAttributes = { "Cleanliness" } },
+    -- 以下四个养护道具按 UGCBattleItem 描述按点恢复，禁止拉满到上限。
+    ["基础干粮"] = { ItemID = 8310075, AllowBatch = true, RestoreAttributes = { "Hunger" }, RestoreValuePerItem = 10 },
+    ["便捷毛刷"] = { ItemID = 8310074, AllowBatch = true, RestoreAttributes = { "Cleanliness" }, RestoreValuePerItem = 10 },
+    ["柔顺喷雾"] = { ItemID = 8310061, AllowBatch = true, RestoreAttributes = { "Cleanliness" }, RestoreValuePerItem = 15 },
     ["精制罐头"] = premiumCannedFoodConfig,
     ["精致罐头"] = premiumCannedFoodConfig, -- 兼容UGCBattleItem表中的正式显示名。
     ["鲜花"] = { ItemID = 8310077, AllowBatch = true, CharmPerItem = 10 },

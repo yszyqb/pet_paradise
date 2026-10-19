@@ -66,6 +66,11 @@ function MenuRegistry.BuildMenu(DebugUI)
             ["背包槽位测试"] = {
                 { UGCGMUI.ItemTypeEnum.Button, { { "打印装备槽位" }, { "调用 GetEquipSlots 打印当前玩家所有装备槽位名称和显示名" } }, "S_PrintEquipSlots" },
             },
+            ["背包填满测试"] = {
+                { UGCGMUI.ItemTypeEnum.Button, { { "填满背包（默认道具池）" }, { "轮换添加测试道具，直到 IsCellCapacityFull 为 true，输出已占/容量与累计添加数量" } }, "S_FillBackpack" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "按道具ID填满 [道具ID,多个用逗号分隔]" }, { "先用指定道具占格，其堆叠用尽后自动用默认道具池补齐剩余格子" }, "8310044" }, "S_FillBackpackByItem" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "打印背包格子占用" }, { "打印已占格子数、已解锁容量、容量上限与是否已满" } }, "S_PrintBackpackCells" },
+            },
         },
         ["天赋调试"] = {
             ["天赋满级"] = {
@@ -111,6 +116,15 @@ function MenuRegistry.BuildMenu(DebugUI)
                 { UGCGMUI.ItemTypeEnum.Button, { { "清空玩家存档(服务端兜底)" }, { "服务端覆盖写入空存档+清零运行时属性" } }, "S_ClearPlayerArchiveData" },
             },
         },
+        ["对局结束测试"] = {
+            ["踢出玩家测试"] = {
+                { UGCGMUI.ItemTypeEnum.Button, { { "模拟剩余60秒收尾" }, { "服务端调用正式 HandleDSCloseNotify 链路，验证存档、客户端断连与 GameOver 是否踢出玩家" } }, "S_TestKickPlayersAtOneMinute" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "立即执行GameOver" }, { "服务端直接调用 UGCGameSystem.GameOver，验证官方强制退出 DS 行为" } }, "S_TestGameOverImmediately" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "仅断开当前客户端" }, { "客户端调用 UGCGameSystem.DisconnectClient，验证实机客户端断连是否生效" } }, "C_TestDisconnectCurrentClient" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "仅返回大厅" }, { "客户端只调用 UGCGameSystem.ReturnToLobby，验证平台返厅流程本身是否可用" } }, "C_TestReturnToLobbyOnly" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "断连并返回大厅" }, { "客户端依次调用 DisconnectClient 与 ReturnToLobby，验证客户端能否真正离开对局" } }, "C_TestReturnToLobby" },
+            },
+        },
         ["关卡调试"] = {
             ["战力测试"] = {
                 { UGCGMUI.ItemTypeEnum.TextInput, { { "设置战力 [战力值]" }, { "格式: 战力值，直接触发对应等级的武器更换（100→1级 500→5级 1000→10级）" }, "500" }, "S_SetCombatPower" },
@@ -144,6 +158,33 @@ function MenuRegistry.BuildMenu(DebugUI)
         ["离线收益测试"] = {
             ["真实结算测试"] = {
                 { UGCGMUI.ItemTypeEnum.TextInput, { { "模拟离线时长 [小时,次数]" }, { "只模拟退出时间，不授予托管时间或永久特权；格式：小时 或 小时,次数。没有打工宠物时自动准备第一只宠物" }, "1,1" }, "S_TestOfflineIncome" },
+            },
+        },
+        ["gm灰度测试"] = {
+            ["宠物等级"] = {
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置宠物等级 [宠物名,等级]" }, { "升级走与正式升级相同的ExpLevelUp流程，触发打工区域解锁/体型变化/结算；等级无上限" }, "云球球,50" }, "S_GraySetPetLevel" },
+            },
+            ["宠物状态"] = {
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置生命值 [宠物名,数值]" }, { "通过StatusChange走完整逻辑，验证生命影响打工/生病/体型倒退等" }, "云球球,0" }, "S_GraySetPetHP" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置饥饿度 [宠物名,数值]" }, { "通过StatusChange走完整逻辑，验证饥饿影响打工/生病/体型倒退等" }, "云球球,0" }, "S_GraySetPetHunger" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置清洁度 [宠物名,数值]" }, { "通过StatusChange走完整逻辑，验证清洁影响打工/生病/体型倒退等" }, "云球球,0" }, "S_GraySetPetCleanliness" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置心情值 [宠物名,数值]" }, { "通过StatusChange走完整逻辑，验证心情影响打工/完美打工等" }, "云球球,0" }, "S_GraySetPetMood" },
+            },
+            ["商品发放"] = {
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "发放商品 [商品名或ID,数量]" }, { "支持月卡monthcard/季卡seasoncard/豪华礼包luxury/顶级礼包top/改名卡9000046/道具ID；月卡+30天每件，季卡+90天每件" }, "monthcard,1" }, "S_GrayGrantCommodity" },
+            },
+            ["活动与刷新"] = {
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置模拟时间 [年月日时分]" }, { "输入具体年月日时分（秒固定为0），如 2026-07-25 14:30" }, "2026-07-25 14:30" }, "S_GraySetDateTime" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置模拟时间为N天后 [天数]" }, { "输入整数天数，正数未来、负数过去，如 3" }, "3" }, "S_GraySetDayOffset" },
+            },
+            ["签到调试"] = {
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "查询签到状态 [EventID或留空]" }, { "留空或0=全部活动；输出本日已签/未签、累计天数/上限、补签数、下次可签时间" }, "0" }, "S_GraySignInQuery" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "重置本日签到状态" }, { "无论本日是否已签到，一律重置为【未签到】可直接再次签到；无需输入" } }, "S_GraySignInToggle" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置累计签到天数 [天数]" }, { "直接填写天数，如 7" }, "7" }, "S_GraySignInSetDay" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "模拟N天后回来签到 [天数]" }, { "直接填写天数，如 1=明天回来签到（按模拟日期刷新签到状态）" }, "1" }, "S_GraySignInDay" },
+            },
+            ["金币设置"] = {
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置金币 [数量]" }, { "覆盖当前玩家 Gold 属性，用于验证金币商城各档位购买" }, "100000" }, "S_GraySetGold" },
             },
         },
     }

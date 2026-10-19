@@ -31,27 +31,17 @@ local CF_KHDRPC = require("Script.Blueprint.CF_KHDRPC")
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一最终存档与UID幂等状态模块
 local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager")
+local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
 
 --- 获取排行榜管理全局 Actor。
 --- @return AActor|nil GlobalActor 排行榜管理全局 Actor，未加载时返回 nil。
-local function GetGlobalActor()
-    if UGCGamePartSystem.IsGamePartLoaded("RankingListManager") then
-        return UGCGamePartSystem.GetGamePartGlobalActor("RankingListManager");
-    end
-    return nil;
-end
+local GetGlobalActor = GamePartAccessor.GetRankingListGlobalActor -- 保留原调用名，统一走公共实现
 
 --- 安全执行回调函数，并在失败时返回默认值。
 --- @param callback function 需要通过 pcall 保护执行的回调函数。
 --- @param defaultValue any 回调执行失败时返回的默认值。
 --- @return any result 回调成功时返回执行结果，失败时返回 defaultValue。
-local function TryCall(callback, defaultValue)
-    local success, result = pcall(callback)
-    if success then
-        return result
-    end
-    return defaultValue
-end
+local TryCall = GamePartAccessor.TryCall -- 保留原调用名，统一走公共实现
 
 local UGCPlayerController = {}
 
@@ -292,10 +282,10 @@ end
 --- @return number petCount 已处理的宠物数量。
 function UGCPlayerController:RefreshOwnedPetsFollow()
     local petList = PetSkillTargetHelper.GetPetActorList(self)
-    for _, petActor in ipairs(petList) do
+    for petIndex, petActor in ipairs(petList) do
         if petActor and petActor.ApplyBehaviorFollowState then
             TryCall(function()
-                petActor:ApplyBehaviorFollowState()
+                petActor:ApplyBehaviorFollowState(petIndex, true)
             end, false)
         end
     end
@@ -1220,8 +1210,14 @@ function UGCPlayerController:ApplyWeaponConfig(combatPower)
     if not PlayerPawn then
         return
     end
+    local disableAutoAimOk, disableAutoAimError = pcall(UnrealNetwork.CallUnrealRPC, self, self, "FWDRPC_Call", "ClientDisableAutoAim") -- 通知客户端关闭官方辅助瞄准
+    ugcprint("【UGCPlayerController+ApplyWeaponConfig】关键数据: disableAutoAimOk=" .. tostring(disableAutoAimOk) .. ", disableAutoAimError=" .. tostring(disableAutoAimError))
+    if not disableAutoAimOk then
+        ugcprint("【UGCPlayerController+ApplyWeaponConfig】错误: ClientDisableAutoAim RPC发送失败, error=" .. tostring(disableAutoAimError))
+    end
     local CurrentWeapon = UGCWeaponManagerSystem.GetCurrentWeapon(PlayerPawn)
     if not CurrentWeapon then
+        ugcprint("【UGCPlayerController+ApplyWeaponConfig】分支: 当前武器为空，跳过武器参数配置, PlayerPawn=" .. tostring(PlayerPawn))
         return
     end
     pcall(UGCGunSystem.SetShootIntervalTime, CurrentWeapon, 1/3)

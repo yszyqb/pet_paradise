@@ -103,6 +103,7 @@
 --Edit Below--
 local PetChoice1 = { bInitDoOnce = false } -- 区域宠物选择UI脚本对象，用于选择宠物并确认执行喂食、清洗或娱乐效果
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local LastSelected = 1 -- 当前选中的宠物槽位索引，默认选择第1个槽位
 local PlayerControllers = nil -- 本地玩家控制器缓存，用于读取宠物仓库数据与发起服务端RPC
 local DefaultAreaCareType = "Feed" -- 默认区域护理类型，未传入上下文时按喂食处理
@@ -114,6 +115,7 @@ local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将
 --- 初始化区域宠物选择UI，读取仓库数据、绑定槽位按钮并设置默认选中状态。
 ---@return nil 无返回值
 function PetChoice1:Construct()
+	self:InitMotion()
     --[[ output log disabled ]]
     local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态，用于确认本函数运行在客户端UI侧
     local bConstructSuccess = false -- 构造流程是否完成关键初始化
@@ -766,4 +768,24 @@ function PetChoice1:Button_112_OnReleased()
 end
 
 -- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function PetChoice1:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	-- 宠物选择卡片数量较多，用循环绑定，避免重复代码
+	for Index = 1, 27 do
+		local PetButton = self["Button_" .. tostring(Index)]
+		if PetButton then
+			UIMotionKit.BindButton(self, PetButton,
+				{ ExtraKey = "pet" .. tostring(Index) })
+		end
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function PetChoice1:Destruct()
+	UIMotionKit.Release(self)
+end
+
 return PetChoice1

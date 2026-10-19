@@ -34,6 +34,7 @@ motianlunNew._RootComp = nil
 motianlunNew._SavedPawnLocation = nil
 motianlunNew._SavedPawnRotation = nil
 motianlunNew._SeatLockTimer = nil
+motianlunNew._CabinMotionStarted = false  -- 主轮运动器是否已做过首次 Reset（避免运行中重置导致相位差）
 motianlunNew._AttachedPet = nil  -- 当前附着的宠物 Actor
 motianlunNew._PlayerCount = 0   -- 当前摩天轮内玩家数量
 motianlunNew._JoinedPlayers = {}  -- 已加入的玩家表 PC → {Pawn, Cabin, petActor, petRelativeLoc, petRelativeRot}
@@ -58,6 +59,7 @@ function motianlunNew:ReceiveBeginPlay()
     self.AccumulatedYaw = 0
     self._MotionStarted = true
     self.bIsRunning = true
+    self._CabinMotionStarted = false  -- 本实例首次启动主轮运动器时才允许 ResetMotion
     self:SetActorTickEnabled(true)  -- 启用Tick，确保ReceiveTick运行
     self:SetReplicateMovement(false)  -- 关闭movement复制，防止服务端覆盖客户端旋转
     self._InitialRotation = self:K2_GetActorRotation()  -- 保存初始世界旋转，用于绝对旋转叠加
@@ -73,7 +75,27 @@ function motianlunNew:GetCabinList()
     local Cabins = {}
     local Attached = self:GetAttachedActors()
     for _, Actor in pairs(Attached) do
-        if Actor.UGCMotion then
+        -- 真机 DS 日志实测：附着 Actor（zuoyi2~zuoyi9、zuoyi_35）没有 UGCMotion 属性时，
+        -- 直接读 Actor.UGCMotion 会抛 LuaExtend_GetProp 异常并刷 9 条 Error 日志；
+        -- 优先走组件查询，查询不可用时再用 pcall 包裹的属性读取兜底，保证结果不变。
+        local MotionComp = nil
+        if UGCObjectUtility and UGCObjectUtility.GetComponentByClass then
+            local queryOk, queried = pcall(function()
+                return UGCObjectUtility.GetComponentByClass(Actor, "UUGCMotionComponent")
+            end)
+            if queryOk then
+                MotionComp = queried
+            end
+        end
+        if MotionComp == nil then
+            local readOk, byProperty = pcall(function()
+                return Actor.UGCMotion
+            end)
+            if readOk then
+                MotionComp = byProperty
+            end
+        end
+        if MotionComp then
             table.insert(Cabins, Actor)
         end
     end
@@ -143,6 +165,14 @@ function motianlunNew:StartSeatLockTimer()
         for PC, PlayerData in pairs(self._JoinedPlayers or {}) do
             local Pawn = PlayerData.Pawn
             if Pawn then
+                -- 重新冻结角色移动组件：真机日志显示骑乘中 MovementMode 会回到 1/3、bReplicateMovement 会回到 1，
+                -- 移动组件在世界空间的位移会改写相对位姿，使 AttachmentReplication 持续被判脏后高频重发。
+                if Pawn.CharacterMovement then
+                    Pawn.CharacterMovement:SetMovementMode(0, 0)
+                    Pawn.CharacterMovement.GravityScale = 0
+                    Pawn.CharacterMovement.bOrientRotationToMovement = false
+                end
+                Pawn:SetReplicateMovement(false)
                 -- bTeleport=true，跳过碰撞累计，避免高速旋转时位置漂移
                 Pawn:K2_SetActorRelativeLocation(PAWN_CABIN_RELATIVE_LOCATION, false, nil, true)
                 Pawn:K2_SetActorRelativeRotation(PAWN_CABIN_RELATIVE_ROTATION, false, nil, true)
@@ -164,6 +194,140 @@ function motianlunNew:StopSeatLockTimer()
         UGCGameSystem.ClearTimer(self, self._SeatLockTimer)
         self._SeatLockTimer = nil
         --[[ output log disabled ]]
+    end
+end
+
+-- ====== 客户端本地附着与每帧锁位（修复真机骑乘闪烁） ======
+
+--- 服务端附着完成后，显式通知所属客户端建立同样的 Pawn→轿厢 附着关系。
+--- 真机日志证据：骑乘期间服务端 AttachmentReplication 以约 12 次/秒重发
+--- （LogActor 警告 bAlreadyAttached(1) 共 222 次），客户端 Pawn 世界坐标在两次复制间跳变约 6000 单位，
+--- 原因是客户端角色移动组件把 Pawn 带离轿厢，复制到达时又被强行拉回，表现为摩天轮/视角频繁闪烁。
+--- @param PC UGCPlayerController_C 玩家控制器
+--- @param Cabin AActor 目标轿厢
+function motianlunNew:_NotifyClientMotianlunAttach(PC, Cabin)
+    if not self:HasAuthority() then
+        return
+    end
+    if not PC or not Cabin then
+        ugcprint("【motianlunNew+_NotifyClientMotianlunAttach】错误: 参数不足 PC=" .. tostring(PC)
+            .. ", Cabin=" .. tostring(Cabin))
+        return
+    end
+    local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
+    if not Pawn then
+        ugcprint("【motianlunNew+_NotifyClientMotianlunAttach】错误: 未取到玩家Pawn, PC=" .. tostring(PC))
+        return
+    end
+    local rpcOk, rpcError = pcall(function()
+        UnrealNetwork.CallUnrealRPC(PC, PC, "FWDRPC_Call", "ClientAttachMotianlunPawn",
+            self, Cabin,
+            PAWN_CABIN_RELATIVE_LOCATION.X, PAWN_CABIN_RELATIVE_LOCATION.Y, PAWN_CABIN_RELATIVE_LOCATION.Z,
+            PAWN_CABIN_RELATIVE_ROTATION.Pitch, PAWN_CABIN_RELATIVE_ROTATION.Yaw, PAWN_CABIN_RELATIVE_ROTATION.Roll)
+    end)
+    if rpcOk then
+        ugcprint("【motianlunNew+_NotifyClientMotianlunAttach】出口: 已下发客户端本地附着 PC=" .. tostring(PC)
+            .. ", Cabin=" .. tostring(Cabin))
+    else
+        ugcprint("【motianlunNew+_NotifyClientMotianlunAttach】错误: 客户端附着RPC发送失败 Error=" .. tostring(rpcError))
+    end
+end
+
+--- 服务端解除附着后，通知所属客户端清理本地附着并恢复移动。
+--- @param PC UGCPlayerController_C 玩家控制器
+--- @param worldX number 下车世界坐标 X
+--- @param worldY number 下车世界坐标 Y
+--- @param worldZ number 下车世界坐标 Z
+function motianlunNew:_NotifyClientMotianlunDetach(PC, worldX, worldY, worldZ)
+    if not self:HasAuthority() or not PC then
+        return
+    end
+    if worldX == nil or worldY == nil or worldZ == nil then
+        ugcprint("【motianlunNew+_NotifyClientMotianlunDetach】错误: 下车坐标参数不足")
+        return
+    end
+    local rpcOk, rpcError = pcall(function()
+        UnrealNetwork.CallUnrealRPC(PC, PC, "FWDRPC_Call", "ClientDetachMotianlunPawn", worldX, worldY, worldZ)
+    end)
+    if rpcOk then
+        ugcprint("【motianlunNew+_NotifyClientMotianlunDetach】出口: 已下发客户端解除附着 PC=" .. tostring(PC))
+    else
+        ugcprint("【motianlunNew+_NotifyClientMotianlunDetach】错误: 客户端解除附着RPC发送失败 Error=" .. tostring(rpcError))
+    end
+end
+
+--- 恢复本地角色移动组件 Tick（解除附着、状态清理或异常兜底时调用）。
+--- 若曾禁用过本地移动组件 Tick，这里必须恢复，否则玩家下车后无法移动。
+function motianlunNew:RestoreClientMovementTick()
+    local Pawn = self._ClientMovementTickDisabledPawn
+    if not Pawn then
+        return
+    end
+    local moveComp = Pawn.CharacterMovement
+    if not moveComp then
+        self._ClientMovementTickDisabledPawn = nil
+        return
+    end
+    local restoreOk, restoreError = pcall(function()
+        moveComp:SetComponentTickEnabled(true)
+    end)
+    if restoreOk then
+        self._ClientMovementTickDisabledPawn = nil
+        ugcprint("【motianlunNew+RestoreClientMovementTick】出口: 已恢复本地移动组件Tick Pawn=" .. tostring(Pawn))
+    else
+        -- 保留引用，下一帧继续尝试恢复
+        LimitedLog.Print(self, "RestoreClientMovementTick_Error",
+            "【motianlunNew+RestoreClientMovementTick】错误: 恢复本地移动组件Tick失败 Error=" .. tostring(restoreError))
+    end
+end
+
+--- 客户端每帧把本地玩家锁回轿厢相对位姿（与木马 ClientAttachMumaPawn 同一套兜底思路）。
+--- 本地角色移动组件仍会按世界空间模拟，附着关系或相对位姿被改写时立即纠正，
+--- 使随后到达的 AttachmentReplication 成为无跳变的幂等应用。
+function motianlunNew:UpdateClientSeatLock()
+    local Pawn = self._ClientAttachedPawn
+    local Cabin = self._ClientAttachedCabin
+    if not Pawn or not Cabin then
+        -- 兜底：解除附着 RPC 丢失时也要把本地移动组件 Tick 恢复回来
+        self:RestoreClientMovementTick()
+        return
+    end
+    -- 真机 DS 日志实测：仅 SetMovementMode(0) 不能阻止客户端继续上报 ServerMove
+    -- （单次骑乘 896 次，服务端据此判定 LocDiff≈2550 并强制拉回客户端 Pawn），
+    -- 因此这里停掉本地移动组件 Tick，从源头断掉移动上报；缺失该接口时自动跳过。
+    if not self._ClientMovementTickDisabledPawn and not self._ClientMovementTickDisableAttempted then
+        self._ClientMovementTickDisableAttempted = true  -- 只尝试一次，接口不可用时退回逐帧锁位，避免逐帧刷异常
+        local disableOk = pcall(function()
+            Pawn.CharacterMovement:SetComponentTickEnabled(false)
+        end)
+        if disableOk then
+            self._ClientMovementTickDisabledPawn = Pawn
+            ugcprint("【motianlunNew+UpdateClientSeatLock】分支: 已停用本地移动组件Tick，阻断ServerMove上报 Pawn=" .. tostring(Pawn))
+        end
+    end
+    -- 相对位姿优先使用客户端RPC下发的值，缺失时回退到模块常量
+    local seatRelativeLoc = self._ClientSeatRelativeLoc or PAWN_CABIN_RELATIVE_LOCATION
+    local seatRelativeRot = self._ClientSeatRelativeRot or PAWN_CABIN_RELATIVE_ROTATION
+    local lockOk, lockError = pcall(function()
+        if Pawn.CharacterMovement then
+            -- 本地移动组件回到 Walking/Falling 时会在世界空间把 Pawn 带离轿厢，这里持续冻结
+            Pawn.CharacterMovement:SetMovementMode(0, 0)
+            Pawn.CharacterMovement.GravityScale = 0
+            Pawn.CharacterMovement.bOrientRotationToMovement = false
+        end
+        local attachParent = Pawn:GetAttachParentActor()
+        if attachParent ~= Cabin then
+            LimitedLog.Print(self, "ClientSeatLock_ReAttach",
+                "【motianlunNew+UpdateClientSeatLock】分支: 本地附着父级异常，重新附着 Current=" .. tostring(attachParent)
+                .. ", Expected=" .. tostring(Cabin))
+            Pawn:K2_AttachToActor(Cabin, nil, 2, 2, 0, true)
+        end
+        Pawn:K2_SetActorRelativeLocation(seatRelativeLoc, false, nil, true)
+        Pawn:K2_SetActorRelativeRotation(seatRelativeRot, false, nil, true)
+    end)
+    if not lockOk then
+        LimitedLog.Print(self, "ClientSeatLock_Error",
+            "【motianlunNew+UpdateClientSeatLock】错误: 本地锁位失败 Error=" .. tostring(lockError))
     end
 end
 
@@ -215,6 +379,11 @@ function motianlunNew:ReceiveTick(DeltaTime)
 
         end
     end
+
+    -- 客户端：本地玩家骑乘本摩天轮时每帧锁位，抵消角色移动组件造成的相对位姿漂移
+    if not self:HasAuthority() then
+        self:UpdateClientSeatLock()
+    end
 end
 
 --- 清理 UGCMotion 上的运动器（保留给轿厢和12号测试用，Motion0/1/2不再由ResetWheelMotion管理）
@@ -236,7 +405,13 @@ function motianlunNew:StartCabinMotion()
         ugcprint("motianlunNew: 错误 - UGCMotion 为nil，无法启动运动器")
         return
     end
-    self.UGCMotion:ResetMotion(0)
+    -- 主轮常转：只有首次启动才 ResetMotion，运行中重复调用只保证在转。
+    -- 真机 DS 日志实测：骑乘开始/结束都会触发 UGCMobileMotionStartStop ResetMotion，
+    -- 会把主轮角度瞬间归零并与另一端运动器产生相位差，放大骑乘期间客户端与服务端轿厢的位置差。
+    if not self._CabinMotionStarted then
+        self.UGCMotion:ResetMotion(0)
+        self._CabinMotionStarted = true
+    end
     self.UGCMotion:StartMotion(0)
     --[[ output log disabled ]]
 end
@@ -447,6 +622,9 @@ function motianlunNew:StartAllTimers(PC)
         }
         self._RidingPlayers[PC] = true
         self._PlayerCount = (self._PlayerCount or 0) + 1
+
+        -- 服务端附着成功后，通知所属客户端建立同样的本地附着（修复骑乘闪烁）
+        self:_NotifyClientMotianlunAttach(PC, Cabin)
     end)
     if not ok then
         if PC and not self._JoinedPlayers[PC] then
@@ -533,6 +711,9 @@ function motianlunNew:JoinPlayer(PC)
         }
         self._RidingPlayers[PC] = true
         self._PlayerCount = (self._PlayerCount or 0) + 1
+
+        -- 服务端附着成功后，通知所属客户端建立同样的本地附着（修复骑乘闪烁）
+        self:_NotifyClientMotianlunAttach(PC, Cabin)
     end)
     if not joinOk or not self._JoinedPlayers[PC] then
         self:ReleasePlayerCabin(PC, "JoinPlayerAttachFailed")
@@ -597,6 +778,9 @@ function motianlunNew:LeavePlayer(PC)
             PetActor:K2_SetActorLocation(DismountLoc, false, nil, false)
         end
     end)
+
+    -- 通知所属客户端解除本地附着并恢复移动，避免客户端残留本地锁位（修复骑乘闪烁）
+    self:_NotifyClientMotianlunDetach(PC, 17629.437500, 36343.656250, 913.724670)
     
     -- 清除玩家状态，避免 StopAllTimers 重复操作
     if PC == self.AttachedPC then
@@ -693,6 +877,11 @@ function motianlunNew:StopAllTimers()
                 false, nil, false
             )
         end
+
+        -- 通知所属客户端解除本地附着并恢复移动，避免客户端残留本地锁位（修复骑乘闪烁）
+        if PC then
+            self:_NotifyClientMotianlunDetach(PC, 17629.437500, 36343.656250, 913.724670)
+        end
     end
     -- 清理状态
     self._JoinedPlayers = {}
@@ -723,6 +912,7 @@ function motianlunNew:ResetAllMotion()
 
     self:ResetWheelMotion()
     self:ResetCabinMotion()
+    self._CabinMotionStarted = false  -- GM 复位属于显式重置，允许重新 ResetMotion 后再启动
     self:StartCabinMotion()
     self:StopMotion12()
 

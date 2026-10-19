@@ -7,9 +7,11 @@
 ---@field Image_144 UImage
 --Edit Below--
 local RenWuLan = { bInitDoOnce = false } 
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 
 
 function RenWuLan:Construct()
+	self:InitMotion()
 	self:LuaInit();
 	
 end
@@ -117,5 +119,19 @@ function RenWuLan:Image_123_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 end
 
 -- [Editor Generated Lua] function define End;
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function RenWuLan:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	-- 任务条目错峰入场（淡入 + 上移）
+	UIMotionKit.PlayListStagger(self, { self.Image_122, self.Image_123, self.Image_124, self.Image_125, self.Image_126 })
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function RenWuLan:Destruct()
+	UIMotionKit.Release(self)
+end
 
 return RenWuLan

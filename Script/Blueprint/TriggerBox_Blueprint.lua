@@ -1,5 +1,7 @@
 ---@class TriggerBox_Blueprint_C:TriggerBox
 --Edit Below--
+local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
+
 local TriggerBox_Blueprint = {}
 
 function TriggerBox_Blueprint:ReceiveBeginPlay()
@@ -49,7 +51,8 @@ end
 function TriggerBox_Blueprint:CollisionComponent_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp,
 																		 OtherBodyIndex, bFromSweep, SweepResult)
 	--[[ output log disabled ]]
-	UGCBackpackSystemV2.AddItemV2(OtherActor, 8310046, 3)
+	-- 【项5】背包容量前置拦截：满包时提示玩家（离场移除逻辑不变）
+	BackpackCapacityHelper.TryAddItem(OtherActor, 8310046, 3, "TriggerBox.ItemPickup")
 	return nil;
 end
 

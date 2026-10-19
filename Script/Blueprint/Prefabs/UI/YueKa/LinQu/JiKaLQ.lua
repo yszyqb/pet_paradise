@@ -39,15 +39,21 @@ end
 ---@return string
 function JiKaLQ:TextBlock_193_Text(ReturnValue)
 	-- ugcprint("【JiKaLQ+TextBlock_193_Text】=== 开始[读取季卡属性] ===")
-	local SeasonalCard = 0
+	local SeasonalCard = nil
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
-		local PlayerPawn = PlayerController:K2_GetPawn()
-		if PlayerPawn then
-			SeasonalCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "SeasonalCard") or 0
-			SeasonalCard = math.floor(tonumber(SeasonalCard) or 0)
+		local cachedValues = PlayerController._MonthlySeasonCardUIValues -- 统一弹窗RPC写入的权威天数缓存
+		if type(cachedValues) == "table" then
+			SeasonalCard = tonumber(cachedValues.SeasonalCard)
+		end
+		if SeasonalCard == nil then
+			local PlayerPawn = PlayerController:K2_GetPawn()
+			if PlayerPawn then
+				SeasonalCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "SeasonalCard") or 0
+			end
 		end
 	end
+	SeasonalCard = math.floor(tonumber(SeasonalCard) or 0)
 	-- ugcprint("【JiKaLQ+TextBlock_193_Text】SeasonalCard=" .. tostring(SeasonalCard))
 	-- ugcprint("【JiKaLQ+TextBlock_193_Text】=== [读取季卡属性]完毕 ===")
 	return tostring(SeasonalCard)

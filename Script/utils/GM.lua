@@ -16,6 +16,8 @@ local CommandModules = {
     require("Script.utils.GMModules.RideCommands"),
     require("Script.utils.GMModules.SpawnBoxCommands"),
     require("Script.utils.GMModules.OfflineIncomeCommands"),
+    require("Script.utils.GMModules.GrayTestCommands"),
+    require("Script.Function.GameSessionTestService"),
 }
 
 local function BindCommands(Target, CommandSet)

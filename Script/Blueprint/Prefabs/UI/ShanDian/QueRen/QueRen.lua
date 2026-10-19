@@ -15,8 +15,11 @@
 --Edit Below--
 local QueRen = { bInitDoOnce = false } 
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
+local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC") -- 复用工程内客户端提示通道 ClientShowTiShi
 
 function QueRen:Construct()
+	self:InitMotion()
     --[[ output log disabled ]]
 	self:LuaInit();
 	self.Button_263.OnReleased:Add(self.Button_263_OnReleased, self);
@@ -174,7 +177,37 @@ function QueRen:Button_75_OnReleased()
 		ugcprint("【QueRen+Button_75_OnReleased】错误: 商品ItemID无效，无法购买")
 		return nil
 	end
+
+	-- 购买前容量检测：背包格子已满时直接拦截，避免"扣币不到账"。
+	-- 官方依据：UGCBackpackSystemV2.IsCellCapacityFull(Player)，生效范围 服务器&客户端。
+	local PlayerController = UGCGameSystem.GetLocalPlayerController()
+	if not PlayerController then
+		ugcprint("【QueRen+Button_75_OnReleased】错误: 未取到本地控制器，取消购买, itemID=" .. tostring(self._productItemID))
+		return nil
+	end
+	local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
+	if not PlayerPawn then
+		ugcprint("【QueRen+Button_75_OnReleased】错误: 未取到玩家Pawn，取消购买, itemID=" .. tostring(self._productItemID))
+		return nil
+	end
+
+	local capacityOk, isFull = pcall(function()
+		return UGCBackpackSystemV2.IsCellCapacityFull(PlayerPawn)
+	end)
+	if not capacityOk then
+		-- 容量查询失败属于严重前置异常，必须中断购买并打印原因，禁止静默继续扣币
+		ugcprint("【QueRen+Button_75_OnReleased】错误: 背包容量查询失败，已中断购买, itemID=" .. tostring(self._productItemID) .. ", error=" .. tostring(isFull))
+		CF_FWDRPC.ClientShowTiShi(PlayerController, "背包状态异常，请稍后重试")
+		return nil
+	end
+	if isFull == true then
+		ugcprint("【QueRen+Button_75_OnReleased】分支: 背包已满，拦截购买, itemID=" .. tostring(self._productItemID) .. ", count=" .. tostring(self._productCount or 1))
+		CF_FWDRPC.ClientShowTiShi(PlayerController, "背包已满，请先清理背包再购买")
+		return nil
+	end
+
 	-- 调用绿洲商品购买接口（客户端），参照ShanDian_FL模式
+	ugcprint("【QueRen+Button_75_OnReleased】关键数据: 容量校验通过，发起购买, itemID=" .. tostring(self._productItemID) .. ", count=" .. tostring(self._productCount or 1))
 	UGCCommoditySystem.BuyUGCCommodity2(self._productItemID, self._productTexturePath, self._productIntroduction, self._productCount or 1)
 	--[[ output log disabled ]]
 	-- 购买完成后关闭自身UI
@@ -199,6 +232,30 @@ function QueRen:Image_211_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnV
 	CloseSelf(self)
 	ugcprint("【QueRen+Image_211_OnMouseButtonDownEvent】=== [关闭UI按钮]完毕 ===")
 	return nil;
+end
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function QueRen:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	if self.Button_75 then
+		UIMotionKit.BindButton(self, self.Button_75, { ExtraKey = "button_75" })
+	end
+	if self.Button_165 then
+		UIMotionKit.BindButton(self, self.Button_165, { ExtraKey = "button_165" })
+	end
+	if self.Button_263 then
+		UIMotionKit.BindButton(self, self.Button_263, { ExtraKey = "button_263" })
+	end
+	if self.Button_300 then
+		UIMotionKit.BindButton(self, self.Button_300, { ExtraKey = "button_300" })
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function QueRen:Destruct()
+	UIMotionKit.Release(self)
 end
 
 return QueRen

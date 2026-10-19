@@ -80,8 +80,10 @@
 ---@field YJTGK UImage
 local ShanDian_DJLZB = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
 function ShanDian_DJLZB:Construct()
+	self:InitMotion()
     self.ChonWuButton_69.OnClicked:Add(self.ChonWuButton_69_OnClicked, self);
 	self.DaoJuButton_172.OnClicked:Add(self.DaoJuButton_172_OnClicked, self);
 	self.FuLiButton_173.OnClicked:Add(self.FuLiButton_173_OnClicked, self);
@@ -355,4 +357,26 @@ function ShanDian_DJLZB:Image_207_OnMouseButtonDownEvent(MyGeometry, MouseEvent,
 	return nil;
 end
 -- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function ShanDian_DJLZB:InitMotion()
+	-- 商店面板淡入（不用缩放，避免商品列表一起被拉伸）
+	UIMotionKit.PlayFade(self, self, 0, 1, "Base")
+	if self.ChonWuButton_69 then
+		UIMotionKit.BindButton(self, self.ChonWuButton_69, { ExtraKey = "chonwubutton_69" })
+	end
+	if self.DaoJuButton_172 then
+		UIMotionKit.BindButton(self, self.DaoJuButton_172, { ExtraKey = "daojubutton_172" })
+	end
+	if self.FuLiButton_173 then
+		UIMotionKit.BindButton(self, self.FuLiButton_173, { ExtraKey = "fulibutton_173" })
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function ShanDian_DJLZB:Destruct()
+	UIMotionKit.Release(self)
+end
+
 return ShanDian_DJLZB

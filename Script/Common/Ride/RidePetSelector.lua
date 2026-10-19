@@ -113,6 +113,13 @@ function RidePetSelector.OpenPetChoiceUI()
     return Widget
 end
 
+--- 选宠 UI 当前是否已经展示（客户端调用）
+--- 供触发盒 Phase 监控判断，避免同一帧内重复创建/销毁选宠面板
+--- @return boolean true=已在视口
+function RidePetSelector.IsPetChoiceUIOpen()
+    return _G._RidePetChoiceWidget ~= nil
+end
+
 --- 关闭宠物选择 UI（客户端调用）
 function RidePetSelector.ClosePetChoiceUI()
     local Widget = _G._RidePetChoiceWidget
@@ -312,9 +319,9 @@ function RidePetSelector.AttachPetToFerrisWheel(petActor, playerPawn, cabin, rel
                 if moveComp.SetMovementMode then
                     moveComp:SetMovementMode(0)
                 end
-                if moveComp.SetVelocity then
-                    moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
-                end
+                -- 真机 DS 日志实测：UGC Lua 未导出 SetVelocity，原 `if moveComp.SetVelocity then` 守卫本身
+                -- 就会抛 LuaExtend_GetProp 异常（Object [CharMoveComp] PropName [SetVelocity]），且调用从未真正执行。
+                -- 这里移除该死代码，宠物移动由 SetMovementMode(0) + GravityScale=0 + 座位锁定时器兜底。
                 moveComp.GravityScale = 0
                 moveComp.bOrientRotationToMovement = false
                 --[[ output log disabled ]]

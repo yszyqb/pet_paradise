@@ -9,8 +9,10 @@
 --Edit Below--
 local RenWu_1 = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 
 function RenWu_1:Construct()
+	self:InitMotion()
 	-- 切换到商店主界面布局
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
 	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
@@ -76,6 +78,7 @@ end
 --- 销毁界面前移除每日打工计数变化回调。
 --- @return nil
 function RenWu_1:Destruct()
+	UIMotionKit.Release(self)
 	ugcprint("【RenWu_1+Destruct】入口: self=" .. tostring(self))
 	local unregisterOk = self:UnregisterDayWorkCountChangedDelegate() -- 销毁事件触发时的委托解绑结果。
 	ugcprint("【RenWu_1+Destruct】出口: unregisterOk=" .. tostring(unregisterOk))
@@ -252,5 +255,18 @@ function RenWu_1:Button_54_OnClicked()
 end
 
 -- [Editor Generated Lua] function define End;
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function RenWu_1:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	if self.Button_54 then
+		UIMotionKit.BindButton(self, self.Button_54, { ExtraKey = "button_54" })
+	end
+	if self.Button_98 then
+		UIMotionKit.BindButton(self, self.Button_98, { ExtraKey = "button_98" })
+	end
+end
 
 return RenWu_1

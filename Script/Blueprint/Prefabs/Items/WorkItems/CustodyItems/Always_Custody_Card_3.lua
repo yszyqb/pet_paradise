@@ -46,9 +46,11 @@ function Always_Custody_Card_3:OnUseV2()
         return
     end
     UGCBackpackSystemV2.RemoveItemV2(owner, self.DefineID.TypeSpecificID, 1)
-    -- UGCAttributeSystem.SetGameAttributeValue(owner, "PermTrust", 1)
     UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "PermanentTrustPrivilege", 1)
-    -- UGCAttributeSystem.SetGameAttributeValue(owner, "AdvTrust", 0)
+    -- 商业化测试用例「永久托管特权-打工收益额外+20%」：Pet:CalculateWorkRates 读取 PermTrust 计算乘区A，
+    -- 仅写 PermanentTrustPrivilege 会使该 20% 收益加成永远不生效，故两个属性必须同时置 1。
+    UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "PermTrust", 1)
+    ugcprint("【Always_Custody_Card_3+OnUseV2】出口: 永久托管特权已激活, PermanentTrustPrivilege=1, PermTrust=1")
 end
 
 return Always_Custody_Card_3

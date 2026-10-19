@@ -1,43 +1,45 @@
 -- local WorkingArea = require("Script.Blueprint.WorkingArea.WorkingArea")
+local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
 local WorkGold = { -- 玩家实体
     Pet = {},      -- 宠物实体
 }
-local PlayerController = nil
+local playerController = nil
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
 local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
 -- 等级掉落配置：1~10 级，每个等级对应一组物品
 -- 物品格式：{物品ID, 最小数量, 最大数量, 概率百分比}  ID为字符串"random_rare"表示随机稀有道具
-local level_rewards = require("Script.Common.Utils.WorkRewardConfig") -- 统一的等级掉落配置
+local levelRewards = require("Script.Common.Utils.WorkRewardConfig") -- 统一的等级掉落配置
 
 -- 随机稀有道具池（请替换为实际ID）
-local rare_pool = { 10001, 10002, 10003, 10004, 10005 }
+local rarePool = { 10001, 10002, 10003, 10004, 10005 }
 
-function WorkGold:get_random_rare_id()
-    return rare_pool[math.random(#rare_pool)]
+function WorkGold:GetRandomRareID()
+    return rarePool[math.random(#rarePool)]
 end
 
 -- 根据等级生成道具（带概率掉落）
-function WorkGold:RandomGenenate(level)
+function WorkGold:RandomGenerate(level)
     --ugcprint("掉落等级: " .. tostring(level))
     if type(level) ~= "number" or level < 1 or level > 10 then
         return
     end
-    local items = level_rewards[level]
+    local items = levelRewards[level]
     if not items then
         return
     end
     for _, item in ipairs(items) do
-        local id, min_q, max_q, prob = item[1], item[2], item[3], item[4]
+        local id, minQuantity, maxQuantity, prob = item[1], item[2], item[3], item[4]
         -- 概率判定（默认为100%）
         local rate = prob
         if math.random(1, 100) <= rate then
-            local count = math.random(min_q, max_q)
-            local item_id = id
-            -- if item_id == "random_rare" then
-            --     item_id = self:get_random_rare_id()
+            local count = math.random(minQuantity, maxQuantity)
+            local itemId = id
+            -- if itemId == "random_rare" then
+            --     itemId = self:GetRandomRareID()
             -- end
-            -- ugcprint("掉落物品ID: " .. item_id .. ", 数量: " .. count .. ", 概率: " .. rate .. "%")
-            UGCBackpackSystemV2.AddItemV2(PlayerController, item_id, count)
+            -- ugcprint("掉落物品ID: " .. itemId .. ", 数量: " .. count .. ", 概率: " .. rate .. "%")
+            -- 【项5】背包容量前置拦截：满包时提示玩家且不发放掉落
+            BackpackCapacityHelper.TryAddItem(playerController, itemId, count, "WorkGold.RandomGenerate")
         -- else
             -- ugcprint("物品 " .. tostring(id) .. " 未命中概率 " .. rate .. "%")
         end
@@ -64,22 +66,22 @@ function WorkGold:Execute(...)
     end
     --ugcprint("[WorkGold] 成功获取宠物主人: "..tostring(player))
 
-    PlayerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(player)
-    if not PlayerController then
+    playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(player)
+    if not playerController then
         --ugcprint("[WorkGold] 错误: 无法获取玩家控制器")
         return false
     end
-    --ugcprint("[WorkGold] 成功获取玩家控制器: "..tostring(PlayerController))
+    --ugcprint("[WorkGold] 成功获取玩家控制器: "..tostring(playerController))
 
-    WorkingLevel = UGCAttributeSystem.GetGameAttributeValue(self, "WorkingLevel")
-    if WorkingLevel == nil then
+    local workingLevel = UGCAttributeSystem.GetGameAttributeValue(self, "WorkingLevel")
+    if workingLevel == nil then
         --ugcprint("[WorkGold] 警告: 无法获取WorkingLevel属性")
     else
-        --ugcprint("[WorkGold] 成功获取WorkingLevel属性: "..tostring(WorkingLevel))
+        --ugcprint("[WorkGold] 成功获取WorkingLevel属性: "..tostring(workingLevel))
     end
 
     --ugcprint("[WorkGold] 开始生成道具")
-    self:RandomGenenate(1)
+    self:RandomGenerate(1)
     --ugcprint("[WorkGold] 道具生成完成")
 
     -- 玩家属性（所有局部变量）
@@ -292,20 +294,26 @@ function WorkGold:Execute(...)
     local finalExp = math.floor(baseExp * expRate)
     ugcprint("【WorkGold+Execute】结算结果: BaseWorkGold=" .. tostring(baseGold) .. ", GoldRate=" .. tostring(goldRate) .. ", FinalGold=" .. tostring(finalGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", ExpRate=" .. tostring(expRate) .. ", FinalExp=" .. tostring(finalExp))
 
-    -- 助力倍率：如果宠物被其他玩家助力过，打工收益 ×1.5
-    local isBoosted = PowerCharmManager.IsBoosted(self.Pet)
-    --[[ output log disabled ]]
-    if isBoosted then
-        finalGold = math.floor(finalGold * 1.5)
-        --[[ output log disabled ]]
+    -- 助力倍率：商业化测试用例「助力对方获得5%收益加成 / 单场打工最高叠加10次助力」
+    -- 每被助力一次，本次打工金币收益 +5%，叠加次数上限 10 次（最多 +50%）。
+    local boostCount = PowerCharmManager.GetBoostCount(self.Pet)
+    local BOOST_GOLD_RATE_PER_BOOST = 0.05 -- 单次助力提供的金币收益加成
+    local MAX_BOOST_STACK_PER_WORK = 10 -- 单场打工助力叠加次数上限
+    if boostCount > 0 then
+        local effectiveBoostCount = math.min(boostCount, MAX_BOOST_STACK_PER_WORK) -- 本次结算实际生效的助力叠加次数
+        local boostGoldRate = 1 + BOOST_GOLD_RATE_PER_BOOST * effectiveBoostCount -- 助力带来的金币倍率
+        finalGold = math.floor(finalGold * boostGoldRate)
+        ugcprint("【WorkGold+Execute】分支: 宠物被助力, BoostCount=" .. tostring(boostCount) .. ", EffectiveBoostCount=" .. tostring(effectiveBoostCount) .. ", BoostGoldRate=" .. tostring(boostGoldRate) .. ", FinalGold=" .. tostring(finalGold))
+    else
+        ugcprint("【WorkGold+Execute】分支: 宠物未被助力，不叠加助力收益加成")
     end
 
     -- 通知客户端显示打工收益UI
-    if PlayerController then
+    if playerController then
        
         local petName = ""
-        if PlayerController.WarehouseData then
-            for _, data in ipairs(PlayerController.WarehouseData) do
+        if playerController.WarehouseData then
+            for _, data in ipairs(playerController.WarehouseData) do
                 if data.PetActor == self.Pet then
                     petName = data.Name or ""
                     break
@@ -313,8 +321,8 @@ function WorkGold:Execute(...)
             end
         end
         --[[ output log disabled ]]
-        ugcprint("【WorkGold+Execute】出口: 准备发送收益弹窗RPC, PlayerController=" .. tostring(PlayerController) .. ", PetName=" .. tostring(petName) .. ", FinalGold=" .. tostring(finalGold) .. ", FinalExp=" .. tostring(finalExp))
-        UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientNotifyWorkReward", petName, finalGold, finalExp)
+        ugcprint("【WorkGold+Execute】出口: 准备发送收益弹窗RPC, PlayerController=" .. tostring(playerController) .. ", PetName=" .. tostring(petName) .. ", FinalGold=" .. tostring(finalGold) .. ", FinalExp=" .. tostring(finalExp))
+        UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientNotifyWorkReward", petName, finalGold, finalExp)
     else
         ugcprint("【WorkGold+Execute】错误: PlayerController无效，无法发送收益弹窗RPC, self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority))
     end
@@ -344,6 +352,20 @@ function WorkGold:Execute(...)
     end
     -- 通知客户端隐藏可助力头顶UI（打工结束）
     UGCGameSystem.SendModeCustomEvent("HidePetPowerUI", self.Pet)
+    -- 商业化测试用例「宠物体型倒退」：完成1次打工后，若四状态已恢复≥90，则体型自动恢复
+    if self.Pet then
+        self.Pet.WorkCompletedAfterReduce = true -- 标记本宠物缩小后已完成1次打工
+        local restorePetOk, restorePetErr = pcall(function()
+            self.Pet:TryRestoreReducedSize("WorkGold结算完成")
+        end)
+        if restorePetOk then
+            ugcprint("【WorkGold+Execute】分支: 已完成1次打工，重新判定缩小体型恢复")
+        else
+            ugcprint("【WorkGold+Execute】错误: 打工结算后体型恢复判定失败, Error=" .. tostring(restorePetErr))
+        end
+    else
+        ugcprint("【WorkGold+Execute】错误: 打工结算后Pet为空，跳过体型恢复判定")
+    end
     --[[ output log disabled ]]
     return true
 end

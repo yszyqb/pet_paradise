@@ -4,9 +4,11 @@
 ---@field WorkingBtn UButton
 --Edit Below--
 local HelpDetailUI = { bInitDoOnce = false } 
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 
 
 function HelpDetailUI:Construct()
+	self:InitMotion()
 	ugcprint("【HelpDetailUI+Construct】开始构造帮助详情界面, self=" .. tostring(self))
 	self:LuaInit();
 	ugcprint("【HelpDetailUI+Construct】帮助详情界面初始化完成")
@@ -74,5 +76,20 @@ function HelpDetailUI:ReturnBtn_OnMouseButtonDownEvent(MyGeometry, MouseEvent, R
 end
 
 -- [Editor Generated Lua] function define End;
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function HelpDetailUI:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	if self.WorkingBtn then
+		UIMotionKit.BindButton(self, self.WorkingBtn, { ExtraKey = "workingbtn" })
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function HelpDetailUI:Destruct()
+	UIMotionKit.Release(self)
+end
 
 return HelpDetailUI

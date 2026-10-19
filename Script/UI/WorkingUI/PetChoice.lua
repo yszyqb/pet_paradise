@@ -107,8 +107,10 @@
 ---@field ProgressBar_113 UProgressBar
 --Edit Below--
 local PetChoice = { bInitDoOnce = false } 
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 LastSelected = 1
 function PetChoice:Construct()
+	self:InitMotion()
 	self:LuaInit();
     self.Button_836.OnClicked:Add(self.Button_836_OnClicked, self);
     self.Close.OnClicked:Add(self.Close_OnClicked, self);
@@ -559,4 +561,24 @@ function PetChoice:Image_283_Brush(ReturnValue)
 end
 
 -- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function PetChoice:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	-- 宠物选择卡片数量较多，用循环绑定，避免重复代码
+	for Index = 1, 28 do
+		local PetButton = self["Button_" .. tostring(Index)]
+		if PetButton then
+			UIMotionKit.BindButton(self, PetButton,
+				{ ExtraKey = "pet" .. tostring(Index) })
+		end
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function PetChoice:Destruct()
+	UIMotionKit.Release(self)
+end
+
 return PetChoice

@@ -297,11 +297,11 @@ EffectStrategies.Rotate = {
             state.rotateDirection = 1
         end
         
-        targetWidget:SetRenderTransformAngle(state.currentAngle)
+        targetWidget:SetRenderAngle(state.currentAngle)
     end,
     
     Reset = function(targetWidget)
-        targetWidget:SetRenderTransformAngle(0)
+        targetWidget:SetRenderAngle(0)
     end,
 }
 

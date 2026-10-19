@@ -39,15 +39,21 @@ end
 
 function YueJiKaLQ:TextBlock_193_Text(ReturnValue)
 		-- ugcprint("【YueKaLQ+TextBlock_193_Text】=== 开始[读取月卡属性] ===")
-	local MonthlyCard = 0
+	local MonthlyCard = nil
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
-		local PlayerPawn = PlayerController:K2_GetPawn()
-		if PlayerPawn then
-			MonthlyCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "MonthlyCard") or 0
-			MonthlyCard = math.floor(tonumber(MonthlyCard) or 0)
+		local cachedValues = PlayerController._MonthlySeasonCardUIValues -- 统一弹窗RPC写入的权威天数缓存
+		if type(cachedValues) == "table" then
+			MonthlyCard = tonumber(cachedValues.MonthlyCard)
+		end
+		if MonthlyCard == nil then
+			local PlayerPawn = PlayerController:K2_GetPawn()
+			if PlayerPawn then
+				MonthlyCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "MonthlyCard") or 0
+			end
 		end
 	end
+	MonthlyCard = math.floor(tonumber(MonthlyCard) or 0)
 	-- ugcprint("【YueKaLQ+TextBlock_193_Text】MonthlyCard=" .. tostring(MonthlyCard))
 	-- ugcprint("【YueKaLQ+TextBlock_193_Text】=== [读取月卡属性]完毕 ===")
 	return tostring(MonthlyCard)
@@ -55,15 +61,21 @@ end
 
 function YueJiKaLQ:TextBlock_0_Text(ReturnValue)
 -- ugcprint("【JiKaLQ+TextBlock_193_Text】=== 开始[读取季卡属性] ===")
-	local SeasonalCard = 0
+	local SeasonalCard = nil
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if PlayerController then
-		local PlayerPawn = PlayerController:K2_GetPawn()
-		if PlayerPawn then
-			SeasonalCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "SeasonalCard") or 0
-			SeasonalCard = math.floor(tonumber(SeasonalCard) or 0)
+		local cachedValues = PlayerController._MonthlySeasonCardUIValues -- 统一弹窗RPC写入的权威天数缓存
+		if type(cachedValues) == "table" then
+			SeasonalCard = tonumber(cachedValues.SeasonalCard)
+		end
+		if SeasonalCard == nil then
+			local PlayerPawn = PlayerController:K2_GetPawn()
+			if PlayerPawn then
+				SeasonalCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "SeasonalCard") or 0
+			end
 		end
 	end
+	SeasonalCard = math.floor(tonumber(SeasonalCard) or 0)
 	-- ugcprint("【JiKaLQ+TextBlock_193_Text】SeasonalCard=" .. tostring(SeasonalCard))
 	-- ugcprint("【JiKaLQ+TextBlock_193_Text】=== [读取季卡属性]完毕 ===")
 	return tostring(SeasonalCard)

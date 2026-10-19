@@ -210,10 +210,17 @@ function SignInEventComponent:CloseUI()
     end
 end
 
-function SignInEventComponent:RefreshMainUI()
-    
-    if self.MainUI ~= nil and self.MainUI:GetIsVisible() == true then
-        self.MainUI:Refresh();
+function SignInEventComponent:RefreshMainUI(bForceOpen)
+    if self.MainUI == nil then
+        return
+    end
+
+    if bForceOpen == true then
+        self.MainUI:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+    end
+
+    if bForceOpen == true or self.MainUI:GetIsVisible() == true then
+        self.MainUI:Refresh()
     end
 end
 

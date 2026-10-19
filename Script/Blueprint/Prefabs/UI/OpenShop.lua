@@ -45,6 +45,8 @@
 ---@field TextBlock_125 UTextBlock
 local OpenShop = { bInitDoOnce = false }
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
+local UIUtils = require("Script.Common.UI.UIUtils") -- 【项9】仓库UI实例缓存，用于防重复打开
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local AVATAR_RETRY_INTERVAL = 1.0 -- 玩家头像数据未就绪时的重试间隔（秒）
 local AVATAR_MAX_ATTEMPTS = 10 -- 玩家头像初始化最大尝试次数
 --- 安全隐藏区按钮（入口按钮/停止按钮/打工按钮），避免这些视口按钮盖住OpenShop。
@@ -249,6 +251,7 @@ end
 --- 初始化 OpenShop 界面，并在头像平台数据未就绪时执行有上限的延迟重试。
 --- @return nil 无返回值
 function OpenShop:Construct()
+	self:InitMotion()
 	--[[ output log disabled ]]
 	self._AvatarInitAttempt = 1 -- 当前头像初始化尝试次数，从首次立即尝试开始计数。
 	local AvatarInitSuccess = self:InitLocalAvatar(self._AvatarInitAttempt) -- 首次头像初始化结果。
@@ -277,10 +280,37 @@ function OpenShop:Construct()
 		--[[ output log disabled ]]
 	end
 	self:LuaInit();
+	self:UniformEntryButtonSizes();
+	self:PlayEntryEntrance();
 	--[[ output log disabled ]]
 end
 -- function OpenShop:Tick(MyGeometry, InDeltaTime)
 -- end
+--- 主界面右侧功能入口错峰入场：淡入 + 上移，逐项递增延迟。
+--- 根因：本界面此前完全未接动效，是 PIE 中"看不到 UI 动效"的直接原因。
+--- @return nil 无返回值
+function OpenShop:PlayEntryEntrance()
+	local Entries = {
+		self.RenWu, self.QianDao, self.ChanKu, self.BeiBao, self.DiTu,
+		self.PaiHangBan, self.Shangcheng, self.Image_36, self.HelpBtn, self.ChenHao,
+	}
+	local Count = UIMotionKit.PlayListStagger(self, Entries)
+	ugcprint("【OpenShop+PlayEntryEntrance】数据: 入场项数=" .. tostring(Count))
+end
+
+--- 统一主界面右侧入口按钮的视觉尺寸（修正大小不一）。
+--- 只改 RenderTransform.Scale，等比 fit，不改变任何业务逻辑。
+---@return number 成功统一尺寸的按钮数
+function OpenShop:UniformEntryButtonSizes()
+	local Entries = {
+		self.RenWu, self.QianDao, self.ChanKu, self.BeiBao, self.DiTu,
+		self.PaiHangBan, self.Shangcheng, self.Image_36, self.HelpBtn, self.ChenHao,
+	}
+	local Count = UIMotionKit.UniformizeRenderScale(self, Entries)
+	ugcprint("【OpenShop+UniformEntryButtonSizes】数据: 统一尺寸项数=" .. tostring(Count))
+	return Count
+end
+
 --- 销毁 OpenShop 界面，并清理头像重试定时器及恢复区按钮。
 function OpenShop:Destruct()
 	--[[ output log disabled ]]
@@ -325,6 +355,7 @@ function OpenShop:Destruct()
 	self._SavedEntryBtn = nil
 	self._SavedStopBtn = nil
 	self._SavedWorkBtn = nil
+	UIMotionKit.Release(self) -- 释放本界面动效句柄，避免控件销毁后回调悬挂
 	--[[ output log disabled ]]
 end
 -- [Editor Generated Lua] function define Begin:
@@ -367,6 +398,7 @@ function OpenShop:Image_56_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Return
 end
 --- 打开任务界面 RenWu_1
 function OpenShop:Image_62_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	UIMotionKit.PlayButtonTap(self, self.RenWu, "entry-rw")
 	-- ugcprint("[OpenShop+Image_62_OnMouseButtonDownEvent] === 开始[打开任务界面] ===")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -388,25 +420,103 @@ function OpenShop:Image_62_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Return
 	return nil
 end
 function OpenShop:Image_117_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	UIMotionKit.PlayButtonTap(self, self.QianDao, "entry-qd")
 	SignInEventManager:OpenMainUI();
 end
 function OpenShop:Image_119_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self);
 	-- ugcprint("OpenWarehouse 创建text1实例成功")
+	-- 【项9】防重复打开：已存在有效仓库UI实例时直接复用（确保可见），不再创建第二个实例。
+	-- 根因：本按钮此前每次点击都 NewWidgetObjectBP 新建 text1 并 AddToViewport(1000)，
+	-- 触屏设备连点/双击会创建两个实例，各自进入 MainUISlot_Low 插槽后表现为"仓库页双窗口"。
+	-- 点击动效只在真正打开仓库时播放：复用分支不再启动新的缩放链，
+	-- 避免 iPad 连点连续 KillTween 命中"刚自然完成的句柄"触发 Map.h:586 断言。
+	-- 【项9·加固】类扫描兜底：缓存可能因 Construct 中断、Destruct 未触发或摘挂点失败而与实际状态脱节，
+	-- 只查缓存仍可能漏掉挂点上残留的实例；这里按控件类枚举全部存活实例，保证本次点击后只留一个窗口。
 	local PetStateUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/text1.text1_C'));
 	if not PetStateUIClass then
-		-- ugcprint("[OpenWarehouse] 错误: 无法加载text1类")
+		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 无法加载text1类")
 		return nil;
+	end
+	local AllWarehouseList = {} -- 全部存活的仓库UI实例（含未成功挂到挂点的异常残留）
+	local SlottedWarehouseList = {} -- 已挂到官方挂点的仓库UI实例（ShowWidget 仅对已挂挂点的控件生效）
+	local ScanOk, ScanError = pcall(function()
+		local AllWidgets = UGCWidgetUtility.GetAllWidgetsOfClass(PetStateUIClass, false)
+		if type(AllWidgets) == "table" then
+			for _, Widget in ipairs(AllWidgets) do
+				if Widget and UIUtils:IsWidgetValid(Widget) then
+					AllWarehouseList[#AllWarehouseList + 1] = Widget
+				end
+			end
+		end
+		local SlottedWidgets = UGCWidgetUtility.GetAllWidgetsOfClass(PetStateUIClass, true)
+		if type(SlottedWidgets) == "table" then
+			for _, Widget in ipairs(SlottedWidgets) do
+				if Widget and UIUtils:IsWidgetValid(Widget) then
+					SlottedWarehouseList[#SlottedWarehouseList + 1] = Widget
+				end
+			end
+		end
+	end)
+	local ExistingWarehouse = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["text1"] or nil
+	local ExistingValid = ExistingWarehouse ~= nil and UIUtils:IsWidgetValid(ExistingWarehouse) -- 缓存实例是否仍可调用
+	local KeepWarehouse = nil -- 本次保留并复用的仓库UI实例
+	if ScanOk and (#AllWarehouseList > 0 or not ExistingValid) then
+		-- 扫描可信（找到了实例，或缓存本来就无效）：只认已挂挂点的实例，ShowWidget 仅对这类实例生效。
+		if #SlottedWarehouseList > 0 then
+			KeepWarehouse = SlottedWarehouseList[1]
+		end
+	elseif ExistingValid then
+		-- 扫描不可用，或扫描结果与有效缓存明显矛盾：退回既有缓存复用逻辑，保证防重复能力不回退。
+		KeepWarehouse = ExistingWarehouse
+	end
+	ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】数据: 仓库UI类扫描, ScanOk=" .. tostring(ScanOk) .. ", AllCount=" .. tostring(#AllWarehouseList) .. ", SlottedCount=" .. tostring(#SlottedWarehouseList) .. ", Keep=" .. tostring(KeepWarehouse ~= nil) .. ", ScanError=" .. tostring(ScanError))
+	if KeepWarehouse then
+		-- 复用前先回收其余实例：iPad 连点/历史残留产生的重复窗口在这里被就地清理。
+		local RemovedCount = 0 -- 本次清理掉的重复仓库UI实例数量
+		for _, Warehouse in ipairs(AllWarehouseList) do
+			if Warehouse ~= KeepWarehouse then
+				pcall(function() UGCWidgetManagerSystem.HideWidget(Warehouse) end)
+				pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(Warehouse) end)
+				pcall(function() Warehouse:RemoveFromViewport() end)
+				pcall(function() UGCWidgetManagerSystem.DestroyWidget(Warehouse) end)
+				RemovedCount = RemovedCount + 1
+			end
+		end
+		UIUtils.LoadedUIWidgets["text1"] = KeepWarehouse
+		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】分支: 仓库UI已打开，复用现有实例，不重复创建, RemovedDuplicates=" .. tostring(RemovedCount))
+		pcall(function()
+			UGCWidgetManagerSystem.ShowWidget(KeepWarehouse)
+		end)
+		return nil;
+	end
+	-- 缓存与挂点都没有可复用实例：先清掉不可复用的孤儿实例，再创建唯一新实例。
+	for _, Warehouse in ipairs(AllWarehouseList) do
+		pcall(function() UGCWidgetManagerSystem.HideWidget(Warehouse) end)
+		pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(Warehouse) end)
+		pcall(function() Warehouse:RemoveFromViewport() end)
+		pcall(function() UGCWidgetManagerSystem.DestroyWidget(Warehouse) end)
 	end
 	local PetStateUI = UserWidget.NewWidgetObjectBP(PlayerController, PetStateUIClass);
 	if not PetStateUI then
-		-- ugcprint("[OpenWarehouse] 错误: 无法创建text1实例")
+		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 无法创建text1实例")
 		return nil;
 	end
-	
-	PetStateUI:AddToViewport(1000);
+	UIMotionKit.PlayButtonTap(self, self.ChanKu, "entry-ck")
+	UIUtils.LoadedUIWidgets["text1"] = PetStateUI -- 先登记缓存：AddToViewport 触发的 Construct 即使中途异常，下一次点击也不会再建第二个实例
+	local AddOk, AddError = pcall(function()
+		PetStateUI:AddToViewport(1000)
+	end)
+	if not AddOk then
+		UIUtils.LoadedUIWidgets["text1"] = nil
+		pcall(function() UGCWidgetManagerSystem.DestroyWidget(PetStateUI) end)
+		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 仓库UI加入视口失败, Error=" .. tostring(AddError))
+		return nil;
+	end
+	return nil;
 end
 function OpenShop:Image_120_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	UIMotionKit.PlayButtonTap(self, self.BeiBao, "entry-bb")
 	-- 默认打开背包+装备栏，不自动展开仓库；仓库仍可在背包界面内手动切换
 	UGCBackpackSystemV2.OpenBackpackPanelStyle(0, 1)
 end
@@ -426,6 +536,7 @@ function OpenShop:ProfitImg_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 	return nil
 end
 function OpenShop:Image_0_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	UIMotionKit.PlayButtonTap(self, self.DiTu, "entry-dt")
     local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self);
 	local PetStateUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/ditu.ditu_C'));
 	if not PetStateUIClass then
@@ -454,6 +565,7 @@ function OpenShop:WorkIncome_Text(ReturnValue)
 end
 --- 打开称号选择界面 ChenHaoXuanZhe
 function OpenShop:Button_0_OnClicked()
+	UIMotionKit.PlayButtonTap(self, self.ChenHao, "entry-ch")
 	-- ugcprint("[OpenShop+Button_0_OnClicked] === 开始[打开称号选择界面] ===")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self);
 	local ChenHaoUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/GeRenXingXi/GeRenXinXi.GeRenXinXi_C'));
@@ -472,6 +584,7 @@ function OpenShop:Button_0_OnClicked()
 end
 --- 打开商店页面 ShanDian_CW
 function OpenShop:Shangcheng_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	UIMotionKit.PlayButtonTap(self, self.Shangcheng, "entry-sc")
 	-- ugcprint("[OpenShop+Shangcheng_OnMouseButtonDownEvent] === 开始[打开商店宠物页] ===")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -499,6 +612,7 @@ function OpenShop:Button_90_OnClicked()
 	return self:Shangcheng_OnMouseButtonDownEvent()
 end
 function OpenShop:PaiHangBan_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	UIMotionKit.PlayButtonTap(self, self.PaiHangBan, "entry-phb")
     -- ugcprint("【OpenShop+PaiHangBan_OnMouseButtonDownEvent】=== 开始打开排行榜 ===")
     local success, err = pcall(function()
         RankingListManager:OpenRankingList()
@@ -575,6 +689,7 @@ function OpenShop:TextBlock_79_Text(ReturnValue)
 end
 --- 打开天赋加点界面 TianFu
 function OpenShop:Image_36_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	UIMotionKit.PlayButtonTap(self, self.Image_36, "entry-tf")
 	-- ugcprint("[OpenShop+Image_36_OnMouseButtonDownEvent] === 开始[打开天赋加点界面] ===")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -622,6 +737,7 @@ function OpenShop:TextBlock_0_Text(ReturnValue)
 	return "今日剩余助力次数："..BoostNumText.." / "..BoostLimitText.."次";
 end
 function OpenShop:Image_69_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	UIMotionKit.PlayButtonTap(self, self.Image_69, "entry-attr")
 	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self) -- 当前玩家控制器
 	--[[ output log disabled ]]
@@ -665,6 +781,7 @@ function OpenShop:Image_69_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Return
 	return nil;
 end
 function OpenShop:HelpBtn_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	UIMotionKit.PlayButtonTap(self, self.HelpBtn, "entry-help")
 	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -703,10 +820,12 @@ function OpenShop:TextBlock_177_Text(ReturnValue)
 	end
 
 	remainingSeconds = math.max(math.floor(remainingSeconds), 0) -- 防止客户端显示负数倒计时。
-	local remainingDays = math.floor(remainingSeconds / 86400) -- 剩余天数。
-	local remainingHours = math.floor((remainingSeconds % 86400) / 3600) -- 剩余小时数。
-	local remainingMinutes = math.floor((remainingSeconds % 3600) / 60) -- 剩余分钟数。
-	local remainingSecondsOnly = remainingSeconds % 60 -- 剩余秒数。
+	-- 服务端在剩余60秒时立即结束对局，显示层同步提前一分钟归零，避免玩家看到“还剩1分钟”却被踢出。
+	local displayRemainingSeconds = math.max(remainingSeconds - 60, 0) -- 对玩家展示的剩余秒数。
+	local remainingDays = math.floor(displayRemainingSeconds / 86400) -- 剩余天数。
+	local remainingHours = math.floor((displayRemainingSeconds % 86400) / 3600) -- 剩余小时数。
+	local remainingMinutes = math.floor((displayRemainingSeconds % 3600) / 60) -- 剩余分钟数。
+	local remainingSecondsOnly = displayRemainingSeconds % 60 -- 剩余秒数。
 	local remainingText = nil -- 最终显示文本。
 	if remainingDays > 0 then
 		remainingText = string.format("服务器剩余时间：%d天 %02d:%02d:%02d", remainingDays, remainingHours, remainingMinutes, remainingSecondsOnly)
@@ -860,4 +979,17 @@ function OpenShop:OnGameEnd(GameResultData)
 	return nil
 end
 -- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function OpenShop:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	if self.ChenHao then
+		UIMotionKit.BindButton(self, self.ChenHao, { ExtraKey = "chenhao" })
+	end
+	if self.Button_90 then
+		UIMotionKit.BindButton(self, self.Button_90, { ExtraKey = "button_90" })
+	end
+end
+
 return OpenShop

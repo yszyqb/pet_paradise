@@ -103,11 +103,13 @@
 ---@field WorkCount int32
 --Edit Below--
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC") -- 复用购买月卡和季卡的 TiShi 提示分发器
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local PetChoice = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 function PetChoice:Construct()
+	self:InitMotion()
     --[[ output log disabled ]]
     LastSelected = 1
     self:LuaInit();
@@ -537,4 +539,24 @@ function PetChoice:Button_112_OnReleased()
 end
 
 -- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function PetChoice:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	-- 宠物选择卡片数量较多，用循环绑定，避免重复代码
+	for Index = 1, 27 do
+		local PetButton = self["Button_" .. tostring(Index)]
+		if PetButton then
+			UIMotionKit.BindButton(self, PetButton,
+				{ ExtraKey = "pet" .. tostring(Index) })
+		end
+	end
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function PetChoice:Destruct()
+	UIMotionKit.Release(self)
+end
+
 return PetChoice

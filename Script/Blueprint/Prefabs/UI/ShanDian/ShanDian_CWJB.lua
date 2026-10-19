@@ -2,7 +2,6 @@
 ---@field Button_78 UButton
 ---@field Button_201 UButton
 ---@field ChonWuButton_69 UButton
----@field CSCWD UImage
 ---@field DaoJuButton_172 UButton
 ---@field DJCWD UImage
 ---@field FuLiButton_173 UButton
@@ -10,7 +9,6 @@
 ---@field Image_55 UImage
 ---@field Image_84 UImage
 ---@field Image_92 UImage
----@field Image_97 UImage
 ---@field Image_98 UImage
 ---@field Image_99 UImage
 ---@field Image_106 UImage
@@ -22,7 +20,6 @@
 ---@field JiaGe_JingBi JiaGe_JingBi_C
 ---@field JiaGe_JingBi_117 JiaGe_JingBi_C
 ---@field JiaGe_JingBi_167 JiaGe_JingBi_C
----@field JiaGe_JingBi_273 JiaGe_JingBi_C
 ---@field JinBi UTextBlock
 ---@field LvZhuoBi UTextBlock
 ---@field TextBlock_112 UTextBlock
@@ -60,8 +57,22 @@
 ---@field ZJCWD UImage
 local ShanDian_CWJB = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
+local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
+
+local function GetPetEggPurchaseFlags(self)
+	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
+	if not PlayerController then
+		return 0
+	end
+	return tonumber(PlayerController._petEggPurchaseFlags)
+		or (PlayerController.CoinShop and tonumber(PlayerController.CoinShop.DJJYK))
+		or 0
+end
+
 function ShanDian_CWJB:Construct()
+	self:InitMotion()
     self.ChonWuButton_69.OnClicked:Add(self.ChonWuButton_69_OnClicked, self);
 	self.DaoJuButton_172.OnClicked:Add(self.DaoJuButton_172_OnClicked, self);
 	self.FuLiButton_173.OnClicked:Add(self.FuLiButton_173_OnClicked, self);
@@ -83,17 +94,43 @@ function ShanDian_CWJB:LuaInit()
 	self.DJCWD.OnMouseButtonDownEvent:Bind(self.DJCWD_OnMouseButtonDownEvent, self);
 	self.ZJCWD.OnMouseButtonDownEvent:Bind(self.ZJCWD_OnMouseButtonDownEvent, self);
 	self.GJCWD.OnMouseButtonDownEvent:Bind(self.GJCWD_OnMouseButtonDownEvent, self);
-	self.CSCWD.OnMouseButtonDownEvent:Bind(self.CSCWD_OnMouseButtonDownEvent, self);
+	-- CSCWD is not present in the current coin-pet blueprint; keep this optional for older layouts.
+	if self.CSCWD then
+		self.CSCWD.OnMouseButtonDownEvent:Bind(self.CSCWD_OnMouseButtonDownEvent, self);
+	end
 	self.Image_206.OnMouseButtonDownEvent:Bind(self.Image_206_OnMouseButtonDownEvent, self);
 	self.Image_207.OnMouseButtonDownEvent:Bind(self.Image_207_OnMouseButtonDownEvent, self);
 	self.TextBlock_112:BindingProperty("Text", self.TextBlock_112_Text, self);
 	self.TextBlock_114:BindingProperty("Text", self.TextBlock_114_Text, self);
 	-- [Editor Generated Lua] BindingProperty End;
+
+	UGCEventSystem:AddListener("PetEggPurchaseFlagsUpdated", self.OnPetEggPurchaseFlagsUpdated, self);
 	
 	-- [Editor Generated Lua] BindingEvent Begin:
 	
 	
 	-- [Editor Generated Lua] BindingEvent End;
+end
+
+--- 购买标记同步后刷新宠物蛋限购价格文本。
+---@param purchaseFlags number 客户端最新购买标记位
+function ShanDian_CWJB:OnPetEggPurchaseFlagsUpdated(purchaseFlags)
+	local refreshOk, refreshError = pcall(function()
+		if self.TextBlock_112 then
+			self.TextBlock_112:SetText(self:TextBlock_112_Text(nil))
+		end
+		if self.TextBlock_114 then
+			self.TextBlock_114:SetText(self:TextBlock_114_Text(nil))
+		end
+	end)
+	if not refreshOk then
+		ugcprint("【ShanDian_CWJB+OnPetEggPurchaseFlagsUpdated】错误: 刷新宠物蛋限购文本失败, Error=" .. tostring(refreshError))
+	end
+end
+
+function ShanDian_CWJB:Destruct()
+	UIMotionKit.Release(self)
+	UGCEventSystem:RemoveListener("PetEggPurchaseFlagsUpdated", self.OnPetEggPurchaseFlagsUpdated, self)
 end
 -- 获取玩家金币属性值
 function ShanDian_CWJB:JinBi_Text(ReturnValue)
@@ -260,14 +297,11 @@ end
 function ShanDian_CWJB:DJCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	--[[ output log disabled ]]
 	-- 客户端预检：DJCWD限购已购买则直接拦截
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if PlayerController then
-		local purchaseFlags = PlayerController._petEggPurchaseFlags or (PlayerController.CoinShop and PlayerController.CoinShop.DJJYK) or 0
-		if purchaseFlags % 2 == 1 then
-			--[[ output log disabled ]]
-			--[[ output log disabled ]]
-			return nil;
-		end
+	local purchaseFlags = GetPetEggPurchaseFlags(self)
+	if purchaseFlags % 2 == 1 then
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
+		return nil;
 	end
 	OpenQueRenUI(self, "DJCWD")
 	--[[ output log disabled ]]
@@ -276,14 +310,11 @@ end
 function ShanDian_CWJB:ZJCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	--[[ output log disabled ]]
 	-- 客户端预检：ZJCWD限购已购买则直接拦截
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if PlayerController then
-		local purchaseFlags = PlayerController._petEggPurchaseFlags or (PlayerController.CoinShop and PlayerController.CoinShop.DJJYK) or 0
-		if purchaseFlags >= 2 then
-			--[[ output log disabled ]]
-			--[[ output log disabled ]]
-			return nil;
-		end
+	local purchaseFlags = GetPetEggPurchaseFlags(self)
+	if math.floor(purchaseFlags / 2) % 2 == 1 then
+		--[[ output log disabled ]]
+		--[[ output log disabled ]]
+		return nil;
 	end
 	OpenQueRenUI(self, "ZJCWD")
 	--[[ output log disabled ]]
@@ -332,13 +363,10 @@ end
 function ShanDian_CWJB:TextBlock_112_Text(ReturnValue)
 	local ugcprint = LimitedLog.CreatePrinter(self, "TextBlock_112_Text") -- 当前文本返回日志共计最多输出三条
 	-- 检查DJCWD（低级宠物蛋）是否已购买限购
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if PlayerController then
-		local purchaseFlags = PlayerController._petEggPurchaseFlags or (PlayerController.CoinShop and PlayerController.CoinShop.DJJYK) or 0
-		if purchaseFlags % 2 == 1 then
-			--[[ output log disabled ]]
-			return "已售罄";
-		end
+	local purchaseFlags = GetPetEggPurchaseFlags(self)
+	if purchaseFlags % 2 == 1 then
+		--[[ output log disabled ]]
+		return "已售罄";
 	end
 	return "5000";
 end
@@ -347,16 +375,30 @@ end
 function ShanDian_CWJB:TextBlock_114_Text(ReturnValue)
 	local ugcprint = LimitedLog.CreatePrinter(self, "TextBlock_114_Text") -- 当前文本返回日志共计最多输出三条
 	-- 检查ZJCWD（中级宠物蛋）是否已购买限购
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if PlayerController then
-		local purchaseFlags = PlayerController._petEggPurchaseFlags or (PlayerController.CoinShop and PlayerController.CoinShop.DJJYK) or 0
-		if purchaseFlags >= 2 then
-			--[[ output log disabled ]]
-			return "已售罄";
-		end
+	local purchaseFlags = GetPetEggPurchaseFlags(self)
+	if math.floor(purchaseFlags / 2) % 2 == 1 then
+		--[[ output log disabled ]]
+		return "已售罄";
 	end
 	return "50000";
 end
 
 -- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function ShanDian_CWJB:InitMotion()
+	-- 商店面板淡入（不用缩放，避免商品列表一起被拉伸）
+	UIMotionKit.PlayFade(self, self, 0, 1, "Base")
+	if self.ChonWuButton_69 then
+		UIMotionKit.BindButton(self, self.ChonWuButton_69, { ExtraKey = "chonwubutton_69" })
+	end
+	if self.DaoJuButton_172 then
+		UIMotionKit.BindButton(self, self.DaoJuButton_172, { ExtraKey = "daojubutton_172" })
+	end
+	if self.FuLiButton_173 then
+		UIMotionKit.BindButton(self, self.FuLiButton_173, { ExtraKey = "fulibutton_173" })
+	end
+end
+
 return ShanDian_CWJB

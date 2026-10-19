@@ -2,6 +2,9 @@ Common = Common or {}
 
 CommonImpl = CommonImpl or {};
 
+-- 引入时间工具模块，使签到系统时间感知 GM 调试偏移（与 SignInEvent 官方包 Common 保持一致）
+local TimeUtils = UGCGameSystem.UGCRequire("Script.Common.Utils.TimeUtils");
+
 ---@param SoftObjectPath FSoftObjectPath
 function Common.GetDataTablePath(SoftObjectPath)
     
@@ -114,13 +117,11 @@ function Common.GetCurrentTime(bPrintLog)
         bPrintLog = true;
     end
     
-    local CurrentTime = UGCGameSystem.GetServerTimeSec();
-    if CurrentTime == false then
-        CurrentTime = 0;
-    end
+    -- 通过 TimeUtils 获取时间，支持 GM 时间偏移调试
+    local CurrentTime = TimeUtils.GetCurrentTimeSec();
 
     if bPrintLog == true then
-        ugcprint(string.format("[Common.GetCurrentTime] Current Timestamp=%d", CurrentTime));
+        ugcprint(string.format("[Common.GetCurrentTime] Current Timestamp=%d (Offset=%d)", CurrentTime, TimeUtils.GetTimeOffset()));
     end
 
     return CurrentTime;

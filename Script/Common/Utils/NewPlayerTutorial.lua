@@ -410,6 +410,19 @@ local function ShowMessage(controller, message, duration, title, stepText, curre
         return false
     end
 
+    if controller._NewPlayerTutorialHatchActive == true then
+        controller._NewPlayerTutorialPendingShow = {
+            message = message,
+            duration = duration,
+            title = title,
+            stepText = stepText,
+            currentStep = currentStep,
+            totalSteps = totalSteps,
+        }
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: 孵化序列进行中，延迟显示引导, title=" .. tostring(title) .. ", stepText=" .. tostring(stepText))
+        return true
+    end
+
     local layoutSwitched = SetTutorialWidgetLayout(controller) -- 新手引导展示前的主界面布局切换结果
     --[[ output log disabled ]]
 
@@ -482,6 +495,104 @@ local function HideTutorialUI(controller)
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     return layoutRestored
+end
+
+--- 进入孵化序列：暂停现有引导面板，并延迟孵化期间产生的引导消息。
+--- @param controller UGCPlayerController_C 当前玩家控制器
+--- @param reason string 孵化序列来源
+--- @return boolean started 是否成功进入暂停状态
+function NewPlayerTutorial.BeginHatchSequence(controller, reason)
+    local funcName = "BeginHatchSequence" -- 当前函数名
+    if not IsClientController(controller, funcName) then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 端侧校验未通过，未暂停新手引导")
+        return false
+    end
+
+    local state = GetTutorialState(controller) -- 当前玩家的引导状态
+    local hatchReason = tostring(reason or "HatchSequence") -- 本次孵化序列来源
+    controller._NewPlayerTutorialHatchActive = true
+    controller._NewPlayerTutorialHatchReason = hatchReason
+    controller._NewPlayerTutorialHatchSuspendedUI = false
+    controller._NewPlayerTutorialPendingShow = nil
+
+    local suspended = false -- 是否成功暂停了当前引导面板
+    if IsWidgetValid(state.ui) then
+        local hideOk, hideError = pcall(function() -- 孵化期间隐藏引导面板
+            if state.ui.HideTutorial then
+                local result = state.ui:HideTutorial()
+                if result == false then
+                    error("HideTutorial返回失败")
+                end
+            elseif state.ui.SetVisibility then
+                state.ui:SetVisibility(2)
+            else
+                error("新手引导UI缺少隐藏接口")
+            end
+        end)
+        suspended = hideOk == true
+        controller._NewPlayerTutorialHatchSuspendedUI = suspended
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: hideOk=" .. tostring(hideOk) .. ", error=" .. tostring(hideError) .. ", reason=" .. hatchReason)
+    end
+
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】出口: hatchActive=true, suspendedUI=" .. tostring(suspended) .. ", reason=" .. hatchReason)
+    return true
+end
+
+--- 结束孵化序列：优先显示孵化期间被延迟的引导消息，否则恢复此前隐藏的引导面板。
+--- @param controller UGCPlayerController_C 当前玩家控制器
+--- @param reason string 孵化序列结束来源
+--- @return boolean resumed 是否完成引导恢复处理
+function NewPlayerTutorial.EndHatchSequence(controller, reason)
+    local funcName = "EndHatchSequence" -- 当前函数名
+    if not IsClientController(controller, funcName) then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 端侧校验未通过，未恢复新手引导")
+        return false
+    end
+
+    local state = GetTutorialState(controller) -- 当前玩家的引导状态
+    local pendingShow = controller._NewPlayerTutorialPendingShow -- 孵化期间被延迟的引导消息
+    local suspended = controller._NewPlayerTutorialHatchSuspendedUI == true -- 是否存在被隐藏的引导面板
+    local hatchReason = tostring(controller._NewPlayerTutorialHatchReason or "Unknown") -- 本次孵化序列来源
+    local endReason = tostring(reason or "HatchSequenceEnd") -- 本次结束来源
+
+    controller._NewPlayerTutorialHatchActive = false
+    controller._NewPlayerTutorialHatchReason = nil
+    controller._NewPlayerTutorialHatchSuspendedUI = false
+    controller._NewPlayerTutorialPendingShow = nil
+
+    if pendingShow then
+        local shown = ShowMessage(
+            controller,
+            pendingShow.message,
+            pendingShow.duration,
+            pendingShow.title,
+            pendingShow.stepText,
+            pendingShow.currentStep,
+            pendingShow.totalSteps
+        )
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】出口: 已恢复延迟引导, shown=" .. tostring(shown) .. ", hatchReason=" .. hatchReason .. ", endReason=" .. endReason)
+        return shown
+    end
+
+    if suspended and IsWidgetValid(state.ui) then
+        local showOk, showError = pcall(function() -- 恢复孵化前隐藏的引导面板
+            if state.ui.ShowTutorial then
+                local result = state.ui:ShowTutorial()
+                if result == false then
+                    error("ShowTutorial返回失败")
+                end
+            elseif state.ui.SetVisibility then
+                state.ui:SetVisibility(0)
+            else
+                error("新手引导UI缺少显示接口")
+            end
+        end)
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】出口: 恢复原引导面板, showOk=" .. tostring(showOk) .. ", error=" .. tostring(showError) .. ", hatchReason=" .. hatchReason .. ", endReason=" .. endReason)
+        return showOk == true
+    end
+
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】出口: 无需恢复引导, suspendedUI=false, hatchReason=" .. hatchReason .. ", endReason=" .. endReason)
+    return true
 end
 
 --- 生成统一格式的步骤文本。

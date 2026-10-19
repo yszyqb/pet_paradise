@@ -16,9 +16,28 @@ local NewPlayerTutorialPanelMCP = { -- 新手引导面板脚本实例
     NextCallback = nil, -- 继续按钮业务回调
     SkipCallback = nil, -- 跳过按钮业务回调
 }
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 
 local VISIBLE = 0 -- Slate可见状态
 local COLLAPSED = 2 -- Slate折叠状态
+
+--- 复位面板与背景的渲染透明度，避免动效残留把引导面板压成半透明。
+--- @param widget NewPlayerTutorialPanelMCP_C 当前引导面板
+--- @return boolean reset 是否完成复位
+local function ResetPanelRender(widget)
+    if not widget then
+        return false
+    end
+    pcall(function()
+        if widget.SetRenderOpacity then
+            widget:SetRenderOpacity(1.0)
+        end
+        if widget.background and widget.background.SetRenderOpacity then
+            widget.background:SetRenderOpacity(1.0)
+        end
+    end)
+    return true
+end
 
 --- 校验控件所属控制器是否为客户端。
 --- @param widget NewPlayerTutorialPanelMCP_C 当前引导面板
@@ -94,6 +113,7 @@ end
 --- 控件构造时初始化面板并默认隐藏。
 --- @return boolean constructed 是否完成构造
 function NewPlayerTutorialPanelMCP:Construct()
+	self:InitMotion()
     local funcName = "Construct" -- 当前函数名
     --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
@@ -196,6 +216,7 @@ function NewPlayerTutorialPanelMCP:ShowTutorial()
         return false
     end
     local showOk, showError = pcall(function() -- 显示控件保护结果及错误信息
+        ResetPanelRender(self)
         self:SetVisibility(VISIBLE)
     end)
     ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: showOk=" .. tostring(showOk) .. ", error=" .. tostring(showError))
@@ -262,6 +283,29 @@ function NewPlayerTutorialPanelMCP:SkipButton_OnClicked()
     end
     ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】=== [处理跳过按钮]完毕：" .. (hideOk and "成功" or "失败") .. " ===")
     return hideOk
+end
+
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function NewPlayerTutorialPanelMCP:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	if self.NextButton then
+		UIMotionKit.BindButton(self, self.NextButton, { ExtraKey = "nextbutton" })
+	end
+	if self.SkipButton then
+		UIMotionKit.BindButton(self, self.SkipButton, { ExtraKey = "skipbutton" })
+	end
+	-- 引导光圈呼吸：不能把面板背景当遮罩（会把整个面板压成半透明），只保留光圈呼吸
+	UIMotionKit.PlayGuideSpotlight(self, self.Image_55)
+	-- 步骤文本与进度条完全由 UpdateStep 的业务数据驱动：
+	-- 禁止用 PlayLoadingProgress 覆盖 TutorialStep（PlayNumberRoll 会把「第 x / 8 步」改写成「0%」）
+	ResetPanelRender(self)
+end
+
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+function NewPlayerTutorialPanelMCP:Destruct()
+	UIMotionKit.Release(self)
 end
 
 return NewPlayerTutorialPanelMCP

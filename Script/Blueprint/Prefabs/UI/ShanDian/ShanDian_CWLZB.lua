@@ -53,7 +53,9 @@
 ---@field QLCWD UImage
 local ShanDian_CWLZB = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
+local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local OASIS_PET_PURCHASE_BITS = {
 	QLCWD = 1, -- 青龙宠物购买标记
 	BHCWD = 2, -- 白虎宠物购买标记
@@ -75,6 +77,7 @@ local function IsOasisPetSoldOut(self, rowName)
 end
 
 function ShanDian_CWLZB:Construct()
+	self:InitMotion()
     self.ChonWuButton_69.OnClicked:Add(self.ChonWuButton_69_OnClicked, self);
 	self.DaoJuButton_172.OnClicked:Add(self.DaoJuButton_172_OnClicked, self);
 	self.FuLiButton_173.OnClicked:Add(self.FuLiButton_173_OnClicked, self);
@@ -102,11 +105,37 @@ function ShanDian_CWLZB:LuaInit()
 	self.BHCWD.OnMouseButtonDownEvent:Bind(self.BHCWD_OnMouseButtonDownEvent, self);
 	self.HLCWD.OnMouseButtonDownEvent:Bind(self.HLCWD_OnMouseButtonDownEvent, self);
 	-- [Editor Generated Lua] BindingProperty End;
+
+	UGCEventSystem:AddListener("OasisPetPurchaseFlagsUpdated", self.OnOasisPetPurchaseFlagsUpdated, self);
 	
 	-- [Editor Generated Lua] BindingEvent Begin:
 	
 	
 	-- [Editor Generated Lua] BindingEvent End;
+end
+
+--- 购买标记同步后刷新绿洲币宠物价格文本。
+---@param purchaseFlags number 客户端最新购买标记位
+function ShanDian_CWLZB:OnOasisPetPurchaseFlagsUpdated(purchaseFlags)
+	local refreshOk, refreshError = pcall(function()
+		if self.TextBlock_112 then
+			self.TextBlock_112:SetText(self:TextBlock_112_Text(nil))
+		end
+		if self.TextBlock_114 then
+			self.TextBlock_114:SetText(self:TextBlock_114_Text(nil))
+		end
+		if self.TextBlock_115 then
+			self.TextBlock_115:SetText(self:TextBlock_115_Text(nil))
+		end
+	end)
+	if not refreshOk then
+		ugcprint("【ShanDian_CWLZB+OnOasisPetPurchaseFlagsUpdated】错误: 刷新绿洲币宠物售罄文本失败, Error=" .. tostring(refreshError))
+	end
+end
+
+function ShanDian_CWLZB:Destruct()
+	UIMotionKit.Release(self)
+	UGCEventSystem:RemoveListener("OasisPetPurchaseFlagsUpdated", self.OnOasisPetPurchaseFlagsUpdated, self)
 end
 -- 获取玩家金币属性值
 function ShanDian_CWLZB:JinBi_Text(ReturnValue)
@@ -362,4 +391,21 @@ function ShanDian_CWLZB:HLCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Ret
 end
 
 -- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function ShanDian_CWLZB:InitMotion()
+	-- 商店面板淡入（不用缩放，避免商品列表一起被拉伸）
+	UIMotionKit.PlayFade(self, self, 0, 1, "Base")
+	if self.ChonWuButton_69 then
+		UIMotionKit.BindButton(self, self.ChonWuButton_69, { ExtraKey = "chonwubutton_69" })
+	end
+	if self.DaoJuButton_172 then
+		UIMotionKit.BindButton(self, self.DaoJuButton_172, { ExtraKey = "daojubutton_172" })
+	end
+	if self.FuLiButton_173 then
+		UIMotionKit.BindButton(self, self.FuLiButton_173, { ExtraKey = "fulibutton_173" })
+	end
+end
+
 return ShanDian_CWLZB

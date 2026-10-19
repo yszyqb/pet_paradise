@@ -97,6 +97,11 @@ function UGC_RankingList_Main_UIBP:InitBindEvent()
 	self.UGC_ReuseList2_tab.OnUpdateItem:Add(self.InitTabItem, self);
     self.Button_Close.OnClicked:Add(self.Close, self);
     self.Button_Set.OnClicked:Add(self.SetUnname, self);
+    -- 【项6】官方资产里 Button_Set 的默认 Visibility 为 Collapsed，且整个 RankingList 包内
+    -- 没有任何一处把它置为可见（WBP 图的 PreConstruct/Construct/Tick 事件节点也全部为 Disabled），
+    -- 因此玩家永远看不到「匿名设置」入口。这里在绑定点击后显式恢复可见，属幂等操作。
+    self.Button_Set:SetVisibility(ESlateVisibility.Visible);
+    ugcprint("【UGC_RankingList_Main_UIBP+InitBindEvent】分支: 匿名设置按钮已置为可见, Button_Set=" .. tostring(self.Button_Set));
     self.Button_CurrentData.OnClicked:Add(self.OpenCurrentData, self);
     self.Button_PreviousIssue_Data.OnClicked:Add(self.OpenHistoryData, self);
     self.Button_Help.OnClicked:Add(self.OpenExplanationUI, self);

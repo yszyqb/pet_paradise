@@ -32,7 +32,8 @@ function SignInEvent_MonthlyMode_UIBP:Refresh(EventID)
     self.SupplementDay = CalculateSupplementDay(EventID);
 
     local EventData = SignInEventManager:GetEventConfigData(EventID);
-    self.ItemList:Reload(31);
+    -- 格子数按配置的签到天数生成，避免固定 31 格导致最后几天（Awards[DayIndex] 为空）无法展示物品
+    self.ItemList:Reload(#(EventData.Awards or {}));
     self.ItemList:JumpByIdx(SignInEventManager:GetEventDayNum(EventID));
 end
 

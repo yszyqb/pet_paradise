@@ -26,6 +26,18 @@
 --Edit Below--
 local UGC_RankingList_But_UIBP = { bInitDoOnce = false } 
 
+--- 读取工程侧匿名状态，官方引擎状态缺失时用于榜单显示兜底。
+--- @param uid number 玩家 UID
+--- @return number|nil state 0=非匿名，1=匿名；未同步时返回 nil
+local function GetProjectPrivacyState(uid)
+    local ok, helper = pcall(require, "Script.Common.Utils.RankPrivacyHelper") -- 工程侧匿名状态助手
+    if not ok or not helper or not helper.GetStateByUID then
+        print_dev("[UGC_RankingList_But_UIBP] RankPrivacyHelper unavailable")
+        return nil
+    end
+    return helper.GetStateByUID(uid)
+end
+
 local DefaultProfileData =
 {
     nickName = "",          --名称
@@ -196,7 +208,11 @@ function UGC_RankingList_But_UIBP:SetProfileInfo(ProfileData)
     self.WidgetSwitcher_ScoreRank_Sex:SetVisibility(ESlateVisibility.Collapsed);
     --- 也需要判断是否是当前玩家
     local IsSelfUID = self.UID == RankingListManager:GetSelfUID();
-    if ProfileData.IsAnonymous then
+    local ProjectPrivacyState = GetProjectPrivacyState(self.UID); -- 工程侧广播的匿名状态
+    local IsProjectAnonymous = ProjectPrivacyState == 1; -- 工程侧是否要求匿名展示
+    local IsProjectNotAnonymous = ProjectPrivacyState == 0; -- 工程侧是否明确关闭匿名
+    print_dev(string.format("[UGC_RankingList_But_UIBP] UID=%s ProjectPrivacyState=%s EngineAnonymous=%s", tostring(self.UID), tostring(ProjectPrivacyState), tostring(ProfileData.IsAnonymous)));
+    if IsProjectAnonymous or (not IsProjectNotAnonymous and ProfileData.IsAnonymous) then
         print_dev("[UGC_RankingList_But_UIBP] IsAnonymous is true");
         self.PlayerName = ProfileData.PlayerName;
         self.TextBlock_PlayerName:SetText(ProfileData.ShowName);
@@ -225,7 +241,8 @@ function UGC_RankingList_But_UIBP:SetProfileInfo(ProfileData)
                 self.ShowUID = false;
             else
                 print_dev("[UGC_RankingList_But_UIBP] IsHided is false");
-                local IsHide = RankingListManager:GetPrivacySettingByUID(self.UID) == 1;
+                local EnginePrivacyState = RankingListManager:GetPrivacySettingByUID(self.UID); -- 官方引擎匿名状态
+                local IsHide = IsProjectAnonymous or (ProjectPrivacyState == nil and EnginePrivacyState == 1); -- 工程侧状态优先，官方状态兜底
                 if IsHide then
                     print_dev("[UGC_RankingList_But_UIBP] Privacy is true");
                     self.PlayerName = "隐藏玩家";

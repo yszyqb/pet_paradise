@@ -1,7 +1,7 @@
 ---@class WorkRewardCard_C:Template_ItemHandle_C
 --Edit Below--
 local WorkRewardCard = {}
-local TimeUtils = require("Script.Common.Utils.TimeUtils")
+local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper") -- 限时卡存档续期统一入口
 
 
 --- func 能否创建物品Handle(服务端生效)
@@ -48,25 +48,40 @@ local TimeUtils = require("Script.Common.Utils.TimeUtils")
 -- end
 
 --- func 当物品被使用回调，可重载并自定义(服务端生效)
+--- 打工收益卡：扣 1 张卡 + 把 24 小时有效期的结束时间写入玩家存档。
+--- 关键：结束时间必须落存档（WorkIncomeCardEndTime），只写运行时属性 WorkIncomeTime
+--- 会导致退出重进后 WorkIncomeTime 归零、卡片权益丢失（属性名单未包含 WorkIncomeTime）。
 function WorkRewardCard:OnUseV2()
     WorkRewardCard.SuperClass.OnUseV2(self);
-    if UGCGameSystem.IsServer() then
-        local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self)
-        local PlayerController = OwnBackpackComponent:GetOwner()
-        local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
-        UGCBackpackSystemV2.RemoveItemV2(PlayerController, self.DefineID.TypeSpecificID, 1)
-
-        local nowTimeStamp = TimeUtils.GetCurrentTimeSec()
-        local curDeadline = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, 'WorkIncomeTime') or 0
-        local twentyFourHours = 24 * 3600
-
-        if curDeadline <= nowTimeStamp then
-            UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, 'WorkIncomeTime', nowTimeStamp + twentyFourHours)
-        else
-            UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, 'WorkIncomeTime', curDeadline + twentyFourHours)
-        end
-        
+    ugcprint("【WorkRewardCard+OnUseV2】入口: itemID=" .. tostring(self.DefineID and self.DefineID.TypeSpecificID))
+    if not UGCGameSystem.IsServer() then
+        ugcprint("【WorkRewardCard+OnUseV2】分支: 非服务端，不处理发奖，直接返回")
+        return
     end
+
+    local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self)
+    local PlayerController = OwnBackpackComponent and OwnBackpackComponent:GetOwner() or nil
+    if not PlayerController then
+        ugcprint("【WorkRewardCard+OnUseV2】错误: 未取到背包归属控制器，无法发放打工收益卡, itemID=" .. tostring(self.DefineID and self.DefineID.TypeSpecificID))
+        return
+    end
+
+    local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
+    if not PlayerPawn then
+        ugcprint("【WorkRewardCard+OnUseV2】错误: 未取到玩家Pawn，无法发放打工收益卡, PlayerController=" .. tostring(PlayerController))
+        return
+    end
+
+    -- 先扣除道具，再落存档；存档失败时不静默退出，必须打印原因便于定位
+    UGCBackpackSystemV2.RemoveItemV2(PlayerController, self.DefineID.TypeSpecificID, 1)
+
+    local activateOk, nextEndTime = WorkTimedCardHelper.ActivateWorkIncomeCard(PlayerPawn)
+    if not activateOk then
+        ugcprint("【WorkRewardCard+OnUseV2】错误: 打工收益卡存档续期失败, PlayerPawn=" .. tostring(PlayerPawn))
+        return
+    end
+
+    ugcprint("【WorkRewardCard+OnUseV2】出口: 打工收益卡已生效并写入存档, nextEndTime=" .. tostring(nextEndTime))
 end
 
 --- func 当物品被取消使用，与UseItem对应，用于清理状态，应当支持多次调用，不产生额外副作用，移除物品时自动调用，可重载并自定义(服务端生效)

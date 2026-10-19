@@ -6,23 +6,107 @@ local MonthlyCardAndSeasonCard = {
 }
 
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
+-- 季卡权益统一发放入口：每日完美打工卡与离线托管时长
+local SeasonCardBenefitHelper = require("Script.Common.Utils.SeasonCardBenefitHelper")
+-- 与签到模板一致的每日刷新小时：当前模板实际按本机时区 0 点计算
+local DAILY_REFRESH_HOUR = 0
 
 local function GetCurrentDateInfo()
-    -- 从时间戳通过数学公式计算UTC年/月/日
+    -- 与 GetNextDayTime 统一使用本机时区口径，避免领取日期比 NextDayTime 早一天
     local nowTimeStamp = TimeUtils.GetCurrentTimeSec()
-    local z = math.floor(nowTimeStamp / 86400) + 719468  -- 从0000-03-01起的天数
-    local era = math.floor(z / 146097)
-    local doe = z - era * 146097  -- 纪元内天数 [0, 146096]
-    local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
-    local y = yoe + era * 400
-    local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))  -- 年内天数 [0, 365]
-    local mp = math.floor((5 * doy + 2) / 153)  -- 月偏移 [0, 11]
-    local day = doy - math.floor((153 * mp + 2) / 5) + 1  -- 日 [1, 31]
-    local month = mp + (mp < 10 and 3 or -9)  -- 月 [1, 12]
-    local year = y + (month <= 2 and 1 or 0)  -- 年
+    local localDate = os.date("*t", nowTimeStamp) -- 本机时区日期结构
+    local year = tonumber(localDate.year) or 0 -- 本机时区年份
+    local month = tonumber(localDate.month) or 0 -- 本机时区月份
+    local day = tonumber(localDate.day) or 0 -- 本机时区日期
     local dateInfo = { year = year, month = month, day = day }
     local dateStr = string.format("%04d-%02d-%02d", year, month, day)
     return dateInfo, dateStr
+end
+
+--- 按签到模板口径计算“下一次每日刷新时间戳”。
+--- @param timestamp number 作为基准的服务器时间戳
+--- @return number nextDayTime 下一次每日刷新时间戳
+local function GetNextDayTime(timestamp)
+    local normalizedTimestamp = tonumber(timestamp) or 0
+    if normalizedTimestamp <= 0 then
+        return 0
+    end
+    local currentDate = os.date("*t", normalizedTimestamp)
+    local todayStart = os.time({
+        year = currentDate.year,
+        month = currentDate.month,
+        day = currentDate.day,
+        hour = DAILY_REFRESH_HOUR,
+        min = 0,
+        sec = 0,
+    })
+    if not todayStart then
+        return 0
+    end
+    return todayStart + 24 * 60 * 60
+end
+
+--- 兼容旧存档：把旧的“上次领取日期”迁移为下一次每日刷新时间戳。
+--- @param savedDate table|nil 旧字段中的上次领取日期结构
+--- @param nowTimestamp number 当前服务器时间戳
+--- @return number nextDayTime 迁移后的下一次刷新时间戳；无法迁移时为 0
+local function MigrateLegacyDateToNextDayTime(savedDate, nowTimestamp)
+    if type(savedDate) ~= "table" then
+        return 0
+    end
+    local year = tonumber(savedDate.year) or 0
+    local month = tonumber(savedDate.month) or 0
+    local day = tonumber(savedDate.day) or 0
+    if year <= 0 or month <= 0 or day <= 0 then
+        return 0
+    end
+    local savedDayStart = os.time({ year = year, month = month, day = day, hour = DAILY_REFRESH_HOUR, min = 0, sec = 0 })
+    if not savedDayStart then
+        return 0
+    end
+    local savedNextDayTime = savedDayStart + 24 * 60 * 60
+    if savedNextDayTime > (tonumber(nowTimestamp) or 0) then
+        return savedNextDayTime
+    end
+    return 0
+end
+
+--- 解析季卡的下一次每日刷新时间戳，优先使用新字段并兼容旧日期字段。
+--- @param playerData table 玩家完整存档
+--- @param nowTimestamp number 当前服务器时间戳
+--- @return number nextDayTime 下一次每日刷新时间戳
+local function ResolveSeasonalCardNextDayTime(playerData, nowTimestamp)
+    local savedNextDayTime = tonumber(playerData.SeasonalCardNextDayTime) or 0
+    if savedNextDayTime > 0 then
+        return savedNextDayTime
+    end
+    return MigrateLegacyDateToNextDayTime(playerData.SeasonalCardGetTime, nowTimestamp)
+end
+
+--- 计算季卡本次应补扣的天数与下一次刷新时间戳。
+--- @param nowTimestamp number 当前服务器时间戳
+--- @param nextDayTime number 存档中的下一次刷新时间戳
+--- @param remainingDays number 当前季卡剩余天数
+--- @return number newRemainingDays 补扣后的剩余天数
+--- @return number grantCount 本次应补发的每日权益次数
+--- @return number newNextDayTime 补扣后的下一次刷新时间戳
+local function CalculateSeasonalCardDailyGrants(nowTimestamp, nextDayTime, remainingDays)
+    local normalizedNow = tonumber(nowTimestamp) or 0
+    local normalizedNextDayTime = tonumber(nextDayTime) or 0
+    local normalizedRemainingDays = math.max(math.floor(tonumber(remainingDays) or 0), 0)
+    if normalizedNow <= 0 or normalizedRemainingDays <= 0 or normalizedNow < normalizedNextDayTime then
+        return normalizedRemainingDays, 0, normalizedNextDayTime
+    end
+    if normalizedNextDayTime <= 0 then
+        return normalizedRemainingDays - 1, 1, 0
+    end
+    local grantCount = 0
+    while normalizedNow >= normalizedNextDayTime and normalizedRemainingDays > 0 do
+        normalizedRemainingDays = normalizedRemainingDays - 1
+        grantCount = grantCount + 1
+        normalizedNextDayTime = normalizedNextDayTime + 24 * 60 * 60
+    end
+    return normalizedRemainingDays, grantCount, normalizedNextDayTime
 end
 --[[
     ========== 每日登录时由触发器调用 ==========
@@ -38,26 +122,26 @@ function MonthlyCardAndSeasonCard:Execute(...)
     local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerKey(self.PlayerKey)
     local PlayerUID = UGCGameSystem.GetUIDByPlayerKey(self.PlayerKey)
     local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(PlayerUID)
+    local NowTimestamp = TimeUtils.GetCurrentTimeSec()
     local NowDateInfo, NowDateStr = GetCurrentDateInfo()
-    local MonthlyCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, 'MonthlyCard')
-    -- 获取月卡/季卡上次领取时间（独立字段，互不影响）
-    local MonthlyCardGetTime = PlayerData.MonthlyCardGetTime or { year = 0, month = 0, day = 0 }
-    local SavedMonthlyDateStr = string.format("%04d-%02d-%02d", MonthlyCardGetTime.year, MonthlyCardGetTime
-        .month, MonthlyCardGetTime.day)
-    if NowDateInfo.day == 1 and SavedMonthlyDateStr ~= NowDateStr and MonthlyCard > 0 then
-        UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310009, 1)
-        MonthlyCard = MonthlyCard - 1 -- 今天已消耗1天
-        PlayerData.MonthlyCardGetTime = NowDateInfo
-        UnrealNetwork.CallUnrealRPC(PlayerController, self, "OnMonthlyCardChanged", MonthlyCard)
-    end
+    local NextDayTime = GetNextDayTime(NowTimestamp)
+    -- 月卡每日奖励与天数扣减统一由 PlayerGetMSCard 处理，本触发器不再重复扣减。
+    -- 旧实现存在两个缺陷：条件写成 NowDateInfo.day == 1 导致每月只发一次；与 PlayerGetMSCard 同日各扣 1 天，使月卡实际持续时间减半。
+    -- 2026-09-17：季卡每日权益与天数扣减同样已迁移到 PlayerGetMSCard:Execute。
+    -- 本脚本在当前关卡未挂入动作表（全量日志 0 次 Execute），保留仅为兼容；
+    -- 若将来启用本 Action，两处通过 SeasonalCardNextDayTime 互斥，不会重复发放与重复扣天。
+    ugcprint("【MonthlyCardAndSeasonCard+Execute】分支: 月卡每日权益交由 PlayerGetMSCard 处理, UID=" .. tostring(PlayerUID) .. ", NowDate=" .. tostring(NowDateStr))
     local SeasonalCard = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, 'SeasonalCard')
-    local SeasonalCardGetTime = PlayerData.SeasonalCardGetTime or { year = 0, month = 0, day = 0 }
-    local SavedSeasonalDateStr = string.format("%04d-%02d-%02d", SeasonalCardGetTime.year, SeasonalCardGetTime
-        .month, SeasonalCardGetTime.day)
-    if SavedSeasonalDateStr ~= NowDateStr and SeasonalCard > 0 then
-        UGCBackpackSystemV2.AddItemV2(PlayerPawn, 8310013, 1)
-        SeasonalCard = SeasonalCard - 1 -- 今天已消耗1天
+    local SeasonalCardNextDayTime = ResolveSeasonalCardNextDayTime(PlayerData, NowTimestamp)
+    local newSeasonalCard, seasonalGrantCount, newSeasonalNextDayTime = CalculateSeasonalCardDailyGrants(NowTimestamp, SeasonalCardNextDayTime, SeasonalCard)
+    if seasonalGrantCount > 0 then
+        for grantIndex = 1, seasonalGrantCount do
+            SeasonCardBenefitHelper.GrantDailyBenefits(PlayerPawn, PlayerUID, "DailySeasonalCard:" .. NowDateStr .. ":" .. tostring(grantIndex))
+        end
+        SeasonalCard = newSeasonalCard -- 补扣后的季卡剩余天数
         PlayerData.SeasonalCardGetTime = NowDateInfo
+        PlayerData.SeasonalCardNextDayTime = newSeasonalNextDayTime > 0 and newSeasonalNextDayTime or NextDayTime
+        PlayerData.SeasonalCardLastActiveTime = NowTimestamp
         UnrealNetwork.CallUnrealRPC(PlayerController, self, "OnSeasonalCardChanged", SeasonalCard)
     end
     return true

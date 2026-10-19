@@ -3,6 +3,7 @@ local PlayerLogin = {
 }
 
 local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper") -- 限时打工卡状态刷新工具
+local RankPrivacyHelper = require("Script.Common.Utils.RankPrivacyHelper") -- 排行榜匿名状态跨局持久化模块
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工具，用于计算真实离线时长
 
 local OFFLINE_WORK_GOLD_TIPS_RPC = "FWDRPC_Call" -- 客户端离线收益提示 RPC 分发器名称
@@ -11,6 +12,8 @@ local SECONDS_PER_HOUR = 3600 -- 小时与秒的换算常量
 local TIME_CALC_EPSILON_SECONDS = 0.0001 -- 浮点换算时防止整次数被误减一的秒级容差
 local LOGIN_ARCHIVE_RETRY_DELAY_SECONDS = 1 -- 读档未完成时再次检查的间隔秒数
 local LOGIN_ARCHIVE_MAX_RETRY_COUNT = 5 -- 单轮登录最多等待读档完成的次数
+local SETTLED_EXIT_TIME_TOLERANCE_SECONDS = 1 -- 已结算退出时间戳的比对容差秒数，避免浮点取整导致重复结算
+local PERSIST_REASON_OFFLINE_SETTLED = "OfflineIncomeSettled" -- 离线收益结算结果立即写回存档的原因标记
 
 --- 安全读取数值属性，读取失败时返回默认值。
 --- @param owner userdata 属性持有者
@@ -40,6 +43,59 @@ local function GetNumberAttr(owner, attrName, defaultValue)
   end
   --[[ output log disabled ]]
   return fallbackValue
+end
+
+--- 结算成功后立即把结果写回存档，避免退出时存档失败导致下次登录用旧的ExitTime重复结算同一段离线时长。
+--- @param playerController userdata 玩家控制器
+--- @param settledExitTime number 本次结算使用的精确退出时间戳
+--- @param remainingOfflineHours number 结算后剩余托管时长
+--- @return boolean 是否成功写回存档
+local function PersistOfflineSettlement(playerController, settledExitTime, remainingOfflineHours)
+	local persistSucceeded = false -- 本次结算结果是否成功写回存档
+	local persistErrorInfo = nil -- 写回过程中的错误信息
+	ugcprint("【PlayerLogin+PersistOfflineSettlement】入口: playerController=" .. tostring(playerController) .. ", settledExitTime=" .. tostring(settledExitTime) .. ", remainingOfflineHours=" .. tostring(remainingOfflineHours))
+	if not playerController then
+		ugcprint("【PlayerLogin+PersistOfflineSettlement】错误: 控制器为空，无法写回离线结算结果")
+		return false
+	end
+	local ok, errorInfo = pcall(function() -- 写回存档的保护执行结果及错误信息
+		local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 懒加载，避免模块级循环依赖
+		local updateOk, updateError = ControllerExitGame.UpdatePlayerArchive(playerController, PERSIST_REASON_OFFLINE_SETTLED, function(archiveData)
+			if type(archiveData) ~= "table" then
+				return false
+			end
+			local offlineIncomeData = type(archiveData.OfflineIncome) == "table" and archiveData.OfflineIncome or {} -- 离线收益存档表
+			offlineIncomeData.LastSettledExitTime = settledExitTime
+			offlineIncomeData.OfflineIncomeTime = remainingOfflineHours
+			offlineIncomeData.ExitTime = 0 -- 消费掉退出时间戳，防止下次登录重复结算同一段离线时长
+			archiveData.OfflineIncome = offlineIncomeData
+			local archivedPetData = type(archiveData.PetData) == "table" and archiveData.PetData or nil -- 存档中的宠物数组
+			local runtimePetArray = playerController.PetDataArr -- 运行时宠物Actor数组，与存档宠物按索引一一对应
+			if archivedPetData and runtimePetArray then
+				local syncCount = math.min(#archivedPetData, #runtimePetArray) -- 可安全同步的宠物数量
+				for petIndex = 1, syncCount do
+					local petActor = runtimePetArray[petIndex] -- 当前同步的宠物Actor
+					local archivedPet = archivedPetData[petIndex] -- 当前同步的宠物存档记录
+					if petActor and type(archivedPet) == "table" then
+						archivedPet.Behavior = math.floor(GetNumberAttr(petActor, "Behavior", archivedPet.Behavior or 1))
+						archivedPet.WorkCount = math.max(math.floor(GetNumberAttr(petActor, "WorkCount", archivedPet.WorkCount or 0)), 0)
+					end
+				end
+				ugcprint("【PlayerLogin+PersistOfflineSettlement】数据: 同步宠物打工状态数量=" .. tostring(syncCount))
+			else
+				ugcprint("【PlayerLogin+PersistOfflineSettlement】分支: 存档宠物数组或运行时宠物数组缺失，跳过宠物状态同步")
+			end
+			return true
+		end)
+		persistSucceeded = updateOk == true
+		persistErrorInfo = updateError
+	end)
+	if not ok then
+		persistErrorInfo = errorInfo
+		ugcprint("【PlayerLogin+PersistOfflineSettlement】错误: " .. tostring(errorInfo))
+	end
+	ugcprint("【PlayerLogin+PersistOfflineSettlement】出口: persistSucceeded=" .. tostring(persistSucceeded) .. ", failureReason=" .. tostring(persistErrorInfo) .. ", settledExitTime=" .. tostring(settledExitTime))
+	return persistSucceeded
 end
 
 --- 在离线收益结算前调用宠物现有倍率计算函数。
@@ -205,6 +261,14 @@ local function SettlePetOfflineWork(playerPawn, petActor, availableHours, hasPer
     else
       ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 倍率刷新失败，为避免使用旧倍率而跳过结算")
     end
+	elseif behavior == 3 and workCount <= 0 then
+		-- 打工次数已耗尽却仍处于打工状态：按在线结束打工的口径终止，不产生任何收益
+		local terminateOk, terminateError = pcall(function() -- 终止打工状态的保护执行结果及错误信息
+			UGCAttributeSystem.SetGameAttributeValue(petActor, "WorkCount", 0)
+			UGCAttributeSystem.SetGameAttributeValue(petActor, "WorkYou", 0)
+			UGCAttributeSystem.SetGameAttributeValue(petActor, "Behavior", 2)
+		end)
+		ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 宠物打工次数已耗尽，已终止打工状态, terminateOk=" .. tostring(terminateOk) .. ", error=" .. tostring(terminateError))
   else
     ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 宠物不是有效打工状态, Behavior=" .. tostring(behavior) .. ", WorkCount=" .. tostring(workCount))
   end
@@ -272,10 +336,22 @@ function PlayerLogin:Execute(...)
         --[[ output log disabled ]]
       end
       --[[ output log disabled ]]
+      -- 【BUG4】登录后回填排行榜匿名上榜设置：把存档里的玩家选择重新写回排行榜全局Actor，避免开启新对局后被重置为关闭
+      local rankPrivacyRestored = RankPrivacyHelper.RestoreToGlobalActor(playerController) -- 匿名状态回填结果
+      ugcprint("【PlayerLogin+Execute】数据: RankPrivacyRestored=" .. tostring(rankPrivacyRestored) .. ", UID=" .. tostring(UGCGameSystem.GetUIDByPlayerController(playerController)))
       local contextExitTime = tonumber(self.PreciseExitTime) -- 调用上下文直接提供的精确退出时间戳
       local cachedExitTime = tonumber(playerController._LoadedArchiveExitTime) -- Controller在读档阶段保留的精确退出时间戳
       local preciseExitTime = contextExitTime and contextExitTime > 0 and contextExitTime or cachedExitTime -- 本轮结算使用的精确退出时间戳
       ugcprint("【PlayerLogin+Execute】关键数据: contextExitTime=" .. tostring(contextExitTime) .. ", cachedExitTime=" .. tostring(cachedExitTime) .. ", preciseExitTime=" .. tostring(preciseExitTime) .. ", playerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(hasAuthority))
+
+		local archivedLastSettledExitTime = tonumber(playerController._LoadedArchiveLastSettledExitTime) or 0 -- 存档中已结算过的退出时间戳
+		ugcprint("【PlayerLogin+Execute】关键数据: archivedLastSettledExitTime=" .. tostring(archivedLastSettledExitTime) .. ", preciseExitTime=" .. tostring(preciseExitTime) .. ", IsManualTest=" .. tostring(isManualTest))
+		if not isManualTest and preciseExitTime and preciseExitTime > 0 and archivedLastSettledExitTime > 0
+			and math.abs(preciseExitTime - archivedLastSettledExitTime) <= SETTLED_EXIT_TIME_TOLERANCE_SECONDS then
+			ugcprint("【PlayerLogin+Execute】分支: 该退出时间戳已结算过，跳过本轮离线收益以避免重复发放, preciseExitTime=" .. tostring(preciseExitTime) .. ", archivedLastSettledExitTime=" .. tostring(archivedLastSettledExitTime))
+			ugcprint("【PlayerLogin+Execute】=== [处理玩家离线打工结算]完毕：已结算跳过 ===")
+			return true
+		end
       local permanentPrivilegeValue = GetNumberAttr(playerPawn, "PermanentTrustPrivilege", 0) -- 永久托管特权属性值
       local hasPermanentPrivilege = permanentPrivilegeValue ~= 0 -- 是否拥有永久托管特权
       local offlineIncomeHours = math.max(GetNumberAttr(playerPawn, "OfflineIncomeTime", 0), 0) -- 玩家当前托管剩余时长，单位为小时
@@ -288,6 +364,7 @@ function PlayerLogin:Execute(...)
       local totalExpEarned = 0 -- 本次登录全部宠物累计获得的经验
       local totalSettledCount = 0 -- 本次登录全部宠物累计结算的次数
       local hasWorkingPet = false -- 本次是否存在处于打工状态且有剩余次数的宠物
+      local workingPetCount = 0 -- 本次处于打工状态且有剩余次数的宠物数量，用于审计日志
       local petCount = #playerController.PetDataArr -- 当前宠物数量
       ugcprint("【PlayerLogin+Execute】关键数据: PermanentTrustPrivilege=" .. tostring(permanentPrivilegeValue) .. ", OfflineIncomeTime=" .. tostring(offlineIncomeHours) .. ", ElapsedOfflineHours=" .. tostring(elapsedOfflineHours) .. ", SettlementHours=" .. tostring(settlementHours) .. ", RemainingSettlementHours=" .. tostring(remainingSettlementHours) .. ", WorkDurationSeconds=" .. tostring(workDurationSeconds) .. ", PetCount=" .. tostring(petCount))
 
@@ -298,6 +375,7 @@ function PlayerLogin:Execute(...)
         local petWorkCount = math.max(math.floor(GetNumberAttr(petActor, "WorkCount", 0)), 0) -- 当前宠物剩余打工次数
         if petBehavior == 3 and petWorkCount > 0 then
           hasWorkingPet = true
+          workingPetCount = workingPetCount + 1
           --[[ output log disabled ]]
         else
           --[[ output log disabled ]]
@@ -331,9 +409,20 @@ function PlayerLogin:Execute(...)
         ugcprint("【PlayerLogin+Execute】错误: " .. tostring(finalizeError))
       end
 
+      -- 结算结果立即写回存档，避免退出时存档失败导致下次登录用旧ExitTime重复结算
+      if preciseExitTime and preciseExitTime > 0 then
+        if isManualTest then
+          ugcprint("【PlayerLogin+Execute】分支: GM手动测试完成，不写回离线结算结果，避免污染玩家存档")
+        else
+          PersistOfflineSettlement(playerController, preciseExitTime, remainingOfflineHours)
+        end
+      else
+        ugcprint("【PlayerLogin+Execute】分支: 本轮无有效退出时间戳，跳过结算结果写回")
+      end
+
       --[[ output log disabled ]]
       NotifyOfflineWorkGoldTips(playerController, totalGoldEarned, totalExpEarned, totalSettledCount, remainingOfflineHours, petCount, hasWorkingPet)
-      ugcprint("【PlayerLogin+Execute】出口: TotalSettledCount=" .. tostring(totalSettledCount) .. ", TotalGoldEarned=" .. tostring(totalGoldEarned) .. ", TotalExpEarned=" .. tostring(totalExpEarned) .. ", RemainingOfflineHours=" .. tostring(remainingOfflineHours) .. ", HasWorkingPet=" .. tostring(hasWorkingPet))
+      ugcprint("【PlayerLogin+Execute】出口: TotalSettledCount=" .. tostring(totalSettledCount) .. ", TotalGoldEarned=" .. tostring(totalGoldEarned) .. ", TotalExpEarned=" .. tostring(totalExpEarned) .. ", RemainingOfflineHours=" .. tostring(remainingOfflineHours) .. ", RemainingOfflineHours=" .. tostring(remainingOfflineHours) .. ", HasWorkingPet=" .. tostring(hasWorkingPet) .. ", WorkingPetCount=" .. tostring(workingPetCount))
       return true
     else
       --[[ output log disabled ]]

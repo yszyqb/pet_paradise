@@ -284,6 +284,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
     local loadSuccess = false -- 本次玩家与宠物存档是否恢复完成
     local runtimeResetStarted = false -- 是否已经开始替换旧运行时宠物状态
     local archivedExitTimeForSettlement = 0 -- 本次读档保留给离线结算的精确退出时间戳，禁止经过Float属性中转
+    local archivedLastSettledExitTime = 0 -- 存档中已结算过的退出时间戳，供登录结算幂等判断
     local loadSummary = { PetCount = 0, HasPlayerAttributes = false, EmptyArchive = false } -- 本次读档恢复摘要
     local success, err = pcall(function() -- 完整读取、清理旧状态与恢复新状态的保护执行结果
         -- 通过玩家Pawn获取玩家UID
@@ -344,6 +345,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
             playerAttributes = type(playerAttributes) == "table" and playerAttributes or {} -- 缺少旧属性表时创建兼容属性表
             local archivedExitTime = tonumber(offlineIncomeData.ExitTime) -- 独立存档中的退出时间戳
             local archivedOfflineIncomeTime = tonumber(offlineIncomeData.OfflineIncomeTime) -- 独立存档中的离线收益时长
+            archivedLastSettledExitTime = tonumber(offlineIncomeData.LastSettledExitTime) or 0 -- 独立存档中已结算过的退出时间戳
             if archivedExitTime and archivedExitTime > 0 then
                 playerAttributes.ExitTime = archivedExitTime
                 --[[ output log disabled ]]
@@ -690,6 +692,12 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
             --[[ output log disabled ]]
         end
 
+        -- 【项3】跨局背包物品恢复：按存档 PlayerBackpack 差量补发缺失物品（失败只记日志，不影响读档主流程）
+        local BackpackArchiveHelper = require("Script.Common.Utils.BackpackArchiveHelper") -- 背包跨局持久化模块
+        local backpackRestoreOk, backpackRestoredCount = BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller, PlayeData)
+        loadSummary.BackpackRestored = backpackRestoreOk == true
+        loadSummary.BackpackRestoredCount = tonumber(backpackRestoredCount) or 0
+
         -- 从存档中恢复永久称号解锁数据；排行榜资格必须按当前榜单实时计算，禁止从存档恢复。
         local chenHaoData = PlayeData["ChenHaoShuJu"]
         if chenHaoData and Controller and Controller.ChenHaoShuJu then
@@ -795,6 +803,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
     if Controller then
         Controller._PlayerArchiveLoaded = loadSuccess -- 将本轮读档完成结果提供给登录离线结算使用
         Controller._LoadedArchiveExitTime = loadSuccess and archivedExitTimeForSettlement > 0 and archivedExitTimeForSettlement or nil -- 重试流程使用的精确退出时间戳缓存
+            Controller._LoadedArchiveLastSettledExitTime = archivedLastSettledExitTime -- 已结算过的退出时间戳缓存，供离线结算幂等判断
         ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: loadSuccess=" .. tostring(loadSuccess) .. ", cachedPreciseExitTime=" .. tostring(Controller._LoadedArchiveExitTime) .. ", Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority))
         --[[ output log disabled ]]
         if loadSuccess and PlayerPawn then
@@ -807,6 +816,24 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                 --[[ output log disabled ]]
             else
                 ugcprint("【PetActorDic+LoadPlayerArchive】错误: 宠物读档完成后补触发离线收益结算失败, Error=" .. tostring(settleResultOrError))
+            end
+            -- 读档完成后立即补触发月卡/季卡每日检测：PlayerGetMSCard:Execute 可能早于属性恢复执行
+            -- （实机 2026-10-08 22:22/22:25 日志：Execute 早 0.52 秒，读到 MonthlyCard=0 导致跨天漏扣漏发），
+            -- 因此在读档完成点补检一次，在线定时器仅作为兜底。
+            local cardCheckOk, cardCheckResult = pcall(function() -- 读档完成补触发月卡/季卡每日检测的保护执行结果
+                local PlayerGetMSCard = require("Script.gamemode.PlayerGetMSCard") -- 月卡/季卡每日检测模块
+                local cardPlayerKey = UGCGameSystem.GetPlayerKeyByPlayerController(Controller) -- 当前玩家PlayerKey
+                if not cardPlayerKey then
+                    return false
+                end
+                PlayerGetMSCard.PlayerKey = cardPlayerKey
+                PlayerGetMSCard:Execute("ArchiveReady")
+                return true
+            end)
+            if cardCheckOk and cardCheckResult == true then
+                ugcprint("【PetActorDic+LoadPlayerArchive】数据: 读档完成后已补触发月卡/季卡每日检测, PlayerPawn=" .. tostring(PlayerPawn))
+            else
+                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 读档完成后补触发月卡/季卡每日检测失败, Ok=" .. tostring(cardCheckOk) .. ", Result=" .. tostring(cardCheckResult))
             end
         elseif loadSuccess then
             ugcprint("【PetActorDic+LoadPlayerArchive】错误: 读档成功但PlayerPawn为空，无法补触发离线收益结算")

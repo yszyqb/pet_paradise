@@ -82,7 +82,7 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
         AttackerPawn = DamageCauserPawn
     end
     
-    -- 给玩家添加伤害值十分之一的金币，并通知对应客户端推进新手引导。
+    -- 给玩家添加伤害值十分之一的金币，并通知对应客户端播放金币特效和推进新手引导。
     local GoldCount = math.floor((tonumber(Damage) or 0) / 10) -- 本次攻击惊喜礼盒获得的金币
     ugcprint("【TargetDummy+PostTakeDamageEvent】数据: Damage=" .. tostring(Damage) .. ", GoldCount=" .. tostring(GoldCount) .. ", AttackerPawn=" .. tostring(AttackerPawn) .. ", EventInstigator=" .. tostring(EventInstigator) .. ", self=" .. tostring(self) .. ", HasAuthority=true")
     if GoldCount > 0 then
@@ -104,12 +104,12 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
                 end
             end
             if AttackerController then
-                local rpcOk, rpcError = pcall(function() -- 服务端通知客户端惊喜礼盒收益的RPC结果
+                local rpcOk, rpcError = pcall(function() -- 服务端通知客户端播放金币特效并处理惊喜礼盒收益引导的RPC结果
                     UnrealNetwork.CallUnrealRPC(AttackerController, AttackerController, "FWDRPC_Call", "ClientTutorialSurpriseBoxReward", GoldCount)
                 end)
                 ugcprint("【TargetDummy+PostTakeDamageEvent】数据: rpcOk=" .. tostring(rpcOk) .. ", rpcError=" .. tostring(rpcError) .. ", AttackerController=" .. tostring(AttackerController))
             else
-                ugcprint("【TargetDummy+PostTakeDamageEvent】错误: AttackerController为空，无法通知客户端推进惊喜礼盒教程")
+                ugcprint("【TargetDummy+PostTakeDamageEvent】错误: AttackerController为空，无法通知客户端播放金币特效和推进惊喜礼盒教程")
             end
         end
     else

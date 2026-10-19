@@ -12,8 +12,13 @@ local PetHeadDisplay = require("Script.Common.Utils.PetHeadDisplay")
 local AttributeHelper = require("Script.Common.Attribute.AttributeHelper")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
+local PetSkillTargetHelper = require("Script.Common.Utils.PetSkillTargetHelper")
+-- 宠物清理卡：有效期内免疫清洁度下降的限时卡查询模块。
+local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper")
 -- 宠物助力管理器：负责查询玩家对指定宠物的助力状态。
 local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
+-- 季卡权益配置：离线托管时长与打工专属特效参数
+local SeasonCardBenefitConfig = require("Script.Common.SeasonCardBenefitConfig")
 local Pet = {}
 local PET_STAGE_BASE_SCALE_MAP = { -- 五个宠物阶段对应的基础模型缩放值
     [1] = 1.0, -- 第一阶段基础模型缩放
@@ -52,6 +57,22 @@ local WORK_PERCENT_OFFSET = { X = 0, Y = 0, Z = 70 }   -- 最上：打工进度�
 local HEAD_DISPLAY_REFRESH_INTERVAL = 1.0
 local FOLLOW_REFRESH_RETRY_DELAY = 0.5
 local FOLLOW_REFRESH_MAX_RETRIES = 1
+-- 跟随队形参数：多宠物时需要足够横向间距与后向距离，否则宠物互相重叠并挤进镜头的玩家前方视野。
+local FOLLOW_INITIAL_DISTANCE = 1100 -- 第一排宠物相对主人的后向距离（厘米），945 -> 1100 以避开第三人称镜头
+local FOLLOW_SLOT_SPACING = 480 -- 同一排相邻宠物的横向间距（厘米），330 -> 480 消除模型重叠
+local FOLLOW_ROW_DISTANCE = 330
+local FOLLOW_COLUMNS = 3
+-- 已就位阈值：宠物与目标槽位距离小于该值时不再瞬移，避免槽位序号抖动导致反复 K2_SetActorLocation 造成移动抖动。
+local FOLLOW_SLOT_SNAP_RADIUS = 150
+local TELEPORT_FOLLOW_RADIUS = 467
+local TELEPORT_FOLLOW_HEIGHT_OFFSET = 200
+local PET_VOID_Z_THRESHOLD = -2500
+local PET_VOID_RECOVERY_INTERVAL = 0.5
+local PET_VOID_RECOVERY_LOCATION = {
+    X = 21559.101562,
+    Y = 39647.164062,
+    Z = 325.649048,
+}
 local PET_BEHAVIOR_TREE_PATH = "/Game/UGC/UGCGame/NPC/Mob_Base/BehaviorTree/BT_UGC_GenericMob_MainTree.BT_UGC_GenericMob_MainTree"
 local PET_PARTICLE_EFFECT_PATHS = {
     LevelUp = "Asset/Particles/LevelUP.LevelUP",
@@ -61,6 +82,8 @@ local PET_PARTICLE_EFFECT_PATHS = {
 local PET_BEHAVIOR_PARTICLE_EFFECT_MAP = {
     [5] = "Clean",
 }
+-- 季卡打工专属特效类型，资源路径由 SeasonCardBenefitConfig 提供
+local SEASON_CARD_WORK_EFFECT_TYPE = "SeasonWork"
 
 -- 旧宠物打工动作继续使用各自的 *_Anim_Attack AnimSequence。
 local LEGACY_WORK_ANIMATION_PATHS = {
@@ -82,7 +105,7 @@ local LEGACY_WORK_ANIMATION_PATHS = {
 local LEGACY_CARE_ANIMATION_PATHS = {
     chicken_C = { Feed = "animals/chike/chicken/Chicken_Anim_Eat.Chicken_Anim_Eat", Clean = "animals/chike/chicken/Chicken_Anim_Eat.Chicken_Anim_Eat" },
     chickA_C = { Feed = "animals/chike/chickA/Chick_Anim_Eat.Chick_Anim_Eat", Clean = "animals/chike/chickA/Chick_Anim_Eat.Chick_Anim_Eat" },
-    horseA_C = { Feed = "animals/horse/horseA/Horse_Anim_Eat.Horse_Anim_Eat", Clean = "animals/horse/horseA/Horse_Anim_Eat.Horse_Anim_Eat" },
+    horseA_C = { Feed = "animals/horse/athorseA/Horse_Anim_Eat.Horse_Anim_Eat", Clean = "animals/horse/horseA/Horse_Anim_Eat.Horse_Anim_Eat" },
     horseB_C = { Feed = "animals/horse/horseB/HorseB_Anim_Eat.HorseB_Anim_Eat", Clean = "animals/horse/horseB/HorseB_Anim_Eat.HorseB_Anim_Eat" },
     rabbitA_C = { Feed = "animals/rabbit/rabbitA/Rabbit_Anim_Eat.Rabbit_Anim_Eat", Clean = "animals/rabbit/rabbitA/Rabbit_Anim_Eat.Rabbit_Anim_Eat" },
     sheepA_C = { Feed = "animals/sheep/sheepA/Sheep_Anim_Eat.Sheep_Anim_Eat", Clean = "animals/sheep/sheepA/Sheep_Anim_Eat.Sheep_Anim_Eat" },
@@ -100,6 +123,7 @@ local NEW_CARE_ANIMATION_PATHS = {
     CSA_C = { Feed = "animals/CS/Eat.Eat", Clean = "animals/CS/Clean.Clean" },
     HLA_C = { Feed = "animals/JWH/Eat.Eat", Clean = "animals/JWH/Clean.Clean" },
     QLA_C = { Feed = "animals/QL/Eat.Eat", Clean = "animals/QL/Clean.Clean" },
+    nuilai1_C = { Feed = "animals/niulai/Eat.Eat", Clean = "animals/niulai/Clean.Clean" }, -- 纽莱喂食与清洗护理动画
 }
 
 -- JSON 中使用 AnimationSingleNode 的旧宠物，护理结束后恢复其蓝图默认 Idle 循环。
@@ -117,6 +141,7 @@ local LEGACY_IDLE_ANIMATION_PATHS = {
     CatB_C = "animals/cat/catB/CatB_Anim_Idle.CatB_Anim_Idle",
     AlpaceA_C = "animals/Alpaca/alpacaA/Alpaca_Anim_Idle.Alpaca_Anim_Idle",
     AlpaceB_C = "animals/Alpaca/alpacaB/AlpacaB_Anim_Idle.AlpacaB_Anim_Idle",
+    nuilai1_C = "animals/niulai/Idle.Idle", -- 纽莱宠物护理动画
 }
 
 -- PetPath 是生成宠物时写入 Actor 的完整蓝图路径，客户端 GetClass 可能为空，优先用路径识别宠物。
@@ -133,6 +158,7 @@ local PET_PATH_ANIMATION_KEYS = {
     { "monsters/cat/catb", "CatB_C" },
     { "monsters/alpaca/alpacea", "AlpaceA_C" },
     { "monsters/alpaca/alpaceb", "AlpaceB_C" },
+    { "monsters/nuilai/nuilai1", "nuilai1_C" }, -- 纽莱宠物路径到护理动画键
     { "monsters/bh/bha", "BHA_C" },
     { "monsters/cs/csa", "CSA_C" },
     { "monsters/hl/hla", "HLA_C" },
@@ -946,6 +972,235 @@ function Pet:PlayPetParticleEffect(effectType, bPersistent)
     return true
 end
 
+-- 读取宠物主人是否拥有生效中的季卡（客户端侧只读查询）
+function Pet:IsSeasonCardWorkEffectUnlocked()
+    local hasAuthority = self:HasAuthority() -- 当前端是否服务端，仅用于日志定位
+    local ownerPawn = GetOwnerPawn(self)
+    if not ownerPawn then
+        ugcprint("【Pet+IsSeasonCardWorkEffectUnlocked】分支: 未找到宠物主人Pawn，季卡打工特效不解锁, HasAuthority=" .. tostring(hasAuthority))
+        return false
+    end
+    local readOk, seasonalCard = pcall(function()
+        return UGCAttributeSystem.GetGameAttributeValue(ownerPawn, "SeasonalCard")
+    end)
+    if not readOk then
+        ugcprint("【Pet+IsSeasonCardWorkEffectUnlocked】错误: 读取SeasonalCard失败, error=" .. tostring(seasonalCard))
+        return false
+    end
+    local seasonalDays = math.floor(tonumber(seasonalCard) or 0) -- 主人季卡剩余天数
+    local unlocked = seasonalDays > 0 -- 季卡剩余天数大于0即视为权益生效
+    ugcprint("【Pet+IsSeasonCardWorkEffectUnlocked】关键数据: SeasonalCard=" .. tostring(seasonalDays) .. ", unlocked=" .. tostring(unlocked) .. ", HasAuthority=" .. tostring(hasAuthority))
+    return unlocked
+end
+
+-- 季卡打工特效脚底偏移的可信上限（厘米）。客户端在打工开始时机读到的包围盒可能是无效常量，
+-- 超过该上限一律判定为不可信并回退到配置偏移，避免特效被放到地下。
+local SEASON_CARD_FEET_OFFSET_MAX = 250
+
+-- 计算季卡打工特效相对宠物根组件的 Z 偏移，使特效正好落在宠物脚底。
+-- 依据：宠物 Actor 位置等于根组件世界位置，而根组件原点通常在宠物身体中部，
+-- 直接按相对 (0,0,0) 挂载会把特效悬在腰上；用包围盒底部做差即可动态下移到脚底。
+-- 注意：本函数为 local 且必须定义在使用它的 Pet:PlaySeasonCardWorkEffect 之前，
+-- 否则 Lua 会把同名引用解析成全局并报 attempt to call a nil value。
+---@param pet table 宠物对象
+---@return number 相对根组件的 Z 偏移（厘米）；读取失败返回 0
+---@return boolean 是否成功读到包围盒底部
+local function ResolveSeasonCardFeetOffsetZ(pet)
+    -- 根组件（Actor）世界 Z
+    local petWorldZ = nil
+    local locOk, petLocation = pcall(function()
+        return pet:K2_GetActorLocation()
+    end)
+    if locOk and petLocation then
+        petWorldZ = petLocation.Z or petLocation.z
+    end
+    if type(petWorldZ) ~= "number" then
+        ugcprint("【Pet+ResolveSeasonCardFeetOffsetZ】错误: 读取宠物世界坐标失败, error=" .. tostring(petLocation))
+        return 0, false
+    end
+
+    -- 宠物包围盒底部世界 Z
+    local bottomWorldZ = nil
+    local boundsOk, boundsOrigin, boundsExtent = pcall(function()
+        return pet:GetActorBounds(false)
+    end)
+    if boundsOk and boundsOrigin and boundsExtent then
+        local originZ = boundsOrigin.Z or boundsOrigin.z
+        local extentZ = boundsExtent.Z or boundsExtent.z
+        if type(originZ) == "number" and type(extentZ) == "number" then
+            bottomWorldZ = originZ - extentZ
+        end
+    end
+    if type(bottomWorldZ) ~= "number" then
+        ugcprint("【Pet+ResolveSeasonCardFeetOffsetZ】错误: 读取宠物包围盒底部失败, error=" .. tostring(boundsOrigin))
+        return 0, false
+    end
+
+    local feetOffsetZ = bottomWorldZ - petWorldZ -- 脚底相对根组件的 Z 偏移，通常为负值
+    ugcprint("【Pet+ResolveSeasonCardFeetOffsetZ】出口: petWorldZ=" .. tostring(petWorldZ)
+        .. ", bottomWorldZ=" .. tostring(bottomWorldZ) .. ", feetOffsetZ=" .. tostring(feetOffsetZ))
+    return feetOffsetZ, true
+end
+
+-- 加载季卡打工专属粒子，优先配置资源，失败时回退到打工粒子
+function Pet:LoadSeasonCardWorkParticleSystem()
+    local primaryPath = SeasonCardBenefitConfig.GetWorkEffectAssetPath() -- 配置中的专属特效路径
+    local fallbackPath = SeasonCardBenefitConfig.GetWorkEffectFallbackAssetPath() -- 回退粒子路径
+    local candidatePaths = { primaryPath, fallbackPath }
+    for index, assetPath in ipairs(candidatePaths) do
+        local fullPath = nil
+        pcall(function()
+            fullPath = UGCGameSystem.GetUGCResourcesFullPath(assetPath)
+        end)
+        local loadOk, particleSystem = pcall(function()
+            return UGCObjectUtility.LoadObject(fullPath or assetPath)
+        end)
+        if loadOk and particleSystem then
+            ugcprint("【Pet+LoadSeasonCardWorkParticleSystem】粒子加载成功, index=" .. tostring(index) .. ", path=" .. tostring(assetPath))
+            return particleSystem
+        end
+        ugcprint("【Pet+LoadSeasonCardWorkParticleSystem】警告: 粒子加载失败, index=" .. tostring(index) .. ", path=" .. tostring(assetPath) .. ", error=" .. tostring(particleSystem))
+    end
+    return nil
+end
+
+-- 客户端在打工开始时播放季卡打工专属持续特效
+function Pet:PlaySeasonCardWorkEffect()
+    local hasAuthority = self:HasAuthority() -- 当前端是否服务端
+    ugcprint("【Pet+PlaySeasonCardWorkEffect】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+    if hasAuthority then
+        ugcprint("【Pet+PlaySeasonCardWorkEffect】分支: 服务端不生成粒子特效，直接返回")
+        return false
+    end
+    if not self:IsSeasonCardWorkEffectUnlocked() then
+        ugcprint("【Pet+PlaySeasonCardWorkEffect】分支: 主人无季卡，不播放打工专属特效")
+        return false
+    end
+    if self._SeasonCardWorkEffectComponent then
+        ugcprint("【Pet+PlaySeasonCardWorkEffect】分支: 季卡打工特效已存在，跳过重复生成")
+        return true
+    end
+    local particleSystem = self:LoadSeasonCardWorkParticleSystem()
+    if not particleSystem then
+        ugcprint("【Pet+PlaySeasonCardWorkEffect】错误: 季卡打工特效资源加载失败，不生成特效")
+        return false
+    end
+    local rootComponent = nil
+    local rootOk, rootResult = pcall(function() return self:K2_GetRootComponent() end)
+    if rootOk then
+        rootComponent = rootResult
+    end
+    if not rootComponent then
+        ugcprint("【Pet+PlaySeasonCardWorkEffect】错误: 未找到宠物根组件，无法挂载季卡打工特效")
+        return false
+    end
+    local location, rotation, scale = SeasonCardBenefitConfig.GetWorkEffectTransform() -- 特效挂点位置、旋转与缩放
+    -- 配置要求在宠物脚下时，用包围盒底部替换 Z，使特效落到脚底而不是宠物腰身
+    local effectLocation = { X = location.X or 0, Y = location.Y or 0, Z = location.Z or 0 }
+    -- 优先使用服务端下发的脚底偏移（权威）：客户端此刻自算的几何值不可信，
+    -- 服务端刚做过 PreserveBottomAtZ 底部对齐，只有它的包围盒数据能推出正确脚底。
+    local serverFeetOffsetZ = self._SeasonCardFeetOffsetZ -- 服务端下发的脚底偏移（厘米）
+    if type(serverFeetOffsetZ) == "number" then
+        effectLocation.Z = serverFeetOffsetZ + SeasonCardBenefitConfig.GetWorkEffectFeetLiftZ()
+        ugcprint("【Pet+PlaySeasonCardWorkEffect】关键数据: 使用服务端下发的脚底偏移, offsetZ="
+            .. tostring(serverFeetOffsetZ) .. ", liftZ=" .. tostring(SeasonCardBenefitConfig.GetWorkEffectFeetLiftZ()))
+    elseif SeasonCardBenefitConfig.IsWorkEffectAttachToFeet() then
+        local feetOffsetZ, feetOk = ResolveSeasonCardFeetOffsetZ(self) -- 脚底相对根组件的 Z 偏移与读取结果
+        -- 可信度钳制：实测客户端该时机可能返回无效常量（不同宠物同一数值、与真实地面相差 1600+cm），
+        -- 此时若直接采用会把特效放到地下，因此超限即回退配置偏移并告警。
+        if feetOk and math.abs(feetOffsetZ) > SEASON_CARD_FEET_OFFSET_MAX then
+            ugcprint("【Pet+PlaySeasonCardWorkEffect】警告: 脚底偏移超出可信上限，判定为无效几何数据, feetOffsetZ="
+                .. tostring(feetOffsetZ) .. ", max=" .. tostring(SEASON_CARD_FEET_OFFSET_MAX)
+                .. ", 回退配置偏移 Z=" .. tostring(effectLocation.Z))
+            feetOk = false
+        end
+        if feetOk then
+            effectLocation.Z = feetOffsetZ + SeasonCardBenefitConfig.GetWorkEffectFeetLiftZ()
+            ugcprint("【Pet+PlaySeasonCardWorkEffect】关键数据: 特效已吸附脚底, feetOffsetZ=" .. tostring(feetOffsetZ)
+                .. ", liftZ=" .. tostring(SeasonCardBenefitConfig.GetWorkEffectFeetLiftZ()))
+        else
+            ugcprint("【Pet+PlaySeasonCardWorkEffect】分支: 脚底偏移读取失败，回退使用配置位置偏移, Z=" .. tostring(effectLocation.Z))
+        end
+    end
+    local spawnOk, emitterComponent = pcall(function()
+        return UGCGameSystem.SpawnEmitterAttached(
+            particleSystem,
+            rootComponent,
+            "None",
+            effectLocation,
+            rotation,
+            scale,
+            EAttachLocation.KeepRelativeOffset,
+            false
+        )
+    end)
+    if not spawnOk or not emitterComponent then
+        ugcprint("【Pet+PlaySeasonCardWorkEffect】错误: 季卡打工特效生成失败, error=" .. tostring(emitterComponent))
+        return false
+    end
+    self._SeasonCardWorkEffectComponent = emitterComponent
+    ugcprint("【Pet+PlaySeasonCardWorkEffect】出口: 季卡打工专属特效已生成并持续播放, effectType=" .. tostring(SEASON_CARD_WORK_EFFECT_TYPE)
+        .. ", locationZ=" .. tostring(effectLocation.Z) .. ", scale=" .. tostring(scale.X))
+    return true
+end
+
+-- 服务端下发脚底偏移（相对宠物根组件的 Z，厘米），客户端据此把季卡打工特效挂到宠物脚下。
+-- 客户端无法自算（几何读数是无效常量），只能依赖这个权威值。
+---@param offsetZ number 服务端算出的脚底偏移
+function Pet:RPC_SetSeasonCardFeetOffset(offsetZ)
+    if self:HasAuthority() then
+        return
+    end
+    local offset = tonumber(offsetZ) -- 服务端算出的脚底偏移
+    if not offset or math.abs(offset) > SEASON_CARD_FEET_OFFSET_MAX then
+        ugcprint("【Pet+RPC_SetSeasonCardFeetOffset】警告: 偏移不可用，忽略, offsetZ=" .. tostring(offsetZ))
+        return
+    end
+    self._SeasonCardFeetOffsetZ = offset
+    ugcprint("【Pet+RPC_SetSeasonCardFeetOffset】出口: 已接收服务端脚底偏移, offsetZ=" .. tostring(offset))
+    -- 特效可能已按配置偏移生成，收到权威偏移后重挂一次完成贴地
+    if self.IsWorking == true and self._SeasonCardWorkEffectComponent then
+        pcall(function()
+            self:StopSeasonCardWorkEffect()
+            self:PlaySeasonCardWorkEffect()
+        end)
+    end
+end
+
+-- 客户端销毁季卡打工专属特效（打工结束或宠物销毁时调用）
+function Pet:StopSeasonCardWorkEffect()
+    local component = self._SeasonCardWorkEffectComponent
+    self._SeasonCardWorkEffectComponent = nil
+    if not component then
+        ugcprint("【Pet+StopSeasonCardWorkEffect】分支: 当前没有季卡打工特效，无需销毁")
+        return false
+    end
+    local destroyOk, destroyError = pcall(function()
+        component:DeactivateSystem()
+        component:DestroyComponent(false)
+    end)
+    if not destroyOk then
+        ugcprint("【Pet+StopSeasonCardWorkEffect】错误: 销毁季卡打工特效失败, error=" .. tostring(destroyError))
+        return false
+    end
+    ugcprint("【Pet+StopSeasonCardWorkEffect】出口: 季卡打工专属特效已销毁")
+    return true
+end
+
+-- 打工状态变化时同步季卡打工专属特效：打工中播放，结束或失效时销毁
+function Pet:RefreshSeasonCardWorkEffect(isWorking)
+    if self:HasAuthority() then
+        ugcprint("【Pet+RefreshSeasonCardWorkEffect】分支: 服务端不处理客户端特效")
+        return false
+    end
+    local working = isWorking == true or isWorking == 1 or tostring(isWorking) == "true" -- 兼容 RPC 传入的字符串布尔
+    if not working then
+        ugcprint("【Pet+RefreshSeasonCardWorkEffect】分支: 未处于打工状态，销毁季卡打工特效")
+        return self:StopSeasonCardWorkEffect()
+    end
+    return self:PlaySeasonCardWorkEffect()
+end
+
 -- 护理开始时按明确的护理类型切换粒子，避免客户端收到延迟 Behavior 事件后播放错误特效。
 function Pet:SetCareParticleEffect(careType)
     if self:HasAuthority() then
@@ -1243,6 +1498,82 @@ function Pet:RefreshHeadUIPosition(finalScale)
     --[[ output log disabled ]]
 end
 
+-- 缩小体型复原：四状态≥90 且缩小后已完成1次打工时，按等级重算体型并清除缩小标记
+-- 商业化测试用例「宠物体型倒退 → 恢复状态≥90并完成1次打工后体型自动恢复」
+---@param reason string 调用来源，用于日志追踪
+---@return boolean restored 是否本次执行了体型恢复
+function Pet:TryRestoreReducedSize(reason)
+    local callReason = tostring(reason or "未说明") -- 本次复原判定来源
+    local hasAuthority = self and self:HasAuthority() or false -- 当前宠物是否为服务端权威实例
+    if not hasAuthority then
+        --[[ output log disabled ]]
+        return false
+    end
+
+    local reducing = 0 -- 当前是否处于缩小状态
+    local hunger, cleanliness, health, mood = 0, 0, 0, 0 -- 四项核心状态
+    local readOk, readErr = pcall(function()
+        reducing = UGCAttributeSystem.GetGameAttributeValue(self, "Reducing") or 0
+        hunger = UGCAttributeSystem.GetGameAttributeValue(self, "Hunger") or 0
+        cleanliness = UGCAttributeSystem.GetGameAttributeValue(self, "Cleanliness") or 0
+        health = UGCAttributeSystem.GetGameAttributeValue(self, "HP") or 0
+        mood = UGCAttributeSystem.GetGameAttributeValue(self, "Mood") or 0
+    end)
+    if not readOk then
+        ugcprint("【Pet+TryRestoreReducedSize】错误: 读取体型复原判定属性失败, Reason=" .. callReason .. ", Error=" .. tostring(readErr))
+        return false
+    end
+
+    local workCompletedAfterReduce = self.WorkCompletedAfterReduce == true -- 缩小后是否已完成1次打工
+    local canRestore = reducing == 1 and workCompletedAfterReduce and hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90 -- 是否满足复原条件
+    if not canRestore then
+        ugcprint("【Pet+TryRestoreReducedSize】分支: 未满足体型复原条件, Reason=" .. callReason .. ", Reducing=" .. tostring(reducing) .. ", WorkCompleted=" .. tostring(workCompletedAfterReduce) .. ", Hunger=" .. tostring(hunger) .. ", Clean=" .. tostring(cleanliness) .. ", HP=" .. tostring(health) .. ", Mood=" .. tostring(mood))
+        return false
+    end
+
+    UGCAttributeSystem.SetGameAttributeValue(self, "Reducing", 0)
+    self.WorkCompletedAfterReduce = false -- 体型恢复后清除打工标记，等待下一次缩小
+    local level = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Level")) or 1 -- 宠物等级
+    local newSize = (math.floor((level - 1) / 20) + 1) / 1.0 -- 按等级计算的体型
+    local scaleOk, scaleErr = pcall(function()
+        self:ApplyPetScale(newSize)
+    end)
+    if scaleOk then
+        ugcprint("【Pet+TryRestoreReducedSize】出口: 体型已复原, Reason=" .. callReason .. ", Level=" .. tostring(level) .. ", NewSize=" .. tostring(newSize))
+    else
+        ugcprint("【Pet+TryRestoreReducedSize】错误: ApplyPetScale失败, Reason=" .. callReason .. ", Error=" .. tostring(scaleErr))
+    end
+    return true
+end
+
+--- 判断宠物主人是否持有有效的宠物清理卡（UGCBattleItem 8310014）。
+--- 卡片有效期内宠物拉屎自动清理，清洁度不下降，查询异常时按未持有处理。
+---@param petActor AActor 宠物Actor
+---@return boolean isActive 有效期内返回true
+local function IsPetCleanCardActive(petActor)
+    local queryOk, queryResult = pcall(function() -- 清理卡查询保护
+        local owner = nil -- 宠物主人Pawn或控制器
+        local ownerOk, ownerResult = pcall(function()
+            return UGCActorComponentUtility.GetOwner(petActor)
+        end)
+        if ownerOk then
+            owner = ownerResult
+        end
+        if not owner then
+            owner = petActor.Player
+        end
+        if not owner then
+            return false
+        end
+        return WorkTimedCardHelper.IsShitAutoCleanActive(owner)
+    end)
+    if not queryOk then
+        ugcprint("【Pet+IsPetCleanCardActive】错误: 宠物清理卡状态查询异常, petActor=" .. tostring(petActor) .. ", Error=" .. tostring(queryResult))
+        return false
+    end
+    return queryResult == true
+end
+
 -- 属性值变化处理：修改指定属性值后，根据四项状态（饥饿/清洁/健康/心情）判定并更新 CanWork、Sick、体型缩小/复原状态
 ---@param value number 属性变化量（正数为增加，负数为减少）
 ---@param Attribute string 属性名称（如 "Hunger"、"Cleanliness"、"HP"、"Mood"）
@@ -1274,6 +1605,12 @@ function Pet:StatusChange(value, Attribute)
             ugcprint("【Pet+StatusChange】错误: 读取旧属性失败 Attribute=" .. tostring(Attribute) .. " err=" .. tostring(getOldResult))
             ugcprint("【Pet+StatusChange】=== [属性值变化处理]完毕：失败-旧值读取失败 ===")
             return false
+        end
+
+        -- 宠物清理卡权益：有效期内宠物拉屎自动清理，拦截一切清洁度下降。
+        if Attribute == "Cleanliness" and numericValue < 0 and IsPetCleanCardActive(self) then
+            ugcprint("【Pet+StatusChange】分支: 宠物清理卡生效，跳过本次清洁度下降, Cleanliness=" .. tostring(oldValue) .. ", RequestValue=" .. tostring(numericValue))
+            return true
         end
 
         local actualValue = numericValue -- 经过上限裁剪后实际提交给属性系统的变化量
@@ -1351,7 +1688,8 @@ function Pet:StatusChange(value, Attribute)
         end
 
         -- 体型缩小 / CanWork 判定
-        if hunger < 30 and cleanliness < 30 and health < 30 then
+        -- 商业化测试用例「宠物体型倒退」：宠物状态全部＜30（饥饿/清洁/健康/心情四项全部）才触发体积倒退。
+        if hunger < 30 and cleanliness < 30 and health < 30 and mood < 30 then
             --[[ output log disabled ]]
             self:PreReduce(true)
         else
@@ -1428,30 +1766,22 @@ function Pet:StatusChange(value, Attribute)
         if not getReducingOk then
             ugcprint("【Pet+StatusChange】错误: 读取Reducing失败 err=" .. tostring(getReducingErr))
         end
-        local shouldReset = (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90 and reducing == 1) -- 是否需要复原体型
+        local workCompletedAfterReduce = self.WorkCompletedAfterReduce == true -- 缩小后是否已完成1次打工
+        -- 商业化测试用例「宠物体型倒退」：恢复状态≥90 且 完成1次打工后，体型自动恢复。
+        local shouldReset = (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90 and reducing == 1 and workCompletedAfterReduce) -- 是否需要复原体型
+        if reducing == 1 and not workCompletedAfterReduce and hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90 then
+            ugcprint("【Pet+StatusChange】分支: 四状态已恢复≥90，但尚未完成1次打工，暂不恢复体型")
+        end
         --[[ output log disabled ]]
 
         if shouldReset then
             --[[ output log disabled ]]
-            UGCAttributeSystem.SetGameAttributeValue(self, "Reducing", 0)
-
-            local level = 0 -- 宠物等级
-            local getLevelOk, getLevelErr = pcall(function()
-                level = UGCAttributeSystem.GetGameAttributeValue(self, "Level") or 1
+            -- 统一走 Pet:TryRestoreReducedSize，保证与打工结算后的复原判定口径一致
+            local restoreOk, restoreErr = pcall(function()
+                self:TryRestoreReducedSize("StatusChange")
             end)
-            if not getLevelOk then
-                ugcprint("【Pet+StatusChange】错误: 读取Level失败 err=" .. tostring(getLevelErr))
-            end
-            local newSize = (math.floor((level - 1) / 20) + 1) / 1.0 -- 按等级计算的体型
-            --[[ output log disabled ]]
-
-            local scaleOk, scaleErr = pcall(function()
-                self:ApplyPetScale(newSize)
-            end)
-            if scaleOk then
-                --[[ output log disabled ]]
-            else
-                ugcprint("【Pet+StatusChange】错误: ApplyPetScale失败 err=" .. tostring(scaleErr))
+            if not restoreOk then
+                ugcprint("【Pet+StatusChange】错误: 调用TryRestoreReducedSize失败 err=" .. tostring(restoreErr))
             end
         else
             --[[ output log disabled ]]
@@ -1553,77 +1883,492 @@ function Pet:StartHeadDisplayWatch()
     end, HEAD_DISPLAY_REFRESH_INTERVAL, true)
 end
 
-function Pet:ApplyBehaviorFollowState()
-    --[[ output log disabled ]]
-    if not self:HasAuthority() then
-        --[[ output log disabled ]]
+local function StopPetFollowMovement(pet)
+    pcall(function()
+        UGCGenericCharacterSystem.StopBehavior(pet, "FollowStateChanged")
+    end)
+    pcall(function()
+        UGCGenericCharacterSystem.StopMove(pet)
+    end)
+    pcall(function()
+        local moveComp = pet.CharacterMovement
+        if moveComp then
+            -- 清零速度：官方 UMovementComponent 没有 SetVelocity 属性（那是 UProjectileMovementComponent 的），
+            -- 运行期会报 property not exist 并被上层 pcall 吞掉，导致后续逻辑中断；
+            -- 正确做法用 StopMovementImmediately（同时清零速度与加速度）。
+            if moveComp.StopMovementImmediately then
+                moveComp:StopMovementImmediately()
+            else
+                ugcprint("【Pet】错误: CharacterMovement 无 StopMovementImmediately，无法清零速度")
+            end
+        end
+    end)
+end
+
+-- 【服务端专用】计算宠物脚底相对根组件原点的 Z 偏移（厘米，通常为负值）。
+-- 只在服务端调用：客户端在 RPC_StartWork 时机读到的包围盒与坐标是无效常量
+-- （实测不同宠物、不同时段都返回 petWorldZ=-1178.12 / bottomWorldZ=-1558.12，
+--   与真实打工落点 targetZ≈104 相差 1600+cm），自算结果会把特效扔到地下。
+-- 读数失败或偏移超出可信上限时返回 nil，由调用方回退配置偏移。
+---@param pet table 宠物 Actor
+---@return number|nil 脚底偏移（厘米）
+local function ResolveServerFeetOffsetZ(pet)
+    if not pet then
+        return nil
+    end
+    local petZ = nil
+    local locOk, loc = pcall(function() -- Actor世界位置与异常保护
+        return pet:K2_GetActorLocation()
+    end)
+    if locOk and loc then
+        petZ = loc.Z or loc.z
+    end
+    if type(petZ) ~= "number" then
+        ugcprint("【Pet+ResolveServerFeetOffsetZ】错误: 读取宠物世界坐标失败, error=" .. tostring(loc))
+        return nil
+    end
+
+    local boundsOk, boundsOrigin, boundsExtent = pcall(function() -- GetActorBounds输出与异常保护
+        return pet:GetActorBounds(false)
+    end)
+    if not boundsOk or not boundsOrigin or not boundsExtent then
+        ugcprint("【Pet+ResolveServerFeetOffsetZ】错误: 读取包围盒失败, error=" .. tostring(boundsOrigin))
+        return nil
+    end
+    local originZ = boundsOrigin.Z or boundsOrigin.z
+    local extentZ = boundsExtent.Z or boundsExtent.z
+    if type(originZ) ~= "number" or type(extentZ) ~= "number" then
+        ugcprint("【Pet+ResolveServerFeetOffsetZ】错误: 包围盒Z字段无效, originZ=" .. tostring(originZ)
+            .. ", extentZ=" .. tostring(extentZ))
+        return nil
+    end
+
+    local bottomWorldZ = originZ - extentZ -- 包围盒底部世界 Z
+    local feetOffsetZ = bottomWorldZ - petZ -- 脚底相对 Actor 原点的 Z 偏移
+    ugcprint("【Pet+ResolveServerFeetOffsetZ】出口: petZ=" .. tostring(petZ) .. ", bottomWorldZ="
+        .. tostring(bottomWorldZ) .. ", feetOffsetZ=" .. tostring(feetOffsetZ))
+    if math.abs(feetOffsetZ) > SEASON_CARD_FEET_OFFSET_MAX then
+        ugcprint("【Pet+ResolveServerFeetOffsetZ】警告: 偏移超出可信上限，判定不可用, feetOffsetZ="
+            .. tostring(feetOffsetZ) .. ", max=" .. tostring(SEASON_CARD_FEET_OFFSET_MAX))
+        return nil
+    end
+    return feetOffsetZ
+end
+
+local function GetOwnerAndPetList(pet)
+    local owner = GetOwnerPawn(pet)
+    if not owner then
+        return nil, {}
+    end
+
+    local ownerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(owner)
+    return owner, ownerController and PetSkillTargetHelper.GetPetActorList(ownerController) or {}
+end
+
+local function SetFollowPairMovementCollisionIgnored(firstActor, secondActor, ignored)
+    if not firstActor or not secondActor or firstActor == secondActor then
         return
     end
-    local behavior = tonumber(AttributeHelper.getValue(self, "Behavior")) or 1
-    local bb = AIBlueprintHelperLibrary.GetBlackboard(self)
-    --[[ output log disabled ]]
-    if behavior == 1 then
-        -- 跟随模式：启用移动 + 重启行为树（确保巡逻不会覆盖跟随）
-        --[[ output log disabled ]]
-        -- 先停止当前行为树，确保清除巡逻等残留状态
-        pcall(function()
-            UGCGenericCharacterSystem.StopBehavior(self, "StopBeforeFollow")
-            --[[ output log disabled ]]
-        end)
-        -- 启用移动能力
-        pcall(function()
-            UGCGenericCharacterSystem.EnableMovement(self)
-            --[[ output log disabled ]]
-        end)
-        -- 重新运行行为树
-        pcall(function()
-            UGCGenericCharacterSystem.RunBehavior(self, PET_BEHAVIOR_TREE_PATH)
-            --[[ output log disabled ]]
-        end)
-        -- 设置跟随目标
-        if bb then
-            local owner = self:GetOwner()
-            bb:SetValueAsObject("Target", owner)
-            --[[ output log disabled ]]
-        else
-            ugcprint("【Pet+ApplyBehaviorFollowState】错误: Blackboard为空，无法设置Target")
+
+    -- IgnoreActorWhenMoving only removes actor-to-actor pushing; ground and world collision stay enabled.
+    pcall(function()
+        firstActor:IgnoreActorWhenMoving(secondActor, ignored)
+    end)
+    pcall(function()
+        secondActor:IgnoreActorWhenMoving(firstActor, ignored)
+    end)
+end
+
+local function UpdateFollowCollision(pet, owner, petList, ignored)
+    -- Keep collision enabled so CharacterMovement can continue to walk on the ground.
+    pcall(function()
+        pet:SetActorEnableCollision(true)
+    end)
+    SetFollowPairMovementCollisionIgnored(pet, owner, ignored)
+    for _, otherPet in ipairs(petList or {}) do
+        SetFollowPairMovementCollisionIgnored(pet, otherPet, ignored)
+    end
+end
+
+local function GetActorLocationSafe(actor)
+    if not actor then
+        return nil
+    end
+
+    local ok, location = pcall(function()
+        return actor:K2_GetActorLocation()
+    end)
+    if ok then
+        return location
+    end
+    return nil
+end
+
+local function IsVoidZ(z)
+    return type(z) == "number" and z < PET_VOID_Z_THRESHOLD
+end
+
+local function IsPetOrOwnerInVoid(pet)
+    local owner = GetOwnerPawn(pet)
+    local ownerLocation = GetActorLocationSafe(owner)
+    local petLocation = GetActorLocationSafe(pet)
+    return IsVoidZ(ownerLocation and ownerLocation.Z) or IsVoidZ(petLocation and petLocation.Z)
+end
+
+local function RecoverPetFromVoid(pet)
+    local wasRecovering = pet._FollowVoidRecoveryActive == true
+    local petLocation = GetActorLocationSafe(pet)
+    if wasRecovering and petLocation and not IsVoidZ(petLocation.Z) then
+        return
+    end
+
+    pet._FollowVoidRecoveryActive = true
+    StopPetFollowMovement(pet)
+
+    local bb = AIBlueprintHelperLibrary.GetBlackboard(pet)
+    if bb then
+        bb:SetValueAsObject("Target", nil)
+    end
+
+    pcall(function()
+        UGCGenericCharacterSystem.DisableMovement(pet)
+    end)
+    pcall(function()
+        local moveComp = pet.CharacterMovement
+        if moveComp then
+            moveComp.GravityScale = 0
+            moveComp:SetMovementMode(0)
+            if moveComp.StopMovementImmediately then
+                moveComp:StopMovementImmediately()
+            else
+                ugcprint("【Pet】错误: CharacterMovement 无 StopMovementImmediately，无法清零速度")
+            end
         end
-        --[[ output log disabled ]]
-    else
-        -- 非跟随模式（空闲/打工）：停止行为树 + 禁用移动
-        --[[ output log disabled ]]
-        -- 停止行为树（完全停止，巡逻不会触发）
+    end)
+
+    if IsVoidZ(petLocation and petLocation.Z) then
         pcall(function()
-            UGCGenericCharacterSystem.StopBehavior(self, "NonFollowMode")
-            --[[ output log disabled ]]
+            pet:K2_SetActorLocation(PET_VOID_RECOVERY_LOCATION, false, nil, true)
         end)
-        -- 清空黑板的跟随目标
-        if bb then
-            bb:SetValueAsObject("Target", nil)
-            --[[ output log disabled ]]
-        else
-            ugcprint("【Pet+ApplyBehaviorFollowState】错误: Blackboard为空，跳过设置Target")
+    end
+
+    if not wasRecovering then
+        ugcprint("【Pet+VoidRecovery】检测到跟随宠物或主人进入虚空，已回收至休息区, pet=" .. tostring(pet))
+    end
+    pet._BehaviorFollowActive = false
+    pet._FollowBehaviorRunning = false
+    pet._FollowLayoutApplied = false
+end
+
+local function ScheduleFollowStateRetry(pet)
+    local retryCount = (pet._FollowRefreshRetryCount or 0) + 1
+    local isVoidRecovery = pet._FollowVoidRecoveryActive == true
+    if (not isVoidRecovery and retryCount > FOLLOW_REFRESH_MAX_RETRIES) or pet.FollowRefreshRetryTimer then
+        return
+    end
+
+    pet._FollowRefreshRetryCount = retryCount
+    pet.FollowRefreshRetryTimer = UGCGameSystem.SetTimer(pet, function()
+        pet.FollowRefreshRetryTimer = nil
+        pet:ApplyBehaviorFollowState(nil, true)
+    end, FOLLOW_REFRESH_RETRY_DELAY, false)
+end
+
+local function GetFollowSlotInfo(pet, explicitSlotIndex)
+    local owner, petList = GetOwnerAndPetList(pet)
+    if not owner then
+        return nil, nil, nil, petList
+    end
+
+    local stableIndex = tonumber(explicitSlotIndex)
+    if not stableIndex or stableIndex < 1 or petList[stableIndex] ~= pet then
+        stableIndex = nil
+        for index, petActor in ipairs(petList) do
+            if petActor == pet then
+                stableIndex = index
+                break
+            end
         end
-        -- 禁用移动能力
+    end
+
+    local activeSlotIndex = 0
+    local activePetCount = 0
+    for index, petActor in ipairs(petList) do
+        local petBehavior = tonumber(AttributeHelper.getValue(petActor, "Behavior")) or 0
+        if petBehavior == 1 and petActor.IsWorking ~= true then
+            activePetCount = activePetCount + 1
+            if stableIndex and index <= stableIndex then
+                activeSlotIndex = activeSlotIndex + 1
+            end
+        end
+    end
+
+    if activeSlotIndex <= 0 then
+        activeSlotIndex = 1
+    end
+    return owner, activeSlotIndex, math.max(activePetCount, 1), petList
+end
+
+local function ApplyFollowSlotLocation(pet, owner, activeSlotIndex, activePetCount)
+    local playerLocation = owner:K2_GetActorLocation()
+    if not playerLocation then
+        return false
+    end
+
+    local playerRotation = owner:K2_GetActorRotation()
+    local yawRadians = math.rad((playerRotation and playerRotation.Yaw) or 0)
+    local forwardX = math.cos(yawRadians)
+    local forwardY = math.sin(yawRadians)
+    local rightX = -forwardY
+    local rightY = forwardX
+    local rowIndex = math.floor((activeSlotIndex - 1) / FOLLOW_COLUMNS)
+    local columnIndex = (activeSlotIndex - 1) % FOLLOW_COLUMNS
+    local rowCount = math.min(FOLLOW_COLUMNS, math.max(activePetCount - rowIndex * FOLLOW_COLUMNS, 1))
+    local centeredColumn = (rowCount - 1) * 0.5
+    local lateralOffset = (columnIndex - centeredColumn) * FOLLOW_SLOT_SPACING
+    local backwardDistance = FOLLOW_INITIAL_DISTANCE + rowIndex * FOLLOW_ROW_DISTANCE
+    local petLocation = GetActorLocationSafe(pet)
+    local targetLocation = {
+        X = (playerLocation.X or 0) - forwardX * backwardDistance + rightX * lateralOffset,
+        Y = (playerLocation.Y or 0) - forwardY * backwardDistance + rightY * lateralOffset,
+        -- Follow layout is horizontal only; gravity/ground movement owns the pet height.
+        Z = (petLocation and petLocation.Z) or playerLocation.Z or 0,
+    }
+
+    -- 已就位则不再瞬移：槽位序号/队伍列表抖动会反复触发布局，无阈值的瞬移会表现为持续抖动。
+    if petLocation then
+        local deltaX = (targetLocation.X or 0) - (petLocation.X or 0)
+        local deltaY = (targetLocation.Y or 0) - (petLocation.Y or 0)
+        local planarDistance = math.sqrt(deltaX * deltaX + deltaY * deltaY)
+        if planarDistance < FOLLOW_SLOT_SNAP_RADIUS then
+            ugcprint("【Pet+ApplyFollowSlotLocation】分支: 宠物已在跟随槽位附近，跳过瞬移避免抖动, pet=" .. tostring(pet)
+                .. ", slot=" .. tostring(activeSlotIndex) .. ", planarDistance=" .. tostring(math.floor(planarDistance)))
+            return true
+        end
+    end
+
+    local moveOk = pcall(function()
+        pet:K2_SetActorLocation(targetLocation, false, nil, true)
+    end)
+    if moveOk then
         pcall(function()
-            UGCGenericCharacterSystem.DisableMovement(self)
-            --[[ output log disabled ]]
-        end)
-        -- 强制停止当前移动
-        pcall(function()
-            UGCGenericCharacterSystem.StopMove(self)
-            --[[ output log disabled ]]
-        end)
-        -- CharacterMovement速度归零
-        pcall(function()
-            local moveComp = self.CharacterMovement -- 宠物蓝图已有的移动组件
+            local moveComp = pet.CharacterMovement
             if moveComp then
-                moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
-                --[[ output log disabled ]]
+                if moveComp.StopMovementImmediately then
+                    moveComp:StopMovementImmediately()
+                else
+                    ugcprint("【Pet】错误: CharacterMovement 无 StopMovementImmediately，无法清零速度")
+                end
             end
         end)
-        --[[ output log disabled ]]
     end
+    return moveOk
+end
+
+local function ApplyTeleportFollowSlotLocation(pet, owner, activeSlotIndex, activePetCount, anchorLocation)
+    local playerLocation = anchorLocation
+    if not playerLocation then
+        playerLocation = owner:K2_GetActorLocation()
+    end
+    if not playerLocation then
+        return false
+    end
+
+    local playerRotation = owner:K2_GetActorRotation()
+    local yawRadians = math.rad((playerRotation and playerRotation.Yaw) or 0)
+    local forwardX = math.cos(yawRadians)
+    local forwardY = math.sin(yawRadians)
+    local rightX = -forwardY
+    local rightY = forwardX
+    local petCount = math.max(tonumber(activePetCount) or 1, 1)
+    local slot = math.max(tonumber(activeSlotIndex) or 1, 1)
+    local angleSpan = math.min(68, 14 * (petCount - 1))
+    local angleDegrees = 0
+    if petCount > 1 then
+        angleDegrees = -angleSpan + (2 * angleSpan) * (slot - 1) / (petCount - 1)
+    end
+    local angleRadians = math.rad(angleDegrees)
+    local backwardDistance = TELEPORT_FOLLOW_RADIUS * math.cos(angleRadians)
+    local lateralOffset = TELEPORT_FOLLOW_RADIUS * math.sin(angleRadians)
+    local targetLocation = {
+        X = (playerLocation.X or 0) - forwardX * backwardDistance + rightX * lateralOffset,
+        Y = (playerLocation.Y or 0) - forwardY * backwardDistance + rightY * lateralOffset,
+        -- The horizontal radius is 700 and the height offset is 200, so the 3D distance stays below 750.
+        Z = (playerLocation.Z or 0) + TELEPORT_FOLLOW_HEIGHT_OFFSET,
+    }
+
+    local moveOk = pcall(function()
+        pet:K2_SetActorLocation(targetLocation, false, nil, true)
+    end)
+    if moveOk then
+        pcall(function()
+            local moveComp = pet.CharacterMovement
+            if moveComp then
+                if moveComp.StopMovementImmediately then
+                    moveComp:StopMovementImmediately()
+                else
+                    ugcprint("【Pet】错误: CharacterMovement 无 StopMovementImmediately，无法清零速度")
+                end
+            end
+        end)
+    end
+    return moveOk
+end
+
+function Pet:ApplyBehaviorFollowState(slotIndex, forceLayout, teleportLayout, anchorLocation)
+    if not self:HasAuthority() then
+        return
+    end
+
+    -- 打工守卫：打工中的宠物必须站在打工点不动。
+    -- 任何跟随刷新（Behavior 变化代理、UGCPlayerController:RefreshOwnedPetsFollow）都会走到这里，
+    -- 若不加这道门，上一次 StopBehavior 会被下一次 RunBehavior 重新拉起，宠物就边打工边跟着主人走。
+    if self.IsWorking == true then
+        StopPetFollowMovement(self) -- WORK_FREEZE_GUARD_MARK
+        self._BehaviorFollowActive = false
+        self._FollowBehaviorRunning = false
+        self._BehaviorFollowTarget = nil
+        self._FollowLayoutApplied = false
+        if not self._WorkFreezeLogged then
+            self._WorkFreezeLogged = true
+            ugcprint("【Pet+ApplyBehaviorFollowState】分支: 宠物正在打工，保持站位不参与跟随, pet=" .. tostring(self))
+        end
+        return
+    end
+
+    local behavior = tonumber(AttributeHelper.getValue(self, "Behavior")) or 1
+    local bb = AIBlueprintHelperLibrary.GetBlackboard(self)
+    if behavior == 1 then
+        local ownerLocation = GetActorLocationSafe(GetOwnerPawn(self))
+        local petLocation = GetActorLocationSafe(self)
+        local isInVoid = IsVoidZ(ownerLocation and ownerLocation.Z) or IsVoidZ(petLocation and petLocation.Z)
+        if isInVoid then
+            RecoverPetFromVoid(self)
+            return
+        elseif self._FollowVoidRecoveryActive then
+            self._FollowLayoutApplied = false
+        end
+
+        local owner, activeSlotIndex, activePetCount, petList = GetFollowSlotInfo(self, slotIndex)
+        if not owner then
+            StopPetFollowMovement(self)
+            self._BehaviorFollowActive = false
+            self._FollowBehaviorRunning = false
+            self._FollowLayoutApplied = false
+            self:SetActorEnableCollision(true)
+            ScheduleFollowStateRetry(self)
+            return
+        end
+
+        self.Player = owner
+        self._FollowRefreshRetryCount = 0
+        local targetChanged = self._BehaviorFollowTarget ~= owner
+        local slotChanged = self._FollowSlotIndex ~= activeSlotIndex
+        local shouldApplyLayout = forceLayout == true or not self._FollowLayoutApplied or slotChanged or targetChanged
+        local shouldRestartBehavior = not self._FollowBehaviorRunning or targetChanged or shouldApplyLayout
+        if shouldRestartBehavior then
+            StopPetFollowMovement(self)
+        end
+
+        if bb then
+            bb:SetValueAsObject("Target", owner)
+        end
+        UpdateFollowCollision(self, owner, petList, true)
+        if shouldApplyLayout then
+            if teleportLayout == true then
+                self._FollowLayoutApplied = ApplyTeleportFollowSlotLocation(self, owner, activeSlotIndex, activePetCount, anchorLocation)
+            else
+                self._FollowLayoutApplied = ApplyFollowSlotLocation(self, owner, activeSlotIndex, activePetCount)
+            end
+        end
+        local followBehaviorStarted = true
+        if shouldRestartBehavior then
+            pcall(function()
+                local moveComp = self.CharacterMovement
+                if moveComp then
+                    moveComp.GravityScale = 1
+                    moveComp:SetMovementMode(3)
+                end
+            end)
+            pcall(function()
+                UGCGenericCharacterSystem.EnableMovement(self)
+            end)
+            followBehaviorStarted = pcall(function()
+                UGCGenericCharacterSystem.RunBehavior(self, PET_BEHAVIOR_TREE_PATH)
+            end)
+        end
+
+        self._BehaviorFollowActive = true
+        self._FollowBehaviorRunning = true
+        self._BehaviorFollowTarget = owner
+        self._FollowSlotIndex = activeSlotIndex
+        self._FollowPetCount = activePetCount
+        if self._FollowVoidRecoveryActive and self._FollowLayoutApplied and followBehaviorStarted then
+            self._FollowVoidRecoveryActive = false
+            ugcprint("【Pet+VoidRecovery】主人已回到有效区域，恢复宠物跟随, pet=" .. tostring(self))
+        end
+        return
+    end
+
+    local wasVoidRecovery = self._FollowVoidRecoveryActive == true
+    if self._BehaviorFollowActive or self._FollowBehaviorRunning or self._BehaviorFollowTarget then
+        StopPetFollowMovement(self)
+    end
+    if bb then
+        bb:SetValueAsObject("Target", nil)
+    end
+    pcall(function()
+        UGCGenericCharacterSystem.DisableMovement(self)
+    end)
+    if wasVoidRecovery then
+        pcall(function()
+            local moveComp = self.CharacterMovement
+            if moveComp then
+                moveComp.GravityScale = 1
+            end
+        end)
+    end
+    local owner, petList = GetOwnerAndPetList(self)
+    UpdateFollowCollision(self, owner, petList, false)
+    self._FollowVoidRecoveryActive = false
+    self._BehaviorFollowActive = false
+    self._FollowBehaviorRunning = false
+    self._BehaviorFollowTarget = nil
+    self._FollowSlotIndex = nil
+    self._FollowPetCount = nil
+    self._FollowLayoutApplied = false
+end
+
+function Pet:StartVoidRecoveryMonitor()
+    if not self:HasAuthority() then
+        return
+    end
+
+    if self.VoidRecoveryTimer then
+        UGCGameSystem.ClearTimer(self, self.VoidRecoveryTimer)
+        self.VoidRecoveryTimer = nil
+    end
+
+    self.VoidRecoveryTimer = UGCGameSystem.SetTimer(self, function()
+        if not self:HasAuthority() then
+            return
+        end
+
+        local behavior = tonumber(AttributeHelper.getValue(self, "Behavior")) or 1
+        if behavior ~= 1 or self.IsWorking == true then
+            return
+        end
+
+        if IsPetOrOwnerInVoid(self) then
+            RecoverPetFromVoid(self)
+        elseif self._FollowVoidRecoveryActive then
+            self._FollowLayoutApplied = false
+            self:ApplyBehaviorFollowState(nil, true)
+        end
+    end, PET_VOID_RECOVERY_INTERVAL, true)
+    pcall(function()
+        table.insert(self.RuntimeTimerHandles, self.VoidRecoveryTimer)
+    end)
 end
 
 function Pet:BindBehaviorFollowListener()
@@ -1632,7 +2377,13 @@ function Pet:BindBehaviorFollowListener()
     end
 
     self.BehaviorChangedDelegate = AttributeHelper.onChange(self, "Behavior", function()
-        self:ApplyBehaviorFollowState()
+        local owner = GetOwnerPawn(self)
+        local ownerController = owner and UGCGameSystem.GetPlayerControllerByPlayerPawn(owner) or nil
+        if ownerController and ownerController.RefreshOwnedPetsFollow then
+            ownerController:RefreshOwnedPetsFollow()
+        else
+            self:ApplyBehaviorFollowState(nil, true)
+        end
     end)
 
     return self.BehaviorChangedDelegate
@@ -1671,7 +2422,11 @@ function Pet:RPC_StartWork(bool)
             if moveComp then
                 moveComp.GravityScale = 1
                 moveComp:SetMovementMode(3)
-                moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
+                if moveComp.StopMovementImmediately then
+                    moveComp:StopMovementImmediately()
+                else
+                    ugcprint("【Pet】错误: CharacterMovement 无 StopMovementImmediately，无法清零速度")
+                end
                 ugcprint("【Pet+RPC_StartWork】关键数据: 客户端游乐设施状态已清理, GravityScale=" .. tostring(moveComp.GravityScale) .. ", MovementMode=" .. tostring(moveComp.MovementMode))
             else
                 ugcprint("【Pet+RPC_StartWork】错误: 客户端未找到UCharacterMovementComponent")
@@ -1715,6 +2470,13 @@ function Pet:RPC_StartWork(bool)
     end)
     if not okCreate then
         ugcprint("【Pet+EnsureWorkPercentWidget】进度Timer创建失败: " .. tostring(errCreate))
+    end
+    -- 季卡打工专属特效：客户端在打工开始时播放，未拥有季卡时不播放
+    local seasonEffectOk, seasonEffectResult = pcall(function()
+        self:RefreshSeasonCardWorkEffect(self.IsWorking)
+    end)
+    if not seasonEffectOk then
+        ugcprint("【Pet+RPC_StartWork】错误: 刷新季卡打工专属特效异常, error=" .. tostring(seasonEffectResult))
     end
 end
 
@@ -1799,7 +2561,11 @@ function Pet:StartWork(workArea, count)
         pcall(function()
             local moveComp = self.CharacterMovement -- 宠物蓝图已有的移动组件
             if moveComp then
-                moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
+                if moveComp.StopMovementImmediately then
+                    moveComp:StopMovementImmediately()
+                else
+                    ugcprint("【Pet】错误: CharacterMovement 无 StopMovementImmediately，无法清零速度")
+                end
                 --[[ output log disabled ]]
             end
         end)
@@ -1838,7 +2604,11 @@ function Pet:StartWork(workArea, count)
             if moveComp then
                 moveComp.GravityScale = 1
                 moveComp:SetMovementMode(3)
-                moveComp:SetVelocity({ X = 0, Y = 0, Z = 0 })
+                if moveComp.StopMovementImmediately then
+                    moveComp:StopMovementImmediately()
+                else
+                    ugcprint("【Pet】错误: CharacterMovement 无 StopMovementImmediately，无法清零速度")
+                end
                 ugcprint("【Pet+StartWork】关键数据: 服务端游乐设施状态已清理, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()) .. ", GravityScale=" .. tostring(moveComp.GravityScale) .. ", MovementMode=" .. tostring(moveComp.MovementMode))
             else
                 ugcprint("【Pet+StartWork】错误: 服务端未找到CharacterMovement, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(self:HasAuthority()))
@@ -1874,6 +2644,27 @@ function Pet:StartWork(workArea, count)
         -- ugcprint("[Pet+StartWork] K2_SetActorRotation: ok=" .. tostring(setRotOk) .. ", err=" .. tostring(setRotErr))
         -- ugcprint("[Pet+StartWork] 工作区位置计算: 第" .. tostring(petIndex) .. "只宠物, 第" .. tostring(circleIndex) .. "圈, 位置" .. tostring(posInCircle) .. ", 半径" .. tostring(radii[circleIndex]) .. ", pos=(" .. string.format("%.1f", posX) .. ", " .. string.format("%.1f", posY) .. ", " .. string.format("%.1f", centerZ) .. "), 朝向=" .. string.format("%.1f", dirToCenter))
         end
+        -- 打工放置完成：恢复模型的移动能力之后必须立刻掐掉移动驱动，
+        -- 保证宠物站在打工点原位（不清 DisableMovement，打工 Montage/RootMotion 仍可正常表现）。
+        StopPetFollowMovement(self) -- WORK_FREEZE_START_MARK
+        ugcprint("【Pet+StartWork】关键数据: 已停止打工宠物移动驱动, self=" .. tostring(self))
+
+        -- 脚底偏移由服务端算好后下发给客户端：此时宠物已完成 PreserveBottomAtZ 底部对齐，
+        -- 服务端包围盒可信；客户端在同一时机的几何读数是无效常量（会把特效扔到地下）。
+        local serverFeetOffsetZ = ResolveServerFeetOffsetZ(self) -- 服务端算出的脚底偏移
+        if serverFeetOffsetZ then
+            local sendOk, sendErr = pcall(function()
+                UnrealNetwork.CallUnrealRPC(self.PlayerController, self, "RPC_SetSeasonCardFeetOffset", serverFeetOffsetZ)
+            end)
+            if sendOk then
+                ugcprint("【Pet+StartWork】关键数据: 已下发季卡特效脚底偏移, offsetZ=" .. tostring(serverFeetOffsetZ))
+            else
+                ugcprint("【Pet+StartWork】错误: 下发脚底偏移失败, error=" .. tostring(sendErr))
+            end
+        else
+            ugcprint("【Pet+StartWork】分支: 服务端脚底偏移不可用，客户端将回退配置偏移")
+        end
+
         self.IsWorking = true
 
         -- 60秒间隔检查体型复原
@@ -2507,15 +3298,20 @@ function Pet:CalculateWorkRates()
         -- ugcprint("[Pet+CalculateWorkRates] 永久信任加成: permGoldRate=" .. permGoldRate)
     end
     if topGiftBag == 1 and isSupremeArea then
-        permGoldRate = permGoldRate + 0.0
-        -- ugcprint("[Pet+CalculateWorkRIsPerfectes] 顶级礼包+至尊区加成: permGoldRate=" .. permGoldRate)
+        -- 顶级礼包+至尊区：对齐离线 WorkIncomeCalculator 的 goldMultiplier * 2.0，等价于金币倍率 +1.0
+        permGoldRate = permGoldRate + 1.0
+        -- ugcprint("[Pet+CalculateWorkRates] 顶级礼包+至尊区加成: permGoldRate=" .. permGoldRate)
     end
     -- ugcprint("[Pet+CalculateWorkRates] 乘区A结束: permGoldRate=" .. permGoldRate .. ", permExpRate=" .. permExpRate)
 
     -- 乘区B：其他收益等级加成
-    local levelBonus = (level - 1) * 0.02
-    otherGoldRate = otherGoldRate + levelBonus
-    otherExpRate = otherExpRate + levelBonus
+    -- 商业化测试用例「打工区核心规则」：等级每提升1级，打工基础收益永久提升1%，故金币侧固定 0.01。
+    local LEVEL_GOLD_BONUS_PER_LEVEL = 0.01 -- 每级提供的打工基础收益加成
+    local LEVEL_EXP_BONUS_PER_LEVEL = 0.02 -- 每级提供的打工经验加成，规范未约束，沿用既有数值
+    local levelGoldBonus = (level - 1) * LEVEL_GOLD_BONUS_PER_LEVEL -- 等级带来的收益加成
+    local levelExpBonus = (level - 1) * LEVEL_EXP_BONUS_PER_LEVEL -- 等级带来的经验加成
+    otherGoldRate = otherGoldRate + levelGoldBonus
+    otherExpRate = otherExpRate + levelExpBonus
     -- ugcprint("[Pet+CalculateWorkRates] 等级加成: levelBonus=" .. levelBonus .. ", otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     
     -- B2. 完美打工
@@ -2532,19 +3328,22 @@ function Pet:CalculateWorkRates()
     
     -- ugcprint("[Pet+CalculateWorkRates] 完美打工判定: isPerfect=" .. tostring(isPerfect) .. " (hunger=" .. hunger .. ">=90, clean=" .. cleanliness .. ">=90, hp=" .. health .. ">=90, mood=" .. mood .. ">=90)")
     if isPerfect then
-        local perfectGoldMul = 0.5
+        -- 完美打工金币倍率：与离线 WorkIncomeCalculator.perfectGoldMul 保持同口径同数值
+        -- 离线口径：基准 1.5 倍，季卡提升至 2.5 倍，顶级礼包+至尊区 3.0 倍，体型5 2.0 倍
+        local perfectGoldMul = 1.5
         local dayWorkCount = UGCAttributeSystem.GetGameAttributeValue(player, "DaylityPerfectWorkCount") or 0
         -- UGCAttributeSystem.SetGameAttributeValue(player, "DaylityPerfectWorkCount", dayWorkCount + 1)
         if seasonalCard ~= 0 then
-            perfectGoldMul = math.max(perfectGoldMul, 1.5)
+            perfectGoldMul = math.max(perfectGoldMul, 2.5) -- 季卡：完美打工加成提升至2.5倍
         end
         if topGiftBag == 1 and isSupremeArea then
-            perfectGoldMul = math.max(perfectGoldMul, 2.0)
+            perfectGoldMul = math.max(perfectGoldMul, 3.0) -- 顶级礼包+至尊区：3.0倍
         end
         if size == 5 then
-            perfectGoldMul = math.max(perfectGoldMul, 1.0)
+            perfectGoldMul = math.max(perfectGoldMul, 2.0) -- 体型5：2.0倍
         end
-        otherGoldRate = otherGoldRate + perfectGoldMul
+        -- 在线侧按「倍率相加」累加进 otherGoldRate，需先换算为相对 1.0 的加成量
+        otherGoldRate = otherGoldRate + (perfectGoldMul - 1)
         -- ugcprint("[Pet+CalculateWorkRates] 完美打工加成: perfectGoldMul=" .. perfectGoldMul .. ", otherGoldRate=" .. otherGoldRate)
     end
 
@@ -2842,6 +3641,13 @@ function Pet:RPC_EndAnimer()
         end
         --[[ output log disabled ]]
     end)
+    -- 打工结束：销毁季卡打工专属持续特效
+    local seasonStopOk, seasonStopError = pcall(function()
+        self:StopSeasonCardWorkEffect()
+    end)
+    if not seasonStopOk then
+        ugcprint("【Pet+RPC_EndAnimer】错误: 销毁季卡打工专属特效异常, error=" .. tostring(seasonStopError))
+    end
 end
 
 -- 健康值定时器控制（实例级别）
@@ -2916,6 +3722,10 @@ function Pet:PreReduce(condition)
                 self:ApplyPetScale(NewSize)
             end)
             UGCAttributeSystem.SetGameAttributeValue(self, "Size", NewSize)
+            -- 标记体型缩小状态，用于打工收益惩罚(B7)与体型复原判定
+            UGCAttributeSystem.SetGameAttributeValue(self, "Reducing", 1)
+            -- 商业化测试用例「宠物体型倒退」：缩小后必须完成1次打工才允许恢复体型，此处重置打工标记
+            self.WorkCompletedAfterReduce = false
         end, 3, false)
         pcall(function() table.insert(self.RuntimeTimerHandles, self.ReduceTimer) end)
         -- ugcprint("[Pet+PreReduce] ReduceTimer已创建")
@@ -2983,6 +3793,7 @@ function Pet:ReceiveBeginPlay()
     self.LastFinalScale = self:GetFinalScale(UGCAttributeSystem.GetGameAttributeValue(self, "Size") or 1)
     self:UpdateUIHight() -- 初始化UIHight属性（按宠物类型）
     self:BindBehaviorFollowListener()
+    self:StartVoidRecoveryMonitor()
     self:ApplyBehaviorFollowState()
     self:BindBehaviorParticleEffectListener()
     -- 名称/称号可在本地端预挂；助力 UI 禁止在 BeginPlay 常驻挂载（仅打工+可助力+范围内显示）
@@ -3128,6 +3939,17 @@ function Pet:ReceiveEndPlay()
         self.RegisterPetSizeAddRateRetry = nil
     end
 
+    -- 清理跟随状态恢复重试定时器
+    if self.FollowRefreshRetryTimer then
+        UGCGameSystem.ClearTimer(self, self.FollowRefreshRetryTimer)
+        self.FollowRefreshRetryTimer = nil
+    end
+
+    if self.VoidRecoveryTimer then
+        UGCGameSystem.ClearTimer(self, self.VoidRecoveryTimer)
+        self.VoidRecoveryTimer = nil
+    end
+
     -- 清理宠物头顶3D显示UI
     self:RemovePetDisplayWidget()
 
@@ -3156,6 +3978,8 @@ function Pet:ReceiveEndPlay()
         self.BehaviorParticleChangedDelegate = nil
     end
     self:StopBehaviorParticleEffect()
+    -- 宠物销毁时一并清理季卡打工专属持续特效，避免残留粒子组件
+    self:StopSeasonCardWorkEffect()
 
     -- 清理Size属性变化代理
     if self.SizeChangedDelegate then
@@ -3196,9 +4020,19 @@ function Pet:ReceiveEndPlay()
 
     self:RemoveHeadDisplayWidget()
 
-    -- 清理仓库数据：宠物销毁时从 WarehouseData 中移除，防止脏数据累积
+    -- 虚空保护期间不移除仓库数据，避免宠物掉落销毁时被误判为玩家主动删除。
     local owner = UGCActorComponentUtility.GetOwner(self) or self.Player
-    if owner then
+    local preserveWarehouseData = self._FollowVoidRecoveryActive == true
+    if not preserveWarehouseData and tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Behavior")) == 1
+        and self.IsWorking ~= true then
+        local ownerLocation = GetActorLocationSafe(owner)
+        local petLocation = GetActorLocationSafe(self)
+        preserveWarehouseData = IsVoidZ(ownerLocation and ownerLocation.Z) or IsVoidZ(petLocation and petLocation.Z)
+    end
+
+    if preserveWarehouseData then
+        ugcprint("【Pet+ReceiveEndPlay】检测到虚空回收状态，保留仓库数据, pet=" .. tostring(self))
+    elseif owner then
         local PC = UGCGameSystem.GetPlayerControllerByPlayerPawn(owner)
         if PC and PC.WarehouseData then
             for wi = #PC.WarehouseData, 1, -1 do

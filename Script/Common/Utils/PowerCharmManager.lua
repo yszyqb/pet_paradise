@@ -2,6 +2,44 @@
 -- 管理每局工作中玩家对宠物的助力记录（单次打工结束后重置）
 local PowerCharmManager = {}
 
+--- 将当前服务端权威的 BoostNum 与 BoostLimit 立即写回完整玩家存档。
+--- 助力扣除只改 Pawn 属性，若不立即落盘，退出快照一旦取到旧值就会把本次扣除覆盖掉。
+--- @param playerController UGCPlayerController_C 助力玩家控制器
+--- @param currentBoostNum number 扣除后剩余助力次数
+--- @return boolean 是否完成服务端整表更新
+local function PersistBoostNum(playerController, currentBoostNum)
+    if not playerController or not playerController:HasAuthority() then
+        return false
+    end
+    local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 玩家完整存档的串行字段更新入口
+    local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 玩家退出属性快照与缓存模块
+    local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(playerController) -- 当前助力玩家 Pawn
+    if not playerPawn then
+        ugcprint("【PowerCharmManager+PersistBoostNum】错误: PlayerPawn为空，无法写回BoostNum")
+        return false
+    end
+    local playerUID = UGCGameSystem.GetUIDByPlayerController(playerController) -- 当前助力玩家 UID
+    local boostLimit = tonumber(UGCAttributeSystem.GetGameAttributeValue(playerPawn, "BoostLimit")) or 0 -- 当前助力次数上限
+    local normalizedBoostNum = math.max(tonumber(currentBoostNum) or 0, 0) -- 归一化后的剩余助力次数
+    if playerUID then
+        PlayerExitGame.SetCachedPlayerAttribute(playerUID, "BoostNum", normalizedBoostNum)
+        PlayerExitGame.SetCachedPlayerAttribute(playerUID, "BoostLimit", boostLimit)
+    end
+    local saveOk, saveReason = ControllerExitGame.UpdatePlayerArchive(playerController, "BoostPetConsume", function(archiveData, playerUID)
+        if type(archiveData) ~= "table" then
+            ugcprint("【PowerCharmManager+PersistBoostNum】错误: 存档表无效, UID=" .. tostring(playerUID))
+            return false
+        end
+        archiveData.PlayerAttributes = type(archiveData.PlayerAttributes) == "table" and archiveData.PlayerAttributes or {}
+        archiveData.PlayerAttributes.BoostNum = normalizedBoostNum
+        archiveData.PlayerAttributes.BoostLimit = boostLimit
+        ugcprint("【PowerCharmManager+PersistBoostNum】关键数据: UID=" .. tostring(playerUID) .. ", BoostNum=" .. tostring(normalizedBoostNum) .. ", BoostLimit=" .. tostring(boostLimit))
+        return true
+    end)
+    ugcprint("【PowerCharmManager+PersistBoostNum】出口: saveOk=" .. tostring(saveOk) .. ", saveReason=" .. tostring(saveReason) .. ", BoostNum=" .. tostring(normalizedBoostNum))
+    return saveOk == true
+end
+
 -- 宠物归属在不同生成/恢复路径上可能分别保存在 Actor Owner 或 Player 字段。
 -- 统一读取，避免传送/存档恢复后主人判定丢失。
 local function GetPetOwnerPawn(petActor)
@@ -13,6 +51,40 @@ local function GetPetOwnerPawn(petActor)
         ownerPawn = UGCActorComponentUtility.GetOwner(petActor)
     end)
     return ownerPawn or petActor.Player
+end
+
+-- 商业化测试用例「单场打工叠加助力：最高叠加10次助力」
+local MAX_BOOST_STACK_PER_WORK = 10 -- 单场打工对同一宠物的助力叠加次数上限
+
+-- 商业化测试用例「帮助助力方：获得对方宠物当次打工同等金币奖励」
+local BOOSTER_GOLD_RATE = 1.0 -- 助力方获得的金币相对被助力宠物当次打工金币的比例
+
+--- 获取单场打工助力叠加次数上限
+---@return number limit 单场打工允许的最大助力叠加次数
+function PowerCharmManager.GetMaxBoostStackPerWork()
+    return MAX_BOOST_STACK_PER_WORK
+end
+
+--- 获取助力方获得的金币比例（相对被助力宠物当次打工金币）
+---@return number rate 助力方金币比例
+function PowerCharmManager.GetBoosterGoldRate()
+    return BOOSTER_GOLD_RATE
+end
+
+--- 获取宠物单场打工已累计的助力次数
+function PowerCharmManager.GetBoostCount(petActor)
+    if not petActor then
+        return 0
+    end
+    local petKey = PowerCharmManager.GetPetKey(petActor)
+    if not _G._SessionBoostData or not _G._SessionBoostData[petKey] then
+        return 0
+    end
+    local boostCount = 0 -- 当前宠物已收到的助力次数
+    for _ in pairs(_G._SessionBoostData[petKey]) do
+        boostCount = boostCount + 1
+    end
+    return boostCount
 end
 
 --- 获取宠物的唯一标识键
@@ -70,6 +142,13 @@ function PowerCharmManager.CanBoost(petActor, playerController)
     if PowerCharmManager.HasBoosted(petActor, playerController) then
         return false
     end
+    -- 单场打工助力叠加上限校验（商业化测试用例：最高叠加10次助力）
+    local petKey = PowerCharmManager.GetPetKey(petActor)
+    local currentBoostCount = PowerCharmManager.GetBoostCount(petActor)
+    if currentBoostCount >= MAX_BOOST_STACK_PER_WORK then
+        ugcprint("【PowerCharmManager+CanBoost】分支: 单场助力已达上限, PetKey=" .. tostring(petKey) .. ", BoostCount=" .. tostring(currentBoostCount) .. ", Limit=" .. tostring(MAX_BOOST_STACK_PER_WORK))
+        return false
+    end
     -- 检查是否宠物拥有者本人（拥有者不能助力自己的宠物）
     local ownerPawn = GetPetOwnerPawn(petActor)
     if ownerPawn then
@@ -119,10 +198,20 @@ function PowerCharmManager.BoostPet(petActor, playerController)
         local currentNum = UGCAttributeSystem.GetGameAttributeValue(playerPawn, "BoostNum") or 0
         --[[ output log disabled ]]
         if currentNum > 0 then
-            UGCAttributeSystem.SetGameAttributeValue(playerPawn, "BoostNum", currentNum - 1)
+            local nextBoostNum = currentNum - 1 -- 本次扣除后的剩余助力次数
+            UGCAttributeSystem.SetGameAttributeValue(playerPawn, "BoostNum", nextBoostNum)
             -- 读取验证
             local verifyNum = UGCAttributeSystem.GetGameAttributeValue(playerPawn, "BoostNum") or -1
             --[[ output log disabled ]]
+            if verifyNum ~= nextBoostNum then
+                ugcprint("【PowerCharmManager+BoostPet】错误: BoostNum写入校验失败, Expected=" .. tostring(nextBoostNum) .. ", Actual=" .. tostring(verifyNum))
+                return false
+            end
+            local persistOk = PersistBoostNum(playerController, verifyNum) -- 本次扣除后的服务端存档写入结果
+            if not persistOk then
+                ugcprint("【PowerCharmManager+BoostPet】错误: BoostNum扣除后即时存档失败，终止本次助力结算")
+                return false
+            end
         end
     end
 

@@ -7,6 +7,7 @@ local MumaTrigger = {}
 local MUMA_PLAY_UI_PATH = "Asset/UI/PlayUI/MumaPlay.MumaPlay_C"
 local EQUIPMENT_COOLING_PATH = "Asset/UI/EquipmentCooling.EquipmentCooling_C"
 local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
+local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 限次日志：0.5秒轮询下避免刷屏
 
 function MumaTrigger:ReceiveBeginPlay()
     MumaTrigger.SuperClass.ReceiveBeginPlay(self)
@@ -144,6 +145,13 @@ function MumaTrigger:UpdateUIByPhase()
     local phase = self.MumaActor.Phase
     --[[ output log disabled ]]
 
+    -- 玩家已进入设施（关闭UI已建立）时不再切换任何 UI：
+    -- 与 TiaoloujiTrigger:UpdateUIByPhase 的 CloseUI 早退分支行为一致，
+    -- 避免每 0.5 秒重复走分支、重复销毁重建面板。
+    if self.CloseUI then
+        LimitedLog.Print(self, "MumaPhaseMonitorCloseUI", "[MumaTrigger+UpdateUIByPhase] 分支: 玩家已进入设施，跳过UI切换, phase=" .. tostring(phase))
+        return
+    end
 
     if phase == "decelerating" then
         -- 减速中 → 冷却UI
@@ -155,10 +163,18 @@ function MumaTrigger:UpdateUIByPhase()
 
     elseif phase == "accelerating" or phase == "maintaining" then
         -- 运行中 → 宠物选择（PetChoice会检测运行状态自动调用JoinRPC）
-        if not self.CloseUI then
+        -- 关键修复（2026-09-17）：原判断只有 not self.CloseUI，而 DestroyAllUI 内部会
+        -- ClosePetChoiceUI()+ClearSelection() 并把面板销毁，导致 Phase 监控每 0.5 秒
+        -- 「销毁→重建」一次选宠面板：界面反复闪烁（抽搐）、玩家点确认易落在已销毁控件上
+        -- 而丢点击（像按钮失效）、_G._RideSelectedPet 被反复清空使开始按钮反复只弹面板。
+        -- 因此补充「面板尚未展示」才切换，已有面板则保持不动。
+        if not RidePetSelector.IsPetChoiceUIOpen() then
             --[[ output log disabled ]]
             self:DestroyAllUI()
             self:ShowPetChoice()
+        else
+            -- 命中即代表"已显示、不再重建"这条修复生效（限次输出，不刷屏）
+            LimitedLog.Print(self, "MumaKeepPetChoiceUI", "[MumaTrigger+UpdateUIByPhase] 分支: 选宠面板已在视口，跳过销毁重建, phase=" .. tostring(phase))
         end
 
     elseif phase == "idle" then
