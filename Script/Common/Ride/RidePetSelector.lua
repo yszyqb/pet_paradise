@@ -235,6 +235,72 @@ function RidePetSelector.AttachPetToPlayer(petActor, playerPawn, forwardOffset)
     return true
 end
 
+--- 玩家下车后把 Actor 缩放还原为标准体型。
+--- 背景：木马/摩天轮的玩家吸附用的是 KeepRelative 缩放（ScaleRule=0），
+--- 分离走 KeepWorld → 会把父级（木马/轿厢）的缩放写进 Pawn 的 ActorScale3D；
+--- 下一次吸附再乘一次父级缩放，表现为「人物模型随游玩次数越来越大」。
+--- 这里在每次下车统一归位，既保证还原，也能治愈历史上已经被放大的角色。
+--- @param pawn any 玩家 Pawn
+--- @return boolean 是否完成还原
+function RidePetSelector.RestorePawnScale(pawn)
+    if not pawn then
+        return false
+    end
+    local beforeScale = nil -- 还原前的 Actor 缩放（仅日志）
+    local ok, err = pcall(function()
+        beforeScale = pawn:GetActorScale3D()
+        pawn:SetActorScale3D({ X = 1, Y = 1, Z = 1 })
+    end)
+    if not ok then
+        -- 方法接口不可用时退回属性赋值
+        local propOk, propErr = pcall(function()
+            pawn.ActorScale3D = { X = 1, Y = 1, Z = 1 }
+        end)
+        if not propOk then
+            ugcprint("【RidePetSelector+RestorePawnScale】错误: 玩家缩放还原失败, error=" .. tostring(err) .. ", propError=" .. tostring(propErr))
+            return false
+        end
+    end
+    local afterX = 1 -- 还原后的 X 缩放
+    pcall(function()
+        local after = pawn:GetActorScale3D()
+        if after and after.X then
+            afterX = after.X
+        end
+    end)
+    ugcprint("【RidePetSelector+RestorePawnScale】数据: before=" .. tostring(beforeScale and beforeScale.X) .. ", after=" .. tostring(afterX))
+    return true
+end
+
+--- 宠物下车后按体型权威值还原 Actor 缩放。
+--- 宠物体型由 Pet:ApplyPetScale 写入 LastFinalScale，吸附期间不允许被父级缩放污染。
+--- @param petActor any 宠物 Actor
+--- @return boolean 是否完成还原
+function RidePetSelector.RestorePetScale(petActor)
+    if not petActor then
+        return false
+    end
+    local finalScale = tonumber(petActor.LastFinalScale) -- 宠物体型权威缩放值
+    if not finalScale or finalScale <= 0 then
+        return false
+    end
+    local ok, err = pcall(function()
+        petActor:SetActorScale3D({ X = finalScale, Y = finalScale, Z = finalScale })
+    end)
+    if not ok then
+        -- 方法接口不可用时退回属性赋值
+        local propOk, propErr = pcall(function()
+            petActor.ActorScale3D = { X = finalScale, Y = finalScale, Z = finalScale }
+        end)
+        if not propOk then
+            ugcprint("【RidePetSelector+RestorePetScale】错误: 宠物缩放还原失败, error=" .. tostring(err) .. ", propError=" .. tostring(propErr))
+            return false
+        end
+    end
+    ugcprint("【RidePetSelector+RestorePetScale】数据: finalScale=" .. tostring(finalScale))
+    return true
+end
+
 --- 从设施上分离宠物
 function RidePetSelector.DetachPet(petActor)
     if not petActor then
@@ -242,10 +308,34 @@ function RidePetSelector.DetachPet(petActor)
         return false
     end
 
+    -- 骑乘锁：设施把宠物挂到座位时置位，分离时统一在这里复位并恢复移动组件，
+    -- 避免宠物下车后停在 MovementMode=0 / GravityScale=0（浮空或无法行走）。
+    local wasRideLocked = petActor._RideLocked == true
+
     local ok, err = pcall(function()
         petActor:K2_DetachFromActor(1, 1, 1)
+        -- 分离后按体型权威值还原缩放：防止父级（木马/轿厢）缩放被写入宠物 Actor，越玩越大
+        RidePetSelector.RestorePetScale(petActor)
         petActor:SetReplicateMovement(true)
         petActor:SetActorEnableCollision(true)
+        if wasRideLocked then
+            petActor._RideLocked = false
+            local moveComp = petActor.CharacterMovement
+            if moveComp then
+                -- 与玩家下车同一套参数：Walking + 重力恢复，速度清零防止带残余位移
+                moveComp.GravityScale = 1
+                moveComp:SetMovementMode(1)
+                if moveComp.StopMovementImmediately then
+                    moveComp:StopMovementImmediately()
+                end
+            end
+            -- 重新拉起跟随：挂座时 StopBehavior 停过行为树，不主动恢复宠物会站在原地不动
+            pcall(function()
+                if petActor.ApplyBehaviorFollowState then
+                    petActor:ApplyBehaviorFollowState(nil, true)
+                end
+            end)
+        end
         --[[ output log disabled ]]
     end)
 

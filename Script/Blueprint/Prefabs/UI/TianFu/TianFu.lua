@@ -34,6 +34,7 @@
 ---@field XQ UImage
 ---@field XQ_1 UImage
 --Edit Below--
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 ---@class TianFu_C:UAEUserWidget
 ---@field DGSC UImage
 ---@field DGSC_1 UImage
@@ -130,7 +131,7 @@ function TianFu:Construct()
 	--ugcprint("【TianFu+Construct】=== 开始[天赋UI构建] ===")
 	local shopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
 	--ugcprint(string.format("【TianFu+Construct】数据层: shopLayoutPath=%s", tostring(shopLayoutPath)))
-	UGCWidgetManagerSystem.SetWidgetLayout(shopLayoutPath)
+	WidgetLayoutHelper.SetLayout(shopLayoutPath)
 	--ugcprint("【TianFu+Construct】分支: 已切换和平主界面控件布局")
 
 	self.PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
@@ -692,7 +693,7 @@ function TianFu:Image_422_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnV
 	--ugcprint(string.format("【TianFu+Image_422_OnMouseButtonDownEvent】=== 开始[关闭天赋UI] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
 	local defaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
 	--ugcprint(string.format("【TianFu+Image_422_OnMouseButtonDownEvent】数据层: defaultLayoutPath=%s", tostring(defaultLayoutPath)))
-	UGCWidgetManagerSystem.SetWidgetLayout(defaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(defaultLayoutPath)
 	--ugcprint("【TianFu+Image_422_OnMouseButtonDownEvent】分支: 已恢复默认主界面控件布局")
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)

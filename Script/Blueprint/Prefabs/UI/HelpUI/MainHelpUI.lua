@@ -18,6 +18,8 @@
 --Edit Below--
 local MainHelpUI = { bInitDoOnce = false } -- 游戏百科UI的Lua模块表及初始化状态
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
+local HELP_SHOP_LAYOUT_PATH = 'Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C' -- 游戏百科打开期间使用的主界面布局
 -- [Editor Generated Lua] function define Begin:
 --
 
@@ -25,8 +27,7 @@ local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一�
 ---@return nil
 function MainHelpUI:Construct()
 	self:InitMotion()
-    local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
+	WidgetLayoutHelper.SetLayout(HELP_SHOP_LAYOUT_PATH, "MainHelpUI:Construct")
 	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
 	ugcprint("【MainHelpUI+Construct】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority))
 	self:LuaInit()
@@ -123,7 +124,10 @@ function MainHelpUI:SetCurrentPage(Page, Source)
 	-- 分类栏当前页动效高亮 + 内容区淡入（只影响展示层，不改数据）
 	local ActiveCategory = self[tostring(TargetPage)]
 	if ActiveCategory then
-		UIMotionKit.PlayScale(self, ActiveCategory, METRICS.HoverScale, "Fast", "help-cat")
+	-- METRICS 是 UIMotionKit.lua 内部的 local 表，外部模块索引不到（会得到 nil，
+	-- 进而抛 "attempt to index a nil value" 并中断整个切页流程）。
+	-- 这里直接使用其默认悬停缩放值 1.06（对应 DEFAULT_METRICS.HoverScale）。
+	UIMotionKit.PlayScale(self, ActiveCategory, 1.06, "Fast", "help-cat")
 	end
 	if self.Image_710 then
 		UIMotionKit.PlayFade(self, self.Image_710, 0, 1, "Fast")
@@ -371,8 +375,7 @@ function MainHelpUI:Image_667_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Ret
 	if Img_667 then
 		UIMotionKit.PlayButtonTap(self, Img_667, "image_667-tap")
 	end
-	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.RestoreDefault("MainHelpUI:Close") -- 关闭百科：恢复项目默认主界面布局
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 end
@@ -435,6 +438,9 @@ end
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function MainHelpUI:Destruct()
 	UIMotionKit.Release(self)
+	-- 兜底恢复默认主界面布局：无论玩家是点关闭、按返回键还是被强制销毁，
+	-- 都不能让主界面停留在百科打开期间的 ShanDian 布局（带攻击键的原生 HUD）。
+	WidgetLayoutHelper.RestoreDefault("MainHelpUI:Destruct")
 end
 
 return MainHelpUI

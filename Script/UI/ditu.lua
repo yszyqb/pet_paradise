@@ -7,13 +7,14 @@
 ---@field Image_0 UImage
 ---@field Image_264 UImage
 --Edit Below--
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 local ditu = { bInitDoOnce = false } 
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 function ditu:Construct()
 	self:InitMotion()
 	self:LuaInit();
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
+	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
 	PlayerControllers = UGCGameSystem.GetLocalPlayerController()
 end
 -- function ditu:Tick(MyGeometry, InDeltaTime)
@@ -39,7 +40,7 @@ function ditu:LuaInit()
 end
 function ditu:Button_93_OnClicked()
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
@@ -47,7 +48,7 @@ end
 function ditu:Button_162_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 1);
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
 	UGCWidgetManagerSystem.HideWidget(self) 
     UGCWidgetManagerSystem.DestroyWidget(self) 
 	return nil;
@@ -55,7 +56,7 @@ end
 function ditu:Button_260_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 2);
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
 	UGCWidgetManagerSystem.HideWidget(self) 
     UGCWidgetManagerSystem.DestroyWidget(self) 
 	return nil;
@@ -63,7 +64,7 @@ end
 function ditu:Button_353_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 3);
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
 	UGCWidgetManagerSystem.HideWidget(self) 
     UGCWidgetManagerSystem.DestroyWidget(self) 
 	return nil;
@@ -71,7 +72,7 @@ end
 function ditu:Button_413_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 4);
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
 	UGCWidgetManagerSystem.HideWidget(self) 
     UGCWidgetManagerSystem.DestroyWidget(self) 
 	return nil;

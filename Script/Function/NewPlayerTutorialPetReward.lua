@@ -6,7 +6,7 @@ local NewPlayerTutorialPetReward = {} -- 新手教程宠物奖励模块表
 local TUTORIAL_PET_PATH = "Asset/Blueprint/Prefabs/Monsters/nuilai/nuilai1.nuilai1_C" -- 新手教程固定宠物蓝图相对路径
 local TUTORIAL_PET_NAME = "牛来" -- 新手教程固定宠物展示名称
 local TUTORIAL_PET_TEXTURE = "TuPian/TouXiang/nuilai.nuilai" -- 新手教程固定宠物头像相对路径
-local TUTORIAL_PET_MODEL_NAME = "nuilai1" -- 纽莱Asset/Pet3D展示蓝图与2D贴图资源名
+local TUTORIAL_PET_MODEL_NAME = "nuilai1" -- 牛来的Pet3D展示蓝图与2D贴图资源名（资源代号沿用nuilai）
 local TUTORIAL_PET_POOL_PATH = "Asset/Data/Table/Customized/PetPool/NLCWD.NLCWD" -- 新手教程宠物池表相对路径
 local TUTORIAL_PET_POOL_ROW = "1" -- 新手教程宠物池配置行名
 
@@ -97,7 +97,8 @@ local function NotifyHatchAnimation(playerController, petConfig)
             "FWDRPC_Call",
             "ClientOpenChongWuChouQu",
             petConfig.ModelName,
-            petConfig.Name
+            petConfig.Name,
+            false -- 教程奖励开蛋：来源标志=false，关闭孵化界面不启动新手引导
         )
     end)
     if not notifyOk then
@@ -108,7 +109,7 @@ local function NotifyHatchAnimation(playerController, petConfig)
     return true
 end
 
---- 发放新手教程完成后的纽莱宠物。
+--- 发放新手教程完成后的牛来宠物。
 ---@param playerController UGCPlayerController_C 玩家控制器
 ---@return boolean granted 是否已拥有或成功生成目标宠物
 ---@return string reason 发放结果说明

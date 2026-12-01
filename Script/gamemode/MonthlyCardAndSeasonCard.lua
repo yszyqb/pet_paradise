@@ -136,7 +136,7 @@ function MonthlyCardAndSeasonCard:Execute(...)
     local newSeasonalCard, seasonalGrantCount, newSeasonalNextDayTime = CalculateSeasonalCardDailyGrants(NowTimestamp, SeasonalCardNextDayTime, SeasonalCard)
     if seasonalGrantCount > 0 then
         for grantIndex = 1, seasonalGrantCount do
-            SeasonCardBenefitHelper.GrantDailyBenefits(PlayerPawn, PlayerUID, "DailySeasonalCard:" .. NowDateStr .. ":" .. tostring(grantIndex))
+            SeasonCardBenefitHelper.GrantDailyBenefits(PlayerPawn, PlayerUID, "DailySeasonalCard:" .. NowDateStr .. ":" .. tostring(grantIndex), NowDateStr .. ":" .. tostring(grantIndex))
         end
         SeasonalCard = newSeasonalCard -- 补扣后的季卡剩余天数
         PlayerData.SeasonalCardGetTime = NowDateInfo

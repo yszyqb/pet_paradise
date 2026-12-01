@@ -27,6 +27,7 @@
 ---@field TextBlock_114 UTextBlock
 ---@field TextBlock_115 UTextBlock
 --Edit Below--
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 ---@class ShanDian_CWLZB_C:UUserWidget
 ---@field BHCWD UImage
 ---@field Button_78 UButton
@@ -84,7 +85,7 @@ function ShanDian_CWLZB:Construct()
 	self.Button_201.OnReleased:Add(self.Button_201_OnReleased, self);
 	-- 切换到商店主界面布局
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
+	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
 	self:LuaInit();
 end
 function ShanDian_CWLZB:LuaInit()
@@ -264,7 +265,7 @@ function ShanDian_CWLZB:Image_686_OnMouseButtonDownEvent(MyGeometry, MouseEvent,
 	ugcprint("【ShanDian_CWLZB+Image_686_OnMouseButtonDownEvent】=== 开始[关闭当前UI] ===")
 	-- 恢复默认主界面布局
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	ugcprint("【ShanDian_CWLZB+Image_686_OnMouseButtonDownEvent】=== [关闭当前UI]完毕 ===")

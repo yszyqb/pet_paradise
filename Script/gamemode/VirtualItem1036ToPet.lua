@@ -214,10 +214,10 @@ function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
     --[[ output log disabled ]]
 
 
-    -- 通知客户端打开抽取UI（传入modelName和petName）
+    -- 通知客户端打开抽取UI（传入modelName和petName；来源标志=false，关闭孵化界面不启动新手引导）
     if modelName and modelName ~= "" then
         local rpcResult = UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController,
-            "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName)
+            "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName, false)
         --[[ output log disabled ]]
 
 

@@ -38,6 +38,7 @@
 ---@field WorkMaxCountText UTextBlock
 ---@field WorkPerfectCardText UTextBlock
 --Edit Below--
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 
 local PlayerAttributeDetailUI = { bInitDoOnce = false } -- 玩家属性详情UI脚本实例。
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 统一服务器时间工具。
@@ -571,7 +572,7 @@ end
 function PlayerAttributeDetailUI:Construct()
     local funcName = "Construct" -- 当前函数名。
     local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
+	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
 	-- 初始化头像控件：显示玩家QQ/微信头像
 	local PlayerController = UGCGameSystem.GetLocalPlayerController()
 	if PlayerController then
@@ -677,7 +678,7 @@ function PlayerAttributeDetailUI:CloseButton_OnClicked()
     end
     local closeOk, closeError = pcall(function() -- UI隐藏和销毁结果。
         local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	    UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	    WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
         UGCWidgetManagerSystem.HideWidget(self)
         UGCWidgetManagerSystem.DestroyWidget(self)
     end)

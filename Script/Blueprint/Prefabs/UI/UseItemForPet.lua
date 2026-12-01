@@ -110,6 +110,30 @@ local function GetWidgetAuthority(self)
     return false
 end
 
+--- 按仓库索引同步「客户端」选中宠物，口径与仓库UI text1:OnItemSelected 一致。
+--- PetStateUI 不是复制属性：服务端 KHDRPC.OnItemSelected 只修改服务端控制器上的 PetStateUI，
+--- 客户端若不在本地同步，确认使用时 playerController.PetStateUI.PetActor 恒为 nil 或旧值，
+--- 会被 Button_263_OnClicked 的「当前未选中有效宠物」拦下（表现为使用道具失败）。
+---@param widget UseItemForPet_C 当前UI实例
+---@param index number 宠物仓库索引
+---@return AActor|nil petActor 本次选中的宠物Actor（本地权威数据 WarehouseData）
+local function SyncSelectedPet(widget, index)
+    local controller = widget and (widget.PlayerController or PlayerControllers) or nil -- 当前本地玩家控制器
+    local warehouseData = controller and controller.WarehouseData or nil -- 当前玩家宠物仓库数据
+    local entry = warehouseData and warehouseData[index] or nil -- 当前索引对应的仓库记录
+    local petActor = entry and entry.PetActor or nil -- 本次选中的宠物Actor
+    if widget then
+        widget.SelectedPetIndex = index -- 当前客户端选中的仓库索引
+        widget.SelectedPetActor = petActor -- 当前客户端选中的宠物Actor
+    end
+    if controller and controller.PetStateUI then
+        controller.PetStateUI.TexturePath = entry and (entry.TexturePath or "") or ""
+        controller.PetStateUI.Name = entry and (entry.Name or "") or ""
+        controller.PetStateUI.PetActor = petActor
+    end
+    return petActor
+end
+
 --- 构造宠物道具使用UI并绑定数量选择交互。
 ---@return nil 无返回值
 function UseItemForPet:Construct()
@@ -125,11 +149,16 @@ function UseItemForPet:Construct()
     self.SelectedUseCount = 1 -- 当前客户端选择的使用数量
     self.MaxUseCount = 1 -- 当前客户端可选择的最大使用数量
     self.AllowBatchUse = false -- 当前道具是否允许批量使用
+    self.ItemType = nil -- 由 ClientOpenUseItem 下发的权威道具类型，禁止从UI文本反查
+    self.SelectedPetIndex = 1 -- 当前客户端选中的仓库宠物索引
+    self.SelectedPetActor = nil -- 当前客户端选中的宠物Actor（来自本地 WarehouseData）
     PlayerControllers = UGCGameSystem.GetLocalPlayerController() -- 当前本地玩家控制器兼容引用
     self.PlayerController = PlayerControllers -- 当前本地玩家控制器
     local hasAuthority = GetWidgetAuthority(self) -- 当前本地玩家控制器端侧权限状态
     --[[ output log disabled ]]
     self:RefreshQuantityUI()
+    -- 与仓库 text1:OnItemSelected 同一选中口径：先同步客户端 PetStateUI，再发服务端 RPC。
+    SyncSelectedPet(self, 1)
     UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
     local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
     local Texture2 = UGCObjectUtility.LoadObject(IconPath2)
@@ -168,9 +197,10 @@ function UseItemForPet:Construct()
         elseif not itemage then
             ugcprint("[UseItemForPet] 错误: itemage为nil")
         end
-        -- 绑定点击事件
+        -- 绑定点击事件：显式固化索引，避免多个按钮闭包共用循环变量导致选中项错位
+        local boundIndex = i
         button.OnClicked:Add(function()
-            self:OnItemSelected(i)
+            self:OnItemSelected(boundIndex)
         end)
     end
 
@@ -221,7 +251,8 @@ function UseItemForPet:InitBatchUseData(itemType, maxUseCount, allowBatchUse)
     self.SelectedUseCount = 1 -- 每次打开UI默认使用一个
     self.MaxUseCount = normalizedMaxUseCount -- 本次UI可选择的最大数量
     self.AllowBatchUse = allowBatchUse == true and normalizedMaxUseCount > 1 -- 本次是否显示批量选择器
-    self.TextBlock_134:SetText(tostring(itemType or ""))
+    self.ItemType = tostring(itemType or "") -- 缓存权威道具类型（与背包使用同一入口下发）
+    self.TextBlock_134:SetText(self.ItemType)
     --[[ output log disabled ]]
     self:RefreshQuantityUI()
     --[[ output log disabled ]]
@@ -299,6 +330,10 @@ end
 function UseItemForPet:OnItemSelected(Index)
     --ugcprint("[text1] 开始执行OnItemSelected函数，Index=" .. tostring(Index))
 
+    -- 与仓库 text1:OnItemSelected 同一选中口径：先在客户端同步选中宠物，再发服务端RPC。
+    local selectedPetActor = SyncSelectedPet(self, Index)
+    ugcprint("【UseItemForPet+OnItemSelected】数据: Index=" .. tostring(Index) .. ", PetActorValid=" .. tostring(selectedPetActor ~= nil))
+
     -- 1. 调用RPC
     if not PlayerControllers then
         --ugcprint("[text1] 错误: PlayerControllers为nil")
@@ -364,10 +399,24 @@ end
 ---@return nil 无返回值
 function UseItemForPet:Button_263_OnClicked()
     --[[ output log disabled ]]
-    local ItemName = self.TextBlock_134:GetText() -- 当前准备使用的道具名称
+    -- 道具类型以 ClientOpenUseItem 下发的 ItemType 为准（与背包使用同一入口），
+    -- 不再依赖 TextBlock 文本；仅旧调用（无 InitBatchUseData）时退化读文本。
+    local ItemName = self.ItemType
+    if not ItemName or ItemName == "" then
+        ItemName = self.TextBlock_134:GetText()
+    end
     local selectedUseCount = math.max(1, math.floor(tonumber(self.SelectedUseCount) or 1)) -- 当前选择的使用数量
     local playerController = self.PlayerController or PlayerControllers -- 当前本地玩家控制器
-    local petActor = playerController and playerController.PetStateUI and playerController.PetStateUI.PetActor or nil -- 当前选中的宠物Actor
+    -- 目标宠物优先用本面板选中时缓存的本地权威Actor；退化到仓库选中状态，再退化到1号宠物。
+    -- 不能只依赖非复制的 PetStateUI.PetActor：未打开过仓库时它恒为 nil。
+    local petActor = self.SelectedPetActor or nil
+    if not petActor and playerController and playerController.PetStateUI then
+        petActor = playerController.PetStateUI.PetActor or nil
+    end
+    if not petActor and playerController and playerController.WarehouseData then
+        petActor = playerController.WarehouseData[1] and playerController.WarehouseData[1].PetActor or nil
+    end
+    ugcprint("【UseItemForPet+Button_263_OnClicked】数据: ItemType=" .. tostring(ItemName) .. ", SelectedPetIndex=" .. tostring(self.SelectedPetIndex) .. ", PetActorValid=" .. tostring(petActor ~= nil) .. ", Count=" .. tostring(selectedUseCount))
     local hasAuthority = GetWidgetAuthority(self) -- 当前本地玩家控制器端侧权限状态
     --[[ output log disabled ]]
     if ItemName == "改名卡" then
@@ -399,7 +448,9 @@ function UseItemForPet:Button_263_OnClicked()
         --[[ output log disabled ]]
         return nil
     end
+    -- 与背包使用完全相同的服务端结算入口：道具类型 + 目标宠物 + 数量；服务端仍做归属与库存权威校验。
     UnrealNetwork.CallUnrealRPC(playerController, playerController, "KHDRPC_Call", "ServerReceiveUseItem", ItemName, petActor, selectedUseCount)
+    ugcprint("【UseItemForPet+Button_263_OnClicked】数据: ServerReceiveUseItem已发送, ItemType=" .. tostring(ItemName))
     --[[ output log disabled ]]
     UIUtils:RemoveUIInstance("UseItemForPet", self)
     --[[ output log disabled ]]
@@ -457,7 +508,8 @@ end
 -- end
 
 function UseItemForPet:Image_283_Brush(ReturnValue)
-    local TextureData = PlayerControllers.PetStateUI.TexturePath
+    local petStateUI = PlayerControllers and PlayerControllers.PetStateUI or nil
+    local TextureData = petStateUI and petStateUI.TexturePath or nil
     LimitedLog.UpdateState(self, "Image_283_Brush_LoadFailed", TextureData)
     local Texture
     -- 如果TextureData是UObject，直接使用
@@ -486,7 +538,8 @@ function UseItemForPet:Image_283_Brush(ReturnValue)
 end
 
 function UseItemForPet:TextBlock_41_Text(ReturnValue)
-    return PlayerControllers.PetStateUI.Name
+    local petStateUI = PlayerControllers and PlayerControllers.PetStateUI or nil
+    return (petStateUI and petStateUI.Name) or ""
 end
 
 -- [Editor Generated Lua] function define End;

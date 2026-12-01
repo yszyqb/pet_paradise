@@ -211,6 +211,7 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 					end
 					local minimumCharm = PetCharmConfig.GetMinimumCharm(Path, 1) -- 新宠物1级时按类型计算的基础魅力
 					local resolvedCharm = math.max(tonumber(CharmValue) or 0, minimumCharm) -- 兼容旧参数且不低于新基础魅力的最终魅力
+					UGCAttributeSystem.SetGameAttributeValue(PetActor, "Level", 1) -- 新领养宠物显式写入 1 级，不依赖属性默认值，避免 Level=0 被战力公式放大成「纯魅力」
 					UGCAttributeSystem.SetGameAttributeValue(PetActor, "CharmValue", resolvedCharm)
 
 					local texturePathStr = "" -- 用于存档和网络复制的纹理资源相对路径

@@ -31,7 +31,9 @@ local CF_KHDRPC = require("Script.Blueprint.CF_KHDRPC")
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一最终存档与UID幂等状态模块
 local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager")
+local CleanPetSlotManager = require("Script.Common.Utils.CleanPetSlotManager") -- 清洗区四角站位占用管理
 local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 
 --- 获取排行榜管理全局 Actor。
 --- @return AActor|nil GlobalActor 排行榜管理全局 Actor，未加载时返回 nil。
@@ -576,8 +578,12 @@ function UGCPlayerController:ReceiveBeginPlay()
     end)
 
     local OBTimerDelegate = ObjectExtend.CreateDelegate(self, function()
-        local WidgetLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-        UGCWidgetManagerSystem.SetWidgetLayout(WidgetLayoutPath)
+        -- 开局统一回到项目默认主界面布局：先清空模块内记录再加载（新一局/重连后布局状态未知），
+        -- 走 WidgetLayoutHelper 保证幂等、失败重试，并避免与教程/百科等临时布局互相覆盖。
+        local layoutApplied, layoutError = WidgetLayoutHelper.Reset("UGCPlayerController:OBTimer")
+        if not layoutApplied then
+            ugcprint("【UGCPlayerController+OBTimer】错误: 默认主界面布局应用失败, error=" .. tostring(layoutError))
+        end
 
         if self:HasAuthority() then
             local PlayerPawn = self:GetPlayerCharacterSafety()
@@ -586,7 +592,22 @@ function UGCPlayerController:ReceiveBeginPlay()
             --[[ output log disabled ]]
 
             -- 初始计算玩家战力并配发武器（第二版本）
+            -- 注意：宠物存档未就绪时上面这次调用会被门禁拦下（不会用半初始化数据覆盖月榜），
+            -- 武器改由读档完成后的 RefreshTotalCharmValue 链路配发。
             self:RefreshPlayerCombatPower()
+            -- 宠物存档异步恢复兜底：读档流程异常未置位时，超时后按当前数据补算一次，
+            -- 避免门禁导致排行榜与玩家属性永远不更新。
+            if not self:IsPetArchiveReady() then
+                local petArchiveFallback = ObjectExtend.CreateDelegate(self, function()
+                    if self:IsPetArchiveReady() then
+                        return
+                    end
+                    ugcprint("【UGCPlayerController+OBTimer】分支: 宠物存档就绪超时，按当前数据强制补算战力与魅力")
+                    self._PetArchiveReady = true
+                    self:RefreshTotalCharmValue()
+                end)
+                KismetSystemLibrary.K2_SetTimerDelegateForLua(petArchiveFallback, self, 15.0, false)
+            end
 
             UGCGameSystem.SendModeCustomEvent("PlayerLogin", PlayerPawn)
             self:CheckPlayerRankingFirstPlace()
@@ -635,6 +656,10 @@ function UGCPlayerController:ReceiveEndPlay()
     if hasAuthority then
         --[[ output log disabled ]]
         RideOccupancyManager.RemovePlayerFromAllRides(self, "ControllerReceiveEndPlay")
+        local releasedCleanSlots = CleanPetSlotManager.ReleaseByController(self, "ControllerReceiveEndPlay") -- 玩家离场回收其名下清洗位
+        if releasedCleanSlots > 0 then
+            ugcprint("【UGCPlayerController+ReceiveEndPlay】数据: 清洗位回收数量=" .. tostring(releasedCleanSlots))
+        end
         local saveOk, saveMessage = ControllerExitGame.SaveAllPlayerArchive(self, playerPawn, "ControllerReceiveEndPlay") -- Controller EndPlay最终存档结果与说明
         --[[ output log disabled ]]
         if saveOk then
@@ -644,6 +669,9 @@ function UGCPlayerController:ReceiveEndPlay()
         end
         self:RemovePetAttributeChangedListeners()
         self:ClearCurrentCareSkill()
+        -- 宠物是独立复制 Actor，玩家 Pawn 销毁不会带它们一起消失，必须在服务端显式销毁才能让所有客户端同步移除。
+        local petsDestroyedOk, destroyedPetCount = ControllerExitGame.DestroyPlayerPets(self, "ControllerReceiveEndPlay") -- 宠物销毁结果与实际销毁数量
+        ugcprint("【UGCPlayerController+ReceiveEndPlay】数据: 宠物销毁OK=" .. tostring(petsDestroyedOk) .. ", 数量=" .. tostring(destroyedPetCount))
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
@@ -783,7 +811,8 @@ function UGCPlayerController:OnBuyPet(bSucceeded, PlayerKey, CommodityID, Count,
     end
     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncOasisPetPurchaseFlags", newPurchaseFlags)
     --[[ output log disabled ]]
-    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName)
+    -- 绿洲币买蛋开蛋：来源标志=false，关闭孵化界面不启动新手引导
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName, false)
 end
 
 --- 按资源路径生成宠物 Actor，并尝试绑定玩家 Pawn 归属关系。
@@ -999,6 +1028,17 @@ function UGCPlayerController:RemovePetAttributeChangedListeners()
     --[[ output log disabled ]]
 end
 
+--- 判断宠物存档是否已完整恢复到运行时。
+--- 背景（2026-12-01）：月榜每月 1 号 0 点重置，本期分数只能靠登录后的上报重建；
+--- 而开局 2 秒的 OBTimer 会先跑 RefreshPlayerCombatPower，此时 PetDataArr 可能为空，
+--- 或只完成 SpawnPet（CharmValue 已是基础 100、Level 尚未写入），会把「0 / 100」这组
+--- 半初始化值覆盖进月榜，表现为战力榜与魅力榜同时变成 100。
+--- 此门禁保证只有宠物读档完成后，才允许写玩家属性与上报排行榜。
+--- @return boolean ready 宠物存档是否已就绪
+function UGCPlayerController:IsPetArchiveReady()
+    return self._PetArchiveReady == true
+end
+
 --- 汇总玩家所有宠物魅力值，写入玩家属性并同步魅力排行榜。
 --- @return nil 无返回值。
 function UGCPlayerController:RefreshTotalCharmValue()
@@ -1007,6 +1047,10 @@ function UGCPlayerController:RefreshTotalCharmValue()
     if self:HasAuthority() then
         --[[ output log disabled ]]
         self:RegisterPetAttributeChangedListeners()
+        if not self:IsPetArchiveReady() then
+            ugcprint("【UGCPlayerController+RefreshTotalCharmValue】分支: 宠物存档尚未恢复完成，跳过属性写入与魅力榜上报")
+            return
+        end
         local workOk, workError = pcall(function()
             local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)  -- 当前玩家 Pawn，用于写入总魅力属性
             if playerPawn then
@@ -1065,6 +1109,10 @@ function UGCPlayerController:RefreshPlayerCombatPower()
     --[[ output log disabled ]]
     if self:HasAuthority() then
         --[[ output log disabled ]]
+        if not self:IsPetArchiveReady() then
+            ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 宠物存档尚未恢复完成，跳过战力属性写入与战力榜上报")
+            return
+        end
         local workOk, workError = pcall(function()
             local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)  -- 当前玩家 Pawn，用于写入 CP 属性
             if playerPawn then
@@ -1125,6 +1173,64 @@ function UGCPlayerController:RefreshPlayerCombatPower()
     --[[ output log disabled ]]
 end
 
+local WEAPON_EQUIP_FALLBACK_DELAY = 1.5 -- 武器兜底检查延时（秒）：等引擎自动装备落地后，再确认玩家手上是否真的缺枪
+
+--- 判断物品当前能否装进任意槽位。
+--- 接口不存在、抛错或返回非布尔值时一律按「可以装」处理，保持旧行为不回退。
+--- @param PlayerPawn userdata 玩家Pawn
+--- @param ItemID number 物品ID
+--- @return boolean 是否可以装备
+function UGCPlayerController:CanEquipItemSafely(PlayerPawn, ItemID)
+    if not UGCBackpackSystemV2.CheckCanEquipItemToAnySlotV2 then
+        return true
+    end
+    local CheckOk, Result = pcall(UGCBackpackSystemV2.CheckCanEquipItemToAnySlotV2, PlayerPawn, ItemID)
+    if CheckOk and type(Result) == "boolean" then
+        return Result
+    end
+    return true
+end
+
+--- 兜底：确认武器真的在手上，确实缺枪才补装一次。
+--- 🔴 核心结论（2026-11-24 查证）：UGCBattleItem 表里 8310059（UZI 冲锋枪）配置了
+--- AutoEquipAndDrop=True，AddItemV2 之后引擎已经把武器自动装到主武器槽。
+--- 此时再调 EquipItemToAnySlotV2 属于「重复装备」，官方判定失败并弹原生「装备失败！」。
+--- 因此这里先查当前武器：手上已有武器就什么都不做；只有真的空手才提交一次装备。
+--- 单次提交、不重试、不强制——强制装备只会把失败变成弹窗。
+--- @param PlayerPawn userdata 玩家Pawn
+--- @param DefineID userdata 物品DefineID
+--- @return nil
+function UGCPlayerController:EnsureWeaponEquipped(PlayerPawn, DefineID)
+    if not PlayerPawn or not DefineID then
+        return
+    end
+    local PawnValid = false -- 玩家Pawn是否仍然有效
+    pcall(function()
+        PawnValid = UGCObjectUtility.IsObjectValid(PlayerPawn)
+    end)
+    if not PawnValid then
+        return
+    end
+    local CurrentWeapon = nil -- 玩家当前手上的武器
+    pcall(function()
+        CurrentWeapon = UGCWeaponManagerSystem.GetCurrentWeapon(PlayerPawn)
+    end)
+    if CurrentWeapon then
+        ugcprint("【UGCPlayerController+EnsureWeaponEquipped】分支: 手上已有武器，跳过装备, CurrentWeapon=" .. tostring(CurrentWeapon))
+        return
+    end
+    local ItemID = nil -- 武器物品ID，仅用于日志定位
+    pcall(function()
+        ItemID = DefineID.TypeSpecificID
+    end)
+    if not self:CanEquipItemSafely(PlayerPawn, ItemID) then
+        ugcprint("【UGCPlayerController+EnsureWeaponEquipped】分支: 官方判定当前不可装备，跳过以免弹「装备失败！」, ItemID=" .. tostring(ItemID))
+        return
+    end
+    pcall(UGCBackpackSystemV2.EquipItemToAnySlotV2, PlayerPawn, DefineID)
+    ugcprint("【UGCPlayerController+EnsureWeaponEquipped】分支: 空手，已提交武器兜底装备, ItemID=" .. tostring(ItemID))
+end
+
 --- 根据当前战力确保玩家拥有并装备指定武器。
 --- @param combatPower number 当前玩家战力。
 --- @return nil 无返回值。
@@ -1160,10 +1266,14 @@ function UGCPlayerController:ApplyWeaponByCombatPower(combatPower)
     end
     local pcallOk, addCount, defineIDs = pcall(UGCBackpackSystemV2.AddItemV2, PlayerPawn, weaponItemID, 1)
     if pcallOk and addCount and addCount > 0 then
+        local CapturedDefineID = nil -- 新发武器的 DefineID，留给延时兜底检查用
         if defineIDs and #defineIDs > 0 then
-            for _, defineID in ipairs(defineIDs) do
-                pcall(UGCBackpackSystemV2.EquipItemToAnySlotV2, PlayerPawn, defineID)
-            end
+            -- 🔴 这里刻意不调 EquipItemToAnySlotV2：UGCBattleItem 表里 8310059 配了
+            -- AutoEquipAndDrop=True，AddItemV2 之后引擎已经自动装备到主武器槽。
+            -- 再手动装一次是「重复装备」，官方直接判失败并弹原生「装备失败！」——
+            -- 这就是进游戏弹提示的真正来源（不是同帧竞态）。
+            CapturedDefineID = defineIDs[1]
+            ugcprint("【UGCPlayerController+ApplyWeaponByCombatPower】分支: 武器由 AutoEquipAndDrop 自动装备，跳过手动装备, ItemID=" .. tostring(weaponItemID))
         end
         local SelfRef = self
         local CapturedCombatPower = combatPower
@@ -1181,21 +1291,26 @@ function UGCPlayerController:ApplyWeaponByCombatPower(combatPower)
                         ESurviveWeaponPropSlot.SWPS_SubShootWeapon,
                         ESurviveWeaponPropSlot.SWPS_MeleeWeapon,
                     }
+                    local FoundSlotWeapon = false -- 是否有任意槽位已经放了武器
                     for _, slot in ipairs(WeaponSlots) do
                         local Weapon = UGCWeaponManagerSystem.GetWeaponBySlot(Pawn, slot)
                         if Weapon then
                             pcall(UGCWeaponManagerSystem.SwitchWeaponBySlot, Pawn, slot, true)
+                            FoundSlotWeapon = true
                             break
                         end
+                    end
+                    if not FoundSlotWeapon and CapturedDefineID then
+                        -- 自动装备没生效、所有槽位都空，才补装一次，避免玩家空手开局
+                        SelfRef:EnsureWeaponEquipped(Pawn, CapturedDefineID)
                     end
                 end
             end
             SelfRef:ApplyWeaponConfig(CapturedCombatPower)
-            if _G._UGCWidgetLayout then
-                _G._UGCWidgetLayout:SetFireBtnVisible(true)
-            end
+            -- 攻击按钮UI已关闭（开关见 NewUGCWidgetLayoutBlueprint 的 FIRE_BTN_UI_ENABLED），
+            -- 原先在武器装备完成后显示开火键的逻辑已不再执行，避免把隐藏结果覆盖掉。
         end)
-        KismetSystemLibrary.K2_SetTimerDelegateForLua(SwitchWeaponDelegate, self, 1.5, false)
+        KismetSystemLibrary.K2_SetTimerDelegateForLua(SwitchWeaponDelegate, self, WEAPON_EQUIP_FALLBACK_DELAY, false)
     end
 end
 

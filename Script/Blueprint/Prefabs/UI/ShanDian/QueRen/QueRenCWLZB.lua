@@ -13,6 +13,7 @@
 --Edit Below--
 local QueRenCWLZB = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local CommodityIconHelper = require("Script.Common.Utils.CommodityIconHelper") -- 绿洲币商品图标路径解析（官方二级确认弹窗用）
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC") -- 复用工程内客户端提示通道 ClientShowTiShi
 local OASIS_PET_PURCHASE_BITS = {
 	QLCWD = 1, -- 青龙宠物购买标记
@@ -116,11 +117,12 @@ function QueRenCWLZB:LoadProductData(RowName)
 	--[[ output log disabled ]]
 	self._productTexture = texObj
 	if texObj then
-		-- 从tostring中提取资产路径用于购买接口Icon参数
-		-- tostring格式: ud_object[Texture2D /pet_paradise/.../X.X @0x...]
-		local fullStr = tostring(texObj)
-		local assetPath = string.match(fullStr, " ([%S]+) @")
-		self._productTexturePath = assetPath or ""
+		-- 从 Texture 对象解析资产路径，供官方二级确认弹窗的 Icon 参数使用。
+		-- 旧写法 `string.match(tostring(texObj), " ([%S]+) @")` 依赖对象描述串的具体格式，
+		-- 格式一变就静默拿到 ""，官方弹窗随即回落成 UGCObject.ItemSmallIcon，
+		-- 于是自定义确认弹窗（Brush 直接绑 Texture 对象）与官方弹窗显示两张不同的图。
+		-- 统一改走 CommodityIconHelper：优先引擎 GetPathName 接口，tostring 只作最后兜底。
+		self._productTexturePath = CommodityIconHelper.ResolveTexturePath(texObj)
 		--[[ output log disabled ]]
 	else
 		self._productTexturePath = ""
@@ -210,7 +212,7 @@ function QueRenCWLZB:Button_75_OnReleased()
     --[[ output log disabled ]]
     ugcprint("【QueRenCWLZB+Button_75_OnReleased】关键数据: 容量校验通过，发起购买, itemID=" .. tostring(self._productItemID))
 
-    UGCCommoditySystem.BuyUGCCommodity2(self._productItemID, self._productTexturePath, self._productIntroduction, 1)
+    CommodityIconHelper.Buy(self._productItemID, self._productTexture, self._productIntroduction, 1, "QueRenCWLZB")
 
     -- 关闭确认购买UI
     CloseSelf(self)

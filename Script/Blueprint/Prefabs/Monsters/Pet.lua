@@ -9,6 +9,7 @@
 ---@field time FTimerHandle
 --Edit Below--
 local PetHeadDisplay = require("Script.Common.Utils.PetHeadDisplay")
+local CleanPetSlotManager = require("Script.Common.Utils.CleanPetSlotManager") -- 清洗区四角站位占用管理
 local AttributeHelper = require("Script.Common.Attribute.AttributeHelper")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
@@ -123,7 +124,7 @@ local NEW_CARE_ANIMATION_PATHS = {
     CSA_C = { Feed = "animals/CS/Eat.Eat", Clean = "animals/CS/Clean.Clean" },
     HLA_C = { Feed = "animals/JWH/Eat.Eat", Clean = "animals/JWH/Clean.Clean" },
     QLA_C = { Feed = "animals/QL/Eat.Eat", Clean = "animals/QL/Clean.Clean" },
-    nuilai1_C = { Feed = "animals/niulai/Eat.Eat", Clean = "animals/niulai/Clean.Clean" }, -- 纽莱喂食与清洗护理动画
+    nuilai1_C = { Feed = "animals/niulai/Eat.Eat", Clean = "animals/niulai/Clean.Clean" }, -- 牛来喂食与清洗护理动画
 }
 
 -- JSON 中使用 AnimationSingleNode 的旧宠物，护理结束后恢复其蓝图默认 Idle 循环。
@@ -141,7 +142,7 @@ local LEGACY_IDLE_ANIMATION_PATHS = {
     CatB_C = "animals/cat/catB/CatB_Anim_Idle.CatB_Anim_Idle",
     AlpaceA_C = "animals/Alpaca/alpacaA/Alpaca_Anim_Idle.Alpaca_Anim_Idle",
     AlpaceB_C = "animals/Alpaca/alpacaB/AlpacaB_Anim_Idle.AlpacaB_Anim_Idle",
-    nuilai1_C = "animals/niulai/Idle.Idle", -- 纽莱宠物护理动画
+    nuilai1_C = "animals/niulai/Idle.Idle", -- 牛来宠物护理动画
 }
 
 -- PetPath 是生成宠物时写入 Actor 的完整蓝图路径，客户端 GetClass 可能为空，优先用路径识别宠物。
@@ -158,7 +159,7 @@ local PET_PATH_ANIMATION_KEYS = {
     { "monsters/cat/catb", "CatB_C" },
     { "monsters/alpaca/alpacea", "AlpaceA_C" },
     { "monsters/alpaca/alpaceb", "AlpaceB_C" },
-    { "monsters/nuilai/nuilai1", "nuilai1_C" }, -- 纽莱宠物路径到护理动画键
+    { "monsters/nuilai/nuilai1", "nuilai1_C" }, -- 牛来宠物路径到护理动画键
     { "monsters/bh/bha", "BHA_C" },
     { "monsters/cs/csa", "CSA_C" },
     { "monsters/hl/hla", "HLA_C" },
@@ -459,10 +460,9 @@ function Pet:StopWorkAnimation()
     local currentAnimInstanceClass = nil
     pcall(function()
         currentMode = SkeletalMesh:GetAnimationMode()
-        local currentAnimInstance = SkeletalMesh:GetAnimInstance()
-        if currentAnimInstance then
-            currentAnimInstanceClass = currentAnimInstance:GetClass()
-        end
+        -- 说明：原先在此处调用 currentAnimInstance:GetClass()，但 UGC 的 Lua 绑定并未导出 GetClass，
+        -- 每次停打工都会抛 "PropName [GetClass]: property not exist"。
+        -- 该值仅用于下方日志，故不再获取，避免无效调用刷日志。
     end)
     ugcprint("【Pet+StopWorkAnimation】恢复动画配置, classOk=" .. tostring(classRestoreOk)
         .. ", classError=" .. tostring(classRestoreError)
@@ -742,6 +742,14 @@ function Pet:UpdateUIHight()
     pcall(function()
         className = self:GetClass():GetName()
     end)
+    -- UGC 的 Lua 绑定未导出 GetClass，上面一定失败并让 className 为空，
+    -- 这会导致所有宠物都拿到 baseHight=0。补一条 GetName 兜底（与 GetPetClassName 的做法一致），
+    -- Actor 名本身带类名前缀（如 chickA_C_0），可以满足下方按前缀匹配的用途。
+    if className == "" then
+        pcall(function()
+            className = tostring(self:GetName() or "")
+        end)
+    end
     local baseHight = 0
     for prefix, hight in pairs(PET_UI_HIGHT_MAP) do
         if string.find(className, prefix, 1, true) == 1 then
@@ -866,10 +874,12 @@ function Pet:StopBehaviorParticleEffect()
     self._CareParticleEffectComponent = nil
     self._BehaviorParticleEffectType = nil
     if component then
-        pcall(function() component:DeactivateSystem() end)
+        -- 说明：UGC 的 Lua 绑定未导出 DeactivateSystem / DestroyComponent，
+        -- 直接调用会抛 "PropName [DeactivateSystem]/[DestroyComponent]: property not exist"，
+        -- 虽被 pcall 吞掉不会中断流程，但每次停护理都会刷警告日志。
+        -- 这里只使用绑定确认可用的 Deactivate / SetActive 停止粒子发射。
         pcall(function() component:Deactivate() end)
         pcall(function() component:SetActive(false) end)
-        pcall(function() component:DestroyComponent(false) end)
     end
 end
 
@@ -1176,8 +1186,11 @@ function Pet:StopSeasonCardWorkEffect()
         return false
     end
     local destroyOk, destroyError = pcall(function()
-        component:DeactivateSystem()
-        component:DestroyComponent(false)
+        -- 说明：UGC 的 Lua 绑定未导出 DeactivateSystem / DestroyComponent，
+        -- 调用会抛 "property not exist"，并让 destroyOk=false 误报"销毁失败"。
+        -- 改用绑定可用且已在前文验证过的 Deactivate / SetActive 停止特效。
+        component:Deactivate()
+        component:SetActive(false)
     end)
     if not destroyOk then
         ugcprint("【Pet+StopSeasonCardWorkEffect】错误: 销毁季卡打工特效失败, error=" .. tostring(destroyError))
@@ -1454,8 +1467,10 @@ function Pet:RefreshHeadUIPosition(finalScale)
     self:RemovePetDisplayWidget()
     self:EnsurePetDisplayWidget()
     -- 打工进度 3DUI：打工时重建，不打工时移除
+    -- 双重判据：IsWorking 之外再校验 Behavior==3（打工），避免客户端状态残留时把进度条挂到跟随/仓库宠物头上
     self:RemoveWorkPercentWidget()
-    if self.IsWorking then
+    local workBehavior = tonumber(AttributeHelper.getValue(self, "Behavior")) or 1
+    if self.IsWorking == true and workBehavior == 3 then
         self:EnsureWorkPercentWidget()
     end
     -- 助力 UI 禁止无条件重建：仅打工中 + 本地在 UI 范围 + 非主人 + 可助力 + 未助力
@@ -2236,6 +2251,26 @@ function Pet:ApplyBehaviorFollowState(slotIndex, forceLayout, teleportLayout, an
         return
     end
 
+    -- 骑乘守卫：游乐设施已把宠物挂到座位并冻结移动，任何跟随刷新都必须让位。
+    -- 否则 Behavior 变化 / RefreshOwnedPetsFollow 会重新 RunBehavior，
+    -- 把宠物从座位拖向跟随槽位（主人在身后 1100），与座位锁定形成高频拉扯。
+    if self._RideLocked == true then
+        local rideParent = nil
+        pcall(function()
+            rideParent = self:GetAttachParentActor()
+        end)
+        if rideParent then
+            StopPetFollowMovement(self) -- RIDE_FREEZE_GUARD_MARK
+            self._BehaviorFollowActive = false
+            self._FollowBehaviorRunning = false
+            self._BehaviorFollowTarget = nil
+            self._FollowLayoutApplied = false
+            return
+        end
+        -- 父级已丢失（设施销毁 / 异常下马）：自动解锁，避免宠物永久不跟随
+        self._RideLocked = false
+    end
+
     local behavior = tonumber(AttributeHelper.getValue(self, "Behavior")) or 1
     local bb = AIBlueprintHelperLibrary.GetBlackboard(self)
     if behavior == 1 then
@@ -2355,7 +2390,8 @@ function Pet:StartVoidRecoveryMonitor()
         end
 
         local behavior = tonumber(AttributeHelper.getValue(self, "Behavior")) or 1
-        if behavior ~= 1 or self.IsWorking == true then
+        -- 骑乘中的宠物已挂在木马/设施座位上，不允许被虚空回收传送走
+        if behavior ~= 1 or self.IsWorking == true or self._RideLocked == true then
             return
         end
 
@@ -3623,6 +3659,10 @@ end
 
 function Pet:RPC_EndAnimer()
     ugcprint("[Pet+RPC_EndAnimer] 客户端结束动画")
+    -- 客户端同步打工状态：原实现只删进度条/计时器，没把 IsWorking 置回 false，
+    -- 导致客户端此后仍认为宠物在打工；一旦触发头顶UI重建（ApplyPetScale→RefreshHeadUIPosition），
+    -- 打工进度条会被重新挂出（如打工结束后点“跟随”，宠物头顶又出现进度条）。
+    self.IsWorking = false
     pcall(function()
         if self.AnimTimer then
             UGCGameSystem.ClearTimer(self, self.AnimTimer)
@@ -3894,6 +3934,14 @@ function Pet:ReceiveEndPlay()
     local hasAuthority = self and self:HasAuthority() or false -- 当前宠物实例是否具有服务端权限
     local runtimeTimerType = type(self.RuntimeTimerHandles) -- Lua 运行时定时器集合的实际类型
     --[[ output log disabled ]]
+
+    -- 宠物销毁（收回仓库/换宠/离场）时立即交还清洗位，避免角落被已不存在的宠物长期占用。
+    if hasAuthority then
+        local releasedCleanSlot = CleanPetSlotManager.ReleasePet(self, "PetReceiveEndPlay") -- 本宠物清洗位回收结果
+        if releasedCleanSlot then
+            ugcprint("【Pet+ReceiveEndPlay】数据: 清洗位已回收, Pet=" .. tostring(self))
+        end
+    end
 
     -- 清理所有通过 RuntimeTimerHandles 数组管理的定时器。
     if runtimeTimerType == "table" then

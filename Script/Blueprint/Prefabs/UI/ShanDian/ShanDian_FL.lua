@@ -14,6 +14,7 @@
 ---@field TextBlock_230 UTextBlock
 ---@field TextBlock_314 UTextBlock
 --Edit Below--
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 ---@class ShanDian_FL_C:UUserWidget
 ---@field ChonWuButton_173 UButton
 ---@field DaoJuButton_174 UButton
@@ -32,8 +33,17 @@ local ShanDian_FL = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
 local SeasonCardBenefitConfig = require("Script.Common.SeasonCardBenefitConfig") -- 季卡权益集中配置（含商城详情文案）
+local MonthCardBenefitConfig = require("Script.Common.MonthCardBenefitConfig") -- 月卡权益集中配置（含商城详情文案）
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- 统一 UI 动效库（令牌由 MotionConfigTable 驱动）
 local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
+local CommodityIconHelper = require("Script.Common.Utils.CommodityIconHelper") -- 绿洲币商品图标路径解析（官方二级确认弹窗用）
+
+-- 绿洲币不足的处理口径（2026-11-26 用户确认）：月卡/季卡与商城普通商品完全一致——
+-- 不在本地预检余额、也不自己弹提示/自己拉起充值界面，直接走
+-- CommodityIconHelper.Buy → UGCCommoditySystem.BuyUGCCommodity2。
+-- 官方文档《UGC商业化接口库》明确：BuyUGCCommodity2「自动检查玩家绿洲币余额，
+-- 余额不足时显示充值提示」（非灰度且已开启充值权限时会弹充值界面；灰度用户直接返回余额不足错误）。
+-- 因此本地余额校验与 ShowRechargeEntryUI 调用全部移除，避免和官方二次确认弹窗抢流程。
 
 function ShanDian_FL:Construct()
 	self:InitMotion()
@@ -50,7 +60,7 @@ function ShanDian_FL:Construct()
 		.. ", DaoJu=" .. tostring(DJBound) .. ", FuLi=" .. tostring(FLBound))
 	-- 切换到商店主界面布局
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
+	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
 	self:LuaInit();
 end
 
@@ -181,18 +191,7 @@ function ShanDian_FL:Image_528_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 		ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】错误: PlayerController为空")
 		return nil
 	end
-	-- 检查绿洲币是否足够（月卡价格=300）
-	local PlayerKey = PlayerController.PlayerKey
-	local MyTicket = 0
-	if PlayerKey then
-		MyTicket = UGCCommoditySystem.GetTicket(PlayerKey) or 0
-	end
-	--[[ output log disabled ]]
-	if MyTicket < 300 then
-		--[[ output log disabled ]]
-		--[[ output log disabled ]]
-		return nil
-	end
+	-- 绿洲币余额由官方二次确认弹窗自行校验：不足时会弹充值界面，与普通商品购买一致
 	-- 发起购买（客户端接口，回调由PlayerGetMSCard.OnBuyMonthOrSeasonCard处理）
 	-- 【项5】购买前置容量拦截：背包已满时提示且不发起扣币，避免扣币不到账
 	local monthCapacityBlocked, monthCapacityTip = BackpackCapacityHelper.CheckGrantBlocked(PlayerController, 9000017)
@@ -202,8 +201,12 @@ function ShanDian_FL:Image_528_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 		return nil
 	end
 	local ItemIcon = '/pet_paradise/Asset/PhotoUI/CardOfReward/MonthCard.MonthCard'
-	local ItemDesc = '所有打工区域基础收益永久 + 20%，打工经验永久 + 30%每日可免费领取 1 次全能营养剂'
-	UGCCommoditySystem.BuyUGCCommodity2(9000017, ItemIcon, ItemDesc, 1)
+	-- 【文案集中维护】月卡商品详情改为从月卡权益配置读取，不再就地硬编码：
+	-- 原硬编码只写「基础收益+20%、经验+30%、每日营养剂」，漏掉了购买礼包的两件道具
+	-- （打工翻倍卡 8310012 + 基础托管卡 8310005），与实际发放口径脱节。
+	local ItemDesc = MonthCardBenefitConfig.GetShopDetailText()
+	ugcprint("【ShanDian_FL+Image_528_OnMouseButtonDownEvent】关键数据: 月卡商品详情文案=" .. tostring(ItemDesc))
+	CommodityIconHelper.Buy(9000017, ItemIcon, ItemDesc, 1, "ShanDian_FL_MonthCard")
 	--[[ output log disabled ]]
 	-- 打开月卡弹窗UI
 	--[[ output log disabled ]]
@@ -218,18 +221,7 @@ function ShanDian_FL:Image_582_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 		ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】错误: PlayerController为空")
 		return nil
 	end
-	-- 检查绿洲币是否足够（季卡价格=880）
-	local PlayerKey = PlayerController.PlayerKey
-	local MyTicket = 0
-	if PlayerKey then
-		MyTicket = UGCCommoditySystem.GetTicket(PlayerKey) or 0
-	end
-	--[[ output log disabled ]]
-	if MyTicket < 880 then
-		--[[ output log disabled ]]
-		--[[ output log disabled ]]
-		return nil
-	end
+	-- 绿洲币余额由官方二次确认弹窗自行校验：不足时会弹充值界面，与普通商品购买一致
 	-- 发起购买（客户端接口，回调由PlayerGetMSCard.OnBuyMonthOrSeasonCard处理）
 	-- 【项5】购买前置容量拦截：背包已满时提示且不发起扣币，避免扣币不到账
 	local seasonCapacityBlocked, seasonCapacityTip = BackpackCapacityHelper.CheckGrantBlocked(PlayerController, 9000018)
@@ -244,7 +236,7 @@ function ShanDian_FL:Image_582_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 	-- 与配置表 UGCObject.1021.ItemDesc 脱节，导致商城季卡详情看不到每日奖励。
 	local ItemDesc = SeasonCardBenefitConfig.GetShopDetailText()
 	ugcprint("【ShanDian_FL+Image_582_OnMouseButtonDownEvent】关键数据: 季卡商品详情文案=" .. tostring(ItemDesc))
-	UGCCommoditySystem.BuyUGCCommodity2(9000018, ItemIcon, ItemDesc, 1)
+	CommodityIconHelper.Buy(9000018, ItemIcon, ItemDesc, 1, "ShanDian_FL_SeasonCard")
 	--[[ output log disabled ]]
 	--[[ output log disabled ]]
 	return nil
@@ -255,7 +247,7 @@ function ShanDian_FL:Image_686_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 	ugcprint("【ShanDian_FL+Image_686_OnMouseButtonDownEvent】=== 开始[关闭当前UI] ===")
 	-- 恢复默认主界面布局
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	ugcprint("【ShanDian_FL+Image_686_OnMouseButtonDownEvent】=== [关闭当前UI]完毕 ===")

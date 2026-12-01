@@ -17,8 +17,14 @@
 ---@field TaskTemplateConfig UDataTable
 --Edit Below--
 
-UGCGameSystem.UGCRequire("ExtendResource.TaskTemplate.OfficialPackage." .. "Script.Task.TaskManager");
-UGCGameSystem.UGCRequire("ExtendResource.TaskTemplate.OfficialPackage." .. "Script.Common.Common");
+-- PIE.CheckLua 校验阶段 UGCGameSystem.UGCRequire 尚未挂载，顶层直接调用会让本文件校验失败并弹框
+if UGCGameSystem and UGCGameSystem.UGCRequire then
+    UGCGameSystem.UGCRequire("ExtendResource.TaskTemplate.OfficialPackage." .. "Script.Task.TaskManager");
+end
+-- PIE.CheckLua 校验阶段 UGCGameSystem.UGCRequire 尚未挂载，顶层直接调用会让本文件校验失败并弹框
+if UGCGameSystem and UGCGameSystem.UGCRequire then
+    UGCGameSystem.UGCRequire("ExtendResource.TaskTemplate.OfficialPackage." .. "Script.Common.Common");
+end
 
 local TaskTemplateComponent = {
     RequestMark = "Task"

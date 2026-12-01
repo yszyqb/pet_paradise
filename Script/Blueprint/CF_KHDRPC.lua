@@ -8,6 +8,7 @@ local TimeUtils = require("Script.Common.Utils.TimeUtils")
 local UIUtils = require("Script.Common.UI.UIUtils")
 local TipsPopupHelper = require("Script.Common.UI.TipsPopupHelper")
 local CareZoneSkillHelper = require("Script.Common.Utils.CareZoneSkillHelper")
+local CleanPetSlotManager = require("Script.Common.Utils.CleanPetSlotManager") -- 清洗区站位占用管理（中心优先、逐圈向外）
 local PaidCareSkillHelper = require("Script.Blueprint.Prefabs.Skills.Advanced.PaidCareSkillHelper")
 local RankExclusiveTitle = require("Script.Common.Utils.RankExclusiveTitle")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
@@ -22,10 +23,15 @@ local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排�
 local _connectedControllers = {}
 local _dsListenerRegistered = false
 local TUTORIAL_TELEPORT_POSITIONS = { -- 新手引导任务区域的服务端目标坐标与可选旋转
-    -- X/Y 必须落在区域触发盒（BoxComponent）中心的水平范围内，否则不会触发 OnComponentBeginOverlap，
+    -- 一般规则：X/Y 应落在区域触发盒（BoxComponent）中心的水平范围内，否则不会触发 OnComponentBeginOverlap，
     -- 区域入口按钮（如清洗区的「开始清洗」）就不会出现。护理类区域盒半长实测仅 25（2026-09-18 MCP 实测）。
-    Feed = { X = 24354.0, Y = 41313.1, Z = 318.397278 }, -- 喂食区触发盒中心（WSQY_18）
-    Clean = { X = 21579.4, Y = 37034.8, Z = 623.875061 }, -- 清洁区触发盒中心（QLQY_11）
+    -- 例外：Clean 按需求改为站到水池北侧平台，落在盒外（原因与影响见该项注释）。
+    Feed = { X = 24354.0, Y = 41313.1, Z = 318.397278 }, -- 喂食区触发盒中心（WSQY_18），Z 实测正是「地面+88」，已是 Actor 中心
+    -- 清洁区：站在水池北侧平台上（Box画刷9 顶面 Z=557.097046，即需求给的 Z），该值表示脚底站立面，
+    -- 由 ZIsStandingSurface 自动补上玩家胶囊半高 88，避免胶囊嵌进平台后被物理顶起来。
+    -- 注意：该点水平距 QLQY_11 触发盒中心约 276（盒半长仅 25），传送后不会立刻进入清洁触发盒，
+    -- 需玩家向西南走进触发盒才会授予清洁技能，详见 ServerRPC_TutorialTeleport 的运行日志。
+    Clean = { X = 21463.474609, Y = 37284.859375, Z = 557.097046, ZIsStandingSurface = true },
     Play = { X = 17565.4, Y = 36154.3, Z = 913.724670 }, -- 摩天轮触发盒中心（YLQY_MoTianLun_8）
     Work = { X = -34971.035156, Y = -6508.415039, Z = 37.869751 }, -- 打工区坐标
     SurpriseBox = { X = -36718.597656, Y = -5246.166504, Z = -130.08313, Roll = 0, Pitch = 0, Yaw = 0, ApplyPlayerOffset = false }, -- 惊喜礼盒攻击区精确坐标与旋转
@@ -39,6 +45,13 @@ local AREA_CARE_BEHAVIOR_MAP = {
     Clean = 5,
     Play = 6,
 }
+-- 清洗落位：占位表给出的 Z 是「站立面（水面）高度」，不是 Actor 中心。
+-- 宠物是 Character，由胶囊落地：中心 = 站立面 + 胶囊半高×体型缩放（PetBase 的 CollisionCylinder 实测半高 88，
+-- 且 ApplyPetScale 用 SetActorScale3D 缩放整个 Actor，胶囊会跟着缩放）。
+-- 直接把中心放在站立面 Z 上会让宠物下沉约一个半高（表现为「先沉在水里、做动作时被顶回水面」）。
+local CLEAN_PET_CAPSULE_HALF_HEIGHT = 88 -- 宠物胶囊半高（未缩放），仅在读不到缩放时也按 1 倍处理
+local CLEAN_PET_LAND_EPSILON = 2 -- 落位时在站立面之上留的极小余量，避免正好嵌入碰撞面引起抖动
+local PLAYER_CAPSULE_HALF_HEIGHT = 88 -- 玩家胶囊半高（UGCPlayerPawn_C 的 CollisionCylinder 实测 Radius=40 / HalfHeight=88）
 
 --- 根据服务端 PlayerId 计算稳定的多人传送偏移。
 --- @param self UGCPlayerController_C 玩家控制器
@@ -248,11 +261,11 @@ local function GetAreaRideStopRPC(AreaRideType)
     end
 end
 
---- 将喂食/清洗开始时选中的宠物传送到玩家身边。
+--- 将喂食/清洗开始时选中的宠物移动到落点：喂食落在玩家面朝方向100处，清洗落在服务端分配的清洗位。
 ---@param self UGCPlayerController_C 玩家控制器对象
 ---@param PlayerPawn AActor 玩家Pawn对象
 ---@param ResolvedPetActor AActor 已通过归属校验的宠物Actor
----@param AreaCareType string 区域护理类型，Feed表示喂食，Clean表示清洗
+---@param AreaCareType string 区域护理类型，Feed表示喂食，Clean表示清洗（清洗由 CleanPetSlotManager 按中心优先分配站位）
 ---@return boolean bSuccess 是否完成传送或无需传送
 local function TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, AreaCareType)
     --[[ output log disabled ]]
@@ -260,7 +273,104 @@ local function TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, A
     local bSuccess = false -- 本次传送是否成功或无需执行的结果标记
     if self and self:HasAuthority() == true then
         --[[ output log disabled ]]
-        if AreaCareType == "Feed" or AreaCareType == "Clean" then
+        if AreaCareType == "Clean" then
+            -- 清洗：向服务端占位管理器申请站位（中心优先、逐圈向外），再把宠物放到该站位（不再按玩家朝向推算）
+            if ResolvedPetActor then
+                local ReferenceLocation = nil -- 玩家坐标，仅作为日志参考写入；选位始终全局中心优先，不按参考点就近挑位
+                local bReferenceOk, referenceError = pcall(function()
+                    if PlayerPawn then
+                        ReferenceLocation = PlayerPawn:K2_GetActorLocation()
+                    else
+                        ReferenceLocation = ResolvedPetActor:K2_GetActorLocation()
+                    end
+                end)
+                if not bReferenceOk then
+                    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】警告: 读取玩家坐标失败，参考点置空（选位仍按全局中心优先，参考点仅用于日志）, error=" .. tostring(referenceError))
+                    ReferenceLocation = nil
+                end
+                local SlotIndex, SlotLocation, IsOverflow, ReusedSlot = CleanPetSlotManager.AcquireSlot(ResolvedPetActor, self, ReferenceLocation)
+                if not SlotLocation then
+                    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】错误: 清洗位分配失败，放弃本次传送, Pet=" .. tostring(ResolvedPetActor))
+                    return false
+                end
+                local SurfaceZ = tonumber(SlotLocation.Z) or 0 -- 站位站立面（水面）世界 Z，宠物胶囊底部应贴住它
+                -- 站立面不是 Actor 中心：宠物是 Character，由胶囊落地，中心 = 站立面 + 胶囊世界半高。
+                -- ApplyPetScale 用 SetActorScale3D 缩放整个 Actor，胶囊会跟着缩放，所以必须乘上当前缩放。
+                local CapsuleHalfHeightWorld = CLEAN_PET_CAPSULE_HALF_HEIGHT -- 宠物胶囊世界半高（默认按未缩放）
+                local PetScaleZ = 1 -- 宠物当前 Z 向缩放，优先从 Actor 缩放属性读，读不到再退回方法
+                local bScaleOk = false -- 是否成功读到缩放
+                local scaleError = nil -- 缩放读取失败原因
+                bScaleOk, scaleError = pcall(function()
+                    local actorScale = ResolvedPetActor.ActorScale3D -- 项目里 ApplyPetScale 通过 SetActorScale3D 写入该属性
+                    local scaleZ = actorScale and tonumber(actorScale.Z) or nil
+                    if not scaleZ or scaleZ <= 0 then
+                        actorScale = ResolvedPetActor:GetActorScale3D() -- 属性读不到时尝试方法接口
+                        scaleZ = actorScale and tonumber(actorScale.Z) or nil
+                    end
+                    if not scaleZ or scaleZ <= 0 then
+                        error("ActorScale3D 不可用")
+                    end
+                    PetScaleZ = scaleZ
+                end)
+                if bScaleOk then
+                    CapsuleHalfHeightWorld = CLEAN_PET_CAPSULE_HALF_HEIGHT * PetScaleZ
+                else
+                    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】警告: 读取宠物缩放失败，胶囊半高按未缩放处理, error=" .. tostring(scaleError))
+                end
+                local TargetLocation = {
+                    X = SlotLocation.X,
+                    Y = SlotLocation.Y,
+                    Z = SurfaceZ + CapsuleHalfHeightWorld + CLEAN_PET_LAND_EPSILON, -- 中心高度：胶囊底部刚好落在站立面之上
+                }
+                ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】分支: 清洗使用占位站位, slotIndex=" .. tostring(SlotIndex)
+                    .. ", isOverflow=" .. tostring(IsOverflow) .. ", reused=" .. tostring(ReusedSlot)
+                    .. ", surfaceZ=" .. tostring(SurfaceZ) .. ", capsuleHalfWorld=" .. tostring(CapsuleHalfHeightWorld)
+                    .. ", targetLocation=(" .. tostring(TargetLocation.X) .. "," .. tostring(TargetLocation.Y) .. "," .. tostring(TargetLocation.Z) .. ")")
+                local bTeleportOk, TeleportErrorMessage = pcall(function()
+                    ResolvedPetActor:K2_SetActorLocation(TargetLocation, false, nil, true)
+                end)
+                ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】数据: bTeleportOk=" .. tostring(bTeleportOk) .. ", TeleportErrorMessage=" .. tostring(TeleportErrorMessage))
+                bSuccess = bTeleportOk == true
+                if not bSuccess then
+                    -- 落位失败时立刻交还站位，避免占着位置却没有任何宠物在那里
+                    local releasedOnFail = CleanPetSlotManager.ReleasePet(ResolvedPetActor, "TeleportFailed")
+                    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】分支: 传送失败回收站位 result=" .. tostring(releasedOnFail) .. ", slotIndex=" .. tostring(SlotIndex))
+                else
+                    -- 落位后清掉残余速度，避免下一帧重力/惯性把刚摆好的位置再拖一截（宠物此时胶囊底部已贴住站立面）
+                    pcall(function()
+                        local moveComp = ResolvedPetActor.CharacterMovement
+                        if moveComp and moveComp.StopMovementImmediately then
+                            moveComp:StopMovementImmediately()
+                        end
+                    end)
+                end
+                local LandedLocation = nil
+                local bLandedOk, LandedError = pcall(function()
+                    LandedLocation = ResolvedPetActor:K2_GetActorLocation()
+                end)
+                if bLandedOk and LandedLocation then
+                    local DeltaX = (tonumber(LandedLocation.X) or 0) - SlotLocation.X
+                    local DeltaY = (tonumber(LandedLocation.Y) or 0) - SlotLocation.Y
+                    -- 站立面校验用的是「包围盒底部」而不是中心：中心差约等于半高属正常
+                    local BottomDeltaZ = nil -- 宠物脚底相对站立面的偏差
+                    pcall(function()
+                        local boundsOrigin, boundsExtent = ResolvedPetActor:GetActorBounds(false)
+                        if boundsOrigin and boundsExtent then
+                            BottomDeltaZ = (tonumber(boundsOrigin.Z) or 0) - (tonumber(boundsExtent.Z) or 0) - SurfaceZ
+                        end
+                    end)
+                    local CenterDeltaZ = (tonumber(LandedLocation.Z) or 0) - SurfaceZ -- 宠物中心相对站立面的高度差，正常应约等于半高
+                    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】数据: 清洗落点回读 deltaXY=(" .. tostring(DeltaX) .. "," .. tostring(DeltaY)
+                        .. "), centerDeltaZ=" .. tostring(CenterDeltaZ) .. ", bottomDeltaZ=" .. tostring(BottomDeltaZ)
+                        .. ", surfaceZ=" .. tostring(SurfaceZ))
+                else
+                    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】错误: 清洗落点回读失败, error=" .. tostring(LandedError))
+                end
+            else
+                ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】错误: ResolvedPetActor为空，无法传送到清洗站位")
+                bSuccess = false
+            end
+        elseif AreaCareType == "Feed" then
             --[[ output log disabled ]]
             if PlayerPawn and ResolvedPetActor then
                 --[[ output log disabled ]]
@@ -317,7 +427,7 @@ local function TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, A
         --[[ output log disabled ]]
         bSuccess = false
     end
-    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】=== [传送护理宠物到玩家身边]完毕：" .. tostring(bSuccess and "成功" or "失败") .. " ===")
+    ugcprint("【CF_KHDRPC+TeleportCarePetToPlayerSide】=== [传送护理宠物到固定/玩家侧位置]完毕：" .. tostring(bSuccess and "成功" or "失败") .. " ===")
     return bSuccess
 end
 
@@ -440,6 +550,42 @@ local function NotifyPetStatusRestored(self, petActor, attributeName, restoreAmo
     end
     ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】错误: TiShi提示RPC发送失败, TipText=" .. tostring(tipText) .. ", Error=" .. tostring(callError))
     ugcprint("【CF_KHDRPC+NotifyPetStatusRestored】=== [发送宠物属性恢复提示]完毕：失败 ===")
+    return false
+end
+
+local WORK_INTERRUPTED_TIP_SUFFIX = "已中断打工" -- 宠物被护理流程打断打工时的提示后缀，最终文本为「宠物名 + 该后缀」
+
+--- 向宠物主人客户端发送「已中断打工」TiShi 提示。
+--- 只在宠物确实处于打工状态、被清洁/食品/娱乐区域的护理流程打断时调用；
+--- 文本只描述中断事实，不携带属性数值，避免与随后属性恢复提示的内容重复。
+--- 复用工程唯一的 TiShi 控件：控件层有「单条提示至少展示 1 秒」的保护（TiShi.TIPS_MIN_VISIBLE_DURATION），
+--- 娱乐区 1 秒一次的心情恢复提示若撞在本提示展示不满 1 秒时到达，会排队到满 1 秒后再显示，
+--- 因此本提示至少能完整看到 1 秒，后续提示各自的展示时长也不会被吃掉。
+---@param self UGCPlayerController_C 当前玩家控制器
+---@param petActor AActor 被打断打工的宠物Actor
+---@return boolean bSent 是否成功发出提示RPC
+local function NotifyPetWorkInterrupted(self, petActor)
+    local hasAuthority = self and self:HasAuthority() == true -- 当前控制器是否具有服务端权限
+    if not hasAuthority then
+        ugcprint("【CF_KHDRPC+NotifyPetWorkInterrupted】错误: 当前不是服务端，拒绝发送中断打工提示")
+        return false
+    end
+    local petName = petActor and tostring(petActor.Name or "") or "" -- 宠物Actor的权威显示名称
+    if petName == "" and self.PetStateUI then
+        petName = tostring(self.PetStateUI.Name or "") -- 宠物Actor名称为空时使用当前选择宠物名称兜底
+    end
+    if petName == "" then
+        petName = "宠物" -- 所有名称来源为空时使用可读兜底名称
+    end
+    local tipText = petName .. WORK_INTERRUPTED_TIP_SUFFIX -- TiShiUI最终显示文本
+    local callOk, callError = pcall(function()
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", tipText)
+    end) -- 保护服务端到客户端提示RPC调用
+    if callOk then
+        ugcprint("【CF_KHDRPC+NotifyPetWorkInterrupted】数据: 已发送中断打工提示, TipText=" .. tostring(tipText))
+        return true
+    end
+    ugcprint("【CF_KHDRPC+NotifyPetWorkInterrupted】错误: TiShi提示RPC发送失败, TipText=" .. tostring(tipText) .. ", Error=" .. tostring(callError))
     return false
 end
 
@@ -660,7 +806,24 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
         if self:HasAuthority() == true then
             --[[ output log disabled ]]
             ClearAreaCareTimer(self, "开始新的区域护理行为")
+            local PreviousAreaCarePet = self._AreaCarePetActor -- 换宠/换区域前的上一只护理宠物，需要交还其清洗位
             self._AreaCarePetActor = nil -- 清理旧护理宠物缓存，避免旧回调误命中新行为
+            if PreviousAreaCarePet and PreviousAreaCarePet ~= PetActor then
+                local releasedPreviousSlot = CleanPetSlotManager.ReleasePet(PreviousAreaCarePet, "ApplyAreaCare.换宠或换区域") -- 上一只宠物清洗位回收结果
+                ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】数据: 回收上一只护理宠物清洗位 result=" .. tostring(releasedPreviousSlot)
+                    .. ", PreviousPet=" .. tostring(PreviousAreaCarePet) .. ", NewPet=" .. tostring(PetActor))
+                -- 站位已交还，必须同步结束它的清洗行为，否则它会停在原地却仍是 Behavior=5，把已回收的位置视觉占住
+                local abandonOk, abandonError = pcall(function()
+                    local previousBehavior = tonumber(UGCAttributeSystem.GetGameAttributeValue(PreviousAreaCarePet, "Behavior")) or 0 -- 上一只宠物当前行为
+                    if previousBehavior == 5 and PreviousAreaCarePet.IsWorking ~= true then
+                        UGCAttributeSystem.SetGameAttributeValue(PreviousAreaCarePet, "Behavior", 1)
+                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】数据: 上一只宠物退出清洗状态并恢复跟随, Pet=" .. tostring(PreviousAreaCarePet))
+                    end
+                end)
+                if not abandonOk then
+                    ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: 上一只宠物清洗状态回退失败, error=" .. tostring(abandonError))
+                end
+            end
             self.CurrentAreaCareType = AreaCareType
             self.CurrentAreaRideType = AreaRideType
             local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
@@ -728,7 +891,11 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                         --[[ output log disabled ]]
                     end
                     self:ClearCurrentWorkingPet(ResolvedPetActor)
-                    --[[ output log disabled ]]
+                    -- 护理流程已真正打断打工：立即提示「宠物名已中断打工」，让玩家知道打工已停止
+                    local interruptTipOk = NotifyPetWorkInterrupted(self, ResolvedPetActor) -- 中断打工提示发送结果
+                    if not interruptTipOk then
+                        ugcprint("【CF_KHDRPC+ServerRPC_ApplyAreaCare】错误: 中断打工提示发送失败, AreaCareType=" .. tostring(AreaCareType) .. ", PetActor=" .. tostring(ResolvedPetActor))
+                    end
                 else
                     --[[ output log disabled ]]
                 end
@@ -830,6 +997,14 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                                 resolvedPetPath = petClass:GetPathName()
                             end
                         end)
+                        if tostring(resolvedPetPath) == "" then
+                            -- GetClass 在 UGC 的 Lua 绑定中未导出（会抛 property not exist），
+                            -- 再退一级用 Actor 名称，名称自带类名前缀（如 chickA_C_0），
+                            -- 足以让客户端做动画映射，避免这里传空串。
+                            pcall(function()
+                                resolvedPetPath = tostring(ResolvedPetActor:GetName() or "")
+                            end)
+                        end
                     end
                     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientPlayPetWorkAnimation", ResolvedPetActor, AreaCareType, resolvedPetPath)
                     --[[ output log disabled ]]
@@ -872,6 +1047,21 @@ function CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
         if self:HasAuthority() == true then
             --[[ output log disabled ]]
             ClearAreaCareTimer(self, "手动或自动停止区域护理行为")
+            -- 清洗结束（手动停止/3秒自动完成/异常中断都走这里）交还站位，避免位置被永久占用
+            if AreaCareType == "Clean" then
+                local SlotPetActor = self._AreaCarePetActor or self._currentPetActor -- 本次清洗占位的宠物
+                local releasedSlot = false -- 按宠物回收是否命中
+                if SlotPetActor then
+                    releasedSlot = CleanPetSlotManager.ReleasePet(SlotPetActor, "StopAreaCare") == true
+                    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】数据: 清洗位回收 result=" .. tostring(releasedSlot) .. ", Pet=" .. tostring(SlotPetActor))
+                else
+                    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】警告: 无法确定清洗宠物，改为按玩家兜底回收")
+                end
+                if not releasedSlot then
+                    local releasedByController = CleanPetSlotManager.ReleaseByController(self, "StopAreaCare.按宠物未命中") -- 按玩家兜底回收数量
+                    ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】数据: 按玩家兜底回收清洗位 count=" .. tostring(releasedByController))
+                end
+            end
             local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
             --[[ output log disabled ]]
             self:SetIgnoreMoveInput(false)
@@ -1657,7 +1847,8 @@ function CF_KHDRPC.ServerRPC_BuyPetFromPool(self, RowName)
     local currentFlags = self.CoinShop and self.CoinShop.DJJYK or 0
     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPetEggPurchaseFlags", currentFlags)
 
-    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName)
+    -- 买蛋开蛋：来源标志=false，关闭孵化界面不启动新手引导
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName, false)
 end
 
 local function RestoreMovementBeforeTutorialTeleport(self)
@@ -1764,6 +1955,10 @@ local function ResetPetsAndCareStateForMapTeleport(self)
     end
 
     ClearAreaCareTimer(self, "地图传送前清理区域护理")
+    local releasedCleanSlots = CleanPetSlotManager.ReleaseByController(self, "MapTeleport") -- 传送前回收本玩家全部清洗位
+    if releasedCleanSlots > 0 then
+        ugcprint("【CF_KHDRPC+ResetPetsAndCareStateForMapTeleport】数据: 清洗位回收数量=" .. tostring(releasedCleanSlots))
+    end
     local activeCareType = self.CurrentAreaCareType
     if activeCareType == "Play" then
         local stopRPC = GetAreaRideStopRPC(self.CurrentAreaRideType)
@@ -1893,7 +2088,14 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
     local clampedOffsetY = math.max(-maxOffset, math.min(maxOffset, offsetY or 0)) -- 钳制后的Y偏移
     local targetX = targetPosition.X + (applyPlayerOffset and clampedOffsetX or 0) -- 按区域配置计算最终X坐标
     local targetY = targetPosition.Y + (applyPlayerOffset and clampedOffsetY or 0) -- 按区域配置计算最终Y坐标
-    local targetZ = targetPosition.Z -- Z坐标保持策划提供的区域高度
+    local targetZ = targetPosition.Z -- 目标 Actor 中心 Z（区域表里默认给的已是中心高度）
+    local standSurfaceZ = nil -- 区域表若给的是「脚底站立面」，这里记录原始值用于日志核对
+    if targetPosition.ZIsStandingSurface == true then
+        -- 站立面高度不是 Actor 中心高度：玩家胶囊半高 88，直接把中心放到站立面上会让胶囊嵌进地面，
+        -- 表现为「先沉下去、下一帧被物理顶上来」（与清洗宠物落位同一个坑，勿改回直接使用该 Z）。
+        standSurfaceZ = tonumber(targetPosition.Z) or 0
+        targetZ = standSurfaceZ + PLAYER_CAPSULE_HALF_HEIGHT
+    end
     local teleportOk, teleportError = pcall(function() -- 服务端官方传送API保护
         UGCPlayerControllerSystem.TeleportTo(self, targetX, targetY, targetZ)
         if targetPosition.Roll ~= nil and targetPosition.Pitch ~= nil and targetPosition.Yaw ~= nil then
@@ -1901,7 +2103,7 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
             UGCPlayerControllerSystem.SetControlRotation(self, targetRotation)
         end
     end)
-    ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】数据: self=" .. tostring(self) .. ", HasAuthority=true, areaName=" .. tostring(areaName) .. ", playerId=" .. tostring(playerId) .. ", slotIndex=" .. tostring(slotIndex) .. ", applyPlayerOffset=" .. tostring(applyPlayerOffset) .. ", targetX=" .. tostring(targetX) .. ", targetY=" .. tostring(targetY) .. ", targetZ=" .. tostring(targetZ) .. ", targetRoll=" .. tostring(targetPosition.Roll) .. ", targetPitch=" .. tostring(targetPosition.Pitch) .. ", targetYaw=" .. tostring(targetPosition.Yaw) .. ", teleportOk=" .. tostring(teleportOk) .. ", teleportError=" .. tostring(teleportError))
+    ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】数据: self=" .. tostring(self) .. ", HasAuthority=true, areaName=" .. tostring(areaName) .. ", playerId=" .. tostring(playerId) .. ", slotIndex=" .. tostring(slotIndex) .. ", applyPlayerOffset=" .. tostring(applyPlayerOffset) .. ", targetX=" .. tostring(targetX) .. ", targetY=" .. tostring(targetY) .. ", targetZ=" .. tostring(targetZ) .. ", standSurfaceZ=" .. tostring(standSurfaceZ) .. ", targetRoll=" .. tostring(targetPosition.Roll) .. ", targetPitch=" .. tostring(targetPosition.Pitch) .. ", targetYaw=" .. tostring(targetPosition.Yaw) .. ", teleportOk=" .. tostring(teleportOk) .. ", teleportError=" .. tostring(teleportError))
     if not teleportOk then
         ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】错误: UGCPlayerControllerSystem.TeleportTo调用失败")
         return false
@@ -1921,6 +2123,16 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
             .. ", Y=" .. tostring(playerLocationAfterTeleport.Y) .. ", Z=" .. tostring(playerLocationAfterTeleport.Z)
             .. ", 目标X=" .. tostring(targetX) .. ", 目标Y=" .. tostring(targetY)
             .. ", 水平偏差=" .. tostring(flatDist))
+        if standSurfaceZ ~= nil then
+            -- 站立面区域：回读玩家胶囊底部，应正好落在站立面上（偏差≈0 说明没有被平台顶起来）
+            local landedBottomZ = (tonumber(playerLocationAfterTeleport.Z) or 0) - PLAYER_CAPSULE_HALF_HEIGHT -- 回读的胶囊底部
+            ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】数据: 清洁区落点核对 standSurfaceZ=" .. tostring(standSurfaceZ)
+                .. ", 回读胶囊底部Z=" .. tostring(landedBottomZ)
+                .. ", 底部相对站立面偏差=" .. tostring(landedBottomZ - standSurfaceZ))
+        end
+        if areaName == "Clean" then
+            ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】提示: 清洁区传送点在 QLQY_11 触发盒外约 276 单位（盒半长 25），需玩家向西南走进触发盒才会出现清洁技能")
+        end
     else
         ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】错误: 传送后无法读取玩家实际落点，无法核对是否在区域触发盒内")
     end
@@ -2028,8 +2240,8 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
     end
     --[[ output log disabled ]]
 
-    -- 通知客户端打开抽取UI
-    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName)
+    -- 通知客户端打开抽取UI（首次领养来源标志=true：孵化结果关闭后才允许启动新手引导）
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName, true)
     --[[ output log disabled ]]
 
     --[[ output log disabled ]]
@@ -2090,7 +2302,7 @@ function CF_KHDRPC.ServerRPC_ClaimTutorialReward(self, claimReason)
 
         local rewardTip = "新手教程奖励已到账：金币 +10000" -- 本次教程奖励客户端提示
         if normalizedReason == "complete" or normalizedReason == "skip" then
-            rewardTip = "新手教程奖励已到账：金币 +10000，宠物纽莱已加入仓库"
+            rewardTip = "新手教程奖励已到账：金币 +10000，宠物牛来已加入仓库"
         end
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", rewardTip)
         ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】数据: PlayerPawn=" .. tostring(playerPawn) .. ", claimReason=" .. tostring(normalizedReason) .. ", grantedGold=" .. tostring(TUTORIAL_COMPLETION_REWARD) .. ", rewardTip=" .. rewardTip)

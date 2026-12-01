@@ -69,8 +69,11 @@ function SeasonCardBenefitConfig.GetShopDetailText()
     local maxLen = tonumber(SeasonCardBenefitConfig.MaxDetailTextLength) or 60 -- 商品描述字符数上限
     local byteLen = #text -- 描述字节数（Lua 的 # 返回字节数，仅用于日志诊断）
     -- 中文文案按字节判断会把 48 字符（118 字节）误判为超限并每次读商城都误报；
-    -- 这里用「非 UTF-8 续接字节数」得到真实字符数，不依赖 utf8 库。
-    local charLen = select(2, text:gsub("[\128-\191]", "")) -- 描述字符数（UTF-8 非续接字节个数）
+    -- 这里用「总字节数 - UTF-8 续接字节数」得到真实字符数，不依赖 utf8 库。
+    -- 注意：gsub 的第二个返回值是**续接字节的个数**（本串为 70），不是字符数，必须再相减；
+    -- 历史实现直接把 70 当字符数与上限 60 比较，导致每次打开季卡购买都误报「超过 60 字符上限」。
+    local contLen = select(2, text:gsub("[\128-\191]", "")) -- UTF-8 续接字节个数（3 字节汉字贡献 2 个）
+    local charLen = byteLen - contLen                     -- 描述字符数（= ASCII 字节 + 汉字个数）
     if charLen > maxLen then
         ugcprint(string.format(
             "【SeasonCardBenefitConfig+GetShopDetailText】错误: 商品描述超过 %d 字符上限, 实际字符=%d(字节=%d), text=%s",

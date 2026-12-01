@@ -30,6 +30,7 @@
 ---@field LvZhuoBi UTextBlock
 ---@field QNYYJ UImage
 --Edit Below--
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 ---@class ShanDian_DJLZB_2_C:UUserWidget
 ---@field Button_78 UButton
 ---@field Button_201 UButton
@@ -75,7 +76,7 @@ function ShanDian_DJLZB_2:Construct()
 	self.Button_201.OnReleased:Add(self.Button_201_OnReleased, self);
 	self.Button_78.OnClicked:Add(self.Button_78_OnClicked, self);
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
+	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
 	self:LuaInit();
     ugcprint("【ShanDian_DJLZB_2+Construct】=== [初始化UI组件]完毕 ===")
 end
@@ -204,7 +205,7 @@ end
 function ShanDian_DJLZB_2:Image_686_OnMouseButtonDownEvent(_MyGeometry, _MouseEvent, _ReturnValue)
     ugcprint("【ShanDian_DJLZB_2+Image_686_OnMouseButtonDownEvent】=== 开始[关闭当前UI] ===")
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
     ugcprint("【ShanDian_DJLZB_2+Image_686_OnMouseButtonDownEvent】=== [关闭当前UI]完毕 ===")

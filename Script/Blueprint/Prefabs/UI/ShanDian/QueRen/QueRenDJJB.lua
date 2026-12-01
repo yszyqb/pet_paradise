@@ -14,6 +14,7 @@
 ---@field TextBlock_299 UTextBlock
 --Edit Below--
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
+local CommodityIconHelper = require("Script.Common.Utils.CommodityIconHelper") -- 绿洲币商品图标路径解析（官方二级确认弹窗用）
 local QueRenDJJB = { bInitDoOnce = false } 
 function QueRenDJJB:Construct()
     --[[ output log disabled ]]
@@ -99,11 +100,12 @@ function QueRenDJJB:LoadProductData(RowName)
 	--[[ output log disabled ]]
 	self._productTexture = texObj
 	if texObj then
-		-- 从tostring中提取资产路径用于购买接口Icon参数
-		-- tostring格式: ud_object[Texture2D /pet_paradise/.../X.X @0x...]
-		local fullStr = tostring(texObj)
-		local assetPath = string.match(fullStr, " ([%S]+) @")
-		self._productTexturePath = assetPath or ""
+		-- 从 Texture 对象解析资产路径，供官方二级确认弹窗的 Icon 参数使用。
+		-- 旧写法 `string.match(tostring(texObj), " ([%S]+) @")` 依赖对象描述串的具体格式，
+		-- 格式一变就静默拿到 ""，官方弹窗随即回落成 UGCObject.ItemSmallIcon，
+		-- 于是自定义确认弹窗（Brush 直接绑 Texture 对象）与官方弹窗显示两张不同的图。
+		-- 统一改走 CommodityIconHelper：优先引擎 GetPathName 接口，tostring 只作最后兜底。
+		self._productTexturePath = CommodityIconHelper.ResolveTexturePath(texObj)
 		--[[ output log disabled ]]
 	else
 		self._productTexturePath = ""

@@ -131,6 +131,9 @@ function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, 
 		if WorkingBtn then
 			UGCWidgetManagerSystem.HideWidget(WorkingBtn)
 			UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)
+			-- 已销毁的实例必须置空：否则再次结束重叠时仍会对 invalid 对象调用 HideWidget/DestroyWidget，
+			-- 触发 "expect UWidget, got AN_QXAN_C(invalid)" 异常。
+			WorkingBtn = nil
 		end
 	end
 end

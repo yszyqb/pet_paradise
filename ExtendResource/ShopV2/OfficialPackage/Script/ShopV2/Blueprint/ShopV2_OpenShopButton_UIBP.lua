@@ -4,7 +4,10 @@
 ---@field TextBox UEditableTextBox
 --Edit Below--
 
-UGCGameSystem.UGCRequire("ExtendResource.ShopV2.OfficialPackage." .. "Script.ShopV2.ShopV2Manager")
+-- PIE.CheckLua 校验阶段 UGCGameSystem.UGCRequire 尚未挂载，顶层直接调用会让本文件校验失败并弹框
+if UGCGameSystem and UGCGameSystem.UGCRequire then
+    UGCGameSystem.UGCRequire("ExtendResource.ShopV2.OfficialPackage." .. "Script.ShopV2.ShopV2Manager")
+end
 
 ---@type ESlateVisibility
 ESlateVisibility = ESlateVisibility == nil and nil or ESlateVisibility

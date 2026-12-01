@@ -1,4 +1,6 @@
 local TipsPopupHelper = require("Script.Common.UI.TipsPopupHelper") -- 新手引导降级提示工具
+local TutorialMissionTracker = require("Script.Common.Utils.TutorialMissionTracker") -- 主界面「当前任务」常驻提示（OpenShop.NowMisson）
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 
 local NewPlayerTutorial = {} -- 新手引导状态机模块
 local CARE_TYPE_ORDER = { "Feed", "Clean", "Play" } -- 首轮引导要求完成的护理类型顺序
@@ -14,6 +16,17 @@ local TUTORIAL_AREA_POSITIONS = { Feed = true, Clean = true, Play = true, Work =
 local TUTORIAL_TOTAL_STEPS = 8 -- 新手引导总步骤数
 local TUTORIAL_MESSAGE_DURATION = 5.0 -- 降级Tips单条提示显示时长
 local TUTORIAL_COMPLETION_REWARD = 10000 -- 完成或跳过新手教程时发放的金币奖励
+local TUTORIAL_MISSION_PREFIX = "当前任务：" -- 主界面常驻任务提示的前缀
+local TUTORIAL_MISSION_TEXT = { -- 各步骤在主界面常驻显示的目标文本（短句，控制在 15 字内，避免在主界面折行）
+    [1] = "前往食品区，完成宠物投喂",
+    [2] = "前往清洁区，完成宠物清洁",
+    [3] = "前往摩天轮，陪宠物玩一次",
+    [4] = "前往初级打工区，挑选打工宠物",
+    [5] = "点击【开始打工】赚取收益",
+    [6] = "前往惊喜礼盒，攻击获得金币",
+    [7] = "收益已到账，点击【继续】",
+}
+local TUTORIAL_MISSION_FALLBACK = "继续完成新手引导任务" -- 步骤未配置时的兜底提示
 local TUTORIAL_UI_CLASS_PATH = "Asset/Blueprint/Prefabs/UI/NewPlayerTutorialPanelMCP.NewPlayerTutorialPanelMCP_C" -- 新手引导UI类路径
 local TUTORIAL_UI_ZORDER = 1100 -- 新手引导UI视口层级
 local MAIN_HELP_UI_CLASS_PATH = "Asset/Blueprint/Prefabs/UI/HelpUI/MainHelpUI.MainHelpUI_C" -- 游戏百科UI类路径
@@ -68,14 +81,7 @@ local function SetTutorialWidgetLayout(controller)
         return false
     end
 
-    local layoutOk, layoutError = pcall(function() -- 布局路径解析与异步设置保护
-        local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath(TUTORIAL_WIDGET_LAYOUT_PATH) -- 闪电主界面完整路径
-        if not ShopLayoutPath then
-            error("UGCGameSystem.GetUGCResourcesFullPath返回空路径")
-        end
-        UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
-        --[[ output log disabled ]]
-    end)
+    local layoutOk, layoutError = WidgetLayoutHelper.SetLayout(TUTORIAL_WIDGET_LAYOUT_PATH, "NewPlayerTutorial:SetTutorialWidgetLayout") -- 布局切换结果及错误信息
     ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: layoutOk=" .. tostring(layoutOk) .. ", error=" .. tostring(layoutError))
     if not layoutOk then
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 闪电主界面布局切换调用失败")
@@ -98,22 +104,48 @@ local function RestoreDefaultWidgetLayout(controller)
         return false
     end
 
-    local restoreOk, restoreError = pcall(function() -- 默认布局路径解析与恢复调用保护
-        local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath(DEFAULT_WIDGET_LAYOUT_PATH) -- 默认主界面完整路径
-        if not DefaultLayoutPath then
-            error("UGCGameSystem.GetUGCResourcesFullPath返回默认布局空路径")
-        end
-        UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
-        --[[ output log disabled ]]
-    end)
+    local restoreOk, restoreError = WidgetLayoutHelper.SetLayout(DEFAULT_WIDGET_LAYOUT_PATH, "NewPlayerTutorial:RestoreDefaultWidgetLayout") -- 默认布局恢复结果及错误信息
     ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: restoreOk=" .. tostring(restoreOk) .. ", error=" .. tostring(restoreError))
     if not restoreOk then
-        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 默认主界面布局恢复调用失败")
+        -- 布局接口偶发失败（资源未就绪/引擎状态抖动）时不能再放任不管：
+        -- 0.5 秒后强制卸载并重新加载默认布局，避免玩家永久停在教程布局（带攻击键的原生 HUD）。
+        local retryScheduled = false -- 延迟重试是否成功登记
+        local scheduleOk, scheduleError = pcall(function()
+            local retryDelegate = ObjectExtend.CreateDelegate(controller, function()
+                local retryOk, retryError = WidgetLayoutHelper.ForceRestoreDefault("NewPlayerTutorial:RestoreDefaultRetry")
+                ugcprint("【NewPlayerTutorial+RestoreDefaultRetry】数据: retryOk=" .. tostring(retryOk) .. ", error=" .. tostring(retryError))
+            end)
+            KismetSystemLibrary.K2_SetTimerDelegateForLua(retryDelegate, controller, 0.5, false)
+            retryScheduled = true
+        end)
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: 默认主界面布局恢复调用失败, retryScheduled=" .. tostring(retryScheduled) .. ", scheduleError=" .. tostring(scheduleError))
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】=== [恢复默认主界面]完毕：失败 ===")
         return false
     end
     --[[ output log disabled ]]
     return true
+end
+
+--- 延迟强制恢复默认主界面布局。
+--- SetWidgetLayout 发起的是异步加载：教程收尾同一帧里「隐藏面板 -> 打开百科（切 ShanDian）-> 恢复默认」
+--- 三次请求的完成顺序不可控，偶发最终停在 ShanDian。这里在稍后强制再收敛一次最终态。
+--- @param controller UGCPlayerController_C 当前玩家控制器
+--- @param delay number 延迟秒数
+--- @param reason string 调用来源，仅用于日志
+--- @return boolean scheduled 是否成功登记定时器
+local function ScheduleLayoutRestore(controller, delay, reason)
+    local funcName = "ScheduleLayoutRestore" -- 当前函数名
+    local scheduled = false -- 定时器是否登记成功
+    local scheduleOk, scheduleError = pcall(function()
+        local delegate = ObjectExtend.CreateDelegate(controller, function()
+            local ok, err = WidgetLayoutHelper.ForceRestoreDefault(reason)
+            ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: ok=" .. tostring(ok) .. ", error=" .. tostring(err) .. ", reason=" .. tostring(reason))
+        end)
+        KismetSystemLibrary.K2_SetTimerDelegateForLua(delegate, controller, delay, false)
+        scheduled = true
+    end)
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: scheduled=" .. tostring(scheduled) .. ", scheduleOk=" .. tostring(scheduleOk) .. ", scheduleError=" .. tostring(scheduleError) .. ", delay=" .. tostring(delay) .. ", reason=" .. tostring(reason))
+    return scheduled
 end
 
 --- 请求服务端将当前玩家传送到新手引导下一个任务区域。
@@ -136,6 +168,18 @@ local function RequestTutorialTeleport(controller, areaName)
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】错误: UnrealNetwork.CallUnrealRPC不可用")
         return false
     end
+
+    -- 传送前兜底销毁客户端本地 3D 预览模型。
+    -- 领养/开蛋/仓库预览都会在本地 spawn 一个预览 Actor + 逐帧 SceneCapture；一旦某条关闭路径
+    -- 漏掉销毁（例如只隐藏 UI 未走 Destruct），预览 Actor 会滞留在旧区域。传送触发区域流式卸载后，
+    -- 该 SceneCapture 仍会按帧提交绘制，引擎以空 Shader 绘制已失效的预览网格，表现为 D3D11
+    -- ShaderResourceTable 断言（BufferLayout.GetHash() == ...）→ 客户端弹框卡死。
+    -- 这里在离场前统一清一次，代价是一次空表查找，正常路径下无预览模型时直接返回 false。
+    local previewCleanOk, previewCleanError = pcall(function() -- 预览模型兜底清理结果与异常信息
+        local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
+        return CF_FWDRPC.ClientDestroyPreviewModel(controller)
+    end)
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: 传送前预览模型兜底清理, cleanOk=" .. tostring(previewCleanOk) .. ", cleanError=" .. tostring(previewCleanError))
 
     local callOk, callError = pcall(function() -- 客户端到服务端传送RPC保护
         UnrealNetwork.CallUnrealRPC(controller, controller, "KHDRPC_Call", "ServerRPC_TutorialTeleport", areaName)
@@ -387,6 +431,22 @@ local function ShowTipsFallback(controller, message, duration)
     return true
 end
 
+--- 把当前步骤同步到主界面常驻任务提示（OpenShop.NowMisson）。
+--- 引导未完成期间，即使引导弹窗被关闭、正在传送或暂时无法弹出，玩家也能看到当前目标；
+--- 跳过/完成后由 TutorialMissionTracker.Finish() 永久收起，本次对局不再展示。
+--- @param currentStep number 当前步骤序号
+--- @return boolean updated 是否完成同步
+local function UpdateMissionHint(currentStep)
+    if TutorialMissionTracker.IsFinished() then
+        return false
+    end
+    local step = math.max(math.floor(tonumber(currentStep) or 1), 1) -- 归一化后的当前步骤
+    local hint = TUTORIAL_MISSION_TEXT[step] or TUTORIAL_MISSION_FALLBACK -- 当前步骤的目标文本
+    local updated = TutorialMissionTracker.SetMission(TUTORIAL_MISSION_PREFIX .. hint) -- 常驻提示写入结果
+    --[[ output log disabled ]]
+    return updated
+end
+
 --- 更新并显示完整的新手引导面板，失败时降级到TipsUI。
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @param message string 当前任务说明
@@ -410,6 +470,9 @@ local function ShowMessage(controller, message, duration, title, stepText, curre
         return false
     end
 
+    -- 先同步主界面常驻任务提示：弹窗后续即使降级成Tips或创建失败，提示条也已经显示当前目标
+    UpdateMissionHint(currentStep)
+
     if controller._NewPlayerTutorialHatchActive == true then
         controller._NewPlayerTutorialPendingShow = {
             message = message,
@@ -423,8 +486,18 @@ local function ShowMessage(controller, message, duration, title, stepText, curre
         return true
     end
 
-    local layoutSwitched = SetTutorialWidgetLayout(controller) -- 新手引导展示前的主界面布局切换结果
-    --[[ output log disabled ]]
+    -- 教程已完成/已跳过（含直接跳过）时不再切回教程布局：
+    -- 完成面板、惊喜礼盒收益到账、孵化结束后补弹等消息可能在收尾之后才到达，
+    -- 若继续切教程布局，会把刚恢复的默认主界面 HUD 又盖回去，且之后没有任何地方再恢复
+    -- （表现为「教程过完仍停在带攻击键的原生布局」）。
+    local state = GetTutorialState(controller) -- 当前玩家的引导状态
+    local tutorialEnded = state.skipped == true or state.stage == "complete" or state.stage == "skipped" -- 教程是否已收尾
+    if not tutorialEnded then
+        local layoutSwitched = SetTutorialWidgetLayout(controller) -- 新手引导展示前的主界面布局切换结果
+        --[[ output log disabled ]]
+    else
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: 教程已收尾，不再切换教程布局, stage=" .. tostring(state.stage) .. ", skipped=" .. tostring(state.skipped))
+    end
 
     local tutorialUI = EnsureTutorialUI(controller) -- 当前玩家的新手引导UI实例
     if tutorialUI then
@@ -497,7 +570,8 @@ local function HideTutorialUI(controller)
     return layoutRestored
 end
 
---- 进入孵化序列：暂停现有引导面板，并延迟孵化期间产生的引导消息。
+--- 进入孵化序列：隐藏当前引导面板（避免遮挡开蛋动画），并延迟孵化期间产生的引导消息。
+--- 注意：结束后不会自动把旧面板弹回来，见 EndHatchSequence。
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @param reason string 孵化序列来源
 --- @return boolean started 是否成功进入暂停状态
@@ -515,7 +589,7 @@ function NewPlayerTutorial.BeginHatchSequence(controller, reason)
     controller._NewPlayerTutorialHatchSuspendedUI = false
     controller._NewPlayerTutorialPendingShow = nil
 
-    local suspended = false -- 是否成功暂停了当前引导面板
+    local suspended = false -- 本次是否对引导面板执行了隐藏（仅用于日志，不再作为"结束后恢复"的依据）
     if IsWidgetValid(state.ui) then
         local hideOk, hideError = pcall(function() -- 孵化期间隐藏引导面板
             if state.ui.HideTutorial then
@@ -530,15 +604,19 @@ function NewPlayerTutorial.BeginHatchSequence(controller, reason)
             end
         end)
         suspended = hideOk == true
-        controller._NewPlayerTutorialHatchSuspendedUI = suspended
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】数据: hideOk=" .. tostring(hideOk) .. ", error=" .. tostring(hideError) .. ", reason=" .. hatchReason)
     end
 
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】出口: hatchActive=true, suspendedUI=" .. tostring(suspended) .. ", reason=" .. hatchReason)
+    -- 🔴 开蛋不再登记"待恢复的面板"：原先只判 UI 实例是否有效，跳过/完成后面板虽已隐藏、
+    -- 实例仍活着，于是被标记 suspendedUI=true，关蛋后 EndHatchSequence 无条件 ShowTutorial，
+    -- 表现为「商城买蛋确认后新手引导又弹出来」。现在开蛋只负责隐藏，结束后不再把旧面板弹回。
+    controller._NewPlayerTutorialHatchSuspendedUI = false
+
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】出口: hatchActive=true, hiddenUI=" .. tostring(suspended) .. ", 不登记待恢复面板, reason=" .. hatchReason)
     return true
 end
 
---- 结束孵化序列：优先显示孵化期间被延迟的引导消息，否则恢复此前隐藏的引导面板。
+--- 结束孵化序列：只显示孵化期间被延迟的引导消息（如首次领养后的欢迎引导），不再恢复开蛋前隐藏的旧面板。
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @param reason string 孵化序列结束来源
 --- @return boolean resumed 是否完成引导恢复处理
@@ -549,11 +627,18 @@ function NewPlayerTutorial.EndHatchSequence(controller, reason)
         return false
     end
 
-    local state = GetTutorialState(controller) -- 当前玩家的引导状态
     local pendingShow = controller._NewPlayerTutorialPendingShow -- 孵化期间被延迟的引导消息
-    local suspended = controller._NewPlayerTutorialHatchSuspendedUI == true -- 是否存在被隐藏的引导面板
     local hatchReason = tostring(controller._NewPlayerTutorialHatchReason or "Unknown") -- 本次孵化序列来源
     local endReason = tostring(reason or "HatchSequenceEnd") -- 本次结束来源
+
+    -- 教程已收尾（完成/跳过）时，孵化期间攒下的旧引导一律丢弃：
+    -- 关蛋后不再把已完成步骤的面板弹回来，也不再把主界面切回教程布局。
+    local tutorialState = GetTutorialState(controller) -- 当前玩家的引导状态
+    local tutorialEnded = tutorialState.skipped == true or tutorialState.stage == "complete" or tutorialState.stage == "skipped" -- 教程是否已收尾
+    if tutorialEnded and pendingShow then
+        ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: 教程已收尾，丢弃孵化期间延迟的旧引导, stage=" .. tostring(tutorialState.stage))
+        pendingShow = nil
+    end
 
     controller._NewPlayerTutorialHatchActive = false
     controller._NewPlayerTutorialHatchReason = nil
@@ -574,24 +659,7 @@ function NewPlayerTutorial.EndHatchSequence(controller, reason)
         return shown
     end
 
-    if suspended and IsWidgetValid(state.ui) then
-        local showOk, showError = pcall(function() -- 恢复孵化前隐藏的引导面板
-            if state.ui.ShowTutorial then
-                local result = state.ui:ShowTutorial()
-                if result == false then
-                    error("ShowTutorial返回失败")
-                end
-            elseif state.ui.SetVisibility then
-                state.ui:SetVisibility(0)
-            else
-                error("新手引导UI缺少显示接口")
-            end
-        end)
-        ugcprint("【NewPlayerTutorial+" .. funcName .. "】出口: 恢复原引导面板, showOk=" .. tostring(showOk) .. ", error=" .. tostring(showError) .. ", hatchReason=" .. hatchReason .. ", endReason=" .. endReason)
-        return showOk == true
-    end
-
-    ugcprint("【NewPlayerTutorial+" .. funcName .. "】出口: 无需恢复引导, suspendedUI=false, hatchReason=" .. hatchReason .. ", endReason=" .. endReason)
+    ugcprint("【NewPlayerTutorial+" .. funcName .. "】出口: 无待显示引导，不回弹旧面板, hatchReason=" .. hatchReason .. ", endReason=" .. endReason)
     return true
 end
 
@@ -644,6 +712,19 @@ function NewPlayerTutorial.BeginAfterAdopt(controller)
         ugcprint("【NewPlayerTutorial+BeginAfterAdopt】错误: 端侧校验未通过，未启动引导")
         return false
     end
+
+    -- 🔴 只有「首次领养」那次开蛋的孵化结果关闭时才允许启动新手引导。
+    -- 买蛋、道具兑换、教程奖励等开蛋共用同一条 ClientOpenChongWuChouQu → ChongWuChouQu → ChonWuFuHua 链路，
+    -- 原先只靠 _NewPlayerTutorialCandidate（首次领养弹窗时置位、永不清除）判断，
+    -- 一旦首次领养那次没把引导启动起来（例如抽到的宠物 modelName 为空、走了 ChongWuChouQu 无预览分支），
+    -- 之后第一次买蛋关闭孵化界面就会凭空弹出「欢迎来到宠物乐园」。
+    -- 来源标志由服务端开蛋 RPC 传入，每次开蛋都会重写，故这里直接一次性消费。
+    if controller._NewPlayerTutorialEggIsFirstAdopt ~= true then
+        ugcprint("【NewPlayerTutorial+BeginAfterAdopt】分支: 本次开蛋来源非首次领养，不启动新手引导")
+        controller._NewPlayerTutorialEggIsFirstAdopt = false -- 清除遗留的来源标记
+        return false
+    end
+    controller._NewPlayerTutorialEggIsFirstAdopt = false -- 一次性消费本次开蛋来源标记
     local candidate = controller._NewPlayerTutorialCandidate == true -- 当前玩家是否由首次领养流程进入
     --[[ output log disabled ]]
     if not candidate then
@@ -664,6 +745,7 @@ function NewPlayerTutorial.BeginAfterAdopt(controller)
     state.started = true
     state.stage = "intro"
     state.care = {}
+    TutorialMissionTracker.Reset() -- 新一局引导：解除上一次的跳过/完成封锁，允许重新显示常驻任务提示
     local message = "欢迎来到宠物乐园！完成入门挑战，学习照料宠物，成为一名合格的宠物管理员吧！第一步：前往食品区，完成一次宠物投喂。" -- 首条引导内容
     local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "欢迎来到宠物乐园", BuildStepText(1), 1, TUTORIAL_TOTAL_STEPS) -- 首条面板显示结果
     --[[ output log disabled ]]
@@ -766,6 +848,7 @@ function NewPlayerTutorial.OnTutorialPanelNext(controller)
         return shown
     elseif state.stage == "rewarded" then
         state.stage = "complete"
+        TutorialMissionTracker.Finish() -- 引导已完成：本次对局不再显示常驻任务提示（先于完成面板写入，避免第8步再置一次）
         local rewardRequested = RequestTutorialReward(controller, "complete") -- 完成教程后的金币奖励请求结果
         local message = rewardRequested
             and "入门挑战全部完成！10000金币奖励正在发放。继续照顾宠物、积累经验，向优秀宠物管理员迈进吧！"
@@ -776,7 +859,11 @@ function NewPlayerTutorial.OnTutorialPanelNext(controller)
     elseif state.stage == "complete" then
         local hidden = HideTutorialUI(controller) -- 完成面板隐藏结果
         local helpShown = OpenMainHelpUI(controller, "complete") -- 完成教程后游戏百科显示结果
-        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】数据: hidden=" .. tostring(hidden) .. ", helpShown=" .. tostring(helpShown) .. ", openReason=complete")
+        -- 游戏百科 Construct 会把主界面切到 ShanDian 布局，这里在最后再收敛一次，
+        -- 保证关闭引导/百科后回到正常常态的主界面布局。
+        local layoutRestored = RestoreDefaultWidgetLayout(controller) -- 收尾后强制回到默认主界面布局
+        ScheduleLayoutRestore(controller, 0.3, "TutorialCompleteRecheck") -- 异步加载乱序兜底：稍后再收敛一次最终态
+        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】数据: hidden=" .. tostring(hidden) .. ", helpShown=" .. tostring(helpShown) .. ", layoutRestored=" .. tostring(layoutRestored) .. ", openReason=complete")
         return hidden and helpShown
     else
         local hidden = HideTutorialUI(controller) -- 当前提示隐藏结果
@@ -798,10 +885,16 @@ function NewPlayerTutorial.Skip(controller)
     state.started = true
     state.skipped = true
     state.stage = "skipped"
+    controller._NewPlayerTutorialPendingShow = nil -- 跳过时清掉孵化期间延迟的旧引导，避免关蛋后又把面板弹回来
+    TutorialMissionTracker.Finish() -- 跳过引导：本次对局不再显示常驻任务提示
     local rewardRequested = RequestTutorialReward(controller, "skip") -- 跳过教程后的金币奖励请求结果
     local hidden = HideTutorialUI(controller) -- 跳过后面板隐藏结果
     local helpShown = OpenMainHelpUI(controller, "skip") -- 跳过教程后游戏百科显示结果
-    ugcprint("【NewPlayerTutorial+Skip】数据: rewardRequested=" .. tostring(rewardRequested) .. ", hidden=" .. tostring(hidden) .. ", helpShown=" .. tostring(helpShown) .. ", claimReason=skip, self=" .. tostring(controller) .. ", HasAuthority=false")
+    -- 游戏百科 Construct 会把主界面切到 ShanDian 布局，这里在最后再收敛一次，
+    -- 保证关闭引导/百科后回到正常常态的主界面布局。
+    local layoutRestored = RestoreDefaultWidgetLayout(controller) -- 跳过收尾后强制回到默认主界面布局
+    ScheduleLayoutRestore(controller, 0.3, "TutorialSkipRecheck") -- 异步加载乱序兜底：稍后再收敛一次最终态
+    ugcprint("【NewPlayerTutorial+Skip】数据: rewardRequested=" .. tostring(rewardRequested) .. ", hidden=" .. tostring(hidden) .. ", helpShown=" .. tostring(helpShown) .. ", layoutRestored=" .. tostring(layoutRestored) .. ", claimReason=skip, self=" .. tostring(controller) .. ", HasAuthority=false")
     ugcprint("【NewPlayerTutorial+Skip】=== [跳过新手引导]完毕：" .. (hidden and helpShown and "成功" or "失败") .. " ===")
     return hidden and helpShown
 end

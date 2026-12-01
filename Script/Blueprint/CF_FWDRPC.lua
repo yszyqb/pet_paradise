@@ -8,6 +8,7 @@ local TipsPopupHelper = require("Script.Common.UI.TipsPopupHelper")
 local WorkDistrictDisplayRegistry = require("Script.Common.Utils.WorkDistrictDisplayRegistry")
 local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
 local NewPlayerTutorial = require("Script.Common.Utils.NewPlayerTutorial") -- 新手引导状态机
+local RidePetSelector = require("Script.Common.Ride.RidePetSelector") -- 游乐设施体型还原
 local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig") -- 背包批量使用道具共享配置
 
 local CF_FWDRPC = {}
@@ -322,6 +323,118 @@ local function ScheduleClientCareAfterFacing(owner, callback)
     return true
 end
 
+-- 动画模式枚举值：0=AnimationBlueprint，1=AnimationSingleNode，2=AnimationCustomMode
+local PLAYER_ANIM_MODE_BLUEPRINT = 0
+local PLAYER_ANIM_MODE_SINGLE_NODE = 1
+
+--- 恢复玩家骨骼网格的动画模式，并在切回动画蓝图时校验动画实例是否存活。
+--- 🔴 只做模式切换；对「本来就在动画蓝图模式」的网格绝不调用 Stop()/SetAnimInstanceClass()：
+--- 玩家网格（CH_Base_AnimBP）挂着 20+ 个子动画实例（IK/换弹/受击/上下半身插槽等），
+--- 强制重建后子实例会停在「已销毁未重建」的状态，模型会一直保持参考姿势（双臂平举、无动作），
+--- 且客户端无法自行恢复，只能重进对局重建 Pawn。
+--- @param playerController UGCPlayerController_C 客户端控制器
+--- @param playerPawn AActor 本地玩家角色，可为 nil（内部会重新取）
+--- @param context string 调用场景，仅用于日志定位
+--- @param targetMode number 目标动画模式，缺省 0（动画蓝图）
+--- @param cachedAnimClass UClass 兜底重建用的动画类，可为 nil
+--- @return boolean 是否已处于可用的目标状态
+local function RestorePlayerAnimationMode(playerController, playerPawn, context, targetMode, cachedAnimClass)
+    local pawn = playerPawn
+    if not pawn and playerController then
+        pawn = UGCPlayerControllerSystem.GetPlayerCharacter(playerController)
+        if not pawn then
+            pawn = UGCGameSystem.GetPlayerPawnByPlayerController(playerController)
+        end
+    end
+    if not pawn then
+        ugcprint("【CF_FWDRPC+RestorePlayerAnimationMode】跳过: 玩家角色为空, context=" .. tostring(context))
+        return false
+    end
+    local skeletalMesh = pawn.Mesh or pawn.SkeletalMesh
+    if not skeletalMesh then
+        ugcprint("【CF_FWDRPC+RestorePlayerAnimationMode】跳过: 骨骼网格为空, context=" .. tostring(context))
+        return false
+    end
+    local target = targetMode
+    if target == nil then
+        target = PLAYER_ANIM_MODE_BLUEPRINT
+    end
+    local modeOk, currentMode = pcall(function() return skeletalMesh:GetAnimationMode() end)
+    local switchOk, switchError = true, nil
+    if modeOk and currentMode ~= nil and currentMode ~= target then
+        switchOk, switchError = pcall(function()
+            skeletalMesh:SetAnimationMode(target)
+        end)
+    end
+    local instanceOk, animInstance = pcall(function() return skeletalMesh:GetAnimInstance() end)
+    local rebuilt = false
+    if target == PLAYER_ANIM_MODE_BLUEPRINT and instanceOk and animInstance == nil and switchOk then
+        -- 只有动画实例确实缺失时才兜底重建一次，属于异常自愈，正常流程不会走到。
+        local animClass = cachedAnimClass
+        if not animClass then
+            local classOk, classValue = pcall(function() return skeletalMesh.AnimClass end)
+            if classOk then
+                animClass = classValue
+            end
+        end
+        if animClass then
+            local rebuildOk, rebuildError = pcall(function()
+                skeletalMesh:SetAnimInstanceClass(animClass, true)
+            end)
+            rebuilt = rebuildOk
+            ugcprint("【CF_FWDRPC+RestorePlayerAnimationMode】动画实例缺失，按 AnimClass 兜底重建: ok="
+                .. tostring(rebuildOk) .. ", error=" .. tostring(rebuildError))
+        else
+            ugcprint("【CF_FWDRPC+RestorePlayerAnimationMode】错误: 动画实例缺失且拿不到 AnimClass，无法自愈")
+        end
+    end
+    local restored = switchOk and instanceOk
+        and (target ~= PLAYER_ANIM_MODE_BLUEPRINT or animInstance ~= nil or rebuilt)
+    ugcprint("【CF_FWDRPC+RestorePlayerAnimationMode】数据: context=" .. tostring(context)
+        .. ", targetMode=" .. tostring(target)
+        .. ", modeOk=" .. tostring(modeOk) .. ", currentMode=" .. tostring(currentMode)
+        .. ", switchOk=" .. tostring(switchOk) .. ", switchError=" .. tostring(switchError)
+        .. ", hasAnimInstance=" .. tostring(animInstance ~= nil) .. ", rebuilt=" .. tostring(rebuilt)
+        .. ", restored=" .. tostring(restored))
+
+    -- 切回蓝图模式后，引擎重建动画实例是延迟的，立刻读可能还是空；这里再校验一次，
+    -- 只有实例确实仍为空时才兜底重建，避免出现「模型无动作且客户端无法自愈」。
+    if restored and target == PLAYER_ANIM_MODE_BLUEPRINT and playerController then
+        local timerOk = pcall(function()
+            UGCGameSystem.SetTimer(playerController, function()
+                local checkOk, verifyInstance = pcall(function() return skeletalMesh:GetAnimInstance() end)
+                if not checkOk then
+                    return
+                end
+                if verifyInstance ~= nil then
+                    ugcprint("【CF_FWDRPC+RestorePlayerAnimationMode】延迟校验通过: context=" .. tostring(context))
+                    return
+                end
+                local animClass = cachedAnimClass
+                if not animClass then
+                    local classOk, classValue = pcall(function() return skeletalMesh.AnimClass end)
+                    if classOk then
+                        animClass = classValue
+                    end
+                end
+                if animClass then
+                    local rebuildOk, rebuildError = pcall(function()
+                        skeletalMesh:SetAnimInstanceClass(animClass, true)
+                    end)
+                    ugcprint("【CF_FWDRPC+RestorePlayerAnimationMode】延迟校验失败，兜底重建: context=" .. tostring(context)
+                        .. ", ok=" .. tostring(rebuildOk) .. ", error=" .. tostring(rebuildError))
+                else
+                    ugcprint("【CF_FWDRPC+RestorePlayerAnimationMode】延迟校验失败且无 AnimClass，无法自愈: context=" .. tostring(context))
+                end
+            end, 0.3, false)
+        end)
+        if not timerOk then
+            ugcprint("【CF_FWDRPC+RestorePlayerAnimationMode】延迟校验定时器创建失败: context=" .. tostring(context))
+        end
+    end
+    return restored
+end
+
 --- 客户端处理DS正常结束：断开长连接检测并主动返回大厅，避免客户端停留在对局界面。
 --- @param self UGCPlayerController_C 控制器实例
 --- @param reason string 断开原因
@@ -525,6 +638,11 @@ function CF_FWDRPC.ClientOpenUseItem(self, ItemType, ServerInventoryCount)
     end
 
     UGCBackpackSystemV2.CloseBackpackPanel()
+    -- 仓库 text1 关闭时会扫描销毁残留的 UseItemForPet，但不会清 UIUtils 缓存；
+    -- LoadUI 对已销毁控件只做 SetVisibility 探测（不抛错），会复用僵尸实例，
+    -- 表现为主UI/背包点道具后「选择宠物」界面打不开或按钮无响应。
+    -- 此处先彻底清一次，保证每条入口都拿到全新实例，再统一走背包使用的结算链路。
+    UIUtils:RemoveUI("UseItemForPet")
     local useItemUI = UIUtils:LoadUI(self, "UseItemForPet", nil, 1) -- 批量使用道具UI实例
     if not useItemUI then
         ugcprint("【CF_FWDRPC+ClientOpenUseItem】错误: UseItemForPet UI加载失败")
@@ -546,12 +664,16 @@ end
 --- @param self UGCPlayerController_C 控制器实例
 --- @param modelName string 模型名称
 --- @param petName string 宠物名称
-function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName)
+--- @param isFirstAdopt boolean 本次开蛋是否来自首次领养流程（买蛋/道具/奖励开蛋一律为 false）
+function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName, isFirstAdopt)
     ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】=== 开始[打开抽取UI] ===")
+    -- 记录本次开蛋来源，供孵化结果关闭时判断是否启动新手引导。
+    -- 每次开蛋都重写，避免上一次（如首次领养）的标志遗留到之后的买蛋流程。
+    self._NewPlayerTutorialEggIsFirstAdopt = isFirstAdopt == true -- 本次开蛋是否来自首次领养
     local displayModelName = modelName -- 当前开蛋结果使用的3D展示模型名
-    if (not displayModelName or displayModelName == "") and petName == "纽莱" then
+    if (not displayModelName or displayModelName == "") and petName == "牛来" then
         displayModelName = "nuilai1"
-        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】分支: 纽莱modelName为空，使用固定展示模型名=" .. displayModelName)
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】分支: 牛来modelName为空，使用固定展示模型名=" .. displayModelName)
     end
     ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】数据: modelName=" .. tostring(modelName) .. ", displayModelName=" .. tostring(displayModelName) .. ", petName=" .. tostring(petName) .. ", HasAuthority=" .. tostring(self and self:HasAuthority() or false))
     local shopUI = UIUtils:GetLoadedUI("ShanDian_CWJB")
@@ -780,19 +902,12 @@ function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide)
             --[[ output log disabled ]]
         end
 
-        -- 传送会直接打断喂食/清洁动作，需要停止骨骼动画并恢复原动画模式。
+        -- 传送会打断护理动作，只需保证动画仍由动画蓝图驱动。
+        -- 🔴 不要 Stop()：它会让本地玩家网格丢掉当前的动画驱动；
+        -- 也不要重建 AnimInstance，否则子实例树可能回不来，模型会停在参考姿势。
         if PlayerPawn then
-            local SkeletalMesh = PlayerPawn.Mesh or PlayerPawn.SkeletalMesh
-            if SkeletalMesh then
-                pcall(function() SkeletalMesh:Stop() end)
-                local restoreAnimationMode = self._FeedAnimationOriginalMode
-                if restoreAnimationMode == nil then
-                    restoreAnimationMode = 0
-                end
-                pcall(function() SkeletalMesh:SetAnimationMode(restoreAnimationMode) end)
-            end
+            RestorePlayerAnimationMode(self, PlayerPawn, "ClientRestoreMovementAfterTutorialTeleport")
         end
-        self._FeedAnimationOriginalMode = nil
 
         -- 传送后不能保留旧区域的“停止当前行为”按钮和上下文。
         local stopButton = self.CurrentAreaStopButtonWidget
@@ -1321,13 +1436,16 @@ function CF_FWDRPC.RefreshTitleWidgets(self)
 end
 
 --- 客户端：设置射击按钮可见性
+--- 攻击按钮UI已按需求关闭（开关在 NewUGCWidgetLayoutBlueprint 的 FIRE_BTN_UI_ENABLED），
+--- 所以这里不再按 bShow 显示，只做隐藏；bShow 保留仅为兼容既有调用方签名。
 --- @param self UGCPlayerController_C 控制器实例
---- @param bShow boolean true=显示 / false=隐藏
+--- @param bShow boolean true=显示 / false=隐藏（当前已被总开关屏蔽）
 function CF_FWDRPC.ClientSetFireBtnVisible(self, bShow)
     if _G._UGCWidgetLayout then
-        _G._UGCWidgetLayout:SetFireBtnVisible(bShow)
+        _G._UGCWidgetLayout:SetFireBtnVisible(false)
     end
-    self:ShowFireBtn(bShow)
+    -- 原生 ShowFireBtn 直接改写 HUD 可见性，必须显式传 false，否则会把布局侧的隐藏覆盖掉
+    self:ShowFireBtn(false)
 end
 
 --- 客户端：关闭官方辅助瞄准，避免持续射击时准星被其他玩家吸附。
@@ -1591,6 +1709,11 @@ function CF_FWDRPC.ClientNotifyWorkEnd(self, PetActor)
                 if PetActor.RemovePowerCharmWidget then
                     PetActor:RemovePowerCharmWidget()
                 end
+                -- 打工结束同步移除头顶打工进度条：观战/旁观的客户端只收到本通知，
+                -- 若只置 IsWorking 不删控件，进度条会一直留在宠物头顶。
+                if PetActor.RemoveWorkPercentWidget then
+                    PetActor:RemoveWorkPercentWidget()
+                end
                 --[[ output log disabled ]]
             else
                 ugcprint("【CF_FWDRPC+ClientNotifyWorkEnd】错误: PetActor无效，无法隐藏助力UI")
@@ -1637,8 +1760,8 @@ function CF_FWDRPC.ClientShowStopWorkUI(self, PetName)
     return nil
 end
 
---- 客户端：播放护理动画（Feed使用WSDH，Clean使用DDDZ）
---- 服务端在喂食/清洁护理成功后通过FWDRPC调用此函数
+--- 客户端：播放护理动作（Feed 用 WSDH，Clean 用 DDDZ，均为 CH_Base_SK 骨架的 AnimSequence）。
+--- 服务端在喂食/清洁护理成功后通过FWDRPC调用此函数；客户端负责朝向、手部粒子与单节点动画播放。
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 宠物Actor（保留参数，实际动画在玩家角色上播放）
 --- @param CareType string 护理类型：Feed/Clean
@@ -1676,52 +1799,55 @@ function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor, CareType)
                 SpawnClientFeedEffectBetweenPlayerAndPet(self, PlayerPawn, PetActor)
             end
             -- 获取玩家角色的骨骼网格组件
-            local SkeletalMesh = PlayerPawn.Mesh
-            if not SkeletalMesh then
-                SkeletalMesh = PlayerPawn.SkeletalMesh
-            end
+            local SkeletalMesh = PlayerPawn.Mesh or PlayerPawn.SkeletalMesh
             if not SkeletalMesh then
                 ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 玩家角色没有SkeletalMesh/Mesh组件")
                 return
             end
-            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】解析护理类型, CareType=" .. careType)
+            -- 🔴 必须先切到 AnimationSingleNode 再播：
+            -- 玩家网格默认是 AnimationBlueprint 模式，此模式下 PlayAnimation 内部的 Play()
+            -- 只会打印 “Currently in Animation Blueprint mode” 然后直接返回，动画不播。
+            -- 这里只切动画模式（引擎会自行管理实例），停止护理时再用 RestorePlayerAnimationMode
+            -- 切回蓝图模式；绝不调用 Stop()/SetAnimInstanceClass() 去重建玩家动画实例。
             local careAnimationPath = careType == "Clean"
                 and 'Asset/Blueprint/PwanDH/DDDZ.DDDZ'
                 or 'Asset/Blueprint/PwanDH/WSDH.WSDH'
             local AnimPath = UGCGameSystem.GetUGCResourcesFullPath(careAnimationPath)
-            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】资源路径, CareType=" .. careType .. ", relativePath=" .. careAnimationPath .. ", fullPath=" .. tostring(AnimPath))
-            --[[ output log disabled ]]
             local AnimAsset = UGCObjectUtility.LoadObject(AnimPath)
-            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】资源加载结果, CareType=" .. careType .. ", AnimAsset=" .. tostring(AnimAsset))
             if not AnimAsset then
                 ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】错误: 无法加载护理动画资源, CareType=" .. careType .. ", path=" .. tostring(AnimPath))
                 return
             end
-            local bGetModeOk, OriginalAnimationMode = pcall(function() return SkeletalMesh:GetAnimationMode() end) -- 播放前缓存玩家角色原动画模式
-            --[[ output log disabled ]]
-            if bGetModeOk then
-                --[[ output log disabled ]]
-                self._FeedAnimationOriginalMode = OriginalAnimationMode
-            else
-                ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】分支: 原动画模式缓存失败，停止时使用AnimationBlueprint模式0兜底恢复")
-                self._FeedAnimationOriginalMode = nil
+            -- 只记录「首次」的真实动画模式：护理可能连续触发多次，第二次读到的已经是
+            -- 我们切过去的 SingleNode，若把它当成原始模式，收尾时就永远回不到动画蓝图。
+            local modeOk, currentMode = pcall(function() return SkeletalMesh:GetAnimationMode() end)
+            if not modeOk then
+                currentMode = nil
             end
-            self._FeedAnimationOriginalAnimInstanceClass = nil
-            pcall(function()
-                self._FeedAnimationOriginalAnimInstanceClass = SkeletalMesh.AnimClass
-            end)
-            pcall(function()
-                local animInstance = SkeletalMesh:GetAnimInstance()
-                if not self._FeedAnimationOriginalAnimInstanceClass and animInstance then
-                    self._FeedAnimationOriginalAnimInstanceClass = animInstance:GetClass()
+            local originalMode = self._FeedAnimationOriginalMode
+            if originalMode == nil then
+                originalMode = currentMode
+                if originalMode == nil then
+                    originalMode = PLAYER_ANIM_MODE_BLUEPRINT
                 end
-            end)
-            --[[ output log disabled ]]
+                self._FeedAnimationOriginalMode = originalMode
+            end
+            if self._FeedAnimationOriginalAnimClass == nil then
+                pcall(function()
+                    self._FeedAnimationOriginalAnimClass = SkeletalMesh.AnimClass
+                end)
+            end
             local playOk, playError = pcall(function()
+                if currentMode ~= PLAYER_ANIM_MODE_SINGLE_NODE then
+                    SkeletalMesh:SetAnimationMode(PLAYER_ANIM_MODE_SINGLE_NODE)
+                end
                 SkeletalMesh:PlayAnimation(AnimAsset, false)
             end)
+            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】玩家护理动画播放: CareType=" .. careType
+                .. ", currentMode=" .. tostring(currentMode) .. ", originalMode=" .. tostring(originalMode)
+                .. ", animAsset=" .. tostring(AnimAsset)
+                .. ", playOk=" .. tostring(playOk) .. ", error=" .. tostring(playError))
             RestoreAreaCarePlayerRotation(self, PlayerPawn, "ClientPlayFeedAnimation.AfterPlay")
-            ugcprint("【CF_FWDRPC+ClientPlayFeedAnimation】玩家动画播放结果, CareType=" .. careType .. ", playOk=" .. tostring(playOk) .. ", error=" .. tostring(playError))
         end)
         --[[ output log disabled ]]
     end)
@@ -1731,7 +1857,7 @@ function CF_FWDRPC.ClientPlayFeedAnimation(self, PetActor, CareType)
     --[[ output log disabled ]]
 end
 
---- 客户端：停止护理动画（在玩家角色骨骼网格上停止动画）
+--- 客户端：结束护理（恢复移动输入、移动组件与动画蓝图状态，并清理护理粒子）
 --- 服务端在停止喂食/清洁护理时通过FWDRPC调用此函数
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 宠物Actor（保留参数，实际动画在玩家角色上停止）
@@ -1779,38 +1905,18 @@ function CF_FWDRPC.ClientStopFeedAnimation(self, PetActor)
             ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】错误: 玩家角色没有SkeletalMesh/Mesh组件")
             return
         end
-        SkeletalMesh:Stop()
-        --[[ output log disabled ]]
-        local RestoreAnimationMode = self._FeedAnimationOriginalMode -- 播放喂食动画前缓存的玩家原动画模式
-        --[[ output log disabled ]]
-        if RestoreAnimationMode == nil then
-            --[[ output log disabled ]]
-            RestoreAnimationMode = 0
-        else
-            --[[ output log disabled ]]
+        -- 护理结束：把动画模式切回播放前的模式（正常是动画蓝图 0），并校验动画实例。
+        -- 🔴 不调用 Stop()、也不调用 SetAnimInstanceClass() 重建实例，
+        -- 否则玩家动画蓝图的整棵子实例树可能回不来。
+        local animationRestoreOk = RestorePlayerAnimationMode(self, PlayerPawn, "ClientStopFeedAnimation",
+            self._FeedAnimationOriginalMode, self._FeedAnimationOriginalAnimClass)
+        if not animationRestoreOk then
+            ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】错误: 玩家动画状态恢复失败，若模型不动需重进对局")
         end
-        local classRestoreOk, classRestoreError = true, nil
-        if self._FeedAnimationOriginalAnimInstanceClass then
-            classRestoreOk, classRestoreError = pcall(function()
-                SkeletalMesh:SetAnimInstanceClass(self._FeedAnimationOriginalAnimInstanceClass, true)
-                SkeletalMesh:SetAnimationMode(RestoreAnimationMode)
-            end)
-        end
-        local modeRestoreOk, modeRestoreError = pcall(function()
-            SkeletalMesh:SetAnimationMode(RestoreAnimationMode)
-        end)
-        local bRestoreOk = classRestoreOk and modeRestoreOk
-        local RestoreErrorMessage = classRestoreError or modeRestoreError
-        ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】数据: classRestoreOk=" .. tostring(classRestoreOk) .. ", classRestoreError=" .. tostring(classRestoreError) .. ", modeRestoreOk=" .. tostring(modeRestoreOk) .. ", modeRestoreError=" .. tostring(modeRestoreError))
-        if bRestoreOk then
-            --[[ output log disabled ]]
-        else
-            ugcprint("【CF_FWDRPC+ClientStopFeedAnimation】错误: " .. tostring(RestoreErrorMessage))
-        end
+        self._FeedAnimationOriginalMode = nil
+        self._FeedAnimationOriginalAnimClass = nil
         RestoreAreaCarePlayerRotation(self, PlayerPawn, "ClientStopFeedAnimation")
         self._AreaCareLockedPlayerRotation = nil
-        self._FeedAnimationOriginalMode = nil
-        self._FeedAnimationOriginalAnimInstanceClass = nil
         if PetActor and PetActor.StopWorkAnimation then
             pcall(function() PetActor:StopWorkAnimation() end)
         end
@@ -1939,6 +2045,7 @@ local function RestoreDropTowerClientPawnAfterAttachFailure(Controller, Pawn)
         Controller:ResetIgnoreLookInput()
         Controller:SetIgnoreMoveInput(false)
         Pawn:K2_DetachFromActor(1, 1, 1)
+        RidePetSelector.RestorePawnScale(Pawn) -- 附着失败回滚时同样还原体型
         if Pawn.CharacterMovement then
             ugcprint("【CF_FWDRPC+RestoreDropTowerClientPawnAfterAttachFailure】分支: 恢复本地Pawn移动组件")
             Pawn.CharacterMovement:SetMovementMode(1)
@@ -1971,6 +2078,7 @@ local function RestoreDropTowerClientPetAfterAttachFailure(PetActor)
     ugcprint("【CF_FWDRPC+RestoreDropTowerClientPetAfterAttachFailure】数据: PetActor=" .. tostring(PetActor))
     local restoreOk, restoreError = pcall(function() -- 恢复宠物状态的执行结果与错误信息
         PetActor:K2_DetachFromActor(1, 1, 1)
+        RidePetSelector.RestorePetScale(PetActor) -- 附着失败回滚时同样还原宠物体型
         if PetActor.CharacterMovement then
             ugcprint("【CF_FWDRPC+RestoreDropTowerClientPetAfterAttachFailure】分支: 恢复宠物CharacterMovement")
             PetActor.CharacterMovement:SetMovementMode(1)
@@ -2202,7 +2310,7 @@ function CF_FWDRPC.ClientAttachMumaPawn(self, MumaActor, HorseActor, worldX, wor
         Pawn:K2_DetachFromActor(1, 1, 1)
         Pawn:K2_SetActorLocation(WorldLoc, false, nil, true)
         Pawn:K2_SetActorRotation(WorldRot, true)
-        Pawn:K2_AttachToActor(HorseActor, nil, 2, 2, 0, true)
+        Pawn:K2_AttachToActor(HorseActor, nil, 2, 2, 1, true) -- ScaleRule=1(KeepWorld)：木马缩放不得写进人物 Actor
         Pawn:K2_SetActorRelativeLocation({ X = 0, Y = 0, Z = 250 }, false, nil, true)
         Pawn:K2_SetActorRelativeRotation({ Pitch = 0, Yaw = -90, Roll = 0 }, false, nil, true)
     end)
@@ -2226,6 +2334,7 @@ function CF_FWDRPC.ClientDetachMumaPawn(self, worldX, worldY, worldZ)
     if Pawn then
         pcall(function()
             Pawn:K2_DetachFromActor(1, 1, 1)
+            RidePetSelector.RestorePawnScale(Pawn) -- 下车还原人物体型，防止木马缩放累积放大
             Pawn:SetReplicateMovement(true)
             Pawn:SetActorEnableCollision(true)
             if Pawn.CharacterMovement then
@@ -2256,12 +2365,76 @@ function CF_FWDRPC.ClientDetachMumaPawn(self, worldX, worldY, worldZ)
     end
     self:SetIgnoreMoveInput(false)
     self:ResetIgnoreLookInput()
+    -- 客户端同步分离宠物并恢复移动组件（骑乘期间被 ClientAttachMumaPet 冻结）
+    local clientPet = MumaActor and MumaActor._ClientAttachedPet
+    if clientPet then
+        pcall(function()
+            clientPet:K2_DetachFromActor(1, 1, 1)
+            RidePetSelector.RestorePetScale(clientPet) -- 按体型权威值还原宠物缩放
+            clientPet:SetReplicateMovement(true)
+            clientPet:SetActorEnableCollision(true)
+            local petMove = clientPet.CharacterMovement
+            if petMove then
+                petMove.GravityScale = 1
+                petMove:SetMovementMode(1)
+            end
+        end)
+    end
     if MumaActor then
         MumaActor._ClientAttachedPawn = nil
         MumaActor._ClientAttachedHorse = nil
+        MumaActor._ClientAttachedPet = nil
         MumaActor._ClientFacingOldValues = nil
     end
     self._MumaActor = nil
+    return nil
+end
+
+--- 客户端显式把本地玩家的宠物附着到木马座位，并冻结本地移动组件。
+--- 与 ClientAttachDropTowerPet 同一套思路：木马原先只有玩家版附着 RPC，
+--- 宠物在客户端只能靠 AttachmentReplication 兜底，本地 CharacterMovement 仍在 Tick，
+--- 服务端座位锁定又以 20Hz 写入相对位姿，两端互相覆盖 → 宠物模型持续抖动。
+--- @param self UGCPlayerController_C 玩家控制器
+--- @param MumaActor AActor 木马 Actor
+--- @param HorseActor AActor 目标木马（子 Actor）
+--- @param PetActor AActor 宠物 Actor
+--- @param relX number 相对木马位置 X
+--- @param relY number 相对木马位置 Y
+--- @param relZ number 相对木马位置 Z
+--- @param pitch number 相对旋转 Pitch
+--- @param yaw number 相对旋转 Yaw
+--- @param roll number 相对旋转 Roll
+--- @return nil 无返回值
+function CF_FWDRPC.ClientAttachMumaPet(self, MumaActor, HorseActor, PetActor, relX, relY, relZ, pitch, yaw, roll)
+    if self:HasAuthority() or not MumaActor or not HorseActor or not PetActor then
+        return nil
+    end
+    local relLoc = { X = relX or 0, Y = relY or 0, Z = relZ or 0 }
+    local relRot = { Pitch = pitch or 0, Yaw = yaw or 0, Roll = roll or 0 }
+    local ok, err = pcall(function()
+        PetActor:K2_DetachFromActor(1, 1, 1)
+        PetActor:SetActorEnableCollision(false)
+        PetActor:SetReplicateMovement(false)
+        local moveComp = PetActor.CharacterMovement
+        if moveComp then
+            -- 本地移动组件不再按世界空间模拟，宠物只跟随木马父级变换
+            moveComp:SetMovementMode(0)
+            moveComp.GravityScale = 0
+            moveComp.bOrientRotationToMovement = false
+            if moveComp.StopMovementImmediately then
+                moveComp:StopMovementImmediately()
+            end
+        end
+        -- ScaleRule 与服务端 AttachPetToHorse 保持一致（1=KeepWorld，保持世界缩放），避免父级缩放写进宠物 Actor
+        PetActor:K2_AttachToActor(HorseActor, nil, 2, 2, 1, true)
+        PetActor:K2_SetActorRelativeLocation(relLoc, false, nil, true)
+        PetActor:K2_SetActorRelativeRotation(relRot, false, nil, true)
+    end)
+    if ok then
+        MumaActor._ClientAttachedPet = PetActor
+    else
+        ugcprint("[CF_FWDRPC+ClientAttachMumaPet] 客户端宠物附着失败: " .. tostring(err))
+    end
     return nil
 end
 
@@ -2313,7 +2486,7 @@ function CF_FWDRPC.ClientAttachMotianlunPawn(self, MotianlunActor, CabinActor, r
         Pawn:SetActorEnableCollision(false)
         Pawn:SetReplicateMovement(false)
         Pawn:K2_DetachFromActor(1, 1, 1)
-        Pawn:K2_AttachToActor(CabinActor, nil, 2, 2, 0, true)
+        Pawn:K2_AttachToActor(CabinActor, nil, 2, 2, 1, true) -- ScaleRule=1(KeepWorld)：轿厢缩放不得写进人物 Actor
         Pawn:K2_SetActorRelativeLocation(seatRelativeLoc, false, nil, true)
         Pawn:K2_SetActorRelativeRotation(seatRelativeRot, false, nil, true)
         -- 客户端本地锁位依赖摩天轮 ReceiveTick，这里确保本端 Tick 处于开启状态
@@ -2402,6 +2575,7 @@ function CF_FWDRPC.ClientDetachMotianlunPawn(self, worldX, worldY, worldZ)
     if Pawn then
         local detachOk, detachError = pcall(function() -- 客户端本地分离执行结果与错误信息
             Pawn:K2_DetachFromActor(1, 1, 1)
+            RidePetSelector.RestorePawnScale(Pawn) -- 下车还原人物体型，防止轿厢缩放累积放大
             Pawn:SetReplicateMovement(true)
             Pawn:SetActorEnableCollision(true)
             if Pawn.CharacterMovement then
@@ -2486,6 +2660,7 @@ function CF_FWDRPC.ClientDetachDropTowerPawn(self, worldX, worldY, worldZ)
             if ClientPetActor then
                 --[[ output log disabled ]]
                 ClientPetActor:K2_DetachFromActor(1, 1, 1)
+                RidePetSelector.RestorePetScale(ClientPetActor) -- 按体型权威值还原宠物缩放
                 if ClientPetActor.CharacterMovement then
                     --[[ output log disabled ]]
                     ClientPetActor.CharacterMovement:SetMovementMode(1)
@@ -2513,6 +2688,7 @@ function CF_FWDRPC.ClientDetachDropTowerPawn(self, worldX, worldY, worldZ)
         self:ResetIgnoreLookInput()
         self:SetIgnoreMoveInput(false)
         Pawn:K2_DetachFromActor(1, 1, 1)
+        RidePetSelector.RestorePawnScale(Pawn) -- 下车还原人物体型，防止设施缩放累积放大
         if Pawn.CharacterMovement then
             --[[ output log disabled ]]
             Pawn.CharacterMovement:SetMovementMode(1)

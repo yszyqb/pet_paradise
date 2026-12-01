@@ -10,6 +10,7 @@
 ---@field TextBlock_Status UTextBlock
 ---@field TextBlock_Title UTextBlock
 --Edit Below--
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 local RevenueUI = { bInitDoOnce = false } -- 离线收益 UI 脚本实例
 
 --- 将托管剩余小时数格式化为时分秒，避免向玩家展示小数小时。
@@ -61,7 +62,7 @@ end
 ---@return nil 无返回值
 function RevenueUI:Construct()
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
+	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
 	self:LuaInit();
 	local funcName = "Construct" -- 当前函数名
 	--[[ output log disabled ]]
@@ -192,6 +193,8 @@ function RevenueUI:Button_57_OnClicked()
 	local destroyOk, destroyError = pcall(function() -- 销毁面板的保护执行结果
 		UGCWidgetManagerSystem.DestroyWidget(self)
 	end)
+	-- 关闭离线收益界面后必须恢复默认主界面布局，否则 HUD 会停留在 ShanDian（带攻击键的原生布局）。
+	WidgetLayoutHelper.RestoreDefault("RevenueUI:Close")
 	ugcprint("【RevenueUI+" .. funcName .. "】出口: hideOk=" .. tostring(hideOk) .. ", hideError=" .. tostring(hideError) .. ", destroyOk=" .. tostring(destroyOk) .. ", destroyError=" .. tostring(destroyError))
 	return nil;
 end

@@ -13,12 +13,20 @@ local CAPTURE_DELAY_SECONDS = 0.05
 
 -- 获取/初始化全局状态
 local function GetGlobalState()
-    if not _G[GLOBAL_KEY] then
-        _G[GLOBAL_KEY] = {
+    -- 用 rawget 直接读原始表，避免 _G 的 __index 元表在键不存在时打印
+    -- "try to index _Pet3DDisplayManager which does not exist in mt" 告警。
+    -- rawget 在部分沙箱环境不可用，因此包一层 pcall 并回退到 nil。
+    local ReadOk, ExistingState = pcall(rawget, _G, GLOBAL_KEY)
+    if not ReadOk then
+        ExistingState = nil
+    end
+    if not ExistingState then
+        ExistingState = {
             PreviewModelMap = {},
         }
+        _G[GLOBAL_KEY] = ExistingState
     end
-    return _G[GLOBAL_KEY]
+    return ExistingState
 end
 
 -- 默认预览蓝图相对路径（相对于UGC资源根目录）
@@ -318,6 +326,16 @@ function Pet3DDisplayManager.SpawnPreviewModel(playerController, ownerPawn, mode
         if isValid then
             if modelName then
                 --[[ output log disabled ]]
+                -- 与 DestroyPreviewModel 同口径：切模型重建前先停捕获，避免销毁瞬间以空 Shader 绘制
+                local oldSceneCapture = TryCall(function()
+                    return existingActor.SceneCaptureComponent2D
+                end, nil)
+                if oldSceneCapture then
+                    pcall(function()
+                        oldSceneCapture.bCaptureEveryFrame = false
+                        oldSceneCapture.bCaptureOnMovement = false
+                    end)
+                end
                 TryCall(function()
                     UGCActorComponentUtility.DestroyActor(existingActor)
                     return true
@@ -500,6 +518,23 @@ function Pet3DDisplayManager.DestroyPreviewModel(playerController)
         return false
     end
     --[[ output log disabled ]]
+
+    -- 先停掉预览 SceneCapture 的自动捕获，再销毁 Actor。
+    -- 若捕获仍处于逐帧状态，Actor 被销毁的同帧里 SceneCapture 仍可能提交一次绘制，
+    -- 此时预览网格的着色器绑定已失效，引擎会以空 Shader 绘制并触发 D3D11 断言
+    -- （BufferLayout.GetHash() == Shader->ShaderResourceTable... ）。先停捕获可消除该竞态。
+    local previewSceneCapture = TryCall(function()
+        return modelActor.SceneCaptureComponent2D
+    end, nil)
+    if previewSceneCapture then
+        local stopCaptureOk, stopCaptureError = pcall(function()
+            previewSceneCapture.bCaptureEveryFrame = false
+            previewSceneCapture.bCaptureOnMovement = false
+        end)
+        if not stopCaptureOk then
+            ugcprint("【Pet3DDisplayManager+DestroyPreviewModel】警告: 停止SceneCapture失败, error=" .. tostring(stopCaptureError))
+        end
+    end
 
     -- 销毁客户端本地预览 Actor
     local destroyResult = TryCall(function()

@@ -7,6 +7,7 @@
 ---@field RenWuLan RenWuLan_C
 ---@field TextBlock_391 UTextBlock
 --Edit Below--
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 local RenWu_1 = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
@@ -15,7 +16,7 @@ function RenWu_1:Construct()
 	self:InitMotion()
 	-- 切换到商店主界面布局
 	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(ShopLayoutPath)
+	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
 	self.Button_54.OnClicked:Add(self.Button_54_OnClicked, self);
 	self.Button_98.OnClicked:Add(self.Button_98_OnClicked, self);
 	self:LuaInit();
@@ -247,7 +248,7 @@ function RenWu_1:Button_54_OnClicked()
 	ugcprint("【RenWu_1+Button_54_OnReleased】关键数据: unregisterOk=" .. tostring(unregisterOk))
 	-- 恢复默认主界面布局
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	UGCWidgetManagerSystem.SetWidgetLayout(DefaultLayoutPath)
+	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	ugcprint("【RenWu_1+Button_54_OnReleased】=== [关闭当前UI]完毕 ===")

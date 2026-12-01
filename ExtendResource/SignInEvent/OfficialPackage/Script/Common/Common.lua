@@ -3,7 +3,24 @@ Common = Common or {}
 CommonImpl = CommonImpl or {};
 
 -- 引入时间工具模块，使签到系统时间感知 GM 调试偏移
-local TimeUtils = UGCGameSystem.UGCRequire("Script.Common.Utils.TimeUtils");
+-- 惰性加载：PIE 启动前的 PIE.CheckLua 校验阶段 UGCGameSystem.UGCRequire 尚未挂载，
+-- 顶层直接调用会让本文件校验失败并弹一次错误框（每次启动一个）。改为首次使用时再加载，运行时行为不变。
+local TimeUtils = nil -- 惰性缓存：nil=未加载，false=加载失败
+local function GetTimeUtils()
+    if TimeUtils == nil then
+        local LoadOk, Module = false, nil
+        if UGCGameSystem and UGCGameSystem.UGCRequire then
+            LoadOk, Module = pcall(function()
+                return UGCGameSystem.UGCRequire("Script.Common.Utils.TimeUtils")
+            end)
+        end
+        if not LoadOk or Module == nil then
+            LoadOk, Module = pcall(require, "Script.Common.Utils.TimeUtils")
+        end
+        TimeUtils = (LoadOk and Module) or false
+    end
+    return TimeUtils or nil
+end
 
 ---@param SoftObjectPath FSoftObjectPath
 function Common.GetDataTablePath(SoftObjectPath)
@@ -118,10 +135,12 @@ function Common.GetCurrentTime(bPrintLog)
     end
     
     -- 通过 TimeUtils 获取时间，支持 GM 时间偏移调试
-    local CurrentTime = TimeUtils.GetCurrentTimeSec();
+    local UT = GetTimeUtils(); -- 惰性取时间模块，极端情况下可能为 nil
+    local CurrentTime = UT and UT.GetCurrentTimeSec() or (os.time and os.time() or 0); -- 模块不可用时退回引擎时间
+    local TimeOffset = UT and UT.GetTimeOffset() or 0;
 
     if bPrintLog == true then
-        ugcprint(string.format("[Common.GetCurrentTime] Current Timestamp=%d (Offset=%d)", CurrentTime, TimeUtils.GetTimeOffset()));
+        ugcprint(string.format("[Common.GetCurrentTime] Current Timestamp=%d (Offset=%d)", CurrentTime, TimeOffset));
     end
 
     return CurrentTime;

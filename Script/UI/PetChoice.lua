@@ -108,6 +108,25 @@ local PetChoice = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
+--- 读取仓库条目对应宠物的行为状态。
+--- WarehouseData 结构体只有 PetActor / Name / TexturePath / UI3D 四个字段，**不含 Behavior**，
+--- 直接写 PetData.Behavior 会触发 Lua_GetStructPropertyValue 异常并中断后续逻辑，
+--- 因此行为状态必须从宠物 Actor 的属性系统读取，且读取失败时降级为 0。
+---@param PetData table|nil 仓库条目
+---@return number 行为状态（0=未知或空槽位）
+function PetChoice:GetPetBehavior(PetData)
+    if not PetData or not PetData.PetActor then
+        return 0
+    end
+    local ReadOk, BehaviorValue = pcall(function()
+        return UGCAttributeSystem.GetGameAttributeValue(PetData.PetActor, "Behavior")
+    end)
+    if not ReadOk then
+        return 0
+    end
+    return tonumber(BehaviorValue) or 0
+end
+
 function PetChoice:Construct()
 	self:InitMotion()
     --[[ output log disabled ]]
@@ -157,7 +176,7 @@ function PetChoice:Construct()
     --[[ output log disabled ]]
     for SourceIndex = 1, WarehouseCount do
         local PetData = PlayerControllers.WarehouseData[SourceIndex]
-        local PetBehavior = tonumber(PetData and PetData.Behavior) or 0
+        local PetBehavior = self:GetPetBehavior(PetData) -- 行为状态来自宠物 Actor 属性，结构体无该字段
         --[[ output log disabled ]]
         if PetData == nil then
             ugcprint("【PetChoice+Construct】错误: PetData为空，跳过当前槽位, SourceIndex=" .. tostring(SourceIndex))
@@ -260,7 +279,7 @@ function PetChoice:OnItemSelected(Index, DisplayIndex)
         return
     end
     local PetData = PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[Index]
-    local PetBehavior = tonumber(PetData and PetData.Behavior) or 0
+    local PetBehavior = self:GetPetBehavior(PetData) -- 行为状态来自宠物 Actor 属性，结构体无该字段
     --[[ output log disabled ]]
     if PetData == nil then
         ugcprint("【PetChoice+OnItemSelected】错误: PetData为空，阻止选择, Index=" .. tostring(Index))

@@ -399,6 +399,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
 
         -- 已完成远端存档读取与结构校验后，再替换旧运行时对象，避免读取失败先破坏现有宠物。
         runtimeResetStarted = true
+        Controller._PetArchiveReady = false -- 读档期间宠物是半初始化状态，先关闭属性写入与排行榜上报门禁
         local runtimeResetSucceeded = ResetRuntimePetState(Controller) -- 旧宠物Actor、监听和数组的统一清理结果
         --[[ output log disabled ]]
         if runtimeResetSucceeded then
@@ -487,7 +488,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                 restoredPetCurrentValues[currentAttributeName] = restoredCurrentValue
                 --[[ output log disabled ]]
             end
-            local restoredLevel = Pet.Level or 1 -- 从存档恢复的宠物等级
+            local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
             local savedCharm = Pet.CharmValue or 0 -- 存档中已有的宠物魅力值
             local minimumCharm = PetCharmConfig.GetMinimumCharm(Pet.Path, restoredLevel) -- 当前等级按新规则应达到的最低魅力
             local restoredCharm = math.max(savedCharm, minimumCharm) -- 保留额外魅力，并将旧宠物补足到新规则最低值
@@ -579,7 +580,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                 Cleanliness = restoredPetCurrentValues.Cleanliness or 100,
                 Mood = restoredPetCurrentValues.Mood or 100,
                 HP = restoredPetCurrentValues.HP or 100,
-                Level = Pet.Level or 1,
+                Level = restoredLevel,
                 Experience = Pet.Experience or 0,
                 Size = Pet.Size or 1,
                 Reducing = Pet.Reducing or 0,
@@ -760,6 +761,9 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
             end
         end
 
+        if Controller then
+            Controller._PetArchiveReady = true -- 宠物属性已全部恢复，解除门禁，允许写属性与上报排行榜
+        end
         if Controller.RegisterPetAttributeChangedListeners then
             --[[ output log disabled ]]
             local registerListenersOk, registerListenersError = pcall(function() -- 恢复后宠物属性监听注册结果与错误信息

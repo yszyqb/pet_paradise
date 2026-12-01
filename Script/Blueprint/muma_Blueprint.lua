@@ -16,11 +16,40 @@ local DECEL_DURATION = 4.0    -- 减速时间（秒）
 local PAWN_SEAT_LOCK_INTERVAL = 0.05
 local PAWN_HORSE_RELATIVE_LOCATION = {X=0, Y=0, Z=250}
 local PAWN_HORSE_RELATIVE_ROTATION = {Pitch=0, Yaw=-90, Roll=0}
+-- 宠物座位：相对木马的固定位姿，服务端与客户端共用同一份常量，避免两边各写一份字面量
+local PET_HORSE_RELATIVE_LOCATION = {X=0, Y=-150, Z=250}
+local PET_HORSE_RELATIVE_ROTATION = {Pitch=0, Yaw=90, Roll=0}
+-- 宠物座位锁定降频：宠物附着后已冻结且相对位姿恒定，20Hz 写入只会持续把
+-- AttachmentReplication 标脏（摩天轮真机实测约 12 次/秒重发），降到 200ms 一次即可
+local PET_SEAT_LOCK_EVERY_N_TICKS = 4
 
 -- 木马上下运动参数
-local HORSE_COUNT = 10
+-- 相位按实际子木马数量均分（原写死 HORSE_COUNT=10，场景实际只有 8 匹，起伏节奏不齐）
 local HORSE_AMPLITUDE = 16.0       -- 振幅 16cm（2倍）
 local HORSE_FREQUENCY = 0.7       -- 频率 0.7Hz
+
+--- 重新扫描子木马，记录起伏基准（世界 Z）与相位偏移
+--- 相位按实际数量均分：原常量 HORSE_COUNT=10 与场景实际 8 匹不符，会导致起伏节奏不齐
+--- @return number 本次扫到的木马数量
+function muma_Blueprint:RebuildHorseList()
+    local horses = {}
+    for _, Horse in pairs(self:GetAttachedActors() or {}) do
+        if Horse ~= self.CylinderActor then
+            table.insert(horses, Horse)
+        end
+    end
+    self.HorseList = {}
+    local horseCount = math.max(#horses, 1)
+    for index, Horse in ipairs(horses) do
+        local Loc = Horse:K2_GetActorLocation()
+        table.insert(self.HorseList, {
+            Actor = Horse,
+            OriginZ = Loc.Z,
+            PhaseOffset = (2 * math.pi / horseCount) * (index - 1)
+        })
+    end
+    return #self.HorseList
+end
 
 function muma_Blueprint:ReceiveBeginPlay()
     self.Phase = "maintaining_min"
@@ -45,20 +74,34 @@ function muma_Blueprint:ReceiveBeginPlay()
 
     -- 查找所有子项木马，记录初始位置和相位偏移
     self.HorseList = {}
-    local AttachedActors = self:GetAttachedActors()
-    local index = 0
-    for _, Horse in pairs(AttachedActors) do
-        if Horse ~= self.CylinderActor then
-            local Loc = Horse:K2_GetActorLocation()
-            index = index + 1
-            table.insert(self.HorseList, {
-                Actor = Horse,
-                OriginZ = Loc.Z,
-                PhaseOffset = (2 * math.pi / HORSE_COUNT) * (index - 1)
-            })
+    self:RebuildHorseList()
+    ugcprint("muma_Blueprint: ReceiveBeginPlay 完成，找到 " .. #self.HorseList .. " 匹木马")
+
+    -- P0（位置同步）：子木马蓝图默认 bReplicateMovement=true（编辑器实测），
+    -- 服务端每帧用 K2_SetActorLocation 写世界坐标 Z 做上下起伏，位移会被复制到客户端；
+    -- 客户端 ReceiveTick 又按自己的 BobTime 写一次，两端互相覆盖，
+    -- 木马 Z 在「服务端相位」和「客户端相位」之间来回跳，挂在木马上的宠物模型跟着一起跳。
+    -- 本体的 self:SetReplicateMovement(false) 管不到子 Actor，必须逐个关闭，
+    -- 让起伏只在本端由同一份 DeltaTime 积分（两端 BobTime 均从各自 BeginPlay 起算，相位差≈0）。
+    if self:HasAuthority() then
+        for _, HorseData in ipairs(self.HorseList) do
+            pcall(function()
+                HorseData.Actor:SetReplicateMovement(false)
+            end)
         end
     end
-    ugcprint("muma_Blueprint: ReceiveBeginPlay 完成，找到 " .. #self.HorseList .. " 匹木马")
+
+    -- 客户端 BeginPlay 时子 Actor 的附着关系可能尚未复制到位，列表为空则延后重扫一次，
+    -- 否则该客户端完全不执行起伏（表现为别人视角马在起伏、自己视角不动）。
+    if #self.HorseList == 0 then
+        local RetryDelegate = ObjectExtend.CreateDelegate(self, function()
+            if #self.HorseList > 0 then
+                return
+            end
+            ugcprint("muma_Blueprint: 延后重扫子木马，count=" .. tostring(self:RebuildHorseList()))
+        end)
+        KismetSystemLibrary.K2_SetTimerDelegateForLua(RetryDelegate, self, 1.0, false)
+    end
     -- 打印每个木马下标和位置，方便排查附着目标
     for i, HorseData in pairs(self.HorseList) do
         local Loc = HorseData.Actor:K2_GetActorLocation()
@@ -125,9 +168,15 @@ function muma_Blueprint:StartSeatLockTimer()
             end
         end
         -- 同步所有已附着宠物的位置（使用缓存的宠物 Actor，避免频繁 GetSelectedPetActor）
-        for PC, PetActor in pairs(self._PlayerPetActor or {}) do
-            if PetActor then
-                PetActor:K2_SetActorRelativeLocation({ X = 0, Y = -150, Z = 250 }, false, nil, true)
+        -- 宠物在 AttachPetToHorse 里已冻结行为与移动组件，相对位姿恒定，因此降频到 200ms 写一次，
+        -- 避免每 50ms 标脏一次 AttachmentReplication 造成高频重发（重发本身会放大两端位置抖动）。
+        self._PetLockTick = (self._PetLockTick or 0) + 1
+        if self._PetLockTick >= PET_SEAT_LOCK_EVERY_N_TICKS then
+            self._PetLockTick = 0
+            for PC, PetActor in pairs(self._PlayerPetActor or {}) do
+                if PetActor then
+                    PetActor:K2_SetActorRelativeLocation(PET_HORSE_RELATIVE_LOCATION, false, nil, true)
+                end
             end
         end
     end, PAWN_SEAT_LOCK_INTERVAL, true)
@@ -164,6 +213,90 @@ function muma_Blueprint:_NotifyClientMumaDetach(PC, DismountLoc)
     end
     UnrealNetwork.CallUnrealRPC(PC, PC, "FWDRPC_Call", "ClientDetachMumaPawn",
         DismountLoc.X, DismountLoc.Y, DismountLoc.Z)
+end
+
+--- 服务端把宠物冻结后附着到木马座位。
+--- 与摩天轮 RidePetSelector.AttachPetToFerrisWheel 对齐：先停跟随行为、再冻结移动组件、最后附着。
+--- 木马原先只做 Attach，宠物仍在跑跟随 BT（跟随槽位在主人身后 1100），
+--- 与 20Hz 的座位锁定互相拉扯，是「宠物模型不断跳」的另一个来源。
+--- 这里不用 UGCGenericCharacterSystem.DisableMovement：该接口没有对称的恢复入口，
+--- 下车后宠物会失去移动能力；改为冻结 CharacterMovement，下车时按玩家 Pawn 同一套参数恢复。
+--- @param PetActor AActor 宠物
+--- @param horse AActor 目标木马
+--- @param PC UGCPlayerController_C 所属玩家控制器（用于下发客户端附着）
+--- @return boolean 是否附着成功
+function muma_Blueprint:AttachPetToHorse(PetActor, horse, PC)
+    if not PetActor or not horse then
+        return false
+    end
+    local ok, err = pcall(function()
+        PetActor:K2_DetachFromActor(1, 1, 1)
+        PetActor:SetActorEnableCollision(false)
+        PetActor:SetReplicateMovement(false)
+
+        -- 停掉跟随行为树与当前移动，防止 BT 继续把宠物往跟随槽位拖
+        pcall(function()
+            if UGCGenericCharacterSystem and UGCGenericCharacterSystem.StopBehavior then
+                UGCGenericCharacterSystem.StopBehavior(PetActor, "CarouselRide")
+            end
+            if UGCGenericCharacterSystem and UGCGenericCharacterSystem.StopMove then
+                UGCGenericCharacterSystem.StopMove(PetActor)
+            end
+        end)
+
+        -- 冻结移动组件：重力/惯性会把附着中的宠物带离座位
+        pcall(function()
+            local moveComp = PetActor.CharacterMovement
+            if not moveComp and UGCObjectUtility and UGCObjectUtility.GetComponentByClass then
+                moveComp = UGCObjectUtility.GetComponentByClass(PetActor, "UCharacterMovementComponent")
+            end
+            if moveComp then
+                moveComp:SetMovementMode(0)
+                moveComp.GravityScale = 0
+                moveComp.bOrientRotationToMovement = false
+                if moveComp.StopMovementImmediately then
+                    moveComp:StopMovementImmediately()
+                end
+            end
+        end)
+
+        PetActor:K2_AttachToActor(horse, nil, 2, 2, 1, true)
+        PetActor:K2_SetActorRelativeLocation(PET_HORSE_RELATIVE_LOCATION, false, nil, true)
+        PetActor:K2_SetActorRelativeRotation(PET_HORSE_RELATIVE_ROTATION, false, nil, true)
+        -- 骑乘守卫：让 Pet:ApplyBehaviorFollowState / 虚空回收让位，
+        -- 避免任何跟随刷新（Behavior 变化、RefreshOwnedPetsFollow）重新拉起 BT
+        PetActor._RideLocked = true
+    end)
+    if not ok then
+        ugcprint("【muma_Blueprint+AttachPetToHorse】错误: 宠物附着木马失败 Error=" .. tostring(err))
+        return false
+    end
+    -- 通知所属客户端建立同样的本地附着并冻结本地移动组件
+    if PC then
+        self:_NotifyClientMumaPetAttach(PC, horse, PetActor)
+    end
+    return true
+end
+
+--- 服务端附着宠物后，通知所属客户端建立同样的「宠物→木马」本地附着。
+--- 与跳楼机 ClientAttachDropTowerPet 同一套思路：木马原先只下发了玩家版附着，
+--- 宠物在客户端只能靠 AttachmentReplication 兜底，本地移动组件仍在 Tick，表现为模型持续抖动。
+--- @param PC UGCPlayerController_C 玩家控制器
+--- @param horse AActor 目标木马
+--- @param PetActor AActor 宠物
+function muma_Blueprint:_NotifyClientMumaPetAttach(PC, horse, PetActor)
+    if not self:HasAuthority() or not PC or not horse or not PetActor then
+        return
+    end
+    local rpcOk, rpcError = pcall(function()
+        UnrealNetwork.CallUnrealRPC(PC, PC, "FWDRPC_Call", "ClientAttachMumaPet",
+            self, horse, PetActor,
+            PET_HORSE_RELATIVE_LOCATION.X, PET_HORSE_RELATIVE_LOCATION.Y, PET_HORSE_RELATIVE_LOCATION.Z,
+            PET_HORSE_RELATIVE_ROTATION.Pitch, PET_HORSE_RELATIVE_ROTATION.Yaw, PET_HORSE_RELATIVE_ROTATION.Roll)
+    end)
+    if not rpcOk then
+        ugcprint("【muma_Blueprint+_NotifyClientMumaPetAttach】错误: 宠物附着RPC发送失败 Error=" .. tostring(rpcError))
+    end
 end
 
 --- 启动木马流程：首个玩家启动运动并附着，后续玩家仅附着
@@ -283,7 +416,7 @@ function muma_Blueprint:StartAllTimers(PC)
             -- 关闭碰撞并附着到木马
             Pawn:SetActorEnableCollision(false)
             Pawn:SetReplicateMovement(false)
-            Pawn:K2_AttachToActor(horse, nil, 2, 2, 0, false)
+            Pawn:K2_AttachToActor(horse, nil, 2, 2, 1, false) -- ScaleRule=1(KeepWorld)：木马缩放不得写进人物 Actor
             Pawn:K2_SetActorRelativeLocation(PAWN_HORSE_RELATIVE_LOCATION, false, nil, false)
             Pawn:K2_SetActorRelativeRotation(PAWN_HORSE_RELATIVE_ROTATION, false, nil, false)
 
@@ -298,14 +431,7 @@ function muma_Blueprint:StartAllTimers(PC)
             -- ======== 附着宠物到同一匹木马 ========
             local PetActor = RidePetSelector.GetSelectedPetActor(PC, true)
             if PetActor then
-                local PetAttachOk = pcall(function()
-                    PetActor:K2_DetachFromActor(1, 1, 1)
-                    PetActor:SetActorEnableCollision(false)
-                    PetActor:SetReplicateMovement(false)
-                    PetActor:K2_AttachToActor(horse, nil, 2, 2, 1, true)
-                    PetActor:K2_SetActorRelativeLocation({ X = 0, Y = -150, Z = 250 }, false, nil, true)
-                    PetActor:K2_SetActorRelativeRotation({ Pitch = 0, Yaw = 90, Roll = 0 }, false, nil, true)
-                end)
+                local PetAttachOk = self:AttachPetToHorse(PetActor, horse, PC)
                 if PetAttachOk then
                     self._PlayerPetHorse[PC] = horse
                     self._PlayerPetActor[PC] = PetActor
@@ -446,7 +572,7 @@ function muma_Blueprint:StartAllTimersByIndex(PC, horseIndex)
             -- 关闭碰撞并附着到指定木马
             Pawn:SetActorEnableCollision(false)
             Pawn:SetReplicateMovement(false)
-            Pawn:K2_AttachToActor(horse, nil, 2, 2, 0, false)
+            Pawn:K2_AttachToActor(horse, nil, 2, 2, 1, false) -- ScaleRule=1(KeepWorld)：木马缩放不得写进人物 Actor
             Pawn:K2_SetActorRelativeLocation(PAWN_HORSE_RELATIVE_LOCATION, false, nil, false)
             Pawn:K2_SetActorRelativeRotation(PAWN_HORSE_RELATIVE_ROTATION, false, nil, false)
 
@@ -461,14 +587,7 @@ function muma_Blueprint:StartAllTimersByIndex(PC, horseIndex)
             -- 附着宠物到同一匹木马
             local PetActor = RidePetSelector.GetSelectedPetActor(PC, true)
             if PetActor then
-                local PetAttachOk = pcall(function()
-                    PetActor:K2_DetachFromActor(1, 1, 1)
-                    PetActor:SetActorEnableCollision(false)
-                    PetActor:SetReplicateMovement(false)
-                    PetActor:K2_AttachToActor(horse, nil, 2, 2, 1, true)
-                    PetActor:K2_SetActorRelativeLocation({ X = 0, Y = -150, Z = 250 }, false, nil, true)
-                    PetActor:K2_SetActorRelativeRotation({ Pitch = 0, Yaw = 90, Roll = 0 }, false, nil, true)
-                end)
+                local PetAttachOk = self:AttachPetToHorse(PetActor, horse, PC)
                 if PetAttachOk then
                     self._PlayerPetHorse[PC] = horse
                     self._PlayerPetActor[PC] = PetActor
@@ -537,6 +656,7 @@ function muma_Blueprint:StopAllTimers()
         self:_NotifyClientMumaDetach(PC, ClientDismountLoc)
         if Pawn then
             Pawn:K2_DetachFromActor(1, 1, 1)
+            RidePetSelector.RestorePawnScale(Pawn) -- 下车还原人物体型，防止木马缩放累积放大
             if horse then
                 local DismountLoc = horse:K2_GetActorLocation()
                 DismountLoc.Z = DismountLoc.Z + 100
@@ -671,7 +791,7 @@ function muma_Blueprint:ReceiveTick(DeltaTime)
         end)
         if parent ~= Horse then
             pcall(function()
-                Pawn:K2_AttachToActor(Horse, nil, 2, 2, 0, true)
+                Pawn:K2_AttachToActor(Horse, nil, 2, 2, 1, true) -- ScaleRule=1(KeepWorld)：客户端重附着同样保持世界缩放
             end)
         end
         pcall(function()
@@ -735,7 +855,7 @@ function muma_Blueprint:JoinPlayer(PC)
             end
             Pawn:SetActorEnableCollision(false)
             Pawn:SetReplicateMovement(false)
-            Pawn:K2_AttachToActor(horse, nil, 2, 2, 0, false)
+            Pawn:K2_AttachToActor(horse, nil, 2, 2, 1, false) -- ScaleRule=1(KeepWorld)：木马缩放不得写进人物 Actor
             Pawn:K2_SetActorRelativeLocation(PAWN_HORSE_RELATIVE_LOCATION, false, nil, false)
             Pawn:K2_SetActorRelativeRotation(PAWN_HORSE_RELATIVE_ROTATION, false, nil, false)
             attachSuccess = true
@@ -743,14 +863,7 @@ function muma_Blueprint:JoinPlayer(PC)
             -- 附着宠物到同一匹木马
             local PetActor = RidePetSelector.GetSelectedPetActor(PC, true)
             if PetActor then
-                local PetAttachOk = pcall(function()
-                    PetActor:K2_DetachFromActor(1, 1, 1)
-                    PetActor:SetActorEnableCollision(false)
-                    PetActor:SetReplicateMovement(false)
-                    PetActor:K2_AttachToActor(horse, nil, 2, 2, 0, false)
-                    PetActor:K2_SetActorRelativeLocation({ X = 0, Y = -150, Z = 250 }, false, nil, true)
-                    PetActor:K2_SetActorRelativeRotation({ Pitch = 0, Yaw = 90, Roll = 0 }, false, nil, true)
-                end)
+                local PetAttachOk = self:AttachPetToHorse(PetActor, horse, PC)
                 if PetAttachOk then
                     self._PlayerPetHorse[PC] = horse
                     self._PlayerPetActor[PC] = PetActor
@@ -799,6 +912,9 @@ function muma_Blueprint:LeavePlayer(PC)
     self:_UnmarkHorseOccupied(self._PlayerPetHorse[PC])
     self._PlayerHorse[PC] = nil
     self._PlayerPetHorse[PC] = nil
+    -- 先取出缓存的宠物再清表：GetSelectedPetActor 依赖 PC._currentPetActor，
+    -- 取不到时用它兜底，否则宠物会一直挂在木马上、_RideLocked 永不复位（表现为永久不跟随）
+    local CachedPetActor = self._PlayerPetActor[PC]
     self._PlayerPetActor[PC] = nil
 
     -- 立即解除玩家吸附并传送
@@ -807,6 +923,7 @@ function muma_Blueprint:LeavePlayer(PC)
     local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
     if Pawn then
         Pawn:K2_DetachFromActor(1, 1, 1)
+        RidePetSelector.RestorePawnScale(Pawn) -- 下车还原人物体型，防止木马缩放累积放大
         if Pawn.CharacterMovement then
             Pawn.CharacterMovement:SetMovementMode(1)
             Pawn.CharacterMovement.GravityScale = 1
@@ -823,7 +940,7 @@ function muma_Blueprint:LeavePlayer(PC)
     end
 
     -- 立即分离该玩家的宠物并传送
-    local PetActor = RidePetSelector.GetSelectedPetActor(PC)
+    local PetActor = RidePetSelector.GetSelectedPetActor(PC) or CachedPetActor
     if PetActor then
         RidePetSelector.DetachPet(PetActor)
         PetActor:K2_SetActorLocation(DismountLoc, false, nil, true)

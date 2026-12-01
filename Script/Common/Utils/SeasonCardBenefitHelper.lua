@@ -5,6 +5,11 @@ local SeasonCardBenefitHelper = {}
 local SeasonCardBenefitConfig = require("Script.Common.SeasonCardBenefitConfig")
 local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
 
+-- 运行期「玩家 + 日期」发放去重表。
+-- 离线托管时长是累加属性，本身没有幂等：一旦同一天被两条链路（购买当天 / 每日领取）各调用一次，
+-- 玩家就白拿双份小时数。这里做同一次运行内的兜底；跨登录（重新进游戏）的幂等由存档日期标记负责。
+local grantedDateByUID = {}
+
 --- 发放季卡每日完美打工卡
 --- @param playerPawn userdata 玩家Pawn，背包发放目标
 --- @param playerUID number 玩家UID，用于日志定位
@@ -73,29 +78,50 @@ function SeasonCardBenefitHelper.GrantDailyOfflineIncomeHours(playerPawn, player
 end
 
 --- 一次性发放季卡当日权益：完美打工卡 + 每日离线托管时长
---- 幂等保护：当日完美打工卡已到账时不再重复添加，避免“托管时长失败重试”导致卡片重复发放
+--- 幂等保护（两层）：
+---   1) 调用方传入 claimDateStr 时，本次运行内同一玩家同一天只真正发放一次；
+---   2) 当日完美打工卡仍在背包里时不再重复添加，避免“托管时长重试”把卡片发成两张。
+--- ⚠️ 注意 2) 只能作为兜底：玩家把卡用掉后数量会归零，不能单靠它判断「今天已领」，
+---    跨登录的同日幂等必须由调用方用存档日期标记（PlayerGetMSCard 的 MonthlyCardDailyClaimDate/SeasonalCardDailyClaimDate）保证。
 --- @param playerPawn userdata 玩家Pawn
 --- @param playerUID number 玩家UID
 --- @param reason string 发放原因，用于日志定位
+--- @param claimDateStr string|nil 领取日期串（YYYY-MM-DD），传入时启用运行期同日去重
 --- @return boolean, boolean 完美打工卡发放结果、托管时长发放结果
-function SeasonCardBenefitHelper.GrantDailyBenefits(playerPawn, playerUID, reason)
+function SeasonCardBenefitHelper.GrantDailyBenefits(playerPawn, playerUID, reason, claimDateStr)
     local cardOk = true -- 当日完美打工卡发放结果（已到账时视为成功，不重复发放）
     local hoursOk = true -- 当日离线托管时长发放结果
     if not playerPawn then
         ugcprint("【SeasonCardBenefitHelper+GrantDailyBenefits】错误: PlayerPawn为空，无法发放季卡每日权益, UID=" .. tostring(playerUID) .. ", Reason=" .. tostring(reason))
         return false, false
     end
-    local itemID = SeasonCardBenefitConfig.GetDailyPerfectWorkCardItemID() -- 配置中的完美打工卡物品ID
-    local countOk, currentCount = pcall(function()
-        return UGCBackpackSystemV2.GetItemCountV2(playerPawn, itemID)
-    end)
-    if countOk and tonumber(currentCount) and tonumber(currentCount) > 0 then
-        ugcprint("【SeasonCardBenefitHelper+GrantDailyBenefits】分支: 当日完美打工卡已到账，跳过重复发放, UID=" .. tostring(playerUID) .. ", Reason=" .. tostring(reason) .. ", ItemID=" .. tostring(itemID) .. ", CurrentCount=" .. tostring(currentCount))
-    else
+    local guardKey = claimDateStr and (tostring(playerUID) .. "|" .. tostring(claimDateStr)) or nil -- 本次运行内的同日去重键
+    if guardKey and grantedDateByUID[guardKey] then
+        ugcprint("【SeasonCardBenefitHelper+GrantDailyBenefits】分支: 当日季卡权益本轮已发放，跳过重复调用, UID=" .. tostring(playerUID) .. ", ClaimDate=" .. tostring(claimDateStr) .. ", Reason=" .. tostring(reason))
+        return true, true
+    end
+    if guardKey then
+        -- 调用方已经用「日期 + 补发序号」明确表达了这次要发的是哪一天的配额（例如连续 3 天没登录要补 3 张卡），
+        -- 此时不能再拿「背包里还有没有卡」来拦：玩家自己不消耗时，补发的第 2、3 天会被白白吞掉。
+        -- 同日防重已在调用方用存档日期标记 + 本模块的 guardKey 双重保证。
         cardOk = SeasonCardBenefitHelper.GrantDailyPerfectWorkCard(playerPawn, playerUID, reason)
+    else
+        -- 兼容旧调用方（未提供日期上下文）：退化为「背包里已有卡就不重复发」的兜底判断。
+        local itemID = SeasonCardBenefitConfig.GetDailyPerfectWorkCardItemID() -- 配置中的完美打工卡物品ID
+        local countOk, currentCount = pcall(function()
+            return UGCBackpackSystemV2.GetItemCountV2(playerPawn, itemID)
+        end)
+        if countOk and tonumber(currentCount) and tonumber(currentCount) > 0 then
+            ugcprint("【SeasonCardBenefitHelper+GrantDailyBenefits】分支: 背包内已有完美打工卡，按兜底口径跳过重复发放, UID=" .. tostring(playerUID) .. ", Reason=" .. tostring(reason) .. ", ItemID=" .. tostring(itemID) .. ", CurrentCount=" .. tostring(currentCount))
+        else
+            cardOk = SeasonCardBenefitHelper.GrantDailyPerfectWorkCard(playerPawn, playerUID, reason)
+        end
     end
     hoursOk = SeasonCardBenefitHelper.GrantDailyOfflineIncomeHours(playerPawn, playerUID, reason)
-    ugcprint("【SeasonCardBenefitHelper+GrantDailyBenefits】出口: CardOk=" .. tostring(cardOk) .. ", HoursOk=" .. tostring(hoursOk) .. ", UID=" .. tostring(playerUID) .. ", Reason=" .. tostring(reason))
+    if cardOk and hoursOk and guardKey then
+        grantedDateByUID[guardKey] = true
+    end
+    ugcprint("【SeasonCardBenefitHelper+GrantDailyBenefits】出口: CardOk=" .. tostring(cardOk) .. ", HoursOk=" .. tostring(hoursOk) .. ", ClaimDate=" .. tostring(claimDateStr) .. ", UID=" .. tostring(playerUID) .. ", Reason=" .. tostring(reason))
     return cardOk, hoursOk
 end
 

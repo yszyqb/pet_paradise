@@ -5,6 +5,26 @@ local AN_TZ = { bInitDoOnce = false } -- AN_TZ界面脚本对象，记录按钮�
 local DefaultAreaCareType = "Feed" -- 默认区域护理类型，停止时缺少上下文则按喂食处理
 local DefaultAreaRideType = "" -- 默认游乐设施类型，非娱乐区为空
 
+--- 判断控件是否仍然是可用对象。
+--- 控件被销毁后，缓存在 PlayerController 或参数里的引用会变成 invalid 对象，
+--- 此时再调用 SetVisibility / HideWidget / DestroyWidget 会抛
+--- "expect UWidget, got Xxx_C(invalid)" 异常，必须先做有效性校验。
+---@param Widget UUserWidget|nil 待校验的控件
+---@return boolean 是否可用
+local function IsWidgetValid(Widget)
+if not Widget then
+return false
+end
+local bCheckOk, bIsValid = pcall(function()
+return UE.IsValid(Widget)
+end)
+if bCheckOk then
+return bIsValid == true
+end
+-- UE.IsValid 不可用时按"非nil即有效"处理，保持原有行为
+return true
+end
+
 --- 安全恢复入口按钮显示。
 ---@param EntryButtonWidget UUserWidget|nil 入口按钮UI实例，优先从停止按钮上下文读取
 ---@param PlayerController APlayerController|nil 本地玩家控制器，用于读取缓存入口按钮
@@ -22,7 +42,7 @@ else
 --[[ output log disabled ]]
 end
 --[[ output log disabled ]]
-if TargetEntryButtonWidget then
+if IsWidgetValid(TargetEntryButtonWidget) then
 --[[ output log disabled ]]
 if TargetEntryButtonWidget.SetVisibility then
 --[[ output log disabled ]]
@@ -55,7 +75,7 @@ else
 --[[ output log disabled ]]
 end
 --[[ output log disabled ]]
-if TargetStopButtonWidget then
+if IsWidgetValid(TargetStopButtonWidget) then
 --[[ output log disabled ]]
 UGCWidgetManagerSystem.HideWidget(TargetStopButtonWidget)
 UGCWidgetManagerSystem.DestroyWidget(TargetStopButtonWidget)
@@ -82,7 +102,7 @@ end
 local function SafeShowEntryButtonWidget(EntryButtonWidget)
 --[[ output log disabled ]]
 --[[ output log disabled ]]
-if EntryButtonWidget then
+if IsWidgetValid(EntryButtonWidget) then
 --[[ output log disabled ]]
 local bSetOk, SetErrorMessage = pcall(function()
 EntryButtonWidget:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
@@ -116,7 +136,7 @@ end
 local function SafeDestroyStopButtonWidget(Widget, WidgetName)
 --[[ output log disabled ]]
 --[[ output log disabled ]]
-if Widget then
+if IsWidgetValid(Widget) then
 --[[ output log disabled ]]
 local bHideOk, HideErrorMessage = pcall(function()
 UGCWidgetManagerSystem.HideWidget(Widget)

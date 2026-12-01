@@ -1,49 +1,116 @@
-## UI 动效实现（2026-09-17 起）
+# pet_paradise 长期笔记（2026-11-24 压缩版）
 
-- 工程统一动效库：`Script/Common/UI/UIMotionKit.lua`（仅客户端，基于官方 `UGCTweenSystem`）。新增界面动效一律调用它，不得再自建逐帧 Tick 插值；`UIAnimationManager` 视为遗留（仅 `TipsUI` 引用）。
-- 令牌/量值集中在库内 `DEFAULT_TOKENS` / `DEFAULT_METRICS`，调用点禁写裸数字；接入 `MotionConfigTable` 时由配置加载器调用 `UIMotionKit.ApplyConfig`。
-- 控件销毁（`Destruct` / `RemoveFromViewport`）前必须 `UIMotionKit.Release(self)`，否则句柄悬挂。
-- 数值类动效终点必须是服务端权威值，客户端只做展示插值。
+> 详细实例与时间线见 `.workbuddy/memory/YYYY-MM-DD.md`。
 
-## 改工程文件的可靠流程（本机工具行为）
+## 一、改工程文件的铁律
 
-- 编辑/替换工程文件后，必须从磁盘重读核对（统计关键串出现次数），不能只信「编辑成功」的返回；本轮出现过报成功但未落盘的情况。
-- 批量或串行多处改动时，改用 Python 补丁脚本：精确串替换 + 每项命中数断言 + 写回后复核；随后跑 `luaparser` AST 解析（本机 Python312 已装）做语法验收。
-- 转换 `.uasset` → JSON 必须显式传 `--output`，否则默认写进 `raw/IslandAuctionKing/_JsonOutput` 并清理该目录下的「过期」文件。
+- 🔴 编辑后**必须从磁盘回读核对**（统计关键串次数），不能只信「编辑成功」。
+- 多处改动走 Python 补丁脚本：精确串替换 + 每项命中断言 + 写回回读 → 再跑 `luac -p` + `luaparser` AST。
+  Python 用托管 venv `C:\Users\Administrator\.workbuddy\binaries\python\envs\default\Scripts\python.exe`（系统 Python 无 luaparser）。
+- 🔴🔴 **工程目录内任何位置都不得存放 `.lua` / `.lua.bak` / `*.bak2`（含 `.workbuddy/`）**：编辑器会扫描全工程 .lua 当脚本加载，
+  沙箱里 `loadfile`/`io.open` 为 nil → 连弹 Error 框并打乱加载流水线（连带打崩 `ExtendResource/*/Common.lua` 顶层 `UGCRequire`）。
+  冒烟/备份一律放工程外 `C:/Users/Administrator/.workbuddy/<project>-tmp/`；`.py` 不受影响。
+  另：`UGCLuaBindFiles.txt` 是编辑器**照清单加载**的入口，曾被误写入 12 行 `.workbuddy/tmp/*.lua`，务必别让补丁脚本改它。
+- 🔴 **禁止 lua 文件顶层裸调 `UGCGameSystem.UGCRequire(...)`**：`PIE.CheckLua.ExecuteAndContentCheck` 在半初始化环境跑顶层代码，
+  该字段尚未挂载 → 每个文件弹一个 Error 框、`CheckUploadLuaFileValidationFailed`(10001)。
+  统一写法 `if UGCGameSystem and UGCGameSystem.UGCRequire then ... end`；需句柄的用惰性 `GetXxx()`；
+  `local Delegate = ...` 必须给最小桩 `{ New = function() return {} end }`。
+- 🔴 写补丁拼接代码后**必须跑 `luac -p`**：曾因 `GUARD` 已含 `then` 又拼 `" then"`，8 个文件 `then then` 语法报错。
+- `.uasset` → JSON：`C:\Program Files (x86)\UAssetGUI.exe tojson <uasset> <json> VER_UE4_24`，输出放工程外（必须显式给输出路径）。
+  DataTable 行名 = 第一列值（如 ItemID），取 `Table.Data` 遍历，用 `row.get("Name")` 兜底。
+- 🔴 **改 UMG 控件树优先用编辑器 Python（ue_py）**，不要手改 JSON：
+  `ue.load_object(UGCWidgetBlueprint, 路径)` → 找**两棵树**（本体 + `Default__Xxx_C:WidgetTree`）→ `ue.new_object(Image, tree, 名)` →
+  `root.call_function('AddChildToCanvas', ...)` 自动建 slot → 改属性 → `t.set_property('AllWidgets', ...)` → `bp.save_package()`。
+  改完 UAssetGUI 重转 JSON 回读。**不要 `compile_blueprint`**（会覆盖外挂 Lua 的 Editor Generated 段）。
+- ue_py 属性：`obj.Prop = scalar` 可直写；**UScriptStruct 用活视图** `s = obj.StructProp; s.set_field('X', v)`（再赋回会被 guard 拦成 0）；
+  数组用 `obj.set_property('Arr', list)`；`FLinearColor` 字段小写 `r/g/b/a`，`FVector2D` 小写 `x/y`。
+- 🔴 **不要自行启动/重启 PIE**；资产改动的视觉验证先问用户。只读查询不受限。
 
-- **UIMotionKit 点击链两条硬约束（2026-09-18 Round3 定）**：
-  1. 多相位动效必须在**完成回调内串行**创建，禁止同一 Key 同步连发（后一相位的 `KillByKey` 会杀掉前一相位）；
-     `BindCompletion` 委托已先把 Group 从 `_UIMotionGroups` 摘除，故串行创建不会自 Kill。
-  2. 凡「有明确终值」的链（点击反馈等），创建时必须传 `Terminal = { Widget = ..., Scale = 1.0 }`，
-     由 `KillGroup` 在被打断时兜底写回，杜绝控件停在中间缩放值。
-- `PlayAttention` 的键已带 `ExtraKey`；调用方传 `{ ExtraKey = "xxx" }` 才能真正隔离不同控件。
-- **动效「回到原来大小」一律走基准缩放，禁止写死 1.0（2026-09-18 Round4 定）**：
-  蓝图里 UMG 控件的设计时 `RenderTransform.Scale` 常常 != 1.0（TianFu 8 个天赋图实测 1.75），
-  复位到 1.0 会把控件压到原尺寸 57% 且永不恢复。
-  流程：先 `UIMotionKit.SetBaseScale(控件, 蓝图设计值)` 登记 → 调用
-  `PlayButtonTap(..., BaseScale)` / `PlayAttention(..., { BaseScale = ... })` /
-  `ResetWidgetRender(控件, BaseScale)` 显式传基准（不依赖绑定时机）。
-  查设计值：`UAssetToJsonConverter.exe --mode convert --project <工程根> --output <备份目录>\_JsonOutput`，
-  再解析对应 UI 蓝图 JSON 的 `Exports[].Data[].RenderTransform.Scale`。
-- **两条动效误用禁忌（2026-09-18 实测）**：① `PlayGuideSpotlight` 的 `Options.MaskWidget` 只能传独立遮罩控件，传面板背景会让整个面板停在 0.6 不透明度（库内不复位）；② `PlayLoadingProgress` 的第一个文本参数会被 `%d%%` 覆盖，业务文本（如「第 1 / 8 步」）禁止传入。
+## 二、物品与装备（2026-11-24 新增）
 
-## 区域传送与触发盒（2026-09-18 实测）
+- 🔴 判断「物品加入背包会不会自动装备」→ 查 `Asset/Data/Table/UGCBattleItem.uasset` 的 `AutoEquipAndDrop` 与 `CanEquip` 两列，别猜引擎行为。
+  实例：`8310059 UZI` `AutoEquipAndDrop=True` ⇒ `AddItemV2` 后引擎已自动装槽，再调 `EquipItemToAnySlotV2` 就是**重复装备** →
+  官方判失败并弹原生「装备失败！」。`8310003/8310015`（卡类）`CanEquip=False`，官方本就不给装备入口。
+- 🔴 装备兜底**禁止写「最后一次强制装备」**：装备失败在原生层就是弹窗，强制只会把静默失败变成用户可见报错。
+  正确姿势：先 `UGCWeaponManagerSystem.GetCurrentWeapon` 判空，确实空手才提交一次。
+- 卡类道具一律 `Consumable=false`，消耗必须显式 `UGCBackpackSystemV2.RemoveItemV2` 并回读；礼包（`CustomType=="GiftPackage"`）`CheckUse` 返回 false。
 
-- 护理/游乐类区域的 `BoxComponent` 极小：清洗区 `QLQY_11` 半长 (25,25,32)、喂食区 `WSQY_18` (25,25,32)、摩天轮 `YLQY_MoTianLun_8` (25,25,32)，打工区系列只有 (16,16,32)。
-- 因此**任何传送坐标都必须落在盒心水平 ±25 以内**，多人分散偏移也必须 < 盒半长（`CF_KHDRPC` 现用 `SPACING=20` + `TUTORIAL_TELEPORT_MAX_OFFSET=20` 钳制）。超出即不触发 `OnComponentBeginOverlap`，区域入口按钮不会出现。
-- 改区域坐标前用 MCP 取盒心：`ue_py` 里 `world.all_actors()` → `a.Box.get_world_location()` / `a.Box.BoxExtent`（`ue_py` 为纯查询，无需 PRV plan）。
-- 打工区在子关卡 `/pet_paradise/dagongquyu`，编辑器未加载时 `all_actors()` 取不到，需先加载再核对。
+## 三、UI 动效（UIMotionKit）
 
-## DS 生命周期与会话结束（2026-09-21 定）
+- 统一入口 `Script/Common/UI/UIMotionKit.lua`（仅客户端，`UGCTweenSystem`）；禁止自建逐帧 Tick；令牌集中在 `DEFAULT_TOKENS`/`DEFAULT_METRICS`。
+- 销毁前必须 `UIMotionKit.Release(self)`；数值动效终点用服务端权威值。
+- 多相位动效在**完成回调内串行**创建（同 Key 同步连发会被 `KillByKey` 杀掉）；有终值的链必须传 `Terminal`。
+- `PlayAttention` 需 `{ ExtraKey = "..." }` 隔离；「回到原大小」必须走 `SetBaseScale` 的设计基准缩放，禁止写死 1.0。
+- 禁忌：`PlayGuideSpotlight.MaskWidget` 只能传独立遮罩；`PlayLoadingProgress` 第一个文本参数会被 `%d%%` 覆盖。
+- ⚠️ UMG 属性绑定函数（`TextBlock_xx_Text`）每帧回调，禁止直接调打日志的引擎接口，必须缓存。
 
-- **平台不提供换房/续房接口**：全库检索 `换房/换局/ChangeRoom/续房` 0 命中。DS 默认有效时长 **30 分钟**，由平台控制，只能向官方运营申请调整。
-- DS 关闭后客户端**必须**调 `UGCGameSystem.DisconnectClient()`（官方 Wiki `272` 第 4 步），否则弹「无法连接到服务器」。本项目下发链路：`UGCGameState.HandleDSCloseNotify` → `FWDRPC_Call / ClientDisconnectForGameEnd` → `DisconnectClient`。
-- `UGCGameSystem.GameOver()` 是**服务端**接口，会把玩家强行踢出 DS 返回大厅；调用顺序必须在 `DisconnectClient` 下发之后。
-- **`GetDSRemainingTime()` 开局可能瞬时返回 0**：轮询侧不得直接以「<= 0 即关服」，必须加「曾读到正数 + 连续 N 次非正」门槛；官方 `DSCloseNotify` 事件是权威信号，免门槛。常量 `UGCGameState.DS_ZERO_STREAK_BEFORE_CLOSE`。
-- **排行榜模板全局 Actor `RankingListManager` 随 DS 重建**，匿名/隐私等配置归默认 0（默认非匿名）。跨局需要保留的排行榜配置必须自己落存档：本项目走 `Script/Common/Utils/RankPrivacyHelper.lua`（存档键 `RankListPrivacyState`），钩子在 `ControllerExitGame.SaveAllPlayerArchive` 与 `PlayerLogin:Execute`。
-- **卡类道具一律 `Consumable=false`**（官方 Wiki `20101` 第 392-410 行：仅 `Consumable=true` 才由 `SuperClass.OnUseV2` 自动扣）。因此任何「使用消耗」都必须显式 `UGCBackpackSystemV2.RemoveItemV2` 并回读确认；「双扣」猜测已两次证伪。
-- **礼包类物品**（`CustomType == "GiftPackage"`）在 V2 背包中应隐藏「使用」按钮（`CheckUse` 返回 false），只保留「打开礼包」入口。
-- **排行榜匿名写入在缺 `AreaID` 的环境会被服务端丢弃（2026-09-21 实测）**：DS 日志 `[RankingListManagerGamePart] Server_SetRankListPrivacy AreaID is Nil`（启动时伴随 `Warning: No rank_module_switch_info`）。此时引擎 `SetRankListPrivacy` / `GetRankListPrivacyByUID` 恒返回 0，官方 `UGC_RankingList_Set_Popup_UIBP:InitUI` 每次打开都读引擎值 → 必然显示「关闭」。`AreaID` 无任何工程侧/官方 API 可设（官方 API 索引与文档检索 0 命中）。
-  - 应对：匿名状态改由工程侧权威（`RankPrivacyHelper.LocalStates` 缓存 + 玩家存档 `RankListPrivacyState`）承担展示与持久化；引擎写入照发，未落地只记错误日志，不伪造平台成功。社区档案帖 2130 称该类问题「外研线有、正式服没有」。
-  - **向官方 ExtendResource 脚本注入 `local` 函数时，插入点必须早于第一个调用方**：Lua 局部函数先声明后使用，插到文件末尾会让前面函数体里的引用解析成全局 nil（`attempt to call a nil value`）。
-  - `ExtendResource/RankingList/*` 属官方资源包，重新下载模板会覆盖本地补丁；本包已因「项6 匿名入口可见性」与「匿名状态桥接」改过两处。
+## 四、UMG / 主界面控件
+
+- `OpenShop.uasset` 有**两棵 WidgetTree**（本体 + CDO 模板）；JSON 里 `Slot/Content/OuterIndex` 是 **1-based 包索引**（= export 下标 +1）。
+- 非蓝图变量控件（如 `NowMisson`、`Image_RenWuRedDot`）→ Lua 走 `GetWidgetFromName(name)`，退化 `WidgetTree.FindWidget`。
+- `TextBlock.ColorAndOpacity` 上色：`ca = w.ColorAndOpacity; ca.SpecifiedColor = ue.FLinearColor(...)`（活视图整体赋值）。
+- 红点口径 `Script/Common/Utils/DailyTaskRedDot.lua`：`DaylityWorkCount>=10` 或 `DaylityPerfectWorkCount>=5` 且 `<9999999`；
+  主界面 `Image_RenWuRedDot` 与任务页 `RenWuLan` 原有条目红点**共存**，共用判定。
+  属性委托是**多播**，各模块 `RemoveGameAttributeChangedDelegate` 只解自己的句柄。
+- 签到红点 `Script/Common/Utils/SignInRedDot.lua`：控件 `Image_QianDaoRedDot`（Image，贴图同 `RenWu_RedDot`，`Pos(676.5,121.4) 20×20`，默认 Collapsed）；
+  判定 = 活动在期内 + `now > NextDayTime` + `DayNum < #Awards`；靠签到组件 `OnUpdateSignInEventDataDelegate`/`OnConfigDataLoaded`
+  加 60s 巡检刷新。入口注册在 `OpenShop:Construct` / `Destruct`。
+- 引导状态分发 `Script/Common/Utils/TutorialMissionTracker.lua`。
+- 同一个 UI 可能有多个创建入口（如仓库 UI 除 `OpenShop.Image_119` 还有 `Adopt/Cube_Blueprint`）→ 防重复实例的守卫放在**控件自身 Construct**。
+- 🔴 **主界面布局（WidgetLayout）切换一律走 `Script/Common/Utils/WidgetLayoutHelper.lua`**，禁止再直接调用
+  `UGCWidgetManagerSystem.SetWidgetLayout`（全项目 33 处已统一，Helper 负责幂等/重试/强制收敛）。
+  官方《和平主界面控件布局》注意事项：同一蓝图只可加载一次、不推荐同时加载多个、切换应先卸载再加载；
+  但 `SetWidgetLayout` 是异步加载，**同帧先 Default 再目标会乱序**，所以卸载默认关闭、最终态靠延迟 `ForceRestoreDefault` 收敛。
+  「打开时切 ShanDian、关闭时恢复默认」的 UI，恢复必须写在**关闭按钮 + Destruct 两处**（漏一处就偶发停在原生 HUD）。
+  注释「教程每显示一步都切一次布局」属于重复加载同一蓝图，已由 Helper 幂等拦截。
+
+## 五、动画 / 卡死 / 3D 预览红线
+
+- 🔴 玩家网格在 AnimationBlueprint 模式下 `PlayAnimation()` 空转：先 `SetAnimationMode(1)` 播完再 `SetAnimationMode(0)`。
+- 🔴 禁止对玩家网格 `Stop()` / `SetAnimInstanceClass(cls,true)`（毁 20+ 子实例且不可自愈）；恢复统一走 `CF_FWDRPC.RestorePlayerAnimationMode`。
+- 🔴 卡死判据：客户端日志**帧号不再增长** + Assertion 框；仅帧号增长是 Lua 卡顿。配套 DS `OnNetConnectionLongTimeNoReceived`。
+- 🔴 `LogD3D11RHI: Bound Layout='FPrimitiveUniformShaderParameters' Shader=''` = 空 Shader 绘制，源于本地 3D 预览 SceneCapture
+  在 Actor 销毁/区域卸载后仍逐帧提交 → **销毁前 `bCaptureEveryFrame=false` + `bCaptureOnMovement=false`**，跨区传送前兜底销毁一次。
+- 🔴 `Pet_C.Player` 类型与工程 `UGCPlayerPawn_C` 不符，赋值必抛 `LuaExtend_FetchValue`，别依赖。
+
+## 六、区域传送 / 落点
+
+- 护理/游乐区 `BoxComponent` 半长极小（清洗/喂食/摩天轮 25,25,32；打工区 16,16,32）→ 传送坐标必须落在盒心水平 ±25 内。
+  打工区在子关卡 `/pet_paradise/dagongquyu`，需先加载才能查 Actor。
+- 传送 Z 惯例 = **地面 + 玩家胶囊半高 88**；站立面语义的表项加 `ZIsStandingSurface=true`，`ServerRPC_TutorialTeleport` 自动补 88（不要全局加）。
+- 清洗站位 `Script/Common/Utils/CleanPetSlotManager.lua`：25 位贪心布点；宠物 Z = 站立面 + 88×体型缩放，落位要 `StopMovementImmediately`。
+- 受限 Lua 用 `FAR_DISTANCE_SQ = 1e18` 代替 `math.huge`。
+
+## 七、DS / 排行榜
+
+- 平台无换房/续房，DS 默认 30 分钟。DS 关闭后客户端必须 `UGCGameSystem.DisconnectClient()`（`HandleDSCloseNotify` → `FWDRPC_Call/ClientDisconnectForGameEnd`）；`GameOver()` 在其后调用。
+- `GetDSRemainingTime()` 开局可能瞬时 0 → 轮询要「曾读到正数 + 连续 N 次非正」门槛；`DSCloseNotify` 才是权威信号。
+- 排行榜随 DS 重建；跨局保留走 `RankPrivacyHelper`（存档键 `RankListPrivacyState`）。缺 `AreaID` 环境引擎匿名写入恒失败，匿名态由工程侧权威承担。
+- 向官方 ExtendResource 注入 `local` 函数必须插在**第一个调用方之前**；重下模板会覆盖补丁（目前 GiftPack/RankingList/ShopV2/SignInEvent/TaskTemplate 共 15 处补丁）。
+
+## 八、Lua ↔ 蓝图命名冲突
+
+- 🔴 Lua 类表顶层**禁止** `Module.VarName = 0` 与蓝图变量同名（引擎逐条弹 `Lua Script Name Conflict`）。
+  默认值统一放 `ReceiveBeginPlay` 按实例初始化；运行期 `self.VarName = v` 不受影响。
+- 排查：UAssetGUI 出 JSON 取 `Name=="VarName"` 全集，与 Lua 类表键求交集。扫描器正则别漏 `\}`，否则 `{}` 行恒不匹配。
+
+## 九、数据表软引用（上传预校验）
+
+- 上传前 `LogUGCDataTableValidator` 逐表检查软引用，失败弹「数据表预上传验证」并**卡住上传**。报错 `Row=<行名>` 是行名不是行号。
+- 🔴 判定资源失效**不要用** `LogLinker: 资产"…"版本不匹配`（无关资产也打）；权威判据是 `ue.load_object(Texture2D, pkg)`，
+  失败会写 `Package '…' does NOT exist on disk`；配 `ue.resolve_asset(短名)` 拿 `load_path`（别自己拼）。
+- `/Game/...` 资产全在 `Content/Paks/core.pak`（加密），不能靠 find/ls 判断存在性。
+- 🔴 写软引用单元格不能用 `data_table_modify_row` 直传字符串（报 `unable to set field`）；走活视图：
+  `row = dt.data_table_find_row(name)` → `s = row.<field>` → `s.set_field('AssetPathName', 全路径含 .Name)` + `s.set_field('SubPathString','')`
+  → `dt.data_table_modify_row(name, field, s)` → `dt.save_package()`；改完 UAssetGUI 逐单元格 diff。
+
+## 十、原生 HUD / 布局
+
+- 🔴 真正生效的 WidgetLayout = `UGCPlayerController` CDO 的 **`MainUIClass`**（本工程 `/pet_paradise/Asset/Blueprint/MainWidget`）；
+  `Asset/UI/NewUGCWidgetLayoutBlueprint` 只是 Lua 切"默认"时的第二套，改它不影响开局 HUD。
+- 查法：`UGCObjectToolset.GetProperties({"InstancePath":".../UGCPlayerController.UGCPlayerController_C","PropertyNames":"MainUIClass"})` → `RefPath`。
+- 运行期强制折叠：`UUGCBlueprintFunctionLibrary.AddAdvancedCollapsedCount(w,1)` + `w:SetAdvancedCollapsed(true)`。
+- **最终口径（2026-11-18 确认）**：主界面顶部**保留**罗盘等原生 HUD（`MainWidget` 静态值 `SelfHitTestInvisible(4)`）；
+  **只有进商城**不显示罗盘（商城走 `NewUGCWidgetLayoutBlueprint`，用 `NAVIGATOR_UI_ENABLED=false` + `SetNavigatorVisible(false)` + 每秒巡检）。
+  `Script/Blueprint/MainWidget.lua` 不在 `UGCLuaBindFiles.txt`，不能被回调。
+- 🔴 不要再用「全局枚举布局实例 + 每帧压可见性 + 屏幕提示」探针（用户 2026-11-18 明确要求删除）；`NativeHudHider.lua` 只留 `FindChild`/`Collapse`。

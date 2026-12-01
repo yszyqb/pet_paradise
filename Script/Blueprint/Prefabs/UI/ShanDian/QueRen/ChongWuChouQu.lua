@@ -192,10 +192,16 @@ function ChongWuChouQu:OnTimerComplete()
 
     -- 6. 关闭自身UI
     if PlayerController and (not modelName or modelName == "") then
+        -- 首次领养抽到的宠物若没有 3D 预览（modelName 为空），孵化结果不会经过 ChonWuFuHua，
+        -- 需在这里按同样的来源判断启动引导；买蛋/道具/奖励开蛋会因来源标志为 false 被跳过。
+        local tutorialStartOk, tutorialStartResult = pcall(function() -- 无3D预览时按开蛋来源启动引导
+            return NewPlayerTutorial.BeginAfterAdopt(PlayerController)
+        end)
+        ugcprint("【ChongWuChouQu+OnTimerComplete】数据: 无3D预览尝试启动首次领养引导, startOk=" .. tostring(tutorialStartOk) .. ", startResult=" .. tostring(tutorialStartResult))
         local resumeOk, resumeError = pcall(function() -- 无3D预览时恢复新手引导
             return NewPlayerTutorial.EndHatchSequence(PlayerController, "ChongWuChouQuNoPreview")
         end)
-        ugcprint("【ChongWuChouQu+OnTimerComplete】数据: 无3D预览恢复引导, resumeOk=" .. tostring(resumeOk) .. ", resumeError=" .. tostring(resumeError))
+        ugcprint("【ChongWuChouQu+OnTimerComplete】数据: 无3D预览结束孵化序列, resumeOk=" .. tostring(resumeOk) .. ", resumeError=" .. tostring(resumeError))
     end
     --[[ output log disabled ]]
     UGCWidgetManagerSystem.HideWidget(self)

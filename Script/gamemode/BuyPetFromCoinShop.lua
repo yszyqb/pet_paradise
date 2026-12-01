@@ -157,7 +157,8 @@ function BuyPetFromCoinShop:OnBuyPetFromCoinShop(bSucceeded, PlayerKey, Commodit
 
 
     -- 通知客户端打开抽取UI并传入modelName和petName
-    UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName)
+    -- 来源标志=false：买蛋开蛋，关闭孵化界面不启动新手引导
+    UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName, false)
     --[[ output log disabled ]]
 
     --[[ output log disabled ]]

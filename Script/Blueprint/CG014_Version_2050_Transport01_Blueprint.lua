@@ -645,6 +645,7 @@ function CG014:_DetachPawn(PC)
             PC:ResetIgnoreLookInput()
             PC:SetIgnoreMoveInput(false)
             localPawn:K2_DetachFromActor(1, 1, 1)
+            RidePetSelector.RestorePawnScale(localPawn) -- 下车还原人物体型，防止跳楼机缩放累积放大
             if localPawn.CharacterMovement then
                 localPawn.CharacterMovement:SetMovementMode(1)
                 localPawn.CharacterMovement.GravityScale = 1

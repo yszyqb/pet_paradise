@@ -90,6 +90,94 @@ local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 local PlayerControllers = nil -- 当前客户端控制器，必须在属性绑定前初始化
+local PET_ICON_SIZE = { X = 139, Y = 136 } -- 宠物格子图标的期望尺寸（与蓝图格子排布配套）
+-- Slot 尺寸能力缓存：宠物图标 Image_946.. 的父 Slot 是 ButtonSlot，不导出 SetSize。
+-- 旧写法每个格子都直接 `slot:SetSize(...)`，属性访问本身就会抛 Lua_GetPropertyValue 异常并被 pcall 吞掉：
+-- 一次 Construct 连抛 27 条（等于宠物格数），iPad 一次开仓库刷 200+ 条日志、首帧明显被拖慢，且尺寸其实从未生效。
+-- 这里按 Slot 类名只探测一次，之后同类型的格子直接跳过，避免重复抛异常。
+local slotSizeSupportByClass = {} -- Slot 类名 -> 是否支持 SetSize
+
+local ActiveInstance = nil -- 当前生效的仓库UI实例，用于单实例守卫的快速判断
+local WAREHOUSE_UI_CLASS_PATH = 'Asset/UI/text1.text1_C' -- 仓库UI蓝图类路径，用于枚举全部存活实例
+
+--- 回收除 self 以外的所有仓库UI实例。
+--- iPad 上出现过两个 text1 同时存活：宠物列表变成两列（左侧一列被屏幕裁掉）、
+--- 标题面板 LEVEL 与右上关闭按钮各出现两份，玩家看到的就是"页面重叠"。
+--- 仓库UI的创建入口不止一处，各自只清理自己认识的实例，任何一处漏掉就会叠窗口；
+--- 因此在 Construct 统一兜底：最新的实例胜出，其余全部回收，保证屏幕上只有一份。
+--- @param self userdata 当前正在构造的仓库UI实例
+local function RetireOtherWarehouseInstances(self)
+    local ReclaimedCount = 0 -- 本次回收掉的其它仓库UI实例数量
+    -- 快路径：模块内登记的实例仍然有效时直接回收
+    if ActiveInstance and ActiveInstance ~= self then
+        local Valid = false
+        pcall(function()
+            Valid = UGCObjectUtility.IsObjectValid(ActiveInstance)
+        end)
+        if Valid then
+            pcall(function() UGCWidgetManagerSystem.HideWidget(ActiveInstance) end)
+            pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(ActiveInstance) end)
+            pcall(function() ActiveInstance:RemoveFromViewport() end)
+            pcall(function() UGCWidgetManagerSystem.DestroyWidget(ActiveInstance) end)
+            ReclaimedCount = ReclaimedCount + 1
+        end
+    end
+    -- 慢路径：按类名枚举存活实例，覆盖未经本模块登记、由其它入口创建的残留窗口
+    local ScanOk = pcall(function()
+        local WidgetClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(WAREHOUSE_UI_CLASS_PATH))
+        if not WidgetClass then
+            return
+        end
+        local AllWidgets = UGCWidgetUtility.GetAllWidgetsOfClass(WidgetClass, false)
+        if type(AllWidgets) ~= "table" then
+            return
+        end
+        for _, Widget in ipairs(AllWidgets) do
+            if Widget and Widget ~= self and UIUtils:IsWidgetValid(Widget) then
+                pcall(function() UGCWidgetManagerSystem.HideWidget(Widget) end)
+                pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(Widget) end)
+                pcall(function() Widget:RemoveFromViewport() end)
+                pcall(function() UGCWidgetManagerSystem.DestroyWidget(Widget) end)
+                ReclaimedCount = ReclaimedCount + 1
+            end
+        end
+    end)
+    ActiveInstance = self
+    -- 缓存里若还指着别的实例，统一改指当前实例，避免下次点击复用已销毁的旧窗口
+    if UIUtils.LoadedUIWidgets then
+        UIUtils.LoadedUIWidgets["text1"] = self
+    end
+    if ReclaimedCount > 0 or not ScanOk then
+        ugcprint("【text1+Construct】分支: 回收重复仓库UI实例, Reclaimed=" .. tostring(ReclaimedCount) .. ", ScanOk=" .. tostring(ScanOk))
+    end
+end
+
+--- 尝试给格子 Slot 设置尺寸；对不导出 SetSize 的 Slot（如 ButtonSlot）只探测一次并记住结果。
+--- @param slot userdata 目标 Slot
+--- @param size table 期望尺寸 { X = number, Y = number }
+--- @return boolean 是否真正设置成功
+local function TryApplySlotSize(slot, size)
+    if not slot then
+        return false
+    end
+    local className = nil -- Slot 类名，作为能力缓存键；取不到类名时不做缓存
+    pcall(function()
+        local slotClass = slot:GetClass()
+        if slotClass then
+            className = tostring(slotClass:GetName())
+        end
+    end)
+    if className and slotSizeSupportByClass[className] == false then
+        return false
+    end
+    local applied = pcall(function()
+        slot:SetSize(size)
+    end)
+    if className then
+        slotSizeSupportByClass[className] = applied and true or false
+    end
+    return applied and true or false
+end
 
 local function GetPlayerControllerAndPetState()
     if not PlayerControllers then
@@ -99,6 +187,10 @@ local function GetPlayerControllerAndPetState()
 end
 
 function text1:Construct()
+    -- 单实例守卫：先回收其它存活的仓库UI实例，再继续构造，避免两份窗口叠在一起（iPad 上表现为页面重叠）
+    pcall(function()
+        RetireOtherWarehouseInstances(self)
+    end)
     -- 注册到UIUtils缓存，使ClientUpdateUI3D RPC能通过UIUtils找到此UI
     PlayerControllers = UGCGameSystem.GetLocalPlayerController()
     self:LuaInit();
@@ -194,10 +286,8 @@ function text1:Construct()
         -- 设置纹理到UI组件（Texture为nil时跳过）
         if itemage and Texture then
             itemage:SetBrushFromTexture(Texture, false)
-             local slot = itemage.Slot
-            if slot and slot.SetSize then
-                slot:SetSize({X = 139, Y = 136})
-            end
+            -- 尺寸设置：ButtonSlot 不导出 SetSize，由 TryApplySlotSize 按 Slot 类型只探测一次，避免刷日志。
+            TryApplySlotSize(itemage.Slot, PET_ICON_SIZE)
         elseif not itemage then
             ugcprint("[text1] 错误: itemage为nil")
         end
@@ -228,10 +318,8 @@ function text1:Construct()
         -- 设置纹理到UI组件s
         if itemage then
             itemage:SetBrushFromTexture(Texture, false)
-            local slot = itemage.Slot
-            if slot and slot.SetSize then
-                slot:SetSize({X = 139, Y = 136})
-            end
+            -- 同上：按 Slot 类型做能力缓存，ButtonSlot 不再反复抛属性异常。
+            TryApplySlotSize(itemage.Slot, PET_ICON_SIZE)
         else
             ugcprint("[text1] 错误: itemage为nil")
         end
@@ -275,8 +363,14 @@ function text1:Destruct()
         --[[ output log disabled ]]
     end
     UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
-    -- 清除UIUtils缓存
-    UIUtils.LoadedUIWidgets["text1"] = nil
+    -- 单实例守卫：只有自己仍是当前实例时才注销，避免回收旧实例时把新实例的登记清掉
+    if ActiveInstance == self then
+        ActiveInstance = nil
+    end
+    -- 清除UIUtils缓存（仅当缓存指向自己）
+    if UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["text1"] == self then
+        UIUtils.LoadedUIWidgets["text1"] = nil
+    end
     --[[ output log disabled ]]
 end
 -- [Editor Generated Lua] function define Begin:

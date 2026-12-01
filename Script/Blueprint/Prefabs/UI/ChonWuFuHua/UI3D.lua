@@ -83,25 +83,10 @@ end
 function UI3D:Construct()
 	self:LuaInit();
 	self:BindRotationButtons()
-	-- 加载RenderTarget纹理并通过MID（材质实例动态）设置到Image_90
-	--[[ output log disabled ]]
-	local RTPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Pet3D/NewTextureRenderTarget2D')
-	--[[ output log disabled ]]
-	local RT = UGCObjectUtility.LoadObject(RTPath)
-	if RT then
-		local ParentMaterialPath = "/Game/UGC/Materials/UGC_Material_ItemCapture.UGC_Material_ItemCapture"
-		local parentMaterial = UGCObjectUtility.LoadObject(ParentMaterialPath)
-		if parentMaterial then
-			local MID = KismetMaterialLibrary.CreateDynamicMaterialInstance(self, parentMaterial)
-			if MID then
-				MID:SetTextureParameterValue("MainTexture", RT)
-				self.Image_90:SetBrushFromMaterial(MID)
-				self.Image_90:SetColorAndOpacity({ R = 1.0, G = 1.0, B = 1.0, A = 1.0 })
-				--[[ output log disabled ]]
-			end
-		end
-	end
-	
+	-- 说明：此处原先硬编码加载 'Asset/Pet3D/NewTextureRenderTarget2D'，但该资产在工程中并不存在，
+	-- 每次打开界面都会触发 LogStreaming/LogLinker/LogUObjectGlobals 三条报错，而 if RT then 恒不成立，
+	-- 属于不会生效的无效代码。真正的渲染目标按宠物区分（'Asset/Pet3D/{modelName}2D'，如 CatA2D），
+	-- 由 SetModelName 负责加载并绑定到 Image_90，这里不再重复加载。
 	-- 初始化旋转状态（3D模型由SetModelName触发创建）
 	self.bRotatingRight = false  -- 是否按住向右旋转
 	self.bRotatingLeft = false   -- 是否按住向左旋转

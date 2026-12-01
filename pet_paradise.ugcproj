@@ -8,7 +8,7 @@ ProjectShortPath=/pet_paradise/
 StartMapName=/pet_paradise/UGCmap
 MapMode=0
 bIsBigWorld=0
-Version=1.38.12.15922
+Version=1.39.13.16229
 UpdateVersion=10
 GameModePath=/pet_paradise/Asset/Blueprint/UGCGameMode.UGCGameMode_C
 SourceTemplateDisplayName=
@@ -16,14 +16,15 @@ SourceTemplateDisplayName=
 [FeatureFlags]
 bOpenItemEditorV1=0
 bOpenSkillEditorV1=0
-bOpenParticleEditorV1=1
+bOpenParticleEditorV1=0
 bExpandItemQuotaTo4000=0
+bUseFbxExtImportOptions=1
 
 [MatchSetting]
 NumberOfTeams=1
 TeamPlayers=4
-bIsAllowStageMatching=0
-TeamSettings="{\"TeamSettings\": [{\"NumberOfTeams\": 1,\"TeamPlayers\": 1}]}"
+bIsAllowStageMatching=1
+TeamSettings="{\"TeamSettings\": [{\"NumberOfTeams\": 1,\"TeamPlayers\": 4},{\"NumberOfTeams\": 1,\"TeamPlayers\": 3},{\"NumberOfTeams\": 1,\"TeamPlayers\": 2},{\"NumberOfTeams\": 1,\"TeamPlayers\": 1}]}"
 bEnableChat=1
 bEnableRoomChat=1
 ChannelName=全部
@@ -75,7 +76,7 @@ UGCReservedAction_07=
 UGCReservedAction_08=
 
 [JobOption]
-LastJobId=600133075
+LastJobId=600146030
 LastWindowsJobId=-1
 LastAndroidJobId=-1
 LastIOSJobId=-1
@@ -93,6 +94,6 @@ bRoomOB=0
 TeamPlayers=1,0;
 
 [ProjectUploadIgnore]
-UploadPath=("oasis-skill-plus","_JsonOutput","oasis-plus.exe","ConvertUAssetToJson.ps1")
+UploadPath=("/oasis-skill-plus","/_JsonOutput","/oasis-plus.exe","/ConvertUAssetToJson.ps1")
 
 

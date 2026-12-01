@@ -21,12 +21,11 @@ local PAWN_CABIN_RELATIVE_LOCATION = {X=15.201844, Y=402.313110, Z=12.854416}
 local PAWN_CABIN_RELATIVE_ROTATION = {Roll=0, Pitch=0, Yaw=90}
 
 -- 字段预初始化
+-- 🔴 bIsRunning / Phase / PhaseElapsed / CurrentSpeed / AccumulatedYaw 是蓝图自带变量
+--（motianlunNew.uasset 中均为 CPF_BlueprintVisible 属性），Lua 类表上再写同名键会被引擎判定为
+--  "Lua Script Name Conflict" 并弹框拦下。这五个变量统一在 ReceiveBeginPlay 里用 self.XXX 初始化，
+--  走实例属性写入，不要再在类表上声明默认值。
 motianlunNew._MotionStarted = false
-motianlunNew.bIsRunning = false
-motianlunNew.Phase = "idle"
-motianlunNew.PhaseElapsed = 0
-motianlunNew.CurrentSpeed = 0
-motianlunNew.AccumulatedYaw = 0
 motianlunNew.PawnAttached = false
 motianlunNew.AttachedPawn = nil
 motianlunNew.AttachedPC = nil
@@ -320,7 +319,7 @@ function motianlunNew:UpdateClientSeatLock()
             LimitedLog.Print(self, "ClientSeatLock_ReAttach",
                 "【motianlunNew+UpdateClientSeatLock】分支: 本地附着父级异常，重新附着 Current=" .. tostring(attachParent)
                 .. ", Expected=" .. tostring(Cabin))
-            Pawn:K2_AttachToActor(Cabin, nil, 2, 2, 0, true)
+            Pawn:K2_AttachToActor(Cabin, nil, 2, 2, 1, true) -- ScaleRule=1(KeepWorld)：轿厢缩放不得写进人物 Actor
         end
         Pawn:K2_SetActorRelativeLocation(seatRelativeLoc, false, nil, true)
         Pawn:K2_SetActorRelativeRotation(seatRelativeRot, false, nil, true)
@@ -753,6 +752,7 @@ function motianlunNew:LeavePlayer(PC)
         local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
         if Pawn then
             Pawn:K2_DetachFromActor(1, 1, 1)
+            RidePetSelector.RestorePawnScale(Pawn) -- 下车还原人物体型，防止轿厢缩放累积放大
             Pawn:K2_SetActorLocation(
                 { X = 17629.437500, Y = 36343.656250, Z = 913.724670 },
                 false, nil, false
@@ -844,6 +844,7 @@ function motianlunNew:StopAllTimers()
         local Pawn = PlayerData.Pawn
         if Pawn then
             Pawn:K2_DetachFromActor(1, 1, 1)
+            RidePetSelector.RestorePawnScale(Pawn) -- 下车还原人物体型，防止轿厢缩放累积放大
             Pawn:SetReplicateMovement(true)
             Pawn:SetActorEnableCollision(true)
 

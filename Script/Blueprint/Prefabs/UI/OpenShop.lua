@@ -47,6 +47,9 @@ local OpenShop = { bInitDoOnce = false }
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
 local UIUtils = require("Script.Common.UI.UIUtils") -- 【项9】仓库UI实例缓存，用于防重复打开
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
+local TutorialMissionTracker = require("Script.Common.Utils.TutorialMissionTracker") -- 新手引导「当前任务」常驻提示（本界面 NowMisson）
+local DailyTaskRedDot = require("Script.Common.Utils.DailyTaskRedDot") -- 每日任务可领取时，在任务入口图标右下角显示红点
+local SignInRedDot = require("Script.Common.Utils.SignInRedDot") -- 签到可签到时，在签到入口图标右下角显示红点
 local AVATAR_RETRY_INTERVAL = 1.0 -- 玩家头像数据未就绪时的重试间隔（秒）
 local AVATAR_MAX_ATTEMPTS = 10 -- 玩家头像初始化最大尝试次数
 --- 安全隐藏区按钮（入口按钮/停止按钮/打工按钮），避免这些视口按钮盖住OpenShop。
@@ -282,6 +285,14 @@ function OpenShop:Construct()
 	self:LuaInit();
 	self:UniformEntryButtonSizes();
 	self:PlayEntryEntrance();
+	-- 登记为主界面「当前任务」提示宿主：新手引导未完成时，文字常驻在 NowMisson 上；
+	-- 本界面晚于引导创建时会由 Register 立即补显示，已跳过/完成则保持收起。
+	TutorialMissionTracker.Register(self)
+	-- 每日任务红点：主界面任务入口图标右下角常驻提示，任务页 RenWuLan 的条目红点同时保留；
+	-- 两处各自按同一条件（计数达标且未领取）独立判定，属性变化委托互不干扰。
+	DailyTaskRedDot.Register(self)
+	-- 签到红点：签到活动今日可签时，主界面签到入口图标右下角常驻提示，判定口径与签到界面 Tab 红点一致。
+	SignInRedDot.Register(self)
 	--[[ output log disabled ]]
 end
 -- function OpenShop:Tick(MyGeometry, InDeltaTime)
@@ -297,7 +308,6 @@ function OpenShop:PlayEntryEntrance()
 	local Count = UIMotionKit.PlayListStagger(self, Entries)
 	ugcprint("【OpenShop+PlayEntryEntrance】数据: 入场项数=" .. tostring(Count))
 end
-
 --- 统一主界面右侧入口按钮的视觉尺寸（修正大小不一）。
 --- 只改 RenderTransform.Scale，等比 fit，不改变任何业务逻辑。
 ---@return number 成功统一尺寸的按钮数
@@ -310,7 +320,6 @@ function OpenShop:UniformEntryButtonSizes()
 	ugcprint("【OpenShop+UniformEntryButtonSizes】数据: 统一尺寸项数=" .. tostring(Count))
 	return Count
 end
-
 --- 销毁 OpenShop 界面，并清理头像重试定时器及恢复区按钮。
 function OpenShop:Destruct()
 	--[[ output log disabled ]]
@@ -355,6 +364,9 @@ function OpenShop:Destruct()
 	self._SavedEntryBtn = nil
 	self._SavedStopBtn = nil
 	self._SavedWorkBtn = nil
+	TutorialMissionTracker.Unregister(self) -- 注销引导提示宿主，避免句柄指向已销毁界面
+	DailyTaskRedDot.Unregister(self) -- 解绑任务红点属性委托与重试定时器
+	SignInRedDot.Unregister(self) -- 解绑签到红点委托与定时器
 	UIMotionKit.Release(self) -- 释放本界面动效句柄，避免控件销毁后回调悬挂
 	--[[ output log disabled ]]
 end
@@ -624,7 +636,15 @@ function OpenShop:PaiHangBan_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retu
     -- ugcprint("【OpenShop+PaiHangBan_OnMouseButtonDownEvent】=== 完毕 ===")
     return nil
 end
---- TextBlock_55文本绑定：显示当前玩家昵称
+--- 昵称缓存：TextBlock_55 的 Text 是 UMG 属性绑定，引擎每帧都会回调一次本函数。
+--- 旧实现对每次回调都调用 UGCPawnAttrSystem.GetPlayerName：该接口自身每次还会额外打印两条
+--- （deprecated 警告 + 入参日志），实测主界面显示期间每帧 2 条、19 秒累计 487 条，
+--- 既是纯日志噪音，也是移动端每帧无谓的跨语言调用开销。
+--- 这里按「Pawn 对象」缓存结果，只有 Pawn 变化（换角色/重生）时才重新取一次。
+local CachedNamePawn = nil -- 上次取到昵称时对应的 PlayerPawn
+local CachedPlayerName = "" -- 上次取到的玩家昵称
+
+--- TextBlock_55文本绑定：显示当前玩家昵称（按 Pawn 缓存，避免每帧调用引擎接口）
 ---@param ReturnValue string 默认返回值
 ---@return string 玩家昵称
 function OpenShop:TextBlock_55_Text(ReturnValue)
@@ -641,7 +661,16 @@ function OpenShop:TextBlock_55_Text(ReturnValue)
 		-- ugcprint("【OpenShop+TextBlock_55_Text】=== [玩家昵称]完毕(失败) ===")
 		return ""
 	end
+	-- 命中缓存：同一个 Pawn 且已经取到过非空昵称，直接返回，不再调用引擎接口
+	if CachedNamePawn == PlayerPawn and CachedPlayerName ~= "" then
+		return CachedPlayerName
+	end
 	local PlayerName = UGCPawnAttrSystem.GetPlayerName(PlayerPawn) or ""
+	-- 只有取到有效昵称才写缓存，取到空值时下一帧继续重试，避免把空值永久缓存下来
+	if PlayerName ~= "" then
+		CachedNamePawn = PlayerPawn
+		CachedPlayerName = PlayerName
+	end
 	-- ugcprint("【OpenShop+TextBlock_55_Text】PlayerName=" .. tostring(PlayerName))
 	-- ugcprint("【OpenShop+TextBlock_55_Text】=== [玩家昵称]完毕 ===")
 	return PlayerName
@@ -804,7 +833,6 @@ function OpenShop:HelpBtn_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnV
 	--[[ output log disabled ]]
 	return nil
 end
-
 --- 返回服务端同步的 DS 剩余时间文本。
 ---@param ReturnValue FText|nil 引擎传入的绑定返回值，占位参数。
 ---@return string 服务器剩余时间文本。
@@ -818,7 +846,6 @@ function OpenShop:TextBlock_177_Text(ReturnValue)
 		end
 		return "服务器剩余时间：获取中";
 	end
-
 	remainingSeconds = math.max(math.floor(remainingSeconds), 0) -- 防止客户端显示负数倒计时。
 	-- 服务端在剩余60秒时立即结束对局，显示层同步提前一分钟归零，避免玩家看到“还剩1分钟”却被踢出。
 	local displayRemainingSeconds = math.max(remainingSeconds - 60, 0) -- 对玩家展示的剩余秒数。
@@ -832,14 +859,12 @@ function OpenShop:TextBlock_177_Text(ReturnValue)
 	else
 		remainingText = string.format("服务器剩余时间：%02d:%02d:%02d", remainingHours, remainingMinutes, remainingSecondsOnly)
 	end
-
 	if self._LastServerRemainingText ~= remainingText then
 		--[[ output log disabled ]]
 		self._LastServerRemainingText = remainingText -- 仅在显示文本变化时记录日志。
 	end
 	return remainingText;
 end
-
 --- 获取当前玩家正在执行的宠物区域行为类型。
 --- @return string|nil 当前行为类型，支持 Feed、Clean、Play；无行为时返回 nil
 local function GetOpenShopCurrentAreaCareType(WidgetSelf)
@@ -871,7 +896,6 @@ local function GetOpenShopCurrentAreaCareType(WidgetSelf)
 	--[[ output log disabled ]]
 	return CurrentAreaCareType
 end
-
 --- 返回喂食中图片的可视性；非喂食状态隐藏。
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return ESlateVisibility 图片可视性
@@ -883,7 +907,6 @@ function OpenShop:Image_203_Visibility(ReturnValue)
 	--[[ output log disabled ]]
 	return Visibility;
 end
-
 --- 返回清洗中图片的可视性；非清洗状态隐藏。
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return ESlateVisibility 图片可视性
@@ -895,7 +918,6 @@ function OpenShop:Image_380_Visibility(ReturnValue)
 	--[[ output log disabled ]]
 	return Visibility;
 end
-
 --- 返回娱乐中图片的可视性；非娱乐状态隐藏。
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return ESlateVisibility 图片可视性
@@ -907,7 +929,6 @@ function OpenShop:Image_314_Visibility(ReturnValue)
 	--[[ output log disabled ]]
 	return Visibility;
 end
-
 --- 返回宠物当前行为文本的可视性；任一区域行为中显示，否则隐藏。
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return ESlateVisibility 文本可视性
@@ -920,7 +941,6 @@ function OpenShop:TextBlock_234_Visibility(ReturnValue)
 	--[[ output log disabled ]]
 	return Visibility;
 end
-
 --- 返回宠物当前区域行为文本。
 --- @param ReturnValue any 编辑器绑定回调预留参数
 --- @return string 宠物当前行为文本
@@ -991,5 +1011,4 @@ function OpenShop:InitMotion()
 		UIMotionKit.BindButton(self, self.Button_90, { ExtraKey = "button_90" })
 	end
 end
-
 return OpenShop

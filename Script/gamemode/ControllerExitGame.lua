@@ -7,6 +7,8 @@ local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager") 
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工具，用于在 Pawn 已失效时仍记录退出时间
 local ArchiveSaveStates = {} -- UID 级存档状态表，值为 Updating、Saving 或 Saved
 local ConnectedControllers = {} -- 服务端当前有效玩家控制器列表，供持久 GameState 在 DS 关闭前统一保存
+local SnapshotThrottleSeconds = {} -- UID 级进度快照最近一次落盘时间戳，用于节流，避免定时器重复起时高频写档
+local SNAPSHOT_MIN_INTERVAL_SECONDS = 100 -- 同一玩家两次进度快照的最小间隔秒数，必须小于快照定时器周期
 
 --- 重置玩家本轮最终存档幂等状态，避免同一 UID 重连后沿用上一控制器的 Saved 状态。
 --- @param playerUID number|string 玩家 UID
@@ -337,7 +339,7 @@ local function MergeControllerData(PlayerData, Controller)
                     Cleanliness = srcItem.Cleanliness or 100,
                     Mood = srcItem.Mood or 100,
                     HP = srcItem.HP or 100,
-                    Level = srcItem.Level or 1,
+                    Level = math.max(1, math.floor(tonumber(srcItem.Level) or 1)),
                     Experience = srcItem.Experience or 0,
                     Size = srcItem.Size or 1,
                     Reducing = srcItem.Reducing or 0,
@@ -363,6 +365,7 @@ local function MergeControllerData(PlayerData, Controller)
                     PetItem.Mood = ControllerExitGame.GetAttrSafe(PetActorRef, "Mood", PetItem.Mood)
                     PetItem.HP = ControllerExitGame.GetAttrSafe(PetActorRef, "HP", PetItem.HP)
                     PetItem.Level = ControllerExitGame.GetAttrSafe(PetActorRef, "Level", PetItem.Level)
+                    PetItem.Level = math.max(1, math.floor(tonumber(PetItem.Level) or 1)) -- 属性回读后再兜底一次，禁止把 0 级写进存档
                     PetItem.Experience = ControllerExitGame.GetAttrSafe(PetActorRef, "Experience", PetItem.Experience)
                     PetItem.Size = ControllerExitGame.GetAttrSafe(PetActorRef, "Size", PetItem.Size)
                     PetItem.Reducing = ControllerExitGame.GetAttrSafe(PetActorRef, "Reducing", PetItem.Reducing)
@@ -463,16 +466,143 @@ local function MergeControllerData(PlayerData, Controller)
     return true, mergedData
 end
 
+--- 去重收集控制器名下的全部宠物 Actor，供玩家退出时统一销毁。
+--- @param Controller userdata 玩家控制器
+--- @return table petActors 去重后的宠物 Actor 列表
+local function CollectControllerPetActors(Controller)
+    local petActors = {} -- 去重后的宠物 Actor 列表
+    local seenActors = {} -- 已收集 Actor 的字符串键，避免同一宠物被多张表重复收集
+
+    --- 收集单个宠物 Actor，空值或重复项直接跳过。
+    --- @param petActor AActor|nil 待收集的宠物 Actor
+    --- @return nil 无返回值
+    local function CollectPetActor(petActor)
+        if not petActor then
+            return
+        end
+        local actorKey = tostring(petActor) -- 当前宠物 Actor 的去重键
+        if seenActors[actorKey] then
+            return
+        end
+        seenActors[actorKey] = true
+        petActors[#petActors + 1] = petActor
+    end
+
+    if Controller.PetDataArr then
+        for petIndex = 1, #Controller.PetDataArr do
+            CollectPetActor(Controller.PetDataArr[petIndex])
+        end
+    end
+    if Controller.PetDataStrct then
+        for petIndex = 1, #Controller.PetDataStrct do
+            local petItem = Controller.PetDataStrct[petIndex] -- 当前宠物存档结构记录
+            CollectPetActor(petItem and petItem.PetActor or nil)
+        end
+    end
+    if Controller.WarehouseData then
+        for warehouseIndex = 1, #Controller.WarehouseData do
+            local warehouseItem = Controller.WarehouseData[warehouseIndex] -- 当前仓库宠物记录
+            CollectPetActor(warehouseItem and warehouseItem.PetActor or nil)
+        end
+    end
+    CollectPetActor(Controller._currentPetActor)
+    CollectPetActor(Controller._ActiveCarePetActor)
+    CollectPetActor(Controller._AreaCarePetActor)
+    return petActors
+end
+
+--- 清空控制器上的宠物数组，避免销毁后仍保留失效 Actor 引用。
+--- @param arrayValue table|userdata|nil 待清空的宠物数组
+--- @param arrayName string 日志中使用的数组名称
+--- @return boolean 是否清空成功
+local function ClearPetArray(arrayValue, arrayName)
+    if not arrayValue then
+        return true
+    end
+    local clearSucceeded = true -- 当前数组是否完整清空
+    while #arrayValue > 0 do
+        local removeOk, removeError = pcall(function() -- 当前首项移除结果与错误信息
+            if arrayValue.RemoveAt then
+                arrayValue:RemoveAt(1)
+            else
+                table.remove(arrayValue, 1)
+            end
+        end)
+        if removeOk then
+            -- 继续清理下一项
+        else
+            clearSucceeded = false
+            ugcprint("【ControllerExitGame+ClearPetArray】错误: 宠物数组清理失败, arrayName=" .. tostring(arrayName) .. ", Error=" .. tostring(removeError))
+            break
+        end
+    end
+    return clearSucceeded
+end
+
+--- 服务端销毁指定玩家名下的全部宠物 Actor。
+--- 宠物是以玩家控制器/玩家状态为上下文生成的独立复制 Actor，玩家 Pawn 销毁不会带它们一起消失；
+--- 必须在服务端显式销毁，客户端才会同步移除，避免玩家退出后其他玩家仍能看到残留宠物。
+--- 调用时机必须晚于最终存档：存档合并会读取宠物 Actor 上的实时属性。
+--- @param Controller userdata 玩家控制器
+--- @param Reason string 销毁原因，仅用于日志
+--- @return boolean 是否全部销毁成功
+--- @return number destroyedCount 实际销毁数量
+function ControllerExitGame.DestroyPlayerPets(Controller, Reason)
+    local destroyReason = tostring(Reason or "Unknown") -- 本次宠物销毁原因
+    local hasAuthority = Controller and Controller:HasAuthority() or false -- 当前控制器是否位于服务端权威端
+    if not hasAuthority then
+        ugcprint("【ControllerExitGame+DestroyPlayerPets】分支: 非服务端或控制器无效，跳过宠物销毁, Reason=" .. destroyReason)
+        return false, 0
+    end
+
+    local petActors = CollectControllerPetActors(Controller) -- 本轮待销毁的去重宠物 Actor
+    local destroyedCount = 0 -- 成功销毁的宠物数量
+    local failedCount = 0 -- 销毁失败的宠物数量
+    if #petActors > 0 then
+        local cleanSlotOk, cleanSlotError = pcall(function() -- 清洗位回收保护执行结果与错误信息
+            local CleanPetSlotManager = require("Script.Common.Utils.CleanPetSlotManager") -- 清洗位占用管理模块
+            CleanPetSlotManager.ReleaseByController(Controller, "DestroyPlayerPets:" .. destroyReason)
+        end)
+        if not cleanSlotOk then
+            ugcprint("【ControllerExitGame+DestroyPlayerPets】错误: 清洗位回收失败, Error=" .. tostring(cleanSlotError) .. ", Reason=" .. destroyReason)
+        end
+        for petIndex = 1, #petActors do
+            local petActor = petActors[petIndex] -- 当前待销毁的宠物 Actor
+            local destroyOk, destroyError = pcall(function() -- 当前宠物 Actor 销毁结果与错误信息
+                UGCActorComponentUtility.DestroyActor(petActor)
+            end)
+            if destroyOk then
+                destroyedCount = destroyedCount + 1
+            else
+                failedCount = failedCount + 1
+                ugcprint("【ControllerExitGame+DestroyPlayerPets】错误: 宠物销毁失败, Pet=" .. tostring(petActor) .. ", Error=" .. tostring(destroyError) .. ", Reason=" .. destroyReason)
+            end
+        end
+    end
+
+    -- 销毁完成后清理运行时 Actor 引用，防止控制器后续流程再访问已销毁的宠物。
+    -- PetDataStrct 必须保留：最终存档若首次失败会重试，合并存档仍需要这份结构数组，清空会导致重试写出空宠物存档。
+    ClearPetArray(Controller.PetDataArr, "PetDataArr")
+    ClearPetArray(Controller.WarehouseData, "WarehouseData")
+    Controller._currentPetActor = nil
+    Controller._ActiveCarePetActor = nil
+    Controller._AreaCarePetActor = nil
+
+    ugcprint("【ControllerExitGame+DestroyPlayerPets】关键数据: Destroyed=" .. tostring(destroyedCount) .. ", Failed=" .. tostring(failedCount) .. ", Reason=" .. destroyReason)
+    return failedCount == 0, destroyedCount
+end
+
 --- 统一最终存档：一次读取完整存档，合并 Pawn 属性与 Controller 数据，并且只提交一次保存。
 --- @param Controller userdata 玩家控制器
 --- @param PlayerPawn userdata|nil 玩家 Pawn
 --- @param Reason string 最终保存原因
 --- @return boolean 是否最终保存成功
 --- @return string 结果说明
-function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
+function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason, IsSnapshot)
     local saveReason = tostring(Reason or "Unknown") -- 本次统一最终存档原因
+    local isSnapshot = IsSnapshot == true -- 是否为运行期进度快照：不占用最终存档状态，玩家真正退出时仍需一次正式存档
     local hasAuthority = Controller and Controller:HasAuthority() or false -- Controller 当前是否具有服务端权限
-    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】入口: Controller=" .. tostring(Controller) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", Reason=" .. tostring(saveReason) .. ", HasAuthority=" .. tostring(hasAuthority))
+    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】入口: Controller=" .. tostring(Controller) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", Reason=" .. tostring(saveReason) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", IsSnapshot=" .. tostring(isSnapshot))
     if Controller then
         if hasAuthority then
             ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 服务端执行统一最终存档")
@@ -575,6 +705,11 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
                 --[[ output log disabled ]]
             end
             if saveSucceeded then
+                if isSnapshot then
+                    ArchiveSaveStates[uidKey] = nil -- 进度快照不占用最终存档状态，玩家真正退出时仍需一次正式存档
+                    ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 进度快照提交完成，保留属性缓存与最终存档资格, UID=" .. tostring(playerUID) .. ", Reason=" .. tostring(saveReason))
+                    return true, "进度快照提交完成"
+                end
                 ArchiveSaveStates[uidKey] = "Saved"
                 --[[ output log disabled ]]
                 PlayerExitGame.ClearCachedPlayerAttributes(playerUID)
@@ -597,6 +732,45 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason)
         ugcprint("【ControllerExitGame+SaveAllPlayerArchive】=== [统一最终存档]完毕：失败 ===")
         return false, "Controller为空"
     end
+end
+
+--- 服务端把全部在线玩家的当前进度落盘一次，兜住 DS 进程异常中断（崩溃 / 被回收）导致的整局进度丢失。
+--- 与最终存档的区别：复用同一套合并与提交链路，但不占用 Saved 状态、不清属性缓存，玩家真正退出时仍会执行一次正式存档。
+--- @param Reason string|nil 本次进度快照原因
+--- @return number 成功提交进度快照的玩家数
+--- @return number 本次实际尝试快照的玩家数
+function ControllerExitGame.SnapshotAllOnlinePlayers(Reason)
+    local snapshotReason = tostring(Reason or "ProgressSnapshot") -- 本次进度快照原因
+    local controllers = ControllerExitGame.GetConnectedControllersSnapshot() -- 本次参与快照的在线控制器快照
+    local nowSeconds = TimeUtils.GetCurrentTimeSec() -- 本次快照的服务器时间戳
+    local savedCount = 0 -- 成功提交进度快照的玩家数
+    local attemptedCount = 0 -- 本次实际尝试快照的玩家数
+    for controllerIndex = 1, #controllers do
+        local controller = controllers[controllerIndex] -- 当前遍历的玩家控制器
+        local controllerValid = controller and UGCObjectUtility.IsObjectValid(controller) or false -- 当前控制器是否仍有效
+        if controllerValid and controller:HasAuthority() then
+            local playerUID = UGCGameSystem.GetUIDByPlayerController(controller) -- 当前控制器对应的玩家 UID
+            local uidKey = playerUID and tostring(playerUID) or nil -- 节流表使用的 UID 字符串键
+            if uidKey then
+                local lastSnapshotAt = tonumber(SnapshotThrottleSeconds[uidKey]) or 0 -- 该玩家上次进度快照时间戳
+                local elapsedSinceLastSnapshot = nowSeconds > 0 and lastSnapshotAt > 0 and (nowSeconds - lastSnapshotAt) or SNAPSHOT_MIN_INTERVAL_SECONDS -- 距上次快照的秒数；任一时间戳无效时按已到期处理，避免时间未就绪时永远不快照
+                if elapsedSinceLastSnapshot >= SNAPSHOT_MIN_INTERVAL_SECONDS then
+                    if nowSeconds > 0 then
+                        SnapshotThrottleSeconds[uidKey] = nowSeconds
+                    end
+                    attemptedCount = attemptedCount + 1
+                    local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(controller) -- 当前控制器关联的 Pawn，快照时可能已失效
+                    local callOk, snapshotOk, snapshotMessage = pcall(ControllerExitGame.SaveAllPlayerArchive, controller, playerPawn, snapshotReason, true) -- 单玩家进度快照结果
+                    if callOk and snapshotOk then
+                        savedCount = savedCount + 1
+                    else
+                        ugcprint("【ControllerExitGame+SnapshotAllOnlinePlayers】分支: 单个玩家进度快照未成功，继续处理其他玩家, UID=" .. tostring(playerUID) .. ", SnapshotOk=" .. tostring(snapshotOk) .. ", Message=" .. tostring(snapshotMessage))
+                    end
+                end
+            end
+        end
+    end
+    return savedCount, attemptedCount
 end
 
 --- 兼容旧调用名称，内部统一进入一次性最终存档函数。
@@ -632,6 +806,9 @@ function ControllerExitGame:Execute(...)
             --[[ output log disabled ]]
             local saveResult, saveReason = ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, "ControllerExitGameModeEvent") -- 最终存档结果与说明
             --[[ output log disabled ]]
+            -- 存档完成后统一销毁该玩家名下宠物：宠物是独立复制 Actor，不随 Pawn 销毁，必须服务端显式销毁才对所有客户端生效。
+            local petsDestroyedOk, destroyedPetCount = ControllerExitGame.DestroyPlayerPets(Controller, "ControllerExitGameModeEvent") -- 宠物销毁结果与实际销毁数量
+            ugcprint("【ControllerExitGame+Execute】关键数据: 宠物销毁OK=" .. tostring(petsDestroyedOk) .. ", 数量=" .. tostring(destroyedPetCount))
             ugcprint("【ControllerExitGame+Execute】=== [处理控制器退出存档]完毕：" .. (saveResult and "成功" or "失败") .. " ===")
             return saveResult
         else

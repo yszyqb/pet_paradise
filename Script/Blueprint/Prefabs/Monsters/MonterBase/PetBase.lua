@@ -5,20 +5,23 @@
 --Edit Below--
 local PetBase = {}
   function PetBase:StartWork()
-    SeTimer = UGCGameSystem.SetTimer(self, self.Start, 60, true)
+    -- 定时器句柄按实例存，避免全局 SeTimer 在多个宠物间互相覆盖
+    self._SeTimer = UGCGameSystem.SetTimer(self, self.Start, 60, true)
 end
 
 function PetBase:EndWork()
-    UGCGameSystem.ClearTimer(SeTimer)
+    -- ClearTimer 签名是 (Object, TimerHandle)，少传 Object 等于清不掉定时器
+    UGCGameSystem.ClearTimer(self, self._SeTimer)
     UGCAttributeSystem.SetGameAttributeValue(self.Player, "WorkCount", 0)
 end
 
 function PetBase:Start()
     local WorkCount = UGCAttributeSystem.GetGameAttributeValue(self, "WorkCount")
-    UGCPlayerState = UGCGameSystem.GetPlayerState(self.Player)
+    -- 必须用 local：写成全局会覆盖引擎的 UGCPlayerState 类引用
+    local UGCPlayerState = UGCGameSystem.GetPlayerState(self.Player)
     UGCGameSystem.SendModeCustomEvent( "WorkGold", self.Player, self, UGCPlayerState.WorkArea)
     if WorkCount == 0 then
-        UGCGameSystem.ClearTimer(SeTimer)
+        UGCGameSystem.ClearTimer(self, self._SeTimer)
         UGCGameSystem.SendModeCustomEvent( "WorkGold", self.Player, self, UGCPlayerState.WorkArea)
     else
         UGCGameSystem.SendModeCustomEvent( "WorkGold", self.Player, self, UGCPlayerState.WorkArea)

@@ -5,10 +5,24 @@
 ---@field ItemQualityTablePath FSoftObjectPath
 --Edit Below--
 
-UGCGameSystem.UGCRequire("ExtendResource.ShopV2.OfficialPackage." .. "Script.ShopV2.ShopV2Manager");
-UGCGameSystem.UGCRequire("ExtendResource.ShopV2.OfficialPackage." .. "Script.Common.Common");
+-- PIE.CheckLua 校验阶段 UGCGameSystem.UGCRequire 尚未挂载，顶层直接调用会让本文件校验失败并弹框
+if UGCGameSystem and UGCGameSystem.UGCRequire then
+    UGCGameSystem.UGCRequire("ExtendResource.ShopV2.OfficialPackage." .. "Script.ShopV2.ShopV2Manager");
+end
+-- PIE.CheckLua 校验阶段 UGCGameSystem.UGCRequire 尚未挂载，顶层直接调用会让本文件校验失败并弹框
+if UGCGameSystem and UGCGameSystem.UGCRequire then
+    UGCGameSystem.UGCRequire("ExtendResource.ShopV2.OfficialPackage." .. "Script.Common.Common");
+end
 
-local Delegate = UGCGameSystem.UGCRequire("common.Delegate");
+-- PIE.CheckLua 校验阶段 UGCGameSystem.UGCRequire 尚未挂载，顶层调用会让本文件校验失败并弹框
+local Delegate = nil
+if UGCGameSystem and UGCGameSystem.UGCRequire then
+    Delegate = UGCGameSystem.UGCRequire("common.Delegate");
+end
+if Delegate == nil then
+    -- 校验阶段拿不到真实 Delegate：给最小桩，避免下面顶层的 Delegate.New() 直接崩掉整个文件
+    Delegate = { New = function() return {} end };
+end
 local STExtraGMDelegatesMgr = KismetLibrary.New("/Script/ShadowTrackerExtra.STExtraGMDelegatesMgr");
 
 local ShopV2Component = {}
