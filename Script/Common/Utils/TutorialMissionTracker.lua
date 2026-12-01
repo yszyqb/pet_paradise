@@ -1,0 +1,188 @@
+--- 新手引导「当前任务」常驻提示。
+--- 作用：把引导状态机产出的当前目标，常驻显示在主界面 OpenShop 的 NowMisson 文本块上。
+--- 与 NewPlayerTutorialPanelMCP 的分工：
+---   弹窗负责「一次性说明 + 继续/跳过按钮」；本模块负责「面板关掉后仍旧能看到下一步做什么」。
+--- 生命周期：引导开始（Reset）→ 每步 SetMission → 跳过/完成（Finish）后本次对局不再展示。
+--- 文本内容由 NewPlayerTutorial 单独维护，本模块只做「何时显示 + 写到哪个控件」。
+local TutorialMissionTracker = {}
+
+local WIDGET_NAME = "NowMisson" -- 主界面里承载当前任务的文本块名称
+local VISIBLE_NO_HIT = 3 -- ESlateVisibility.SelfHitTestInvisible：显示但不拦截点击
+local HIDDEN_COLLAPSED = 2 -- ESlateVisibility.Collapsed：不占位、不拦截
+
+local Host = nil -- 当前登记的主界面（OpenShop）实例
+local TextWidget = nil -- 已解析出的 NowMisson 文本块
+local PendingText = "" -- 当前应显示的文本，空串表示不显示
+local Visible = false -- 是否处于显示态
+local Finished = false -- 是否已跳过/完成：置真后本次对局不再展示
+
+--- 判断控件是否仍然可用（引擎对象可能已随界面销毁）。
+--- @param widget UObject|nil 待校验的控件
+--- @return boolean valid 是否可用
+local function IsWidgetValid(widget)
+    if not widget then
+        return false
+    end
+    if UE and UE.IsValid then
+        local ok, result = pcall(function() -- UE.IsValid 调用保护结果
+            return UE.IsValid(widget)
+        end)
+        if ok then
+            return result == true
+        end
+    end
+    return true
+end
+
+--- 按名称解析 NowMisson 文本块，结果做缓存。
+--- 该控件在设计期不是蓝图变量（bIsVariable=false），因此走 GetWidgetFromName / WidgetTree.FindWidget。
+--- @return UTextBlock|nil widget 文本块
+local function ResolveTextWidget()
+    if IsWidgetValid(TextWidget) then
+        return TextWidget
+    end
+    TextWidget = nil
+    if not IsWidgetValid(Host) then
+        return nil
+    end
+
+    local resolved = nil -- 本次解析结果
+    if Host.GetWidgetFromName then
+        local ok, result = pcall(function() -- 按名称取控件的结果
+            return Host:GetWidgetFromName(WIDGET_NAME)
+        end)
+        if ok then
+            resolved = result
+        end
+    end
+    if not IsWidgetValid(resolved) and Host.WidgetTree and Host.WidgetTree.FindWidget then
+        local ok, result = pcall(function() -- 退化到控件树查找
+            return Host.WidgetTree:FindWidget(WIDGET_NAME)
+        end)
+        if ok then
+            resolved = result
+        end
+    end
+
+    if IsWidgetValid(resolved) and resolved.SetText then
+        TextWidget = resolved
+        return TextWidget
+    end
+    return nil
+end
+
+--- 计算当前实际要显示的文本（未激活或已结束时为空串）。
+--- @return string text 要写进控件的文本
+local function GetActiveText()
+    if Finished or not Visible then
+        return ""
+    end
+    return PendingText
+end
+
+--- 把当前状态写到 NowMisson 上；控件不可用时返回 false（登记宿主后会再补一次）。
+--- @return boolean applied 是否写入成功
+local function ApplyText()
+    local widget = ResolveTextWidget()
+    if not widget then
+        return false
+    end
+
+    local text = GetActiveText() -- 本次要显示的文本
+    local ok, errorMessage = pcall(function() -- 写文本与显隐的保护结果
+        widget:SetText(text)
+        if widget.SetVisibility then
+            widget:SetVisibility(text == "" and HIDDEN_COLLAPSED or VISIBLE_NO_HIT)
+        end
+    end)
+    if not ok then
+        ugcprint("【TutorialMissionTracker+ApplyText】错误: 写入 NowMisson 失败, error=" .. tostring(errorMessage))
+        TextWidget = nil -- 控件可能已失效，下次重新解析
+        return false
+    end
+    return true
+end
+
+--- 登记主界面实例（OpenShop:Construct 调用），并立刻补上尚未显示的引导任务。
+--- @param host UUserWidget OpenShop 主界面实例
+--- @return boolean registered 是否完成登记
+function TutorialMissionTracker.Register(host)
+    if not IsWidgetValid(host) then
+        ugcprint("【TutorialMissionTracker+Register】错误: 主界面实例无效，未登记")
+        return false
+    end
+    Host = host
+    TextWidget = nil -- 换了实例，控件缓存作废
+    local applied = ApplyText() -- 补显示当前任务（已跳过/完成时会把控件收起）
+    ugcprint("【TutorialMissionTracker+Register】数据: applied=" .. tostring(applied) .. ", text=" .. tostring(GetActiveText()) .. ", finished=" .. tostring(Finished))
+    return true
+end
+
+--- 注销主界面实例（OpenShop:Destruct 调用），避免持有已销毁控件。
+--- @param host UUserWidget OpenShop 主界面实例
+--- @return boolean unregistered 是否完成注销
+function TutorialMissionTracker.Unregister(host)
+    if Host ~= nil and host ~= nil and Host ~= host then
+        return false
+    end
+    Host = nil
+    TextWidget = nil
+    return true
+end
+
+--- 设置当前任务文本；跳过/完成后调用会被忽略。
+--- @param text string 任务文本（含前缀）
+--- @return boolean shown 是否已写入控件
+function TutorialMissionTracker.SetMission(text)
+    if Finished then
+        return false
+    end
+    local safeText = tostring(text or "") -- 归一化后的文本
+    if safeText == "" then
+        return TutorialMissionTracker.Clear()
+    end
+    PendingText = safeText
+    Visible = true
+    return ApplyText()
+end
+
+--- 收起当前任务提示（保留文本，重新显示时无需重算）。
+--- @return boolean hidden 是否已写入控件
+function TutorialMissionTracker.Clear()
+    Visible = false
+    return ApplyText()
+end
+
+--- 结束本次引导：永久收起提示，直到下一次 Reset（新一局引导）。
+--- @return boolean finished 是否已写入控件
+function TutorialMissionTracker.Finish()
+    Finished = true
+    Visible = false
+    PendingText = ""
+    local applied = ApplyText() -- 立即把控件收起
+    ugcprint("【TutorialMissionTracker+Finish】数据: applied=" .. tostring(applied) .. ", 本次对局不再展示新手任务提示")
+    return applied
+end
+
+--- 重置为「引导未开始」状态（新一局引导启动时调用）。
+--- @return boolean reset 是否完成重置
+function TutorialMissionTracker.Reset()
+    Finished = false
+    Visible = false
+    PendingText = ""
+    return ApplyText()
+end
+
+--- 当前是否已跳过/完成。
+--- @return boolean finished 是否已结束
+function TutorialMissionTracker.IsFinished()
+    return Finished
+end
+
+--- 当前应显示的文本（空串表示不显示），供调用方判断是否需要重复设置。
+--- @return string text 当前文本
+function TutorialMissionTracker.GetMission()
+    return GetActiveText()
+end
+
+return TutorialMissionTracker
