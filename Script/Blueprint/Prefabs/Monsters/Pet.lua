@@ -125,6 +125,7 @@ local NEW_CARE_ANIMATION_PATHS = {
     HLA_C = { Feed = "animals/JWH/Eat.Eat", Clean = "animals/JWH/Clean.Clean" },
     QLA_C = { Feed = "animals/QL/Eat.Eat", Clean = "animals/QL/Clean.Clean" },
     nuilai1_C = { Feed = "animals/niulai/Eat.Eat", Clean = "animals/niulai/Clean.Clean" }, -- 牛来喂食与清洗护理动画
+    XuanwuA_C = { Feed = "Asset/animals/Xuanwu/Updated/玄武宠物用_Anim_pet_eat.玄武宠物用_Anim_pet_eat" }, -- 玄武仅喂食单段；无Clean资源
 }
 
 -- JSON 中使用 AnimationSingleNode 的旧宠物，护理结束后恢复其蓝图默认 Idle 循环。
@@ -164,6 +165,11 @@ local PET_PATH_ANIMATION_KEYS = {
     { "monsters/cs/csa", "CSA_C" },
     { "monsters/hl/hla", "HLA_C" },
     { "monsters/ql/qla", "QLA_C" },
+    { "monsters/whale/whalea", "WhaleA_C" },
+    { "monsters/kingfisher/kingfishera", "KingfisherA_C" },
+    { "monsters/xuanwu/xuanwua", "XuanwuA_C" },
+    { "monsters/wolf/wolfa", "WolfA_C" },
+    { "monsters/littlefox/littlefoxa", "LittleFoxA_C" },
 }
 
 local function GetPetPath(petActor)
