@@ -837,3 +837,17 @@
 - 回归看点：进游戏不再弹；日志应出现
   `【UGCPlayerController+ApplyWeaponByCombatPower】分支: 武器由 AutoEquipAndDrop 自动装备，跳过手动装备`
   或（若走过兜底）`【UGCPlayerController+EnsureWeaponEquipped】分支: 手上已有武器，跳过装备`。
+
+## 2026-12-04 教程结束操作按钮消失：终态交接改为百科接管布局（静态/离线验证，未 PIE/实机）
+
+- 现象/范围（管理器项目 `e79cc741b6db4003a1c952e30c1f5c2f` / 条目 `733f66c4a4f547cdb90f765cee84987b`）：完成新手引导后操作按钮消失，多次点击其他功能后恢复。GET 条目时 `status=todo`、`records=[]`、`attachments=[]`；本轮只处理该条目，未授权 PIE，未读策划案，不改奖励/孵化/商城/其他条目。
+- 根因（reason 证据）：`NewPlayerTutorial.HideTutorialUI` 隐藏面板时自带 `RestoreDefaultWidgetLayout`；complete/skip 收尾再执行「隐藏（恢复 Default）→ OpenMainHelpUI（Construct 切 ShanDian）→ 恢复 Default → 0.3s ForceRestoreDefault」，异步布局请求完成顺序不可控，最终可能停在 ShanDian 或 Default 覆盖百科；`MainHelpUI:Close/Destruct` 又各恢复一次。WidgetLayout 请求成功不等于引擎已应用。
+- 核准的返回目标：只读 `ue_read status` + `ue_py` CDO 读取确认 `UGCPlayerController_C.MainUIClass = MainWidget_C`，`MainWidget_C` 父类 `UserWidgetLayout`，资产路径 `/pet_paradise/Asset/Blueprint/MainWidget.MainWidget_C`；不使用全局枚举，不改资产。
+- 代码变更（2 个 Lua 文件）：
+  - `Script/Common/Utils/NewPlayerTutorial.lua`：新增 `GAMEPLAY_WIDGET_LAYOUT_PATH` 与教程本地布局 epoch；`ApplyTutorialLayout` 失败重试受 epoch 约束（百科接管或新教程布局动作后失效）；新增 `HideTutorialPanelOnly`，`HideTutorialUI` 保留非终态隐藏的默认恢复；新增 `FinishTutorialHandoff`，complete/skip 终态只隐藏面板，百科确认 `IsInViewport` 后不写布局，百科加载/创建/视口失败单次恢复 MainWidget；`OpenMainHelpUI` 缓存复用必须 `IsInViewport`，不在视口则销毁重建，成功标记 `TutorialOwned/_TutorialOwnerController` 并 bump epoch；删除两处 0.3s `ScheduleLayoutRestore` 与函数。
+  - `Script/Blueprint/Prefabs/UI/HelpUI/MainHelpUI.lua`：关闭/销毁共用 `_ReleaseLayoutOnce`，同一实例只恢复一次；教程实例恢复到 MainWidget，普通百科入口仍 `RestoreDefault`；只清 `owner._NewPlayerTutorialHelpUI == self` 的引用，新百科在视口时旧实例不覆盖布局。
+- 验证（lupa 2.8 / Lua 5.5，真实两个模块 + 隔离平台桩；未 PIE/未实机）：
+  - 两文件 `load` 语法通过；离线断言 A–G 全过（`ALL ASSERTIONS PASSED`）：complete/skip 百科显示后布局写入 0 次且 0 定时器；有效但不在视口缓存销毁重建 1 次、可修复时复用；加载/创建/视口失败各恢复 MainWidget 1 次；0.5s 失败重试在百科接管后失效、未接管时执行 1 次；教程 Close+Destruct 合计恢复 1 次、单独 Destruct 1 次、普通入口 RestoreDefault 1 次；旧实例释放不覆盖新百科；非终态隐藏继续恢复 Default。
+- 未验证/边界：未 PIE/实机，按钮可见性、输入命中、真实异步布局完成顺序与关闭百科后的实际主界面仍需用户实测；`IsInViewport` 只证明在视口，不证明用户可见；管理器条目置 `pending_verification`，不标 done。
+- 知识库：更新项目开发记录 `2026-12-04_教程结束操作按钮消失修复.md` 与项目索引互链；通用页 `2026-11-25_WidgetLayout请求不等于生效_MainUIClass覆盖与布局根核验.md` 补本轮交接经验（标注逻辑证据，非真机）。
+- 状态：代码已修改，离线验证通过；界面行为待用户实测。
