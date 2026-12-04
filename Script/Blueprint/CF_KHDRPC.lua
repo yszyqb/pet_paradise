@@ -2513,7 +2513,16 @@ function CF_KHDRPC.OnShopPurchaseVirtualItemResult(self, Result)
         return -- 只处理商业化（绿洲币）购买，邮件/补偿/兑换不弹获得窗
     end
     local playerKey = tonumber(Result.PlayerKey) -- 到账玩家PlayerKey
-    if not playerKey or tonumber(self.PlayerKey) ~= playerKey then
+    local selfPlayerKey = tonumber(self.PlayerKey) -- 当前控制器PlayerKey
+    if not selfPlayerKey or selfPlayerKey <= 0 then
+        local keyOk, keyResult = pcall(function()
+            return UGCGameSystem.GetPlayerKeyByPlayerController(self)
+        end)
+        if keyOk then
+            selfPlayerKey = tonumber(keyResult)
+        end
+    end
+    if not playerKey or not selfPlayerKey or selfPlayerKey ~= playerKey then
         return
     end
     if self._ArchiveExitStarted then
