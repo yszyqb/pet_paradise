@@ -2,6 +2,30 @@
 
 用于记录项目运行、UI、数值和交互问题。每条记录包含现象、原因、修改和验证状态。
 
+## 2026-12-04 仓库打开即消失/看不到购买宠物：有效性查询不再改可见性 + 仓库格增量刷新
+
+- 现象/范围（管理器项目 `e79cc741b6db4003a1c952e30c1f5c2f` / 条目 `991355bd39d34cc289e19bb0c25c7bc6`）：打开仓库后界面很快消失，看不到购买的宠物。只处理仓库 UI 的有效性判定与仓库格刷新；不改 OpenShop/购买/存档/WidgetLayout/RenWu，未授权 PIE。
+- 根因（上一 reason 只读证据）：
+  - `Script/Common/UI/UIUtils.lua:256-277` 旧 `IsWidgetValid` 在 `UE.IsValid` 为 true 后仍执行 `SetVisibility(VISIBILITY.HIDDEN)` 探测；该文件 `VISIBILITY.HIDDEN=1` 实际对应 Collapsed，于是“检查有效性”本身把窗口折叠了。
+  - `Script/UI/text1.lua` 的 Buff 每秒定时器（原 `:723-748`）每秒调用一次 `IsWidgetValid(self)`，所以仓库仍挂在 `UI.UISlot.MainUISlot_Low` 上却被反复折叠；`OpenShop.lua:465-516` 复用分支只 `ShowWidget`，下一周期又被折叠，表现为“打开一下就关闭”。
+  - `text1:Construct` 原先把仓库格绘制与点击绑定都写在 `Construct` 的一次性循环里：只绑定初始 `#WarehouseData` 个按钮，点击闭包引用旧 `WarehouseData`，且循环变量闭包共享风险；购买新增的宠物不会补绑，复用实例也不会重绘。
+- 修改（2 个 Lua 文件）：
+  - `Script/Common/UI/UIUtils.lua:256-276`：`IsWidgetValid` 改为纯查询，直接返回 `UE.IsValid` 布尔结果；仅在 `UE.IsValid` 不可用/查询异常时回退已核实的 `UGCObjectUtility.IsObjectValid`，两者都不可用按无效处理。不再 `SetVisibility` 探测，签名不变。
+  - `Script/UI/text1.lua`：
+    - `:183-253` 新增空槽纹理缓存、条目纹理解析、格子绘制签名与签名比较辅助。
+    - `:311-322` 记录初始选中索引与签名；`:341-342` 改为 `BindWarehouseSlots()` + `RefreshWarehouseGrid(true)`。
+    - `:350-517` 新增 `BindWarehouseSlots`（27 个按钮只绑定一次，`local Index` 捕获当次索引）、`GetWarehouseCount`（`ULuaArrayHelper:Num()`）、`GetWarehouseEntry`（点击时读当前数据）、`DrawWarehouseSlot`（空槽纹理复用）、`SyncPetStateUI`、`RefreshWarehouseSelection`（选中格移除回落到第一只并同步服务端；同索引数据替换只同步本地展示）、`RefreshWarehouseGrid`（只重绘签名变化格，含新增/移除/同数量替换）。
+    - `:519-543` 点击后记录当前选中索引与签名。
+    - `:916-921` 现有每秒回调在有效性检查后调用 `RefreshWarehouseGrid(false)`，再刷新 Buff；不重绑、不逐秒重载纹理。
+  - 保留原有单实例守卫、`RemoveFromSlot`→清缓存→`HideWidget`→`DestroyWidget` 关闭顺序与定时器清理。
+- 已验证（工程外 throwaway Lua 场景，未 PIE/未真机）：
+  - 环境：lupa 2.8 / Lua 5.5；实际 `loadfile` 加载修改后的 `UIUtils.lua` 与 `text1.lua`（以及真实 `LimitedLog.lua`），只对 UE/平台依赖做桩（`UE`、`UGCObjectUtility`、`UGCGameSystem`、`UnrealNetwork`、控件/定时器）。
+  - 105 条断言全过（`ASSERTIONS=105 FAILURES=0`）：有效/无效控件 `IsWidgetValid` 结果正确且 `SetVisibility` 调用 0 次；首开 1 宠绘制 27 格且空槽纹理只加载一次；无变化周期不加载纹理、不重绘、不重绑、不发 RPC；新增第 2 宠只重绘第 2 格；点击按钮读取当前条目；同数量替换只重绘该格；移除后第 1/2 格正确重绘、选中失效回落索引 1 并发一次选择 RPC；清空后选中展示清空且不发 RPC；空仓库新增后新格可点选；全程按钮绑定总数保持 27、未隐藏/销毁自身、挂点一次。
+  - 环境无 `luac`，未执行 `luac -p`；上述 `loadfile` 只证明工程外 Lua 5.5 可解析执行，不等于引擎运行态通过。
+- 未验证/风险：PIE/真机下窗口可见性、点击命中、真实 `WarehouseData` 网络复制时序与购买后复用表现均需用户实测；离线桩不能证明引擎 `UE.IsValid`/`Num()` 的真实行为。
+- 手工复测步骤：金币买宠入口购买一只 → 仓库保持打开 >3 秒 → 买后复用 1 个周期确认新格出现且可点选 → 同一入口连续点击确认只有一个仓库实例 → 主动关闭再打开确认重建。失败时提供：同局玩家、购买名、时间、`WarehouseData:Num()`、新增条目 `Name`、截图/日志。
+- 状态：代码已修改，工程外离线场景通过；**未 PIE/真机**，界面行为待用户实测；管理器 `pending_verification`，不标 done。
+
 ## 2026-12-01 排行榜跨月重置后，部分玩家战力榜/魅力榜同时变成 100
 
 - 现象（用户反馈）：月榜跨月（12/1 00:00）重置后，部分玩家的「玩家战力榜」「星宠魅力榜」分数都变成恰好 100，且停在 100 不再恢复。

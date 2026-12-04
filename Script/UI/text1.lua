@@ -179,6 +179,78 @@ local function TryApplySlotSize(slot, size)
     return applied and true or false
 end
 
+-- 空槽占位纹理：只加载一次，供 27 个格子和每秒刷新复用，避免逐格/逐秒重复 LoadObject。
+local EmptySlotTexture = nil
+
+--- 获取空槽占位纹理（WH2）；加载失败返回 nil，并允许下次调用重试。
+---@return userdata|nil 占位纹理
+local function GetEmptySlotTexture()
+    if EmptySlotTexture then
+        return EmptySlotTexture
+    end
+    local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH2.WH2')
+    if not TexturePath then
+        ugcprint("[text1] 警告: 空槽纹理路径不存在")
+        return nil
+    end
+    local Texture = UGCObjectUtility.LoadObject(TexturePath)
+    if not Texture then
+        ugcprint("[text1] 错误: 无法加载空槽纹理: " .. tostring(TexturePath))
+        return nil
+    end
+    EmptySlotTexture = Texture
+    return EmptySlotTexture
+end
+
+--- 解析仓库条目的纹理字段：字符串按资源路径加载，userdata 直接使用，其它类型视为无效。
+---@param Texture string|userdata|nil 条目纹理字段
+---@return userdata|nil 可用的纹理对象
+local function ResolveWarehouseTexture(Texture)
+    if type(Texture) == "string" then
+        local FullPath = UGCGameSystem.GetUGCResourcesFullPath(Texture)
+        if FullPath then
+            Texture = UGCObjectUtility.LoadObject(FullPath)
+        end
+        if not Texture then
+            ugcprint("[text1] 警告: 无法加载纹理，path=" .. tostring(Texture))
+        end
+    elseif type(Texture) ~= "userdata" then
+        Texture = nil -- 无效类型，按空槽处理
+    end
+    return Texture
+end
+
+--- 生成格子的绘制签名；用于比较数据是否变化，避免每秒重复加载纹理。
+---@param Entry table|nil 仓库条目
+---@return table 绘制签名
+local function BuildWarehouseSlotSignature(Entry)
+    if not Entry then
+        return { Empty = true }
+    end
+    return {
+        Empty = false,
+        PetActor = Entry.PetActor,
+        Name = Entry.Name,
+        TexturePath = Entry.TexturePath,
+    }
+end
+
+--- 比较两个绘制签名是否一致（空槽只比较空标记）。
+---@param Left table|nil 旧签名
+---@param Right table|nil 新签名
+---@return boolean 是否一致
+local function IsWarehouseSlotSignatureEqual(Left, Right)
+    if not Left or not Right then
+        return false
+    end
+    if Left.Empty or Right.Empty then
+        return Left.Empty == Right.Empty
+    end
+    return Left.PetActor == Right.PetActor
+        and Left.Name == Right.Name
+        and Left.TexturePath == Right.TexturePath
+end
+
 local function GetPlayerControllerAndPetState()
     if not PlayerControllers then
         PlayerControllers = UGCGameSystem.GetLocalPlayerController()
@@ -236,6 +308,9 @@ function text1:Construct()
         self.Name:BindingProperty("Text", self.Name_Text, self);
     end
     UIUtils.LoadedUIWidgets["text1"] = self
+    -- 选中索引以点击/回落逻辑维护，供每秒刷新判断旧选择是否失效
+    self._selectedWarehouseIndex = 1
+    self._warehouseSelectedSignature = nil
     -- 预填充PetStateUI数据，确保BindingProperty首次求值时有正确数据
     if PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[1] then
         local firstData = PlayerControllers.WarehouseData[1]
@@ -243,6 +318,7 @@ function text1:Construct()
         PlayerControllers.PetStateUI.TexturePath = firstData.TexturePath or ""
         PlayerControllers.PetStateUI.Name = firstData.Name or ""
         PlayerControllers.PetStateUI.PetActor = firstData.PetActor
+        self._warehouseSelectedSignature = BuildWarehouseSlotSignature(firstData)
     else
         ugcprint("[text1+Construct] 警告: WarehouseData为空或没有数据，索引=1")
     end
@@ -253,83 +329,191 @@ function text1:Construct()
         self.NameBtn:SetVisibility(ESlateVisibility.Visible)
     end
     UGCEventSystem:AddListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
-    local WarehouseData = PlayerControllers and PlayerControllers.WarehouseData or {}
-    for i = 1, #WarehouseData do
-        --[[ output log disabled ]]
-        --[[ output log disabled ]]
-
-
-
-
-        local itemagenuber = i + 945
-        local button = self["Button_" .. i]
-        local itemage = self["Image_" .. itemagenuber]
-        -- 获取纹理路径
-        --[[ output log disabled ]]
-        if not WarehouseData[i] then
-            ugcprint("[text1] 错误: WarehouseData或WarehouseData[" .. tostring(i) .. "]不存在")
-            return
-        end
-        local Texture = WarehouseData[i].TexturePath
-        -- 如果是字符串路径，则加载为UObject；如果是UObject则直接使用；nil则跳过
-        if type(Texture) == "string" then
-            local FullPath = UGCGameSystem.GetUGCResourcesFullPath(Texture)
-            if FullPath then
-                Texture = UGCObjectUtility.LoadObject(FullPath)
-            end
-            if not Texture then
-                ugcprint("[text1] 警告: 无法加载纹理，索引=" .. tostring(i) .. ", path=" .. tostring(Texture))
-            end
-        elseif type(Texture) ~= "userdata" then
-            Texture = nil  -- 无效类型，置nil跳过
-        end
-        -- 设置纹理到UI组件（Texture为nil时跳过）
-        if itemage and Texture then
-            itemage:SetBrushFromTexture(Texture, false)
-            -- 尺寸设置：ButtonSlot 不导出 SetSize，由 TryApplySlotSize 按 Slot 类型只探测一次，避免刷日志。
-            TryApplySlotSize(itemage.Slot, PET_ICON_SIZE)
-        elseif not itemage then
-            ugcprint("[text1] 错误: itemage为nil")
-        end
-        -- 绑定点击事件
-        if button and button.OnClicked then
-            button.OnClicked:Add(function()
-                -- 点击埋点：用于区分"点击没到控件"与"点击到了但业务没走"
-                ugcprint("[text1+PetButton] 收到点击, 索引=" .. tostring(i) .. ", PetName=" .. tostring(WarehouseData[i] and WarehouseData[i].Name))
-                self:OnItemSelected(i)
-            end)
-        end
-    end
-    local i = #WarehouseData + 1
-    for i = i, 28 do
-        local itemagenuber = i + 945
-        local itemage = self["Image_" .. itemagenuber]
-        -- 获取纹理路径
-        local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH2.WH2')
-        if not TexturePath then
-            ugcprint("[text1] 警告: 纹理路径不存在，索引=" .. tostring(itemagenuber))
-            return
-        end
-        local Texture = UGCObjectUtility.LoadObject(TexturePath)
-        if not Texture then
-            ugcprint("[text1] 错误: 无法加载纹理: " .. tostring(TexturePath))
-            return
-        end
-        -- 设置纹理到UI组件s
-        if itemage then
-            itemage:SetBrushFromTexture(Texture, false)
-            -- 同上：按 Slot 类型做能力缓存，ButtonSlot 不再反复抛属性异常。
-            TryApplySlotSize(itemage.Slot, PET_ICON_SIZE)
-        else
-            ugcprint("[text1] 错误: itemage为nil")
-        end
-    end
+    -- 仓库格：27 个按钮只绑定一次；首开强制绘制，之后由每秒回调按格子数据变化增量刷新。
+    self:BindWarehouseSlots()
+    self:RefreshWarehouseGrid(true)
     -- 设置显示层级为0（底层），确保UseItemForPet(层级1)在上面
     pcall(function()
         UGCWidgetManagerSystem.AddToSlot(self, "UI.UISlot.MainUISlot_Low", 0)
         --[[ output log disabled ]]
     end)
 end
+--- 绑定 27 个仓库格按钮；只绑定一次，闭包固定当次索引，点击时再读取当前仓库数据。
+function text1:BindWarehouseSlots()
+    if self._warehouseButtonsBound then
+        return
+    end
+    self._warehouseButtonsBound = true
+    for ButtonIndex = 1, PetScrollButtonCount do
+        local Button = self["Button_" .. tostring(ButtonIndex)]
+        if Button and Button.OnClicked then
+            local Index = ButtonIndex -- 捕获当次索引，避免闭包共享循环变量导致所有按钮都指向最后一格
+            Button.OnClicked:Add(function()
+                local Entry = self:GetWarehouseEntry(Index)
+                -- 点击埋点：用于区分"点击没到控件"与"点击到了但业务没走"
+                ugcprint("[text1+PetButton] 收到点击, 索引=" .. tostring(Index) .. ", PetName=" .. tostring(Entry and Entry.Name))
+                if not Entry then
+                    return
+                end
+                self:OnItemSelected(Index)
+            end)
+        else
+            ugcprint("[text1+Construct] 警告: 仓库按钮或OnClicked无效, 索引=" .. tostring(ButtonIndex))
+        end
+    end
+end
+
+--- 读取仓库数组当前条目数；WarehouseData 是 ULuaArrayHelper，用官方 Num() 而不是普通表 #。
+---@return number 条目数（不可用时为 0）
+function text1:GetWarehouseCount()
+    local Controller = GetPlayerControllerAndPetState()
+    local WarehouseData = Controller and Controller.WarehouseData
+    if not WarehouseData then
+        return 0
+    end
+    local ok, Count = pcall(function()
+        return WarehouseData:Num()
+    end)
+    if ok and type(Count) == "number" and Count > 0 then
+        return Count
+    end
+    return 0
+end
+
+--- 读取当前仓库条目；索引越界或数据缺失返回 nil。
+---@param Index number 1 起始的格子索引
+---@return table|nil 仓库条目
+function text1:GetWarehouseEntry(Index)
+    local Controller = GetPlayerControllerAndPetState()
+    local WarehouseData = Controller and Controller.WarehouseData
+    if not WarehouseData or type(Index) ~= "number" then
+        return nil
+    end
+    if Index < 1 or Index > self:GetWarehouseCount() then
+        return nil
+    end
+    return WarehouseData[Index]
+end
+
+--- 绘制单个仓库格；条目纹理不可用时回退空槽占位图。
+---@param Index number 1 起始的格子索引
+---@param Entry table|nil 仓库条目；nil 表示空槽
+---@return boolean 是否成功设置纹理
+function text1:DrawWarehouseSlot(Index, Entry)
+    local itemagenuber = Index + 945
+    local itemage = self["Image_" .. tostring(itemagenuber)]
+    if not itemage then
+        ugcprint("[text1] 错误: itemage为nil, 索引=" .. tostring(Index))
+        return false
+    end
+    local Texture = Entry and ResolveWarehouseTexture(Entry.TexturePath) or nil
+    if not Texture then
+        Texture = GetEmptySlotTexture()
+    end
+    if not Texture then
+        return false
+    end
+    itemage:SetBrushFromTexture(Texture, false)
+    -- 尺寸设置：ButtonSlot 不导出 SetSize，由 TryApplySlotSize 按 Slot 类型只探测一次，避免刷日志。
+    TryApplySlotSize(itemage.Slot, PET_ICON_SIZE)
+    return true
+end
+
+--- 同步选中宠物到本地 PetStateUI；Entry 为 nil 时清空展示。
+---@param Entry table|nil 当前选中的仓库条目
+function text1:SyncPetStateUI(Entry)
+    local _, PetState = GetPlayerControllerAndPetState()
+    if not PetState then
+        return
+    end
+    if Entry then
+        PetState.TexturePath = Entry.TexturePath or ""
+        PetState.Name = Entry.Name or ""
+        PetState.PetActor = Entry.PetActor
+    else
+        PetState.TexturePath = ""
+        PetState.Name = "（空）"
+        PetState.PetActor = nil
+    end
+end
+
+--- 选中项被移除或替换后更新本地展示，避免旧选择残留；选中格失效时回落到第一只。
+---@param Count number 当前仓库条目数
+---@param WarehouseData userdata|table|nil 当前仓库数组
+function text1:RefreshWarehouseSelection(Count, WarehouseData)
+    local SelectedIndex = self._selectedWarehouseIndex
+    if not SelectedIndex then
+        return
+    end
+    local SelectedEntry = nil
+    if WarehouseData and SelectedIndex >= 1 and SelectedIndex <= Count then
+        SelectedEntry = WarehouseData[SelectedIndex]
+    end
+    if not SelectedEntry then
+        -- 选中的宠物已被移除：有宠物时回落到第一只并同步服务端选择，没有宠物时清空本地展示。
+        if Count > 0 and WarehouseData then
+            self._selectedWarehouseIndex = 1
+            self._warehouseSelectedSignature = BuildWarehouseSlotSignature(WarehouseData[1])
+            self:SyncPetStateUI(WarehouseData[1])
+            local Controller = GetPlayerControllerAndPetState()
+            if Controller then
+                UnrealNetwork.CallUnrealRPC(Controller, Controller, "KHDRPC_Call", "OnItemSelected", 1)
+            end
+            if self.RefreshBuffStatus then
+                self:RefreshBuffStatus()
+            end
+            ugcprint("[text1+Warehouse] 分支: 选中宠物已移除, 回落到索引=1")
+        else
+            self._selectedWarehouseIndex = nil
+            self._warehouseSelectedSignature = nil
+            self:SyncPetStateUI(nil)
+            if self.RefreshBuffStatus then
+                self:RefreshBuffStatus()
+            end
+            ugcprint("[text1+Warehouse] 分支: 仓库已空, 清空选中展示")
+        end
+        return
+    end
+    local Signature = BuildWarehouseSlotSignature(SelectedEntry)
+    if not IsWarehouseSlotSignatureEqual(self._warehouseSelectedSignature, Signature) then
+        -- 选中格数据被替换（改名/换模型等）：只同步本地展示与Buff，不重复发选择RPC。
+        self._warehouseSelectedSignature = Signature
+        self:SyncPetStateUI(SelectedEntry)
+        if self.RefreshBuffStatus then
+            self:RefreshBuffStatus()
+        end
+        ugcprint("[text1+Warehouse] 分支: 选中格数据已变化, 索引=" .. tostring(SelectedIndex))
+    end
+end
+
+--- 刷新 27 个仓库格：只重绘数据发生变化的格子（含新增、移除、同数量替换）。
+---@param Force boolean|nil 是否强制重绘全部格子（首开/重开时使用）
+---@return number 本次重绘的格子数量
+function text1:RefreshWarehouseGrid(Force)
+    local Controller = GetPlayerControllerAndPetState()
+    local WarehouseData = Controller and Controller.WarehouseData
+    local Count = self:GetWarehouseCount()
+    self._warehouseSlotSignatures = self._warehouseSlotSignatures or {}
+    local RedrawCount = 0
+    for Index = 1, PetScrollButtonCount do
+        local Entry = nil
+        if WarehouseData and Index <= Count then
+            Entry = WarehouseData[Index]
+        end
+        local Signature = BuildWarehouseSlotSignature(Entry)
+        if Force or not IsWarehouseSlotSignatureEqual(self._warehouseSlotSignatures[Index], Signature) then
+            self:DrawWarehouseSlot(Index, Entry)
+            self._warehouseSlotSignatures[Index] = Signature
+            RedrawCount = RedrawCount + 1
+        end
+    end
+    self:RefreshWarehouseSelection(Count, WarehouseData)
+    if Force or RedrawCount > 0 then
+        ugcprint("[text1+Warehouse] 分支: 仓库格刷新完成, Count=" .. tostring(Count) .. ", Redraw=" .. tostring(RedrawCount) .. ", Force=" .. tostring(Force == true))
+    end
+    return RedrawCount
+end
+
 function text1:OnItemSelected(Index)
     --[[ output log disabled ]]
     local Controller, PetState = GetPlayerControllerAndPetState()
@@ -344,6 +528,9 @@ function text1:OnItemSelected(Index)
         PetState.TexturePath = selectedData.TexturePath or ""
         PetState.Name = selectedData.Name or ""
         PetState.PetActor = selectedData.PetActor
+        -- 记录当前选中索引与签名，供每秒刷新判断该格是否被移除/替换
+        self._selectedWarehouseIndex = Index
+        self._warehouseSelectedSignature = BuildWarehouseSlotSignature(selectedData)
     else
         ugcprint("[text1+OnItemSelected] 警告: WarehouseData[" .. tostring(Index) .. "]不存在")
     end
