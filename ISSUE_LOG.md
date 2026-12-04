@@ -878,3 +878,25 @@
   - 图标：`Common_Item_BP.InitUI` 的金币 7 项分支不再调用未证参数的 `IconImage:SetBrush(nil)`，改用 `SetVisibility(ESlateVisibility.Hidden)` 暂藏；异步回调保留 `UE.IsValid`/`_bDestroying`/`_item_id==reqItemId` 校验后设置纹理并恢复 `SelfHitTestInvisible`；复用行时旧金币回调不覆盖新行。未改 `Destruct` 既有 `SetBrush(nil)`。
   - 验证（工程外一次性 Lua 桩，lupa 2.8 / Lua 5.5；桩从真实文件抽取函数与 37 项目录，不抄函数；未 PIE/未实机）：四改动文件 `luaparser.ast.parse` 通过；A 金币 8310075 实收 1 + 两笔 `Buy{1027=6}` → 3 条回执序号 1/2/3，客户端合并为 8310075×1 + 1027×12，重播末序号不累加；B 金币请求 3 实收 2 → `AddItemV2` 1 次/回执 1 次/提示 2/3，实体 key 的 Buy 与非 Buy 零回执；C `Buy{1016=1}` → 服务端与客户端行均为 1016，`Common_Item_BP` 图标表查询键 1016 且金币图标 API 0 次，复用行旧金币异步回调不覆盖新行；D 失败/非本人/非 Buy/退出/零实收/不确定/客户端关闭均不弹，折叠后新序号从新列表开始。环境无 `luac`，未执行 `luac -p`，不写「luac 通过」。
   - 状态：代码已修改，静态与工程外桩断言通过；**未 PIE/真机**，界面行为待用户实测；管理器记录 status=`pending_verification`，不标 done。
+
+## 2026-12-04 绿洲币购买狐狸无孵化UI：开蛋/结果页旧UI缓存清理（真实函数提取桩，未 PIE）
+
+- 现象/范围（管理器项目 `e79cc741b6db4003a1c952e30c1f5c2f` / 条目 `f122dcaeac0a4ba18ea3724436162ed3`）：用户反馈绿洲币购买狐狸后没有孵化 UI。只处理孵化展示的 UI 缓存生命周期；不改支付/扣券/发宠/售罄位，不改普通商品获得回执，不改 `CF_KHDRPC`/`UGCPlayerController`/队列全局语义，不改全局 `UIUtils.LoadUI`；未授权 PIE。
+- 诊断证据边界（保留）：附件日志 `C:/Users/Administrator/AppData/Local/Temp/OMP-f122dcae-hatch/14ef1e1a-ee4e-11f1-8b87-1e388fef815a.log` 第 334649-334658 行出现 `SetVisibility Error, expect UWidget, got ChonWuFuHua_C(invalid)`，栈 `ChongWuChouQu.lua:192 OnTimerComplete -> UIUtils.lua:92-94 LoadUI`；同目录定向证据 `evidence-hatch-chain.txt`。附件不含 9000049/订单/事件标识，不能证明狐狸与同笔支付因果；不能把无 `OnBuyPet`/入口日志当未调用。`UIUtils.lua:89-104` 的 `pcall(SetVisibility)` 对已销毁控件只让引擎打日志不抛错，故 `LoadUI` 会把 invalid 缓存当有效返回；`:256-276` 已记录该行为。绿洲币直购 `OnBuyPet` 成功已发一次孵化通知，不补 RPC；券兑换缺通知不并入本批。
+- 代码变更（3 个 Lua 文件，仅缓存生命周期）：
+  - `Script/Blueprint/CF_FWDRPC.lua` `StartHatchUI`（763-789）：`LoadUI` 前读取 `UIUtils.LoadedUIWidgets["ChongWuChouQu"]`，按 `UE.IsValid` 三态判定。明确 `false` 且缓存仍指向旧实例→只清该键让原 `LoadUI` 新建；`true`→保持原流程；查询异常→不复用、不销毁未知实例、不叠层新建，`UI=nil` 走既有加载失败收尾（恢复引导 + return false）。保留 eventID 与 ZOrder。
+  - `Script/Blueprint/Prefabs/UI/ShanDian/QueRen/ChongWuChouQu.lua` `OnTimerComplete`（192-214）：对 `ChonWuFuHua` 缓存同样三态预检；查询异常时 `previewOpened=false`、不推进 `OnEggTransition`、继续原自身销毁。
+  - `Script/Blueprint/Prefabs/UI/ChonWuFuHua/ChonWuFuHua.lua` `Image_0_OnMouseButtonDownEvent`（332-339）：背景关闭在 `FinishHatch` 后、`HideWidget/DestroyWidget` 前按 `cache==self` 清自身键，与关闭按钮（270-310）一致；保留 `Destruct`（228-245）身份保护与 `FinishHatch` 幂等。
+- 验证（真实 parse + AST 真实函数提取桩，lupa 2.8 / Lua 5.5；未 PIE/未实机）：
+  - 三文件 `luaparser.ast.parse` 通过。
+  - 桩用 token 偏移从真实文件抽取 `StartHatchUI`、`OnTimerComplete`、`FinishHatch`、`Destruct`、`Image_0_OnMouseButtonDownEvent` 与两处 `GetHatchQueue`/`ClearOwnUICache`，不手抄实现；仅隔离 UE/UIUtils/队列/教程/控件管理器。
+  - 首屏 5 场景全过：无缓存新建；有效缓存不额外建；明确无效只清自身并新建（旧实例 0 次 SetVisibility 探活）；查询异常不 LoadUI、保留缓存、EndHatchSequence 1 次；查询期间缓存被替换不清新实例。
+  - 结果页 5 场景全过：无缓存新建并移交 OnEggTransition；有效缓存不建；无效清键新建；查询异常不 LoadUI、缓存保留、不开预览、仍销毁自身；缓存被替换不清新实例。
+  - 结果页关闭 3 场景全过：背景关闭清自身缓存且 Complete/Begin/End 各 1 次，晚到 Destruct 不再推进并复位旋转状态；缓存已指向新实例时旧实例背景关闭/Destruct 均不清新缓存；Destruct 自身时清一次。
+  - 证据文件：`C:/Users/Administrator/AppData/Local/Temp/OMP-f122dcae-hatch/evidence-hatch-cache-fix.txt`；脚本 `verify_hatch_cache.py`。
+- 管理器：PATCH `status=pending_verification`（HTTP 200，updated_at `2026-12-04T06:08:04Z`）；不写 solution 记录（无 PIE/实机结论）。handoff 写入由主控 Main 在本轮收尾处理，本子代理无 manager run 凭据。
+- 未验证/残余：
+  - 未 PIE/真机：狐狸孵化首屏→结果页、连抽、关闭后重开、真实 invalid 实例的引擎行为均需用户实测。
+  - 附件不含狐狸/订单标识，本轮只证明「缓存中 invalid 实例会让 LoadUI 复用」这一已记录缺陷路径，不证明本次狐狸故障全部由该路径造成；若实测仍无 UI，需按新日志证据再诊断。
+  - 查询异常分支选择「不复用、不清、不新建」，可能表现为本次孵化失败而不是叠加 UI；该取舍为避免盲建叠层。
+- 状态：代码已修改，静态与真实函数桩通过；**未 PIE/真机**，界面行为待用户实测；管理器 `pending_verification`，不标 done。

@@ -153,7 +153,28 @@ function ChongWuChouQu:OnTimerComplete()
     -- 必须先开新UI再销毁，因为DestroyWidget(self)后代码不执行（坑15）
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
     if PlayerController and modelName and modelName ~= "" then
-        local chonWuFuHuaUI = UIUtils:LoadUI(PlayerController, "ChonWuFuHua", "ChonWuFuHua", HATCH_RESULT_UI_ZORDER)
+        -- 结果预览缓存预检：已销毁实例会让 LoadUI 的 SetVisibility 探活误判有效。
+        -- 明确无效且缓存仍指向旧实例时只清该键新建；查询异常不复用、不清未知实例、不叠层新建。
+        local previewCacheUncertain = false -- ChonWuFuHua缓存有效性是否无法确认
+        local cachedPreviewUI = UIUtils.LoadedUIWidgets["ChonWuFuHua"] -- 旧结果预览缓存实例
+        if cachedPreviewUI then
+            local cachedPreviewValidOk, cachedPreviewValid = pcall(function() -- 旧缓存有效性查询结果与返回值
+                return UE.IsValid(cachedPreviewUI)
+            end)
+            if not cachedPreviewValidOk then
+                previewCacheUncertain = true
+                ugcprint("【ChongWuChouQu+OnTimerComplete】错误: 旧ChonWuFuHua缓存有效性查询异常，本轮不复用也不清缓存, Error=" .. tostring(cachedPreviewValid))
+            elseif cachedPreviewValid == false then
+                if UIUtils.LoadedUIWidgets["ChonWuFuHua"] == cachedPreviewUI then
+                    UIUtils.LoadedUIWidgets["ChonWuFuHua"] = nil
+                    ugcprint("【ChongWuChouQu+OnTimerComplete】数据: 清理已失效ChonWuFuHua缓存")
+                end
+            end
+        end
+        local chonWuFuHuaUI = nil -- 本次加载的结果预览实例
+        if not previewCacheUncertain then
+            chonWuFuHuaUI = UIUtils:LoadUI(PlayerController, "ChonWuFuHua", "ChonWuFuHua", HATCH_RESULT_UI_ZORDER)
+        end
         if chonWuFuHuaUI then
             -- SetModelName会加载RT并调用客户端本地ClientCreatePreviewModel
             chonWuFuHuaUI:SetModelName(modelName)

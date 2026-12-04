@@ -688,7 +688,29 @@ function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName, isFirstAdop
         ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】警告: 开蛋序列暂停新手引导失败, hatchBeginOk=" .. tostring(hatchBeginOk) .. ", hatchBeginResult=" .. tostring(hatchBeginResult))
     end
 
-    local UI = UIUtils:LoadUI(self, "ChongWuChouQu", "ShanDian/QueRen", TUTORIAL_HATCH_UI_ZORDER)
+    -- 开蛋界面缓存预检：已销毁实例调用 SetVisibility 不抛错，LoadUI 内部探活会误判有效并复用。
+    -- 这里按 UE.IsValid 三态判定：明确无效且缓存仍指向旧实例时只清该键让 LoadUI 新建；
+    -- 查询异常时不复用、不销毁未知实例、不叠层新建，按加载失败走下方 not UI 收尾。
+    local hatchUICacheUncertain = false -- 开蛋界面缓存有效性是否无法确认
+    local cachedHatchUI = UIUtils.LoadedUIWidgets["ChongWuChouQu"] -- 旧开蛋界面缓存实例
+    if cachedHatchUI then
+        local cachedHatchValidOk, cachedHatchValid = pcall(function() -- 旧缓存有效性查询结果与返回值
+            return UE.IsValid(cachedHatchUI)
+        end)
+        if not cachedHatchValidOk then
+            hatchUICacheUncertain = true
+            ugcprint("【CF_FWDRPC+StartHatchUI】错误: 旧开蛋UI缓存有效性查询异常，本轮不复用也不清缓存, Error=" .. tostring(cachedHatchValid))
+        elseif cachedHatchValid == false then
+            if UIUtils.LoadedUIWidgets["ChongWuChouQu"] == cachedHatchUI then
+                UIUtils.LoadedUIWidgets["ChongWuChouQu"] = nil
+                ugcprint("【CF_FWDRPC+StartHatchUI】数据: 清理已失效开蛋UI缓存")
+            end
+        end
+    end
+    local UI = nil -- 本次加载的开蛋界面实例
+    if not hatchUICacheUncertain then
+        UI = UIUtils:LoadUI(self, "ChongWuChouQu", "ShanDian/QueRen", TUTORIAL_HATCH_UI_ZORDER)
+    end
     if UI and displayModelName and displayModelName ~= "" and UI.SetModelName then
         UI:SetModelName(displayModelName, petName)
         --[[ output log disabled ]]

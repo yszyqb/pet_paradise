@@ -301,6 +301,11 @@ function ChonWuFuHua:Image_0_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retu
         end)
         ugcprint("【ChonWuFuHua+Image_0_OnMouseButtonDownEvent】数据: 孵化预览关闭结束孵化序列, resumeOk=" .. tostring(hatchResumeOk) .. ", resumeError=" .. tostring(hatchResumeError) .. ", tutorialStarted=" .. tostring(tutorialStarted))
     end
+	-- 清除自身UIUtils缓存（只清指向自己的旧实例，防止延迟析构清掉下一只的新控件）
+	local UIUtils = require("Script.Common.UI.UIUtils")
+	if UIUtils.LoadedUIWidgets["ChonWuFuHua"] == self then
+		UIUtils.LoadedUIWidgets["ChonWuFuHua"] = nil
+	end
 	-- 隐藏并销毁自身UI
 	UGCWidgetManagerSystem.HideWidget(self)
 	--[[ output log disabled ]]
