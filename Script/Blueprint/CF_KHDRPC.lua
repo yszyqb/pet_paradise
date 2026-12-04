@@ -18,8 +18,84 @@ local NewPlayerTutorialPetReward = require("Script.Function.NewPlayerTutorialPet
 local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper") -- 打工收益卡/宠物清理卡等限时卡的存档续期模块
 local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
 local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
+local PlayerCompensationCatalog = require("Script.Common.PlayerCompensationCatalog") -- 商品目录：虚拟物品与实体背包的唯一映射来源
 
 -- 模块级变量
+local SHOP_RECEIPT_ADD_SOURCE_BUY = 1 -- EVirtualItemAddItemSource.Buy：商业化购买触发的虚拟物品到账
+local SHOP_RECEIPT_GUARD_SECONDS = 2 -- 金币购买回执发出后的短时委托抑制窗口，避免同一笔到账重复弹窗
+local _shopReceiptMap = nil -- 购买回执展示映射缓存（虚拟ID/实体背包ID/金币商店实体集合）
+
+--- 构建购买回执展示映射：只收 Executor=VirtualItem 的普通商品，不调用任何执行器。
+--- @return table 映射 { VirtualToEntity = table, EntitySet = table, BackpackSet = table }
+local function GetShopReceiptMap()
+    if _shopReceiptMap then
+        return _shopReceiptMap
+    end
+    local map = { VirtualToEntity = {}, EntitySet = {}, BackpackSet = {} }
+    for _, compensationID in ipairs(PlayerCompensationCatalog.AllIDs()) do
+        local definition = PlayerCompensationCatalog.Get(compensationID) -- 单个商品的稳定定义
+        if definition and definition.Executor == PlayerCompensationCatalog.EXECUTOR_VIRTUAL then
+            local virtualItemID = tonumber(definition.VirtualItemID) -- 官方虚拟物品ID
+            local entityItemID = tonumber(definition.ExpectedMappedItemID) -- 对应实体背包ID
+            if virtualItemID and entityItemID then
+                map.VirtualToEntity[virtualItemID] = entityItemID
+                map.EntitySet[entityItemID] = true
+            end
+        elseif definition and definition.Executor == PlayerCompensationCatalog.EXECUTOR_BACKPACK then
+            local backpackItemID = tonumber(definition.BackpackItemID) -- 金币商店实体背包物品ID
+            if backpackItemID then
+                map.BackpackSet[backpackItemID] = true
+            end
+        end
+    end
+    _shopReceiptMap = map
+    return map
+end
+
+--- 将官方虚拟物品到账结果转为获得弹窗条目：数量使用官方实收，不再乘商品份数。
+--- @param itemList table 官方结果 ItemList（key=物品ID，value=实收数量）
+--- @return table 展示条目列表，每项 { ItemID = 实体背包ID, Count = 实收数量 }
+local function BuildShopReceiptItems(itemList)
+    local items = {}
+    if type(itemList) ~= "table" then
+        return items
+    end
+    local map = GetShopReceiptMap()
+    for rawItemID, rawCount in pairs(itemList) do
+        local itemID = tonumber(rawItemID) -- 官方结果中的物品ID（虚拟ID或实体背包ID）
+        local count = tonumber(rawCount) -- 本次官方实收数量
+        if itemID and count and count > 0 and count == math.floor(count) then
+            local displayItemID = map.VirtualToEntity[itemID] -- 虚拟物品统一映射到实体背包ID展示
+            if not displayItemID and map.EntitySet[itemID] then
+                displayItemID = itemID -- 已是普通商品实体ID时原样展示
+            end
+            if displayItemID then
+                items[#items + 1] = { ItemID = displayItemID, Count = math.floor(count) }
+            end
+        end
+    end
+    table.sort(items, function(a, b) return a.ItemID < b.ItemID end)
+    return items
+end
+
+--- 发送一次纯展示购买回执；服务端序号只用于丢弃乱序重复的客户端载荷。
+--- @param self UGCPlayerController_C 服务端控制器
+--- @param items table 展示条目列表
+--- @return nil 无返回值
+local function SendShopPurchaseReceipt(self, items)
+    if type(items) ~= "table" or #items == 0 then
+        return
+    end
+    local itemIDs = {} -- 实体背包ID平行数组（RPC参数只传标量数组，避免嵌套表序列化差异）
+    local counts = {} -- 实收数量平行数组
+    for index, entry in ipairs(items) do
+        itemIDs[index] = entry.ItemID
+        counts[index] = entry.Count
+    end
+    self._ShopReceiptSequence = (tonumber(self._ShopReceiptSequence) or 0) + 1 -- 本控制器回执序号
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowShopPurchaseReceipt", itemIDs, counts, self._ShopReceiptSequence)
+end
+
 local _connectedControllers = {}
 local _dsListenerRegistered = false
 local TUTORIAL_TELEPORT_POSITIONS = { -- 新手引导任务区域的服务端目标坐标与可选旋转
@@ -1647,6 +1723,25 @@ function CF_KHDRPC.Server_SendLoad(self)
         UGCGameSystem.SendModeCustomEvent("PlayerMSEvent", selfPlayerKey)
         UGCGameSystem.SendModeCustomEvent("PlayerComeBack", selfPlayerKey)
         UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyPet, self)
+        -- 购买到账回执：每个控制器只绑定一次官方虚拟物品结果委托，重复 Server_SendLoad 不重绑。
+        if not self._ShopReceiptDelegateBound then
+            local virtualItemManager = UGCGamePartSystem.GetGamePartGlobalActor("VirtualItemManager") -- 官方虚拟物品全局管理器
+            local delegateBound = false -- 本次绑定是否成功
+            if virtualItemManager and virtualItemManager.AddItemResultDelegate then
+                local bindOk, bindError = pcall(function()
+                    virtualItemManager.AddItemResultDelegate:Add(CF_KHDRPC.OnShopPurchaseVirtualItemResult, self)
+                end)
+                if bindOk then
+                    delegateBound = true
+                    self._ShopReceiptManager = virtualItemManager
+                else
+                    ugcprint("【CF_KHDRPC+Server_SendLoad】错误: 绑定购买到账委托失败, Error=" .. tostring(bindError))
+                end
+            else
+                ugcprint("【CF_KHDRPC+Server_SendLoad】分支: VirtualItemManager 未就绪，购买回执暂不可用")
+            end
+            self._ShopReceiptDelegateBound = delegateBound
+        end
         if PlayerPawn then
             UGCPlayerPawnSystem.SetIsInvincible(PlayerPawn, true)
             --[[ output log disabled ]]
@@ -2344,7 +2439,99 @@ function CF_KHDRPC.ServerRPC_BuyItemFromCoinShop(self, ItemID, Count, TotalPrice
     end
     local newGold = currentGold - TotalPrice
     UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "Gold", newGold)
-    pcall(UGCBackpackSystemV2.AddItemV2, PlayerPawn, ItemID, Count)
+    -- 先记发放前数量，AddItemV2 官方返回缺失时用它做前后差，避免假报成功。
+    local beforeCount = nil -- 发放前背包数量
+    local beforeOk, beforeResult = pcall(function()
+        return UGCBackpackSystemV2.GetItemCountV2(PlayerPawn, ItemID)
+    end)
+    if beforeOk then
+        beforeCount = tonumber(beforeResult)
+    end
+    -- 金币商店走实体背包发放：委托可能同步回报同一笔购买，这里用短时抑制窗口避免重复弹窗。
+    self._ShopReceiptCoinShopGuard = { ItemID = ItemID }
+    local guardOk = pcall(function()
+        UGCGameSystem.SetTimer(self, function()
+            self._ShopReceiptCoinShopGuard = nil
+        end, SHOP_RECEIPT_GUARD_SECONDS, false)
+    end)
+    if not guardOk then
+        self._ShopReceiptCoinShopGuard = nil
+    end
+    local addOk, addResult = pcall(UGCBackpackSystemV2.AddItemV2, PlayerPawn, ItemID, Count) -- 官方发放结果
+    if not addOk then
+        ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】错误: AddItemV2执行异常，不展示获得弹窗, ItemID=" .. tostring(ItemID) .. ", Error=" .. tostring(addResult))
+        return
+    end
+    local addedCount = tonumber(addResult) -- 官方返回的实际添加数量
+    if addedCount == nil then
+        local afterOk, afterResult = pcall(function()
+            return UGCBackpackSystemV2.GetItemCountV2(PlayerPawn, ItemID)
+        end)
+        local afterCount = afterOk and tonumber(afterResult) or nil
+        if beforeCount ~= nil and afterCount ~= nil then
+            addedCount = afterCount - beforeCount
+        end
+    end
+    if addedCount == nil or addedCount < 0 or addedCount > Count then
+        ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】错误: 到账数量不可确认，不展示获得弹窗, ItemID=" .. tostring(ItemID) .. ", Count=" .. tostring(Count) .. ", AddedCount=" .. tostring(addedCount) .. ", BeforeCount=" .. tostring(beforeCount))
+        return
+    end
+    local actualCount = math.floor(addedCount) -- 本次真实到账数量
+    if actualCount <= 0 then
+        ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】分支: 实际到账为0，不展示获得弹窗, ItemID=" .. tostring(ItemID))
+        return
+    end
+    local receiptMap = GetShopReceiptMap()
+    if receiptMap.BackpackSet[ItemID] then
+        SendShopPurchaseReceipt(self, { { ItemID = ItemID, Count = actualCount } })
+    else
+        ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】分支: 非普通商品，跳过获得弹窗, ItemID=" .. tostring(ItemID))
+    end
+    if actualCount < Count then
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", string.format("本次实收%d/%d，背包已满部分未到账", actualCount, Count))
+    end
+end
+
+--- 官方虚拟物品到账回调：只把商业化购买的普通商品转成一次客户端纯展示回执。
+--- @param self UGCPlayerController_C 服务端控制器
+--- @param Result table 官方结果（bSucceeded/PlayerKey/ItemList/Source）
+--- @return nil 无返回值
+function CF_KHDRPC.OnShopPurchaseVirtualItemResult(self, Result)
+    if type(Result) ~= "table" or not self then
+        return
+    end
+    local serverOk, isServer = pcall(function()
+        return UGCGameSystem.IsServer()
+    end)
+    if not serverOk or isServer ~= true then
+        return
+    end
+    if Result.bSucceeded ~= true then
+        return
+    end
+    if tonumber(Result.Source) ~= SHOP_RECEIPT_ADD_SOURCE_BUY then
+        return -- 只处理商业化（绿洲币）购买，邮件/补偿/兑换不弹获得窗
+    end
+    local playerKey = tonumber(Result.PlayerKey) -- 到账玩家PlayerKey
+    if not playerKey or tonumber(self.PlayerKey) ~= playerKey then
+        return
+    end
+    if self._ArchiveExitStarted then
+        return -- 服务端退出流程已开始，不再展示
+    end
+    local currentController = UGCGameSystem.GetPlayerControllerByPlayerKey(playerKey) -- 当前PlayerKey对应的有效控制器
+    if not currentController or currentController ~= self then
+        return
+    end
+    if self._ShopReceiptCoinShopGuard then
+        ugcprint("【CF_KHDRPC+OnShopPurchaseVirtualItemResult】分支: 金币购买回执已展示，抑制同笔委托重复弹窗, ItemID=" .. tostring(self._ShopReceiptCoinShopGuard.ItemID))
+        return
+    end
+    local items = BuildShopReceiptItems(Result.ItemList)
+    if #items == 0 then
+        return -- 没有可展示的普通商品（宠物/权益/蛋等专用结算）
+    end
+    SendShopPurchaseReceipt(self, items)
 end
 
 ----------------------------------------------------------------------

@@ -650,11 +650,37 @@ function UGCPlayerController:ReceiveEndPlay()
     local hasAuthority = self:HasAuthority() -- 当前控制器是否具有服务端权限
     if not hasAuthority then
         self:StopLocalBackgroundMusic()
+        -- 购买回执弹窗：客户端退出立即置关闭标记并移除独立实例，禁止退出后再弹。
+        self._ShopReceiptClientClosed = true
+        local shopReceiptPopup = self._ShopReceiptPopup
+        if shopReceiptPopup and UE.IsValid(shopReceiptPopup) then
+            local removeOk, removeError = pcall(function()
+                shopReceiptPopup:RemoveFromParent()
+            end)
+            if not removeOk then
+                ugcprint("【UGCPlayerController+ReceiveEndPlay】错误: 移除购买回执弹窗失败, Error=" .. tostring(removeError))
+            end
+        end
+        self._ShopReceiptPopup = nil
+        self._ShopReceiptItems = nil
+        self._ShopReceiptLastSequence = nil
     end
     local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 控制器结束时仍可获取到的玩家 Pawn
     --[[ output log disabled ]]
     if hasAuthority then
         --[[ output log disabled ]]
+        -- 购买到账回执：服务端生命周期结束解绑官方委托，避免控制器销毁后仍收到回调。
+        if self._ShopReceiptDelegateBound and self._ShopReceiptManager then
+            local unbindOk, unbindError = pcall(function()
+                self._ShopReceiptManager.AddItemResultDelegate:Remove(CF_KHDRPC.OnShopPurchaseVirtualItemResult, self)
+            end)
+            if not unbindOk then
+                ugcprint("【UGCPlayerController+ReceiveEndPlay】错误: 解绑购买到账委托失败, Error=" .. tostring(unbindError))
+            end
+        end
+        self._ShopReceiptDelegateBound = false
+        self._ShopReceiptManager = nil
+        self._ShopReceiptCoinShopGuard = nil
         RideOccupancyManager.RemovePlayerFromAllRides(self, "ControllerReceiveEndPlay")
         local releasedCleanSlots = CleanPetSlotManager.ReleaseByController(self, "ControllerReceiveEndPlay") -- 玩家离场回收其名下清洗位
         if releasedCleanSlots > 0 then

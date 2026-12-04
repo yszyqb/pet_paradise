@@ -851,3 +851,24 @@
 - 未验证/边界：未 PIE/实机，按钮可见性、输入命中、真实异步布局完成顺序与关闭百科后的实际主界面仍需用户实测；`IsInViewport` 只证明在视口，不证明用户可见；管理器条目置 `pending_verification`，不标 done。
 - 知识库：更新项目开发记录 `2026-12-04_教程结束操作按钮消失修复.md` 与项目索引互链；通用页 `2026-11-25_WidgetLayout请求不等于生效_MainUIClass覆盖与布局根核验.md` 补本轮交接经验（标注逻辑证据，非真机）。
 - 状态：代码已修改，离线验证通过；界面行为待用户实测。
+
+## 2026-12-04 购买商品后无获得商品弹窗：官方实收回执 + 独立展示实例（静态/工程外桩，未 PIE）
+
+- 现象/范围（管理器项目 `e79cc741b6db4003a1c952e30c1f5c2f`）：购买商品成功后没有「获得物品」弹窗。只处理该现象：金币商店与官方商城购买成功通知；不新增发货、不改支付、不改专用权益/孵化流程，未授权 PIE。
+- 修正：
+  - `Script/Blueprint/CF_KHDRPC.lua`：新增商品目录映射与回执发送辅助（`25-98`）；`Server_SendLoad` 每控制器只绑定一次 `VirtualItemManager.AddItemResultDelegate`（`1740-1756`）；金币购买 RPC 保留原校验/容量/扣费与单次 `AddItemV2`，改为消费官方实收返回、缺失才用 `GetItemCountV2` 前后差，失败/不确定不弹，部分到账提示「实收 n/m」（`2430-2485`）；新增 `OnShopPurchaseVirtualItemResult`，只接受 `bSucceeded`、`Source=Buy(1)`、当前 PlayerKey/有效控制器、未 `_ArchiveExitStarted`，遍历 `ItemList` 正整数项并按目录 `Executor=VirtualItem` 转实体ID（`2497-2527`）。
+  - `Script/Blueprint/UGCPlayerController.lua`：服务端 `ReceiveEndPlay` 解绑虚拟物品结果委托并清状态（`721-732`）；客户端 `ReceiveEndPlay` 置 `_ShopReceiptClientClosed`、移除独立弹窗并清列表/序号（`696-709`）。
+  - `Script/Blueprint/CF_FWDRPC.lua`：新增 `ClientShowShopPurchaseReceipt(itemIDs,counts,sequence)`（`2947-3029`），只接受客户端、本机控制器、未退出；序号丢弃重复/乱序；用 `Mail_ItemGet_UIBP_C` 独立实例 `AddToViewport(1500)`，弹窗可见时按物品合并数量，已关闭则重新开始。
+  - `ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Common_Item_BP.lua`：仅对 7 个金币商店实体背包ID走 `UGCItemSystemV2.GetItemIconTextureV2` + 软路径异步加载，加载前 `SetBrush(nil)` 清复用旧图，回调校验 `_item_id`（`18-28`、`156-194`）；其余物品保持原 `UGCObject` 取图。
+- 验证（工程外 throwaway Lua 桩，lupa 2.8 / Lua 5.5；未 PIE/未实机）：
+  - 四个改动文件 `luaparser.ast.parse` 全部通过；环境无 `luac`，未执行 `luac -p`。
+  - 服务端断言通过：虚拟结果 1027×6 → 8310075×6；1016×1 → 8310010×1；`Source=2`、虚拟宠物1036、权益1020/1021、PlayerKey 不匹配、失败结果、`_ArchiveExitStarted`、金币抑制窗口均零回执；金币 RPC 实收 2→弹 2、部分 1/2→弹 1+提示、官方返回 nil 时前后差 2、异常零回执、8310074 原样展示；序号递增。
+  - 客户端断言通过：首弹 8310075×3；重复序号丢弃；可见时连买合并为 ×6；关闭后重置为 ×2；非本机PC、关闭标记、服务端权威、非法条目均忽略。
+  - 桩脚本位于工程外临时目录，运行后已删除；不冒充运行 UI 实测。
+- 未验证/风险：
+  - 未 PIE/真机：弹窗层级、按钮命中、合并视觉效果与关闭后重置需用户实测。
+  - 真实 `ItemList` 键形态（虚拟ID/实体ID）未有本轮运行日志；实现接受两类白名单键，未知键安全跳过。
+  - 金币发放若异步超过 2s 抑制窗口，理论上可能重复弹窗；不保证上游订单 exactly-once。
+  - 既有「先扣金币后发货失败」窗口未消除；本批不退款、不补发；虚拟到账不证明实体转包完成。
+- 知识库：新增项目页 `蓝图与UI/2026-12-04_购买商品获得弹窗.md`、通用页 `知识/通用/UI与交互/2026-12-04_自定义商城购买回执与获得弹窗.md`，并登记项目索引与通用目录。
+- 状态：代码已修改，静态与工程外桩验证通过；无在途写入；管理器条目保持 `pending_verification`，未标 done。

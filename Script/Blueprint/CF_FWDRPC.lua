@@ -2761,6 +2761,131 @@ function CF_FWDRPC.ClientSyncRankingTitleEligibility(self, IsEligible)
     return nil
 end
 
+-- 商城购买获得弹窗：独立实例使用邮箱官方 Mail_ItemGet 控件，不占用 Mail_BP 的 _itemGetPopup，也不依赖打开邮箱。
+local SHOP_RECEIPT_WIDGET_CLASS_PATH = "ExtendResource/Mail/OfficialPackage/Asset/Mail/Arts_UI/UIBP/Mail_ItemGet_UIBP.Mail_ItemGet_UIBP_C"
+local SHOP_RECEIPT_WIDGET_Z_ORDER = 1500 -- 需盖住商城/主界面但低于 TipsUI 的 2000
+
+--- 获取或创建本客户端的购买获得弹窗独立实例。
+--- @param self UGCPlayerController_C 本机客户端控制器
+--- @return userdata|nil popup 弹窗控件实例
+local function GetOrCreateShopReceiptPopup(self)
+    local popup = self._ShopReceiptPopup -- 当前客户端缓存的独立弹窗
+    if popup and UE.IsValid(popup) then
+        return popup
+    end
+    local classPath = UGCGameSystem.GetUGCResourcesFullPath(SHOP_RECEIPT_WIDGET_CLASS_PATH) -- 邮箱官方获得物品弹窗类路径
+    local widgetClass = classPath and UGCObjectUtility.LoadClass(classPath) or nil
+    if not widgetClass then
+        ugcprint("【CF_FWDRPC+GetOrCreateShopReceiptPopup】错误: 购买获得弹窗类加载失败, Path=" .. tostring(classPath))
+        return nil
+    end
+    local newWidget = UserWidget.NewWidgetObjectBP(self, widgetClass) -- 本机控制器下的独立控件实例
+    if not newWidget then
+        ugcprint("【CF_FWDRPC+GetOrCreateShopReceiptPopup】错误: 购买获得弹窗实例创建失败")
+        return nil
+    end
+    local addOk, addError = pcall(function()
+        newWidget:AddToViewport(SHOP_RECEIPT_WIDGET_Z_ORDER)
+    end)
+    if not addOk then
+        ugcprint("【CF_FWDRPC+GetOrCreateShopReceiptPopup】错误: 购买获得弹窗挂载失败, Error=" .. tostring(addError))
+        return nil
+    end
+    newWidget:SetVisibility(ESlateVisibility.Collapsed)
+    self._ShopReceiptPopup = newWidget
+    return newWidget
+end
+
+--- 客户端纯展示 RPC：把服务端确认的实收商品合并进独立获得弹窗。
+--- @param self UGCPlayerController_C 客户端控制器
+--- @param itemIDs table 实体背包ID平行数组
+--- @param counts table 实收数量平行数组
+--- @param sequence number 服务端回执序号，仅用于丢弃乱序重复载荷
+--- @return nil 无返回值
+function CF_FWDRPC.ClientShowShopPurchaseReceipt(self, itemIDs, counts, sequence)
+    if self == nil then
+        return
+    end
+    local authorityOk, hasAuthority = pcall(function()
+        return self:HasAuthority()
+    end)
+    if not authorityOk or hasAuthority then
+        return -- 只允许客户端执行
+    end
+    local localPlayerController = UGCGameSystem.GetLocalPlayerController() -- 本机玩家控制器
+    if not localPlayerController or localPlayerController ~= self then
+        return
+    end
+    if self._ShopReceiptClientClosed then
+        return -- 客户端已进入退出流程
+    end
+    if type(itemIDs) ~= "table" or type(counts) ~= "table" then
+        return
+    end
+    local sequenceNumber = tonumber(sequence)
+    if sequenceNumber and sequenceNumber > 0 then
+        local lastSequence = tonumber(self._ShopReceiptLastSequence) or 0
+        if sequenceNumber <= lastSequence then
+            ugcprint("【CF_FWDRPC+ClientShowShopPurchaseReceipt】分支: 丢弃重复或乱序回执, Seq=" .. tostring(sequenceNumber) .. ", LastSeq=" .. tostring(lastSequence))
+            return
+        end
+        self._ShopReceiptLastSequence = sequenceNumber
+    end
+    local incoming = {} -- 校验后的本次到账条目
+    local incomingCount = math.min(#itemIDs, #counts)
+    for index = 1, incomingCount do
+        local itemID = tonumber(itemIDs[index])
+        local count = tonumber(counts[index])
+        if itemID and itemID > 0 and count and count > 0 then
+            incoming[#incoming + 1] = { ItemID = math.floor(itemID), Count = math.floor(count) }
+        end
+    end
+    if #incoming == 0 then
+        return
+    end
+    local popup = self._ShopReceiptPopup
+    local popupVisible = false -- 当前弹窗是否仍在展示
+    if popup and UE.IsValid(popup) then
+        local visibilityOk, visibility = pcall(function()
+            return popup:GetVisibility()
+        end)
+        popupVisible = visibilityOk and visibility ~= ESlateVisibility.Collapsed
+    end
+    local displayItems = {} -- 本次最终展示列表
+    if popupVisible and type(self._ShopReceiptItems) == "table" then
+        for _, entry in ipairs(self._ShopReceiptItems) do
+            displayItems[#displayItems + 1] = { ItemID = entry.ItemID, Count = entry.Count }
+        end
+    end
+    local mergedIndex = {} -- 展示列表中相同物品的下标，用于连续购买合并
+    for index, entry in ipairs(displayItems) do
+        mergedIndex[entry.ItemID] = index
+    end
+    for _, entry in ipairs(incoming) do
+        local existingIndex = mergedIndex[entry.ItemID]
+        if existingIndex then
+            displayItems[existingIndex].Count = displayItems[existingIndex].Count + entry.Count
+        else
+            displayItems[#displayItems + 1] = { ItemID = entry.ItemID, Count = entry.Count }
+            mergedIndex[entry.ItemID] = #displayItems
+        end
+    end
+    self._ShopReceiptItems = displayItems
+    local popupWidget = popup
+    if not popupWidget or not UE.IsValid(popupWidget) then
+        popupWidget = GetOrCreateShopReceiptPopup(self)
+    end
+    if not popupWidget then
+        return
+    end
+    local popupOk, popupError = pcall(function()
+        popupWidget:Popup(displayItems)
+    end)
+    if not popupOk then
+        ugcprint("【CF_FWDRPC+ClientShowShopPurchaseReceipt】错误: 购买获得弹窗展示失败, Error=" .. tostring(popupError))
+    end
+end
+
 local _functionList = nil
 function CF_FWDRPC.GetFunctionNames()
     if not _functionList then
