@@ -872,3 +872,9 @@
   - 既有「先扣金币后发货失败」窗口未消除；本批不退款、不补发；虚拟到账不证明实体转包完成。
 - 知识库：新增项目页 `蓝图与UI/2026-12-04_购买商品获得弹窗.md`、通用页 `知识/通用/UI与交互/2026-12-04_自定义商城购买回执与获得弹窗.md`，并登记项目索引与通用目录。
 - 状态：代码已修改，静态与工程外桩验证通过；无在途写入；管理器条目保持 `pending_verification`，未标 done。
+- 修正（2026-12-04，reason 复检后本批受限修复）：
+  - 失败方案与原因（保留证据）：第一版用 `SHOP_RECEIPT_GUARD_SECONDS=2` + `_ShopReceiptCoinShopGuard` 在金币 `AddItemV2` 前后设全局抑制，并在 `OnShopPurchaseVirtualItemResult` 入口整段 `return`。该做法把「实体 AddItemV2 会触发合法虚拟 Buy 委托」当事实，但无运行时证据；同时 2 秒窗口会吞掉同一玩家随后合法的绿洲币 `Buy` 回执。已整段删除常量、定时器、设标与提前返回，并删除 `UGCPlayerController.ReceiveEndPlay` 的对应清理。
+  - ID 域修正：`GetShopReceiptMap` 改为 `VirtualSet`（仅目录原 `VirtualItemID`）与 `BackpackSet`（仅 `Executor=BackpackItem` 的 7 个实体 `BackpackItemID`）；`BuildShopReceiptItems` 只接受原虚拟 key 与原实收 `Count`，不再转实体、不再乘份数、不再兜底实体 key。官方虚拟回执现直接展示 1016/1027 等虚拟ID；金币实体回执仍展示 8310075 等实体ID，两套编号不互转。客户端协议平行数组不变。
+  - 图标：`Common_Item_BP.InitUI` 的金币 7 项分支不再调用未证参数的 `IconImage:SetBrush(nil)`，改用 `SetVisibility(ESlateVisibility.Hidden)` 暂藏；异步回调保留 `UE.IsValid`/`_bDestroying`/`_item_id==reqItemId` 校验后设置纹理并恢复 `SelfHitTestInvisible`；复用行时旧金币回调不覆盖新行。未改 `Destruct` 既有 `SetBrush(nil)`。
+  - 验证（工程外一次性 Lua 桩，lupa 2.8 / Lua 5.5；桩从真实文件抽取函数与 37 项目录，不抄函数；未 PIE/未实机）：四改动文件 `luaparser.ast.parse` 通过；A 金币 8310075 实收 1 + 两笔 `Buy{1027=6}` → 3 条回执序号 1/2/3，客户端合并为 8310075×1 + 1027×12，重播末序号不累加；B 金币请求 3 实收 2 → `AddItemV2` 1 次/回执 1 次/提示 2/3，实体 key 的 Buy 与非 Buy 零回执；C `Buy{1016=1}` → 服务端与客户端行均为 1016，`Common_Item_BP` 图标表查询键 1016 且金币图标 API 0 次，复用行旧金币异步回调不覆盖新行；D 失败/非本人/非 Buy/退出/零实收/不确定/客户端关闭均不弹，折叠后新序号从新列表开始。环境无 `luac`，未执行 `luac -p`，不写「luac 通过」。
+  - 状态：代码已修改，静态与工程外桩断言通过；**未 PIE/真机**，界面行为待用户实测；管理器记录 status=`pending_verification`，不标 done。

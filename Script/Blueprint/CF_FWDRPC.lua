@@ -2798,7 +2798,7 @@ end
 
 --- 客户端纯展示 RPC：把服务端确认的实收商品合并进独立获得弹窗。
 --- @param self UGCPlayerController_C 客户端控制器
---- @param itemIDs table 实体背包ID平行数组
+--- @param itemIDs table 物品ID平行数组（按来源为官方虚拟ID或金币实体ID）
 --- @param counts table 实收数量平行数组
 --- @param sequence number 服务端回执序号，仅用于丢弃乱序重复载荷
 --- @return nil 无返回值

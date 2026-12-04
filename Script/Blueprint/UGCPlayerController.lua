@@ -680,7 +680,6 @@ function UGCPlayerController:ReceiveEndPlay()
         end
         self._ShopReceiptDelegateBound = false
         self._ShopReceiptManager = nil
-        self._ShopReceiptCoinShopGuard = nil
         RideOccupancyManager.RemovePlayerFromAllRides(self, "ControllerReceiveEndPlay")
         local releasedCleanSlots = CleanPetSlotManager.ReleaseByController(self, "ControllerReceiveEndPlay") -- 玩家离场回收其名下清洗位
         if releasedCleanSlots > 0 then

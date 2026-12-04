@@ -22,24 +22,22 @@ local PlayerCompensationCatalog = require("Script.Common.PlayerCompensationCatal
 
 -- 模块级变量
 local SHOP_RECEIPT_ADD_SOURCE_BUY = 1 -- EVirtualItemAddItemSource.Buy：商业化购买触发的虚拟物品到账
-local SHOP_RECEIPT_GUARD_SECONDS = 2 -- 金币购买回执发出后的短时委托抑制窗口，避免同一笔到账重复弹窗
-local _shopReceiptMap = nil -- 购买回执展示映射缓存（虚拟ID/实体背包ID/金币商店实体集合）
+local _shopReceiptMap = nil -- 购买回执展示映射缓存（虚拟ID集合/金币实体集合，两套编号不互转）
 
---- 构建购买回执展示映射：只收 Executor=VirtualItem 的普通商品，不调用任何执行器。
---- @return table 映射 { VirtualToEntity = table, EntitySet = table, BackpackSet = table }
+--- 构建购买回执展示映射：两个来源各用各自编号域，不互相转换、不调用任何执行器。
+--- 虚拟事件只认目录原 VirtualItemID；金币实体只认 Executor=BackpackItem 的 7 个 BackpackItemID。
+--- @return table 映射 { VirtualSet = table, BackpackSet = table }
 local function GetShopReceiptMap()
     if _shopReceiptMap then
         return _shopReceiptMap
     end
-    local map = { VirtualToEntity = {}, EntitySet = {}, BackpackSet = {} }
+    local map = { VirtualSet = {}, BackpackSet = {} }
     for _, compensationID in ipairs(PlayerCompensationCatalog.AllIDs()) do
         local definition = PlayerCompensationCatalog.Get(compensationID) -- 单个商品的稳定定义
         if definition and definition.Executor == PlayerCompensationCatalog.EXECUTOR_VIRTUAL then
-            local virtualItemID = tonumber(definition.VirtualItemID) -- 官方虚拟物品ID
-            local entityItemID = tonumber(definition.ExpectedMappedItemID) -- 对应实体背包ID
-            if virtualItemID and entityItemID then
-                map.VirtualToEntity[virtualItemID] = entityItemID
-                map.EntitySet[entityItemID] = true
+            local virtualItemID = tonumber(definition.VirtualItemID) -- 官方虚拟物品ID（到账事件的原键，保持原编号域）
+            if virtualItemID then
+                map.VirtualSet[virtualItemID] = true
             end
         elseif definition and definition.Executor == PlayerCompensationCatalog.EXECUTOR_BACKPACK then
             local backpackItemID = tonumber(definition.BackpackItemID) -- 金币商店实体背包物品ID
@@ -52,9 +50,9 @@ local function GetShopReceiptMap()
     return map
 end
 
---- 将官方虚拟物品到账结果转为获得弹窗条目：数量使用官方实收，不再乘商品份数。
---- @param itemList table 官方结果 ItemList（key=物品ID，value=实收数量）
---- @return table 展示条目列表，每项 { ItemID = 实体背包ID, Count = 实收数量 }
+--- 将官方虚拟物品到账结果转为获得弹窗条目：只接原虚拟ID与原实收数量，不转实体、不再乘份数。
+--- @param itemList table 官方结果 ItemList（key=虚拟物品ID，value=实收数量）
+--- @return table 展示条目列表，每项 { ItemID = 虚拟物品ID, Count = 实收数量 }
 local function BuildShopReceiptItems(itemList)
     local items = {}
     if type(itemList) ~= "table" then
@@ -62,16 +60,10 @@ local function BuildShopReceiptItems(itemList)
     end
     local map = GetShopReceiptMap()
     for rawItemID, rawCount in pairs(itemList) do
-        local itemID = tonumber(rawItemID) -- 官方结果中的物品ID（虚拟ID或实体背包ID）
+        local itemID = tonumber(rawItemID) -- 官方结果中的物品ID（虚拟物品ID）
         local count = tonumber(rawCount) -- 本次官方实收数量
-        if itemID and count and count > 0 and count == math.floor(count) then
-            local displayItemID = map.VirtualToEntity[itemID] -- 虚拟物品统一映射到实体背包ID展示
-            if not displayItemID and map.EntitySet[itemID] then
-                displayItemID = itemID -- 已是普通商品实体ID时原样展示
-            end
-            if displayItemID then
-                items[#items + 1] = { ItemID = displayItemID, Count = math.floor(count) }
-            end
+        if itemID and map.VirtualSet[itemID] and count and count > 0 and count == math.floor(count) then
+            items[#items + 1] = { ItemID = itemID, Count = math.floor(count) }
         end
     end
     table.sort(items, function(a, b) return a.ItemID < b.ItemID end)
@@ -86,7 +78,7 @@ local function SendShopPurchaseReceipt(self, items)
     if type(items) ~= "table" or #items == 0 then
         return
     end
-    local itemIDs = {} -- 实体背包ID平行数组（RPC参数只传标量数组，避免嵌套表序列化差异）
+    local itemIDs = {} -- 物品ID平行数组（按来源为官方虚拟ID或金币实体ID；只传标量，避免嵌套表序列化差异）
     local counts = {} -- 实收数量平行数组
     for index, entry in ipairs(items) do
         itemIDs[index] = entry.ItemID
@@ -2447,16 +2439,9 @@ function CF_KHDRPC.ServerRPC_BuyItemFromCoinShop(self, ItemID, Count, TotalPrice
     if beforeOk then
         beforeCount = tonumber(beforeResult)
     end
-    -- 金币商店走实体背包发放：委托可能同步回报同一笔购买，这里用短时抑制窗口避免重复弹窗。
-    self._ShopReceiptCoinShopGuard = { ItemID = ItemID }
-    local guardOk = pcall(function()
-        UGCGameSystem.SetTimer(self, function()
-            self._ShopReceiptCoinShopGuard = nil
-        end, SHOP_RECEIPT_GUARD_SECONDS, false)
-    end)
-    if not guardOk then
-        self._ShopReceiptCoinShopGuard = nil
-    end
+    -- 金币商店走实体背包发放：回执只按金币实体 BackpackItemID 集合匹配，不参与官方虚拟事件。
+    -- 官方 AddItemV2 是否会同步触发 Source=Buy 委托没有运行时证据，本批不假设；虚拟回执只认原 VirtualItemID，
+    -- 实体ID 不会落入虚拟集合，因此不做全局时间抑制也不会把金币购买误判成虚拟到账。
     local addOk, addResult = pcall(UGCBackpackSystemV2.AddItemV2, PlayerPawn, ItemID, Count) -- 官方发放结果
     if not addOk then
         ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】错误: AddItemV2执行异常，不展示获得弹窗, ItemID=" .. tostring(ItemID) .. ", Error=" .. tostring(addResult))
@@ -2530,10 +2515,6 @@ function CF_KHDRPC.OnShopPurchaseVirtualItemResult(self, Result)
     end
     local currentController = UGCGameSystem.GetPlayerControllerByPlayerKey(playerKey) -- 当前PlayerKey对应的有效控制器
     if not currentController or currentController ~= self then
-        return
-    end
-    if self._ShopReceiptCoinShopGuard then
-        ugcprint("【CF_KHDRPC+OnShopPurchaseVirtualItemResult】分支: 金币购买回执已展示，抑制同笔委托重复弹窗, ItemID=" .. tostring(self._ShopReceiptCoinShopGuard.ItemID))
         return
     end
     local items = BuildShopReceiptItems(Result.ItemList)
