@@ -45,6 +45,155 @@
 - 手工复测步骤：金币买宠入口购买一只 → 仓库保持打开 >3 秒 → 买后复用 1 个周期确认新格出现且可点选 → 同一入口连续点击确认只有一个仓库实例 → 主动关闭再打开确认重建。失败时提供：同局玩家、购买名、时间、`WarehouseData:Num()`、新增条目 `Name`、截图/日志。
 - 状态：代码已修改，工程外离线场景通过；**未 PIE/真机**，界面行为待用户实测；管理器 `pending_verification`，不标 done。
 
+## 2026-12-03 打工区掉落按当前工作区等级发放
+
+- 现象/范围（管理器项目 `e79cc741b6db4003a1c952e30c1f5c2f` / 条目 `972549dc48484939a6c6ccb3259c4db2`）：用户反馈打工区不掉落该区域等级对应的物品（如经验卡碎片）。修改前条目只有描述，`records=[]`、`attachments=[]`，本轮不扩展到其他条目、不改概率/数量/ID、不修旧 `PetBase` 重复发放。
+- 根因（修改前）：`Script/gamemode/WorkGold.lua:Execute` 固定调用 `self:RandomGenerate(1)`，只走 1 级掉落表；`:77` 读取的 `WorkingLevel` 是另一个属性且完全未被使用，不能代表当前打工区等级。打工区等级实际由 `Pet:StartWork` 写入 `self.WorkArea`（`Pet.lua:2612`），3DUI 也按 `TargetWorkArea.Level` 展示。
+- 绑定证据：模式编辑器资产 `Asset/Blueprint/UGCLevelDirector.uasset` 导出配置中，“打工金币收益”触发器 `event=["WorkGold"]`，动作 `Action_Lua` 参数 `LuaFile=WorkGold`、`Pet=EventParam WorkGold_Pet`；`Pet.lua:3457` 在每轮结算发送 `SendModeCustomEvent("WorkGold", self)`，事件首参绑定到 `WorkGold.Pet` 成立。
+- 修改：仅 `Script/gamemode/WorkGold.lua:77-90`。`Execute` 改为从 `self.Pet.WorkArea.Level` 取当前打工区等级，`tonumber→math.floor→clamp 1..10`；工作区缺失或等级不可解析回落 1 级；移除原无效的 `WorkingLevel` 读取。`WorkRewardConfig`、`RandomGenerate`、背包发放、金币/经验结算与事件签名均未改动。
+- 已验证（未启动 PIE、未真机）：
+  - 工程外 Lua 5.5 harness 加载真实 `WorkGold.lua` 与 `WorkRewardConfig.lua`，mock 引擎/背包/经验结算，固定骰子（`math.random` 返回下限，使概率判定恒命中），**9 个用例全绿**：1 级 `{8310016×1}`；5 级 `{8310018×1,8310028×1}`；10 级 `{8310025×2,8310028×2}`；`7.9` 归一化为 7 级；`0`/`-3`/`99` 边界 clamp；`"abc"` 与缺失 `WorkArea` 回落 1 级。每个用例均确认 Gold 100→110、`ExpLevelUp.ApplyExperience` 调用 1 次（finalExp=5），金币/经验结算未被中断。
+  - 上述必掉列表只是固定骰子下的 mock 结果。真实 `WorkRewardConfig` 对每项独立执行 `math.random(1,100) <= 概率`，命中后取数量：1 级 8310016 10%（1-2 个）；5 级 8310018 3%（1-2 个）+ 8310028 5%（1 个）；10 级 8310025 15%（2 个）+ 8310028 16%（2 个）。因此每轮可能零掉落，碎片不是每轮必出，有限样本零掉落不能直接判失败。
+  - `luac` 不在当前 PATH（`command not found`），改用环境现有 Lua 5.5（lupa 2.8）`dofile` 编译并执行真实文件；未冒称 `luac -p` 通过；Lua 5.5 只是工程外测试环境，不等于引擎运行时环境。
+- 未验证：PIE/真机；模式编辑器事件绑定只回读了导出配置，未在运行态断点验证；旧 `PetBase` 重复发放未修。
+- 状态：代码与最低隔离验证完成，管理器条目保持 `pending_verification`（待用户手测）；管理器记录 `9e603992f6494d28974a7da17c696c94`。知识记录：[打工区掉落按当前工作区等级发放](D:/知识库/和平精英绿洲起源/raw/pet_paradise/开发记录/2026-12-03_打工区掉落等级修复.md)。
+
+## 2026-12-03 新手教程牛来奖励持久化与断线恢复
+
+- 现象/范围（管理器项目 `e79cc741b6db4003a1c952e30c1f5c2f` / 条目 `ccb0f84f15b943cca18f3c2ad7c0d742`）：用户反馈「教程可能漏发牛来」，希望补偿已完成但未拥有的玩家。条目无账号日志/附件/可核实 UID；本轮只修「今后的漏发与断线恢复」，历史资格仍外部待补，不猜名单、不新增空补偿配置、不改既有补偿批次。用户已取消策划案前置，未授权 PIE。（2026-12-03 补充：用户随后明确「已完成教程且当前无牛来都补」，实现与边界见下节。）
+- 根因（修改前）：
+  - `CF_KHDRPC.ServerRPC_FirstAdoptPet` 未检查 `SpawnPet` 返回值，先把 `FirstAdoptPet=false`；写失败仍开蛋。
+  - `ServerRPC_ClaimTutorialReward` 只在当前控制器内恢复资格；成功分支不立即提交宠物、金币与领取结果。
+  - `NewPlayerTutorialPetReward.Grant` 只查运行时宠物路径，查重异常当未拥有；生成后立即发动画，`_NewPlayerTutorialPetGranted` 只写不读。
+  - 客户端在收到服务端结果前置 `complete/skipped` 并收尾；`FWDRPC_Call` 分发器不返回处理结果。
+  - 重登只按 `FirstAdoptPet` 弹首次领养，不重建教程终态与领奖资格；`FirstAdoptPet=false` 不能证明已完成教程。
+- 修改：
+  - 新增 `Script/Function/NewPlayerTutorialRewardState.lua`：整档键 `NewPlayerTutorialState`，`Stage=adopted/pending/granted`，`PetStatus=none/pending/spawning/granted/review`，`GoldStatus=none/pending/applying/granted/review`，`PetHatch.NotifyState=Pending/Sent`。`Mutate/Write` 复用 `ControllerExitGame.UpdatePlayerArchive(..., true)`，提交后重新读整档校验关键字段；`Claim` 先写待发项再发奖，宠物/金币独立幂等；`RecoverOnLogin` 按状态恢复入口、续结缺项、仅补未发动画，存在未解冻结快照/退出/未读档时拒绝写档。
+  - `NewPlayerTutorialPetReward.Grant`：发宠前严格读最新整档并写 `spawning`；已有牛来不生成、不播动画；`SpawnPet` 返回空先核对运行态/整档；生成后快照与 `granted/PetHatch` 同次提交，保存不明只重试保存不再生成；保存前再次确认宠物存在。
+  - `CF_KHDRPC.ServerRPC_FirstAdoptPet`：确认 `SpawnPet` 登记成功后才同次提交首宠快照、`FirstAdoptPet=false` 与 `adopted` 状态并开蛋；失败保持首次领养资格并提示。
+  - `CF_KHDRPC.ServerRPC_ClaimTutorialReward`：改用 `Claim`，通过 `FWDRPC_Call` 回 `ClientTutorialRewardResult`；成功提示只在持久状态确认后发送。
+  - `CF_FWDRPC`：新增 `ClientTutorialRewardResult` / `ClientResumeTutorialAfterAdopt`。
+  - `NewPlayerTutorial`：完成/跳过先进入等待回执态，服务端确认后才置完成/跳过并收尾；失败保留重试入口；`ResumeAfterAdopt` 只恢复未结束教程。
+  - `PetActorDic.LoadPlayerArchive`：读档恢复新状态；整档与宠物恢复后调用 `RecoverOnLogin`。
+  - `ControllerExitGame.MergeControllerData`：最终存档/进度快照同次合并教程状态；无运行态时保留存档原值。
+- 已验证（未启动 PIE、未真机）：
+  - Lua 5.5 `load` + `luaparser 4.2.0` AST：7 个改动文件全部通过。
+  - 服务端隔离探针（真实状态/宠物模块 + 引擎边界桩）：**48 断言全绿**。覆盖完成/跳过重复请求只 1 宠 1 金币 1 动画；已有牛来不重复；宠物保存失败不重发、重试只补保存；`SpawnPet` 返回空但已登记不重发；完全失败本局不重发、重登只补一次；退出/未读档/写入被拒零发放；旧档无新状态 `NotEligible`；adopted/pending/granted 恢复与冻结快照拒绝写档。
+  - 客户端状态机探针（真实 `NewPlayerTutorial.lua`）：**15 断言全绿**。覆盖等待回执、重复点击不重发、失败可重试、成功才收尾、恢复入口。
+  - 真实 `ControllerExitGame` 集成探针：**10 断言全绿**。覆盖严格写档+回读、退出档含教程状态/FirstAdoptPet/宠物快照、退出开始后拒绝写、旧档不推断、运行态为空时保留归档状态。
+  - 验证脚本仅在工程外 `C:/Users/Administrator/.workbuddy/pet_paradise-tmp/`，工程内无新增 `.lua`/`.bak`。
+- 未验证：PIE/真机、平台真实落盘、跨 DS durable、真实点击与动画观感；`SpawnPet` 产生未登记 Actor 的极端分支需实机观察。
+- 风险/边界：金币在 `applying` 跨会话无法核对时转 `review` 停发，宁可不补也不重复；旧档与历史漏奖仍需经核实 UID 名单，不能按 `FirstAdoptPet=false` 批量补。
+- 状态：防漏发部分代码与静态/隔离验证完成；条目在管理器保持 `blocked`，本轮未改管理器状态；补偿口径与实现见下节。知识记录：[教程牛来奖励持久化与断线恢复](D:/知识库/和平精英绿洲起源/raw/pet_paradise/开发记录/2026-12-03_教程牛来奖励持久化与断线恢复.md)。
+
+### 2026-12-03 补充：已完成教程且当前无牛来 → 登录只补宠、不补金币
+
+- 用户口径（已明确，替代上一轮“历史名单外部待补”的阻断）：**所有已确认完成新手教程、且当前没有牛来的玩家都要补牛来**；精确资格是「已完成 + 当前无牛来」，不等于 `FirstAdoptPet=false`。未完成教程（`Stage=adopted`）不补；旧档没有完成标记不能自动当完成。
+- 实现（`Script/Function/NewPlayerTutorialRewardState.lua`）：
+  - 新增 `RepairMissingPetAfterCompletion`（568）：仅对已持久化完成态 `pending/granted` 生效；先读最新整档与实际持有，已拥有直接返回 `Owned`（零生成/零动画/零写档）；缺失时只调用 `NewPlayerTutorialPetReward.Grant` 复用“spawning→生成→快照+granted 同次保存”，**不触碰 `GoldStatus`、不调用加金**；`PetStatus=review` 保持停发。
+  - `RecoverOnLogin` 的 `granted` 分支（696）：先补偿缺宠再补未发动画，返回 `PetCompensated`/`AlreadyGranted`；金币只按原状态幂等，不重发。
+  - `pending` 分支（671）：`PetStatus=granted` 但整档/运行态实际无牛来时，降回 `pending` 交由本次 `Claim` 只补宠物；`GoldStatus=granted` 时金币不重加。
+  - 冻结退出快照、`_ArchiveExitStarted`、未读档仍在前置拒绝；保存失败只续保存，同局不重复生成。
+- 验证（工程外隔离探针，真实加载状态/宠物模块 + 桩引擎/存档，`probe_tutorial_pet_compensation.lua`）：**36 断言全绿**。覆盖 granted 缺宠补 1 只且金币零变化、二次登录零重复、已拥有零写档、pending 缺宠续办不重加金、adopted 不补、旧档无新状态不推断、保存失败同局不重复、退出/冻结拒绝、宠物 review 停发。改动文件 Lua `load` + `luaparser` AST 通过。
+- 历史覆盖边界：新状态（本次修复后写入 `NewPlayerTutorialState` 的账号）可自动覆盖；**旧档没有该键的账号无法从 `FirstAdoptPet=false` 证明已完成教程，本轮不自动补**。未新增补偿批次、未改既有 `PlayerCompensationConfig` 批次；若后续提供可靠 UID 证据，可另起 `Kind=Pet, PetID=1053` 的独立 Tag 批次。
+- 风险：项目内无主动放生/丢弃宠物功能（`ControllerExitGame.BuildPetDataSnapshot` 防丢守卫注释同述），正常情况下不会出现“卖宠再登录重复补”；若未来增加主动移除功能，需要重新评估该自动补偿口径。
+- 未验证：未 PIE、未真机；不证明平台真实落盘与动画观感。
+
+### 2026-12-03 历史资格本机取证：未命中真实完成名单
+
+- 依据用户「所有已完成教程且当前无牛来都补」的授权，实际检索本机可达历史证据，而不是只复述代码边界。
+- 范围：管理器项目路径确认的 `…\ShadowTrackerExtra\Saved`；`Logs/pet_paradise/DSlog` 18 会话、`Clientlog` 22 日志、`ArchiveData/pet_paradise` 2 档；覆盖 `2026-12-01 13:46`～`2026-12-02 11:45`。
+- 结果：`ServerRPC_ClaimTutorialReward`、`claimReason=complete/skip`、`NewPlayerTutorialRewardState`、`RepairMissingPetAfterCompletion` 均 **0 文件命中**；`TutorialTeleport` 仅 3 会话（传送非完成）；DS 身份只有 `uid=[10001]`（2,714）与 `uid=[20001]`（36），均为 `PIEPlayer_*`；`10001.json` 是 `FirstAdoptPet=false`、无 `NewPlayerTutorialState`、有 3 只测试宠无牛来的歧义档。
+- 历史引用可达性：08-28 精确日志路径缺失；10-12 附件不在 Downloads；12-01 实机 3696/3850 原 zip 已不在，知识页仅脱敏 `****2463` 且未记录教程领奖锚点。
+- 处置：**未生成名单、未建空批次、未改 `PlayerCompensationConfig.lua`**；既有 `comp-20261202-uid3377034543-work-exp-01` 原样保留。管理器条目保持 `blocked`。完整证据：[历史教程完成资格检索与补偿证据](D:/知识库/和平精英绿洲起源/raw/pet_paradise/日志证据/2026-12-03_历史教程完成资格检索与补偿证据.md)。
+- 边界：未命中只代表本机可达范围无证据，不等于线上玩家不存在；下一入口是平台导出/客服核实；未 PIE、未连云、未全盘扫描。
+
+### 2026-12-07 解决旧无状态档阻塞与 `Grant` 快照重试优先级修复（待 PIE 验收）
+
+- 背景（最新 feedback `b1e1797b76834e299c6faf64b70f912e`：「解决阻塞状态原因到待验证状态」）：此前 12-03/12-04 因旧无状态档（`NewPlayerTutorialState=nil`、`FirstAdoptPet=false`、无牛来）缺少外部 UID 名单且现行登录返回 `NoState`，导致条目一直卡在 `blocked`。
+- 工程依据：项目内无主动放生/出售宠物功能，牛来不在常规商城/宠物蛋池售卖；`FirstAdoptPet=false` 且 `NewPlayerTutorialState=nil` 且当前无牛来的真实玩家老档在现行逻辑下既未获牛来也已永久失去新手教程入口。
+- 修改：
+  - `Script/Function/NewPlayerTutorialRewardState.lua`：
+    - 新增 `HasPlayerPawn`、`CompletePetOnlyRepair`、`RecoverLegacyNoStateOnLogin`；当 `state == nil` 时在 `RecoverOnLogin` 中严格校验 `_PlayerArchiveLoaded==true`、`_PlayerArchiveTrusted==true`、非退出、无冻结快照/未决存档操作、存在有效 `PlayerPawn`（过滤 `10000` 等无 Pawn OB）、`ReadTrustedPlayerArchive(..., "TutorialLegacyCheck")` 返回 `TrustedArchive`、`archive.NewPlayerTutorialState == nil` 且 `archive.FirstAdoptPet == false`。
+    - 旧档已有牛来时静默迁移写入终态（`Stage="granted", PetStatus="granted", GoldStatus="granted", LegacyMigrated=true, LegacyResolution="owned"`），零生成/零动画/零金币。
+    - 旧档无牛来时先写 `Stage="pending", PetStatus="pending", GoldStatus="granted", LegacyMigrated=true, LegacyResolution="missing_pet"`，随后复用 `RepairMissingPetAfterCompletion` 补发 1 只牛来并收敛 `Stage="granted"`；全程不补发金币，且 `pending` 续结时当 `LegacyMigrated==true and GoldStatus=="granted"` 复用 `CompletePetOnlyRepair`，不写虚假 `ClaimReason` 也不发含金币提示的 `ClientTutorialRewardResult`。
+  - `Script/Function/NewPlayerTutorialPetReward.lua`：`Grant` 中将 `playerController._NewPlayerTutorialPetSpawnPending == true` 的快照重试分支提前到 `runtimeOwned` 判断之前（仅在 `archiveOwned == false` 时触发），并把 `runtimeOwned and not archiveOwned` 改为同步写入 `PetData` 快照后再返回 `already_owned`，修复「`SpawnPet` 成功但快照提交失败后，同局重调 `Grant` 误判已拥有而漏存 `PetData`」的缺陷。
+- 已验证（工程外 `C:\Users\Administrator\.gemini\antigravity\brain\98ab73e7-48a3-4602-b999-049d8c5518ca\scratch\test_legacy_tutorial_reward.py`，未 PIE/未真机）：
+  - `luaparser 4.2.0` AST：`NewPlayerTutorialRewardState.lua`、`NewPlayerTutorialPetReward.lua`、`ControllerExitGame.lua`、`PetActorDic.lua` 全部通过。
+  - `lupa 2.8`（Lua 5.5）加载工程真实 `NewPlayerTutorialRewardState` / `NewPlayerTutorialPetReward` / `ControllerExitGame` / `ExpLevelUp` + 引擎边界桩：**77 断言 0 失败**（`PASS=77 FAIL=0`）。覆盖旧无状态缺宠档补 1 只牛来且零金币、重登零重复、旧档已有牛来静默迁移、新号 `FirstAdoptPet=true/nil` 不误补、OB 无 Pawn 拦截、`UnverifiedBootstrap` 拦截、准备写入失败零生成、快照提交失败同局重试补全 `PetData` 与跨会话续补零金币、新状态 `adopted→complete` 与 `granted` 缺宠回归。
+- 未验证：PIE/真机、平台真实落盘与跨 DS 持久化、开蛋展示 UI 视觉观感。
+- 状态：代码修改与隔离验证完成，条目推进至 `pending_verification`，待用户 PIE/实机验收。
+
+## 2026-12-01 DS 提前关服保护与每分钟真实进度快照
+
+- 现象/范围（用户授权）：先修三处提前关服风险；运行期快照改为每分钟且每轮实际写档，尽量缩小异常中断的丢档窗口。本轮**不定位**「一小时内无法重连」的根因，也不改变平台房间寿命、重连与存档结构。
+- 风险点（修改前）：
+  - `UGCGameState` 普通轮询一读到 60 秒窗口就立即保存、通知断连并 `GameOver`；开局瞬时 0 或异常跳变值可误触发收尾。
+  - 官方 `DSCloseNotify` 只置永久 `_dsCloseNotifiedByEvent`；此后任意来源读到 ≤60 秒都被当作事件授权，事件载荷缺失时也没有明确的拒绝路径。
+  - 快照 120 秒周期 + UID 级 100 秒节流；`Saved` 状态的活跃玩家不再参与快照，t58 应急可能挡掉 t60 计划。
+- 修改：
+  - `Script/Blueprint/UGCGameState.lua`：关服保护改为 `idle/pending/confirmed` 状态机。普通样本先 `pending`，下一独立普通样本满足「严格递减 + 秒数变化与 `UGCGameSystem.GetTimeSeconds(self)` 时间差一致（±2s）」才 `confirmed`；普通样本至少间隔 1 秒才推进，同帧/短间隔不累计。仅本次官方事件读到 `0<r<=60` 可立即 `confirmed`；事件载荷缺失/无效时回读 `GetDSRemainingTime` 一次，仍无效明确返回。未确认的 0 不踢人，只在该零阶段首次独立样本做一次非最终快照；`confirmed` 后 0 需连续两个独立零样本且 `now >= deadline` 才兜底，正数重试须与 deadline 吻合（±2s），否则撤销重新 `pending`；`>60` 清空 pending/confirmed/deadline/zero 状态。保存硬失败或单玩家异常释放 handling、不发断连不 `GameOver`；`ArchiveNotReady` 仍跳过不阻断。成功保持「保存→断连→GameOver」顺序且只一次。`ReceiveBeginPlay` 初始化全部状态字段，`ReceiveEndPlay` 清理 timer/listener 并重置状态机字段。关键日志含 `Source/Remaining/SampleAt/SampleDelta/Confirmed/Deadline/ZeroStreak/Decision`。
+  - `Script/gamemode/ControllerExitGame.lua`：快照周期 120→60；删除 `SnapshotThrottleSeconds`/`SNAPSHOT_MIN_INTERVAL_SECONDS` 跨周期节流；每轮对有效 UID、仍注册、`_PlayerArchiveLoaded`、非 `_ArchiveExitStarted` 玩家重新采集并真实提交一次，同轮 UID 去重。`Saved` 在快照路径允许重新进入本轮 `Saving`，成功后清 nil 恢复最终资格；`Saving/Updating` 仍忙拒绝。新增第三返回码 `Submitted`/`AlreadySaved`/`ExitStarted`/`SaveFailed`；快照仅 `Submitted` 计提交。
+  - `Script/Blueprint/UGCPlayerController.lua`：`ReceiveBeginPlay` 初始化 `_ArchiveExitStarted=false`；服务端 `ReceiveEndPlay` 最终保存前置 true。
+  - `Script/Function/GameSessionTestService.lua`：`S_TestKickPlayersAtOneMinute` 改为通过现有入口传 `{DSRemainingTime=60}, fromEvent=true`，服务端实例校验；日志输出 `CloseResult`，不再把 pcall 成功写成收尾成功。
+- 已验证（2026-12-01，未启动 PIE、未真机）：
+  - 语法：4 个文件用 Lua 5.5 `load` 编译通过，`luaparser 4.2.0` AST 全部通过。
+  - 隔离行为：系统临时目录真实加载 4 个 Lua 文件，仅桩 `UGCGameSystem`/`UGCPlayerStateSystem`/`UnrealNetwork`/`UGCGenericMessageSystem` 等边界 API，**98 条断言全绿**。覆盖：3400→45→3398 不结束；3400→45→44 间隔 1s 确认并收尾；同帧重复小值/0 不推进；无参事件 + API nil/抛错/NaN/inf 不结束；无参事件 + 回读 60 确认；事件 120 后孤 0 不结束；真实 60 只关一次；确认后未到 deadline 突 0 不踢、deadline 两独立 0 收尾；保存 false/抛错释放 handling 且下次独立样本重试；`ArchiveNotReady` 跳过；GM 保存→通知→结束顺序。快照 t60/t120/t180 每轮不同 payload 各提交一次、t58+t60 两次、同 UID 同轮去重、loaded=false 零提交、遗留 Saved 可提交并重获 final、exitStarted 不解封、Saving 忙不假成功、快照后 final 实际提交、APIfalse/throw 不计成功、API nil 只称提交完成；timer 周期 60 且回调实际提交当轮数据；EndPlay 清理 timer/listener 与 PlayerController 退出标记。
+  - 验证脚本仅在系统临时目录，运行后已删除；工程内无新增 `.lua`/`.bak`。
+- 未验证：真机/PIE 未运行；平台真正落盘与跨 DS 持久化未验；两个错误样本若恰好伪造「正常递减 + 时间吻合」仍可能被误认；每分钟写频次降低但不等于零丢。
+- 状态：代码与隔离验证完成，待真机回归；保持 todo。
+
+## 2026-12-01 网络波动导致存档丢失（未加载禁止写档的覆盖保护）
+
+- 现象（用户反馈）：网络波动后玩家存档丢失（Bug 管理器条目 `380d21f2402e4fa0aeec1484ff17351a`，描述/全记录/附件为空）。
+- 范围：本次**不定位** DS 失联根因（客户端 62 分钟 UDP 无响应仅为候选背景），只做「存档未加载不得写档」的覆盖防护；已有 120 秒进度快照保持不动。
+- 风险点：
+  - `ControllerExitGame.SaveAllPlayerArchive` 在玩家存档尚未加载（含读档中途失败）时仍会整表合并并提交，空档会把真实存档整表覆盖；
+  - `UGCGameState:HandleDSCloseNotify` 把这类失败当作普通保存失败，阻止 `GameOver` 并等待重试，进一步放大丢档窗口；
+  - `BackpackArchiveHelper` 单项读取失败时用不完整快照整体替换 `PlayerBackpack`，失败项被静默丢弃。
+- 修改：
+  - `Script/gamemode/ControllerExitGame.lua`：新增 `NormalizeArchivePlayerUID`（nil/空串/0/"0"/不可转数值/非正数判无效）；`SaveAllPlayerArchive` 入口先做 Controller/服务端检查，无效 UID 不读写 UID 状态、属性缓存与存档 API；加载未完成返回 `false, "玩家存档未加载，未提交写档", "ArchiveNotReady"`；已加载但 UID 无效硬失败（不返回第三码）；`Saved` 幂等与 `Saving/Updating` 忙状态判定保持优先；有效 UID 且已加载（含新号首次保存）继续原逻辑。
+  - `Script/Common/Utils/BackpackArchiveHelper.lua`：`SnapshotAllowlist` 记录读取失败项 ID 并透传；`MergeBackpackIntoArchive` 改为按项合并——失败项保留存档旧值、读取成功且为 0 删除、成功正数量更新，不再用不完整快照整体替换。
+  - `Script/Blueprint/UGCGameState.lua`：关服保存调用捕获第三返回码；`ArchiveNotReady` 只记跳过、不计成功、不加入 `failureMessages`、不阻止结算；真正保存失败仍阻止 `GameOver`；判据与汇总日志改为「无阻断性保存失败」。
+- 已验证（2026-12-01，未启动 PIE）：
+  - `luac` 不在当前 PATH；改用环境现有 Lua 5.5（Python `lupa 2.8`）`load` 编译，3 个文件全部通过；`luaparser 4.2.0`（托管 venv）AST 解析全部通过。
+  - 隔离行为验证（系统临时目录，非工程）：真实加载 3 个 Lua 文件，边界 API 用替身记录调用次数与入参，**76 条断言全绿**。覆盖：未加载/加载失败（含 nil/空串/0/"0" 无效 UID）零提交、零状态、零属性缓存变更；无效 UID + 已加载硬失败；新号首次保存一次成功且 payload 含 `PlayerBackpack`/`PetData`；`Saved` 幂等不重复提交；保存返回 false 与抛异常回滚状态；`Saving` 重入忙状态优先；快照路径不占 `Saved`；背包一项抛错 + 一项返回 nil + 一项成功 0 + 其余正常更新；全部读取失败整表保留；Pawn 失效/关闭兜底不覆盖；关服「A 已加载 + B 未加载」仍 `GameOver`、「C 真正失败」阻止 `GameOver`、混合场景仍阻止。
+  - 验证脚本与产物仅存在于系统临时目录，运行后已删除；工程内无新增 `.lua`/`.bak`。
+- 未验证：真机/正式环境跨 DS 持久化未验证；DS 失联与本次丢档的根因未定位；PIE 未启动。
+- 风险：UID 判定新增「不可转数值/非正数视为无效」，若线上出现非数值 UID 会被拒写（官方 API 要求 number，正常不会出现）；背包白名单以外的旧字段仍按现有规则不保留（与修改前一致）。
+- 状态：覆盖保护代码已完成，静态检查与隔离行为验证通过；待真机回归「网络波动/DS 异常后重登存档不减少」。
+
+## 2026-12-01 宠物数据消失（玩家反馈「玩着玩着小青龙没了」）
+
+- 现象（用户反馈）：玩家反馈游戏过程中宠物消失，具体为绿洲币宠物「小青龙」不见了。
+- 数据链路（`Script/gamemode/ControllerExitGame.lua` + `Script/gamemode/PetActorDic.lua`）：
+  - 宠物持久化只有一份来源：`Controller.PetDataStrct`。存档 `MergeControllerData` **无条件** `mergedData["PetData"] = PetDataSave` 全量覆盖，**没有任何空值/缩水保护**。
+  - `PetDataStrct` 只有三个写入方：读档逐只 `Add`、`UGCPlayerState:SpawnPet` 领养/购买 `Add`、`ResetRuntimePetState` 整表清空。
+  - `ResetRuntimePetState` 在读档中途失败的分支里会被再次调用（`if runtimeResetStarted then ResetRuntimePetState(Controller)`），把**已恢复的宠物也一起清掉**。
+- 根因（三条并存）：
+  1. **空存档覆盖（致命）**：只要写档瞬间 `PetDataStrct` 为空/更少（读档还没跑、读档中途失败被清、`PetDataStrct` 未初始化），`PetDataSave` 就是空数组，直接覆盖存档 = 永久删除玩家全部宠物。写档入口有三个：正式退出存档、`SnapshotAllOnlinePlayers` 定时进度快照（`UGCGameState:SnapshotOnlineProgress`，最小间隔 100 秒）、DS 关闭收尾。
+  2. **绿洲币宠物永久失联**：`OasisPetPurchaseFlags`（青龙 1 / 白虎 2 / 九尾狐 4）是独立存档字段，购买成功即永久置位。宠物记录被删而标记残留 → 商城显示「已售罄」→ 玩家**再也无法重新购买**，这就是「小青龙没了」不可逆的原因。
+  3. **按台数比对的盲区（设计期发现）**：若守卫只比较数量，「丢一只 + 新买一只」数量相同会被判为正常，青龙照样丢。
+- 修改（2 个文件、122 行纯新增）：
+  - `Script/gamemode/ControllerExitGame.lua`（`MergeControllerData` 写档前）：新增**宠物存档只增不减守卫**。
+    - 运行时为 0 只、存档非空 → 整表回退为存档原值，绝不写空；
+    - 否则按宠物的 `Path` **取并集**，存档里有、运行时没有的记录一律补回（项目内不存在放生/丢弃功能，多出来的只可能是数据丢失）；
+    - 两种情况都打 `警告` 日志，带 `Runtime / Archive / Restored / ArchiveLoaded` 四个数，便于线上取证。
+  - `Script/gamemode/PetActorDic.lua`：新增 `OASIS_PET_RECOVERY_CONFIG` + `RecoverMissingOasisPets()`，读档成功后按 `OasisPetPurchaseFlags` 补回已购但记录缺失的绿洲币宠物（三只池各只有一行：QLCWD=小青龙 `QL/QLA.QLA_C`、BHCWD=白虎、HLCWD=九尾狐）。
+    - 调用点放在 `Controller._PetArchiveReady = true` **之后**：`SpawnPet` 内部会调 `RefreshTotalCharmValue`，放在门禁之前补回的宠物不会计入战力/魅力。
+    - 幂等：补发后 `SpawnPet` 会把记录写进 `PetDataStrct`，下次登录不会重复补发。
+- 已验证：
+  1. `luac -p`（Lua 5.1）+ `luaparser` AST：两个文件均通过。
+  2. 3 处补丁逐项断言命中 1 次并回读命中；`git diff --stat` 显示 122 行全部为新增，0 删除。
+  3. 离线冒烟 `smoke_pet_loss.lua`（工程外）：**PASS=16 FAIL=0**，覆盖空运行时回退、半初始化回退、运行时更多保留下、少一只补回、无旧档正常写、同 Path 多只补回、双空写空、等数量不同 Path 不误删、连续两次守卫幂等，以及补发的青龙丢失/还在/未购买/三宠全丢/位标记不串味。
+  4. 变异测试：把守卫整体短路成 `return PetDataSave, 0` → **6 项 FAIL、退出码 1**，证明冒烟有鉴别力。
+- 风险与影响：
+  - 守卫是「只增不减」，因此**线上无法再通过清空运行时数组来删宠物**；要真正删除必须直接改存档（GM 的 `S_ClearPlayerArchiveData` 是先写空存档再清数组，绕过守卫，不受影响）。
+  - 已发生过丢失的金币宠无法自动补回（没有购买标记可依），只能靠 GM 补发；**绿洲币三宠会在下次登录自动恢复**。
+  - 本修复只覆盖「数据被写掉」这一层。若玩家反馈的是**在线期间场景里看不到但重登后又回来**，那是 Actor 层（掉虚空回收 / 跟随状态）问题，不在本次范围。
+- 状态：代码已改、静态检查与离线冒烟通过；**待 PIE/实机验证**（跨月/跨天重登确认宠物数量不减少；已丢青龙的账号重登后自动补回；退出与快照日志出现 `【MergeControllerData】警告` 时确认存档未被写空）。
+- 备份/产物：工程外 `C:/Users/Administrator/.workbuddy/pet_paradise-tmp/`（`patch_pet_loss.py`、`patch_pet_loss_v2.py`、`smoke_pet_loss.lua`），工程内无 .bak 残留。
+
 ## 2026-12-01 排行榜跨月重置后，部分玩家战力榜/魅力榜同时变成 100
 
 - 现象（用户反馈）：月榜跨月（12/1 00:00）重置后，部分玩家的「玩家战力榜」「星宠魅力榜」分数都变成恰好 100，且停在 100 不再恢复。
@@ -880,6 +1029,218 @@
 - 回归看点：进游戏不再弹；日志应出现
   `【UGCPlayerController+ApplyWeaponByCombatPower】分支: 武器由 AutoEquipAndDrop 自动装备，跳过手动装备`
   或（若走过兜底）`【UGCPlayerController+EnsureWeaponEquipped】分支: 手上已有武器，跳过装备`。
+
+## 2026-12-01 点击阻碍：提示层挡住底层按钮（TiShi 穿透与移除点击关闭）
+
+- 现象：提示气泡弹出后，喂食确认框等底层按钮的点击被挡住；连续点击「确认投喂」只有第一次生效，提示还会被第一次点击立即关闭。
+- 原因：`Script/Common/UI/UIUtils.lua:94,99` 缓存复用 `TiShi` 时先 `SetVisibility(VISIBLE)`；`TiShi:InitUI` 在 1 秒最短展示窗口内换文案时排队早退，不调用 `ShowTipNow`，根节点保持 `Visible`；`ShowTipNow` 原先只设 `SelfHitTestInvisible`，子树仍参与命中；`Image_51` 全屏透明层还绑定了 `OnMouseButtonDown` 点击关闭。
+- 修改：`Script/Blueprint/Prefabs/UI/TiShi.lua`
+  - `InitUI` 入口（现 233-236 行）在排队判断之前统一 `self:SetVisibility(ESlateVisibility.HitTestInvisible)`，覆盖首次显示、缓存重开、1 秒内排队三条路径。
+  - `ShowTipNow` 删除 `SetVisibility(ESlateVisibility.SelfHitTestInvisible)` 赋值（现 215-217 行仅保留说明注释）。
+  - 删除 `Image_51` 的 `OnMouseButtonDown` 绑定（原 141 行）、`Image_51_OnMouseButtonDownEvent`（原 149-161 行）、孤立 `---@field Image_51` 与过时点击注释。
+  - 保留文本绑定、1 秒最短展示、2 秒自动关闭、入场/退场动效与最终 `Collapsed`；未改 `UIUtils`、`CF_FWDRPC`、其他弹窗与 `uasset`。
+- 验证：
+  - Lua 5.5 `loadfile` 解析 `TiShi.lua` 通过；本机无 `luacheck` 可执行文件，未运行 luacheck。
+  - 隔离行为脚本 18 项断言全 PASS：首次显示、缓存重开（先置 `Visible`）、1 秒内另一文案排队早退根节点均 `visibility=3`（`HitTestInvisible`）；排队文本 1 秒后补显示且仍为 3；2 秒自动关闭为 `visibility=1`（`Collapsed`）；退场后文本绑定保留；模块无 `Image_51` 点击处理。
+  - 12463 `ue_read enum:ESlateVisibility` 反射确认 `HitTestInvisible=3`（`The cursors hit tests will never see this widget.`），`SelfHitTestInvisible=4` 仅自身不穿透子树。
+- 状态：已修改，静态与隔离行为验证通过；未启动 PIE（`ue_pie status` 为 `session.state=idle`，PIE 前置未齐），真实点击穿透与确认框连点仍待 PIE/真机验收，管理器条目保持 `todo`。管理器记录：`0528d3fb5bdc442bbabb4172fd1736fa`；知识库记录：[TiShi 提示穿透与点击关闭移除](D:/知识库/和平精英绿洲起源/raw/pet_paradise/开发记录/2026-12-01_TiShi提示穿透与点击关闭移除.md)。
+
+## 2026-12-03 离线打工结算宠物进度未同次持久化（代码风险已修，事故未归因，待验证）
+
+- 输入：玩家反馈房间到时间自动退出后重新游戏，随机两只宠物会重置等级；管理器条目 `a0c57ab32c6f4d63b45a9e386e9f9687`（Bug，real_device，critical，处理前 `todo`、records=[]）。
+- 代码路径根因（只读诊断已证实）：
+  - `Script/gamemode/PlayerLogin.lua:64-89`（修复前）`PersistOfflineSettlement` 只写 `OfflineIncome.LastSettledExitTime/OfflineIncomeTime/ExitTime`，并按 `PetDataArr` 索引写 `Behavior/WorkCount`；未写 `ExpLevelUp` 刚结算出的权威等级/经验。
+  - 同一次登录结算已由 `ExpLevelUp.ApplyExperience` 改运行态，并立即持久化消费退出时间戳；若该次提交早于周期快照，存档保留旧等级/经验但时间戳已消费，下次登录按同时间戳跳过，升级与经验永久丢失。
+- 修改：`Script/gamemode/PlayerLogin.lua:64-89`（仅 `PersistOfflineSettlement`）
+  - mutation 内先调用真实 `ControllerExitGame.BuildPetDataSnapshot(playerController, archivedPetData)`，按 `ExpLevelUp.GetSnapshotBySlot` 取权威等级/经验/上限，并含按 `Path` 补回旧记录的防丢守卫。
+  - 快照返回失败（如 `slot_unbound`）时 `return false`，整次提交拒绝：OfflineIncome 三字段与 ExitTime 都不写，不单独消费时间戳。
+  - 成功时把 `archiveData.PetData` 与 OfflineIncome 三字段放入同一次 `SavePlayerArchiveData`；不再依赖后续 TimerSnapshot。
+  - `UpdatePlayerArchive` 追加 `strict=true`，防止存档未加载/读取为空时用空表覆盖整档。
+  - 未改 `ExpLevelUp`、`ControllerExitGame`、`PetActorDic`、模式结束资产；不回滚运行态等级、不重复加经验、不取 Path 最大等级、不从 Actor 反推。
+- 验证（仅静态 + 隔离行为，未 PIE/未实机）：
+  - `luac -p Script/gamemode/PlayerLogin.lua` → `SYNTAX_OK`。
+  - lupa 2.8（Lua 5.5）加载真实 `ExpLevelUp/ControllerExitGame/PlayerLogin`，仅隔离外围依赖与存档/属性接口，捕捉 `SavePlayerArchiveData` payload。
+  - A（BaseWorkExp=100，5 次）→ `L3/E200/M220`；B（BaseWorkExp=10，5 次）→ `L1/E50/M100`；C（非打工）→ `L1/E0/M100` 不变。等级/经验、结算后 `Behavior=2/WorkCount=0` 与 `LastSettledExitTime`、`ExitTime=0`、`OfflineIncomeTime` 在同一条 Save payload；首次结算只提交 1 次。整档其他字段保留。
+  - 旧记录 `/Game/LegacyPet`（L7/E5）按 Path 补回同次 payload（`PetCount=4`）。
+  - `slot_unbound:1` 时 Save 次数 0，旧档 `LastSettledExitTime=111/ExitTime=222/OfflineIncomeTime=2` 与宠物等级经验均不变；读取为空时 strict 拒绝，Save 次数 0。
+  - 输出 `ALL_ASSERTIONS_PASSED`；日志含「宠物权威快照与结算标记同次提交」「拒绝整次持久化」「严格模式：存档读取为空，禁止以空表提交」。
+- 未验证：真实编辑器/PIE/实机、平台落盘回执、自然跨局（房间到时自动退出→重开）、真实读档所有槽位绑定覆盖度、strict 在平台存档短时不可读时的用户可见影响。
+- 状态：代码已修改，静态与隔离行为验证通过；**未 PIE/实机，管理器条目保持 `pending_verification`，不得标 `done`**。事故根因未用玩家日志/存档证据归因，本条不声称“随机两只宠物重置等级”已闭环。管理器记录：`867efc0dd240436aa620e4da01efe9ab`；知识库：[项目证据](D:/知识库/和平精英绿洲起源/raw/pet_paradise/存档与数据/2026-12-03_离线打工结算宠物进度同次提交.md)、[通用经验](D:/知识库/和平精英绿洲起源/raw/知识/通用/程序与网络/2026-12-03_离线奖励与消费标记同次持久化.md)。
+
+## 2026-12-04 自然跨局宠物存档交接屏障与原始槽映射（静态+隔离验证，未 PIE/实机）
+
+- 输入：管理器条目 `a0c57ab32c6f4d63b45a9e386e9f9687`（Bug，real_device，critical，`pending_verification`，records=2，feedback=0）；deep 定案要求先修“冻结退出批次未确认交接”与“同 Path 个体映射”，再谈事故闭环。
+- 定案不变量：同 UID 冻结退出批次未确认交接前，不恢复旧平台档、不进行普通整档写；失败超时不删 pending、不标 Stale 跳过；新代恢复后旧回调不得提交或清新状态。
+- 代码变更：
+  - `Script/gamemode/ControllerExitGame.lua`
+    - 模块顶部新增 `PendingExitArchives`、`ArchiveCommit={Version=1,BatchId=GUID}`、深拷贝/子集深比/读回确认/匿名写档追踪 helper。
+    - `UpdatePlayerArchive`（437-545）在 Get/mutator 前对 strict/nonstrict 统一 pending gate；Get 后深拷贝再 mutation；普通写更新批次；写前只投影 PetData 的 slot/Path/同 Path 序号/Level/Experience/EXPMax，写后输出 `api_true/api_nil/api_false/exception/not_attempted(reason)` + `Durable=unverified`。
+    - `SaveAllPlayerArchive`（1064-1168）同 gate；存在退出批时直接复用 `CommitFrozenExitArchive`，不重新采集、不改 ExitTime；普通最终保存写新批次。
+    - `BuildFinalArchiveData`（1180-1237）存在退出批时复用冻结副本；正常构建深拷贝 Get 表并写入批次。
+    - `FreezeExitArchive`（1243-1279）纯 Lua 深拷贝、同批幂等不覆盖、GUID 不可用拒绝冻结；`ClearPendingExitArchive`（1287-1305）严格 UID+batch+原 session token。
+    - `CommitFrozenExitArchive`（1400-1510）：false 保留 pending 允许有界重提；nil/true 标 `SubmittedUnverified`；exception 标 `SubmitUnknown` 先读确认不盲重发；Saved 不直接清 pending。
+    - `ResolvePendingExitArchiveForUID`（1515-1550）返回确认结果+已确认的同一份平台档，不再标 Stale；`RetryPendingExitArchives`（1552-1590）共用确认/重提，未解批次全部计阻断。
+    - `BuildPetDataSnapshot`（629-834）删除“当前下标取权威 + Path 计数补缺”，改为按 `_LoadedPetDataSnapshot` 原始槽输出；数组缺项保留对应原始记录，新宠按固定登记序追加；缺来源/槽冲突/解释不了拓扑返回 `ambiguous_pet_origin` 零提交。
+  - `Script/gamemode/ExpLevelUp.lua`：`CreateEntry/RegisterProgress` 增加 `OriginIndex/SessionAdded/RegistrationOrder`；重复登记不重分配；导出 `GetProgressEntries`。
+  - `Script/gamemode/PetActorDic.lua`：`LoadPlayerArchive` 先确认冻结批次，失败则每秒最多再 5 次有界重试；迟到回调校验 controller/UID/session/登录代次/预期 batch；成功直接使用确认档；保存 `_LoadedPetDataSnapshot` 原始槽副本；读档登记传 `runtimeSlot` 与原始槽 `i`；登录奖励与教程恢复各只执行一次；登录原始档改为逐宠投影，删除全档递归打印。
+  - `Script/Blueprint/UGCPlayerController.lua`：15 秒宠物就绪兜底在 pending 未确认时跳过。
+  - `Script/Blueprint/UGCGameState.lua`：DS 收尾把存在 pending 的 `SubmitUnverified/SubmitUnknown/SaveFailed` 交给 `RetryPendingExitArchives` 统一读确认或有界重提，未确认批次阻断 GameOver；无 pending 的硬失败仍即时阻断。
+  - `Script/utils/GMModules/DataCommands.lua`：服务端清档在 pending 未确认时零清理零提交。
+- 验证（仅静态+隔离，未 PIE/未实机）：
+  - 6 个变动文件 Lua 5.5 `load` 语法检查全部通过。
+  - 真实 `ExpLevelUp/ControllerExitGame/PetActorDic/DataCommands` + 隔离存档/属性/GUID/计时器桩，11 组场景 41 断言全通过：false→重提→延迟可读；true/nil 不清 pending 不重复提交；exception 只读确认且 batch/字段不符拒绝；重复退出同批幂等、旧回调不清新批；同 Path 缺首保 `[L8,L1]`、缺原始槽副本拒绝；新宠不重复追加且 `.5` 经验保留；nonstrict/周期快照/GM 清档统一挡；legacy/新号正常；确认成功登录尾部只执行一次；Get 缓存对象失败构建不被修改；重试超限保留 pending、只提示一次、不重复提交、timer 有界。
+  - 关键日志：`【存档追踪】写前/写后`、`Batch=...`、`api_true/api_nil/api_false/exception(...)/not_attempted(...)`、`Durable=unverified`、`ambiguous_pet_origin:*`。
+- 未验证/缺项：
+  - `UKismetGuidLibrary.NewGuid/Conv_GuidToString` 有官方 C++ 签名，但项目 Lua 导出与当前构建可用性未在真实编辑器验证；实现为 pcall 探测，不可用时 `FreezeExitArchive` 返回 `batch_unavailable` 并回退普通保存，不用秒级时间戳伪唯一。
+  - 未 PIE/实机；平台 `ReadbackVisible` 只证明读回一致，不是 durable/CAS；已排队迟到写 Lua 无法撤回；新 DS 无 pending 时无法找回从未持久化的数据；不宣称全事故闭环。
+- 状态：代码已修改，静态与隔离验证通过；管理器条目保持 `pending_verification`。管理器记录：`fc5b3917bfb947f59221535cfb2464ae`（solution，最高 `pending_verification`）；知识库：[项目证据](D:/知识库/和平精英绿洲起源/raw/pet_paradise/存档与数据/2026-12-04_自然跨局宠物存档交接与逐宠证据.md)、[通用经验](D:/知识库/和平精英绿洲起源/raw/知识/通用/程序与网络/2026-12-04_退出冻结存档交接屏障与个体映射.md)。
+
+## 2026-12-04 勘误：两个退出入口未消费 Freeze 失败导致 GUID 缺失零提交（静态+隔离验证，未 PIE/实机）
+
+- 输入：用户精确指出修改前 `Script/Blueprint/UGCPlayerController.lua:688-695` 与 `Script/gamemode/ControllerExitGame.lua:1667-1675` 在 `BuildFinalArchiveData` 成功后无条件调用 `FreezeExitArchive`/`CommitFrozenExitArchive`，完全忽略 Freeze 返回值；GUID 不可用时 Freeze 返回 `batch_unavailable` 且不创建 pending，Commit 再次生成 GUID 失败后零提交。管理器条目 `a0c57ab32c6f4d63b45a9e386e9f9687`（`pending_verification`，records=3，feedback=0）。
+- 上一版记录 `fc5b3917bfb947f59221535cfb2464ae` 的错误：只修了 Freeze/Commit 内部协议，未修两个真实退出调用方；Freeze 会覆盖异批 pending；Build/Update/SaveAll 在 GUID 不可用时会保留平台旧档深拷贝继承的 `ArchiveCommit`，借旧批冒充新批。
+- 修复（仅两个 Lua 文件）：
+  - `Script/gamemode/ControllerExitGame.lua`
+    - 新增 `RunExitArchiveFlow`（1551-1617）：Controller EndPlay 与模式退出事件共用；保存调用前在 Controller 上占位 `_ExitArchiveAttempt`，先到入口记录首个 ok/message/code，后到入口只复用，不重新构建/冻结/补写；顺序为构建 → 冻结 → 提交，仅 `batch_unavailable` 且同 UID 无 pending 时允许一次 `SaveAllPlayerArchive` 普通最终保存并明确“未建立冻结保护”；其他构建/冻结错误一律拒绝普通保存。
+    - `FreezeExitArchive`（1324-1368）：同批且同原 session 才幂等；异批/异 session 返回 `conflict_existing_pending`，保留原 pending 的 token/batch/data，不覆盖。
+    - `BuildFinalArchiveData`（1305-1311）、`UpdatePlayerArchive`（528-533）、`SaveAllPlayerArchive`（1189-1194）：新批 GUID 生成失败时清除从平台旧档继承的 `ArchiveCommit`，普通写与降级提交不带旧批号；pending 提交使用独立深拷贝，原件保持原样。
+  - `Script/Blueprint/UGCPlayerController.lua:688`：ReceiveEndPlay 改调 `RunExitArchiveFlow`；`Script/gamemode/ControllerExitGame.lua:1760` 模式退出事件同样改调。
+- 验证（未 PIE/未实机）：
+  - Lua 5.5 `loadfile` 两文件均 `SYNTAX_OK`。
+  - 真实 `ControllerExitGame.lua` + `UGCPlayerController.lua` 入口加载，外围平台/actor/计时/GUID 桩隔离，8 组场景 71 断言全通过（`CHECKS=71, FAILURES=0`）。
+  - 模式入口先：原始事件 `RideRemove>Save>DestroyActor>Release`，过滤后 `Save>DestroyActor>Release`，Save 尝试/成功均 1；EndPlay 先：原始事件 `RideRemove>Save>RemoveListeners>ClearCareSkill>DestroyActor>Release`，过滤后同样 `Save>DestroyActor>Release`，Save 尝试/成功均 1；payload 无旧 `ArchiveCommit` 且保留旧档其他字段与宠物等级，第二入口 Save 不增加并复用首结果。
+  - Save 返回 false / 抛异常：两个入口各自最多 1 次调用，均不报成功，`IsPlayerArchiveSaved=false`，事件为 `Save>DestroyActor` 且无 Release，第二入口不重试。
+  - 已有 pending：同批同原 session Freeze 幂等并保留首快照；异批/异 session 冲突，前后快照均为 `batch=B1,token=1001,marker=first` 不变，异 session 走真实分流零普通保存。
+  - 普通 `UpdatePlayerArchive` 与降级 `SaveAllPlayerArchive` 在 GUID 不可用时 payload 均无旧批号；已有 pending 提交 payload 使用冻结批 `B1` 且 pending 原件不变；构建失败零提交。
+- 未验证/边界：`UKismetGuidLibrary.NewGuid/Conv_GuidToString` 的游戏 Lua 导出与当前构建可用性仍未在真实编辑器证实；GUID 不可用时降级路径只做一次普通最终保存，**没有冻结快照可读回，不能声称冻结交接屏障生效**；`ReadbackVisible` 非 durable/CAS；未 PIE/未实机，条目保持 `pending_verification`。管理器记录：`f9e97be1787d41ab84362ad57b8155bb`（solution，最高 `pending_verification`）。
+- 知识库：[项目证据](D:/知识库/和平精英绿洲起源/raw/pet_paradise/存档与数据/2026-12-04_自然跨局宠物存档交接与逐宠证据.md)、[通用经验](D:/知识库/和平精英绿洲起源/raw/知识/通用/程序与网络/2026-12-04_退出冻结存档交接屏障与个体映射.md)。
+
+## 2026-12-04 读回异常卡死 DS 收尾 handling（真实 GameState 入口隔离验证，未 PIE/实机）
+
+- 输入：用户精确指出 `UGCGameState.lua:322` 先置 `_dsCloseHandling=true`，`:356` 裸调 `RetryPendingExitArchives`，后者 `ControllerExitGame.lua:1665→1410` 裸调 `GetPlayerArchiveData`；读回抛异常跳过解锁，后续倒计时/通知被 handling guard 拒绝。管理器条目 `a0c57ab32c6f4d63b45a9e386e9f9687`（`pending_verification`，records=4，feedback=0，attachments=0）。
+- 修复（仅两个 Lua 文件）：
+  - `Script/gamemode/ControllerExitGame.lua`
+    - `ConfirmPendingExitArchive` 1412-1427：平台 Get 改 pcall；读回异常返回 `false,nil,"readback_exception",true`，不清 pending、不改批次/token/State/Data；正常不匹配仍返回原 detail。
+    - `CommitFrozenExitArchive` 1482-1499：pending 确认读回异常返回 `ReadbackError`，不进入 Save 重提。
+    - `ResolvePendingExitArchiveForUID` 1647-1673：首轮/重提后确认均区分异常，异常保留 pending 并零提交返回 `false,nil`。
+    - `RetryPendingExitArchives` 1688-1712：首轮读回异常跳过 Save 重提；重提后异常保留 pending；未解批次仍计入 `retried`。
+  - `Script/Blueprint/UGCGameState.lua`
+    - `ExecuteDSCloseFinalSave` 317-339：幂等 guard 后以 pcall 调用收尾体；异常释放 `_dsCloseHandling`、只打印原错误、不通知断连、不 GameOver；成功保留 `_dsCloseHandled`。
+    - `_ExecuteDSCloseFinalSaveBody` 344-419：原保存/通知/GameOver 流程不变；失败分支仍自行释放 handling。
+- 验证（仅隔离行为，未 PIE/未实机）：
+  - lupa 2.8（内嵌 Lua 5.5）`loadfile` 两文件 `SYNTAX_OK`；首次加载真实 `UGCGameState.lua` + `ControllerExitGame.lua` + 真实 `PlayerExitGame/TimeUtils/RideOccupancyManager/ExpLevelUp/NewPlayerTutorialRewardState`，仅隔离平台 Get/Save、RPC、GameOver、取 Pawn、控制器有效性与清洗位边界。
+  - A（首轮 Get 抛错，pending=`SubmittedUnverified`）：真实 `ExecuteDSCloseFinalSave` 返回 false，handling=false，GameOver=0/通知=0/Save=0，pending batch/token/State/Data 不变；事件 `Get>Get`，无 Save。
+  - B（正常读回不匹配）：返回 false，零 Save/通知/GameOver，pending 不变。
+  - C（第二轮精确读回）：pending 清理，通知 1、GameOver 1、Save 0；事件 `Get>Notify:ClientDisconnectForGameEnd>GameOver`。
+  - D（第三次调用）：返回 true，通知/GameOver/Save/Get 均 0。
+  - E（取 Pawn 抛非读回异常）：返回 false、handling=false、零通知/GameOver/Save，pending 保留。
+  - F（pending=`Pending` + Get 抛错）：真实入口零 Save，Retry 不重提，pending 仍 `Pending`。
+  - G（pending=`Pending` + 正常不匹配）：Retry 仍提交 1 次再读不匹配，`succeeded=0,retried=1`。
+  - H（直接 Resolve/Retry + Get 抛错）：均阻断、零 Save、pending 不变。输出 `ALL_SCENARIOS_OK`。
+- 未验证/边界：未 PIE/未实机；平台读回异常的真实错误文本、DS 回执、真实登录 Resolve 未验证；读回异常选择阻断不重提，冻结批仅存内存，DS 立即退出且登录未 Resolve 时仍受“新 DS 无 pending”限制；`ReadbackVisible` 非 durable/CAS。管理器条目保持 `pending_verification`，不标 done。管理器记录：`e119f2013ad04f188480bbc8129e3e19`（solution）。
+- 知识库：[项目证据](D:/知识库/和平精英绿洲起源/raw/pet_paradise/存档与数据/2026-12-04_自然跨局宠物存档交接与逐宠证据.md) § 九、[通用经验](D:/知识库/和平精英绿洲起源/raw/知识/通用/程序与网络/2026-12-04_退出冻结存档交接屏障与个体映射.md) § 八。
+
+## 2026-12-04 关服最终目标凭证、批级保存预算与封口门禁（真实模块隔离验证，未 PIE/实机）
+
+- 输入：deep 定案（`FinalizeCloseBatchDesign`）：正常无 pending 也必须建立最终目标；关服以每个应保存会话的目标批取得 `ReadbackVisible` 凭证为准，不以 Save 返回值、`Saved` 或 pending 为空为准；批级预算 5 次含首提、同秒最多 1 次；封口必须早于实际副作用；外部已付款回调待核阻断终局。用户要求本批先完整交付 target/校验/预算/封口/终局，read 信任与收益下一批另行契约。
+- 代码变更：
+  - `Script/gamemode/ControllerExitGame.lua`
+    - 新增 `FinalExitTargets`/`ExternalTransactionBlocks`、`GetDSGameTimeSec`（DS 时钟）、`MAX_BATCH_SAVE_ATTEMPTS=5`、`MIN_BATCH_SAVE_INTERVAL_SECONDS=1`。
+    - `ArchiveValueEquals`（69-83）改为严格类型/值递归；新增 `IsPetDataVisible`（122-150）按原槽数量与全部冻结字段比较，空表期望不接受 nil；`IsPendingArchiveVisible`（157-）覆盖 PetData 全字段、OfflineIncome 与顶层业务键。
+    - 新增 `TryConfirmAndClear`（1469-）：同一 record、UID/batch/token 精确匹配且非通配，清除成功才回填同一 target 的 `ReadbackVisible`；登录 Resolve/离线 Retry 先确认也写凭证。
+    - `SubmitPendingExitArchiveOnce`（1560-）：写前占位 `SaveAttempts/LastSaveAt/InFlight`；false→`RetryableFalse`，nil/true→`SubmittedUnverified`，exception→`SubmitUnknown`；预算尽/同秒/无 DS 时钟不写。
+    - 新增 `AdvanceFrozenRecord`（1617-）：读确认→仅 Pending/RetryableFalse 且有预算才提交一次→保存后再读；Get 异常当轮不 Save；同轮令牌防双写。
+    - `CommitFrozenExitArchive`/`ResolvePendingExitArchiveForUID`/`RetryPendingExitArchives` 全部委托 Advance。
+    - 新增 `EnsureFinalTarget`（1742-）：同代已确认直接复用；上代 target/pending 先推进且只作交接；本代封口→一次构建（内部一次 ExitTime）→一次冻结→首提→保存后读；不可采集记 `TargetUnavailable`；GUID 不可用仅一次普通降级并记 `Unverifiable`，双退出不追加。
+    - `SaveAllPlayerArchive`（1115-）门禁换序：封口后普通快照/普通最终写一律拒绝，未封口但同 UID pending 也拒绝，不再由普通入口推进 pending；`UpdatePlayerArchive`（485-）exit 门禁移到 strict/nonstrict 共用 mutator 前。
+    - `BuildFinalArchiveData`（1305-）新增 `skipExitTimePrepare/rejectPendingReuse`，建立本代目标禁止复用上代 payload。
+    - 新增 `GetFinalTarget`/`AreAllFinalTargetsConfirmed`/`MarkExternalTransactionUnresolved`/`HasExternalTransactionBlock`。
+  - `Script/Blueprint/UGCGameState.lua`
+    - `_ExecuteDSCloseFinalSaveBody`（349-）：在线已加载/已有目标会话逐玩家 `EnsureFinalTarget`；同轮统一 Retry（roundToken）；`AreAllFinalTargetsConfirmed` 无阻断才 `ReleaseAll`（确认后、通知前、一次）、逐客户端独立 pcall 通知、GameOver 前置 `Attempted`，返回 `Returned`/抛错 `Unknown`，两态不再重放。
+    - `ExecuteDSCloseFinalSave`（317-）/`HandleDSCloseNotify`（472-）入口：`_dsEndPlayed` 与终局状态拒绝重入；Unknown 不报成功。
+    - `ReceiveBeginPlay`（536-）初始化终局/释放/轮次状态；`ReceiveEndPlay`（765-）保留终局标记并置 `_dsEndPlayed`。
+  - 封口门禁：`UGCPlayerController:KHDRPC_Call`（492-）拒绝封口后新游戏 RPC；`OnBuyPet`（750-）封口后标记外部交易待核；`Pet:Timer`（3463-）在进度/WorkGold/WorkCount 前；`WorkGold:Execute`（50-）随机发奖前；`PlayerLogin:Execute`（285-）；`PlayerGetMSCard:Execute`（1142-）/`OnBuyMonthOrSeasonCard`（1388-）/`OnBuyPet`（1510-）；`PetActorDic.LoadPlayerArchive`（422-）与登录轮询 `SchedulePendingArchiveRetry`（330-，含 timer 创建失败释放本代 active）；`DataCommands.S_ClearPlayerArchiveData`（182-）。新代 `ReceiveBeginPlay` 清 `_ExitArchiveAttempt`，不清旧 pending 预算。
+- 验证（仅真实模块隔离，未 PIE/未实机）：
+  - 9 个改动文件 Lua 5.5 `compile` 全部通过。
+  - lupa 2.8 加载真实 `ControllerExitGame/UGCGameState/ExpLevelUp/PlayerExitGame/TimeUtils/NewPlayerTutorialRewardState`，仅隔离平台 Get/Save、RPC、GameOver、GUID、属性、清洗位、UID/Pawn 查询。
+  - 核心 16 组场景：正常无 pending `nil`/`true` 首轮 Save=1，旧档期间 Notify=0/GameOver=0/handling=false；同批完整读回后 Notify=1/GameOver=1；重复 GS 与双退出不追加 Save、ExitTime 1000 不变；false 交错同秒 0 次、跨秒总 5 次、预算尽保留 pending、可见后只读确认；Get 异常当轮 0 重提、Save 异常后 0 重提；WorkCount/Behavior/删 Location/数字换字符串/增删槽/空表缺失全部不确认，新增无关键可确认；读中清除 pending 不误确认；A/B 双玩家各自凭证、A 注销不丢、B 注销仍阻断，最终确认后 GameOver=1；跨代上代未确认 TargetUnavailable、旧批可见后新批新凭证；GUID fallback Save=1、Unverifiable、GS 阻断；SaveAll/Update 封口拒绝；GameOver 抛错 Unknown、不重放；首客户端通知抛错第二客户端仍尝试（Notify=2）、GameOver=1。
+  - 业务 8 组场景：封口后 WorkGold 金币/属性/背包零变化、Pet:Timer 不推进/不扣工次、PlayerLogin 零属性写入、PetActorDic 迟到读档 `ArchiveExitStarted` 零副作用、KHDRPC 封口后 0 次分发、PlayerGetMSCard 封口 0 属性写入、已付款 OnBuyPet/购卡回调标记外部待核且 GS GameOver=0、成功提示 0。
+- 未验证/缺项：
+  - 未 PIE/实机；未验证平台真实 nil/旧档/截断档/异常、自然跨局与 DS 硬截止；`ReadbackVisible` 非 durable/CAS。
+  - 外部已付款交易仅标记待核并阻断 GameOver，未新增支付账本、未实现补发/退款/订单恢复；该剩余问题需后续专批。
+  - 读信任/新号判定（官方 Get/DataSize/ByKey 无 NotFound vs ReadFailed 区分、size0 不证明新号）未在本批实施；已知旧档坏读的 0 副作用策略待下一批契约。
+  - `UKismetGuidLibrary` 游戏 Lua 导出仍未在真实编辑器证实；GUID 不可用时只做一次普通降级，不能声称冻结交接生效。
+  - 管理器条目 `a0c57ab32c6f4d63b45a9e386e9f9687` 保持 `pending_verification`，本批不写管理器、不标 done。
+- 知识库：更新项目页与通用手册“修复版本/回归规格”小节，保留原审计结论与历史。
+
+## 2026-12-04 可信读档reader与已知旧档坏读保护（真实模块隔离验证，未 PIE/实机）
+
+- 输入：deep 定案（`DecideArchiveReadTrust`）与用户本批契约：reader 集中在现有 `ControllerExitGame`，不新增持久化服务；已知旧档本次 nil/异常/非 table/关键结构损坏时 Save=0、mutator=0、奖励/卡/排行副作用=0；legacy 无 `ArchiveCommit`、少可选字段、明确 `PetData={}` 继续有效；未知空读新号分支保留兼容但显式标 `UnverifiedBootstrap`，不宣称平台已确证新号。
+- 代码变更（10 个 Lua 文件）：
+  - `Script/gamemode/ControllerExitGame.lua`
+    - 新增 `ValidateTrustedArchiveShape`、`ReadTrustedPlayerArchive(Controller,purpose,context)`、`IsArchiveReadContextCurrent`（320-579）。reader 返回独立深副本、固定结果码与绑定 UID/当前 Controller/session token/登录代次的 `readContext`；`context` 只接受期望值，不接受调用者 `certified=true` 新号声明。
+    - 已知旧档判断来自上次可信读取证据 `_ArchiveTrust.NonEmpty` 或本局 `_PlayerArchiveLoaded` 且 `_LoadedArchiveWasEmpty~=true`；新鲜读取 nil/非 table/异常/非空缺 `PetData`/关键结构损坏一律拒绝，绝不以旧 snapshot 或 `{}` 兜底；明确 `PetData={}` 判为合法老档。
+    - `UpdatePlayerArchive`（812-843）、`SaveAllPlayerArchive`（1466-1484）、`BuildFinalArchiveData`（1620-1635）全部改走 reader；strict/nonstrict 不再把已知旧档失败读转 `{}`；mutation 后再校验 `PetData` 仍为表。
+    - 冻结确认/退出构建用途 `PendingConfirm`/`ExitBuild` 允许在有 pending/封口时读取以推进，其余普通读取在 pending 未确认前拒绝，避免死锁；该白名单只按用途，不信任调用者新号声明。
+  - `Script/gamemode/PetActorDic.lua`：读档改走 reader；`UnverifiedBootstrap` 仅构造 `{PetData={}}` 兼容引导并显式标记；非空缺 `PetData` 阻断；恢复完成才置 `_PlayerArchiveTrusted/_PlayerArchiveTrustedToken/_PlayerArchiveTrustedUID/_LoadedArchiveWasEmpty`，失败清 `_PetArchiveReady` 与运行时快照，奖励在标志之后。
+  - `Script/gamemode/PlayerLogin.lua`：`RefreshTimedCardState` 从入口顶部移到 loaded/trusted/当前 UID/session token/登录代次 gate 之后；未可信读档直接拒绝清卡/发奖/属性结算；持久化与通知前再次复核所有者/代次。
+  - `Script/Blueprint/UGCPlayerController.lua`：15 秒兜底只在 `_PlayerArchiveTrusted && _PlayerArchiveLoaded && 当前 UID/session token && 未封口 && 无 pending/最终目标` 时置 Ready；否则提示“存档保护中”并保持门禁，不再强开。
+  - `Script/Blueprint/UGCPlayerPawn.lua`：属性缓存初始写入与回调均校验当前 Controller、当前 Pawn 身份、注册时 session token 与封口状态；旧 Pawn 不能用同 UID 污染新缓存。
+  - `Script/Common/Utils/WorkTimedCardHelper.lua`：限时卡/清理卡读取改走 reader；未知读取不清卡、不写 `WorkIncomeTime=0`，读取码随返回值传播。
+  - `Script/Common/Utils/RankPrivacyHelper.lua`：匿名状态回填改走 reader；未知读取不置 `_RankPrivacyRestored`。
+  - `Script/Function/NewPlayerTutorialRewardState.lua`：`ReadArchive` 改走 reader；未知空引导保留新号教程兼容并标记未验证，已知旧档坏读返回 `ArchiveReadBlocked:*`。
+  - `Script/gamemode/PlayerCompensation.lua`：`ReadArchiveStrict` 改走 reader；两处宠物奖励快照先取全部返回值，`petSnapshotOk=false` 在修改 claim 账本前返回 false，整 mutator 不提交、不写 Done。
+  - `Script/gamemode/PlayerGetMSCard.lua`：每日检测、购卡回调、补偿发卡读取改走 reader；已知旧档坏读跳过卡状态/发奖，已付款回调标记待核对。
+- 验证（lupa 2.8 / Lua 5.5，真实模块，系统 temp，未 PIE/未实机）：
+  - 10 个改动文件 `compile` 全部通过。
+  - 测试 1（32 断言）：可信深副本与源不变；已知旧档 nil→`ReadUnavailable`、非 table→`InvalidArchiveType`、缺 `PetData`→`InvalidArchiveStructure`；fresh nil/`{}`→`UnverifiedBootstrap`；legacy 无批次/明确空 `PetData`→`TrustedArchive`；owner 不匹配→`OwnerChanged`；Update 已知旧档 nil 时 mutator=0/Save=0；可信档 Update mutator=1/Save=1 且哨兵保留；BuildFinal 已知旧档 nil 拒绝；pending 普通读拒绝、`PendingConfirm` 允许。
+  - 测试 2（21 断言）：SaveAll 已知旧档 nil Save=0；可信档 Save=1；PetActorDic 已知旧档 nil 返回 false 且 loaded/trusted/ready=false、奖励未执行；legacy 明确空 `PetData` 加载成功且 loaded/trusted/ready=true、非 bootstrap；PlayerLogin 未 loaded 不刷卡、未 trusted 拒绝、trusted 后刷卡 1 次。
+  - 测试 3（5 断言）：补偿宠物快照强制失败时第三次 Save 不发生、账本保持 Applying 非 Done、`PetData` 未被清空。
+  - 测试 4（4 断言）：当前 Pawn 回调写缓存；旧 Pawn/旧 Controller 回调不污染新 UID 缓存。
+  - 测试 5（3 断言）：pending 未确认阻断读档；重试定时器创建抛错后本代 `_PendingArchiveRetryActive=false`，不残留 active。
+  - 测试 6（4 断言）：限时卡已知旧档坏读不清卡/不写属性；匿名回填不置恢复完成；教程读档返回 `ArchiveReadBlocked`。
+- 未验证/外部缺项：
+  - 未 PIE/实机；平台真实 nil/旧档/截断档/异常、自然跨局与 DS 硬截止未验证；`ReadbackVisible` 非 durable/CAS。
+  - **新 DS 无可信历史且空/nil/size0 无法区分新号 vs 读取失败**：本批保留原未知空新号兼容分支并标 `UnverifiedBootstrap`，没有设置 `certified=true`，也没有扩大为禁所有新玩家；该缺项需平台提供 NotFound/ReadFailed 区分或新号服务端信号，不能宣称“读取已完全安全”。
+  - `MonthlyCardAndSeasonCard.lua` 为未挂载兼容入口，未迁移 reader；本批未改管理器、未 PIE、未做真实档。
+- 状态：代码已修改，隔离验证通过；管理器条目保持 `pending_verification`，不标 done。
+
+## 2026-12-04 离线收益/在线一次性操作共同协议与教程最新基线（真实模块隔离验证，未 PIE/实机）
+
+- 输入：deep 定案 `DecideRewardPersistence` 与用户本批契约。范围限定“离线纯数据事务 + 教程最新基线”，不是支付/背包原子事务；不新增通用 event store，不扩券/订单/月卡礼包队列，不改 manager。
+- 代码变更（契约内 11 个 Lua 文件）：
+  - `Script/gamemode/ControllerExitGame.lua`
+    - 新增独立 `ArchiveOperations` 与 `PrepareArchiveOperation(Controller,operationID,kind,build,token)`、`AdvanceArchiveOperation(Controller,operationID,token,roundToken)`、`MarkArchiveOperationApplied`、`GetArchiveOperation`、`GetUnresolvedArchiveOperation`、`HasUnresolvedArchiveOperation`、`IsPlayerBusinessBlocked`。
+    - 状态机 `Prepared → RetryableFalse / SubmittedUnverified / SubmitUnknown → Confirmed → Applied`；复用批级 5 次总预算、同秒 1 次、DS 游戏时钟；`false` 同 payload 重提，`nil/true/exception` 只读；Get 异常当轮不 Save；确认比较按操作所属字段（离线金币/消费标记/逐宠等级经验次数派生魅力；教程金币/状态），允许合法 successor 改其他字段，不要求永久保留旧 `ArchiveCommit.BatchId`。
+    - 在线操作独立索引，不写 `PendingExitArchives`，确认不生成 `FinalExitTarget` 凭证；`UpdatePlayerArchive`/`SaveAllPlayerArchive` 在未决操作期间拒绝普通整写；`EnsureFinalTarget` 先推进已接纳操作再建本代目标；`AreAllFinalTargetsConfirmed` 把未 Applied 操作计入阻断。
+  - `Script/gamemode/ExpLevelUp.lua`：从 `SettleEntry` 提取唯一纯计算核心 `ComputeSettlement`；新增 `PreviewExperience`（冻结绝对计划，不改条目/记录/Actor）与 `ApplyExperiencePlan`（按 OriginIndex/Slot 解析，先安装确认魅力与等级高水位，再绝对设置等级/经验/上限/派生 WorkingLevel/Size/Reducing/次数/行为；不调用 `HandlePetLevelCharmGrowth`，重复调用幂等）。
+  - `Script/gamemode/PlayerExitGame.lua`：新增 `MergePlayerAttributesWithoutExit`，无 Capture、无 ExitTime 改写，保留属性扩展键，Gold/ExitTime 由调用方显式写入，读取失败不用默认 0 覆盖。
+  - `Script/gamemode/PlayerLogin.lua`：离线收益改为共同操作协议。稳定 ID `offline:v1:<精确原 ExitTime 的 %.17g 往返编码>`；Prepare 内基于 trusted 最新档一次构造完整 payload（新金币+完整 PlayerAttributes、精确 PetData、OfflineIncome.ExitTime=0/LastSettledExitTime/剩余托管）与 applyPlan；确认前零金币/工次/经验/派生魅力投影、零完成提示；unknown 重入同 ID 不重算不重提；确认后按冻结绝对结果投影，投影前复核当前 UID/session/Pawn，部分失败保留 Confirmed 只续接；`processing=true` 时服务端只发处理中信号（客户端配套见未决项）。
+  - `Script/gamemode/PetActorDic.lua`：登录尾链改 `_LoginRewardsStage` 游标（1 离线 → 2 月卡 → 3 补偿 → 4 教程 → 5 完成）；只有 `PlayerLogin.Execute` 返回 true 且无未决操作才推进，`_LoginRewardsExecuted` 不再提前置位吞失败。
+  - `Script/Blueprint/CF_KHDRPC.lua`、`Script/Function/NewPlayerTutorialPetReward.lua`：首次领养/牛来宠物快照移入真正 mutation 内，基于该次 `latestData.PetData` 构建，检查 `snapshot,ok,reason`，失败整次拒绝；不再闭包捕获旧快照覆盖期间新增宠物。首次领养随机选择在 spawn 前写入 `_FirstAdoptSelection`，同会话重试复用同一只，mutation 成功后才清除；失败保留供重试，不重抽。
+  - `Script/Function/NewPlayerTutorialRewardState.lua`：教程金币改走共同协议，先写 applying 再 Prepare；`GoldAfter` 与 `GoldStatus=granted` 同档确认后绝对投影，不再运行时 Add 后只写状态；`GrantGold` 优先续接已有冻结操作（即使读回已显示 granted）；`Claim` 在已有未决金币操作时跳过 prepare/finalize 普通整写，避免门禁自挡；历史 `granted/applying/review` 不因无新 journal 重复发。
+  - `Script/gamemode/WorkGold.lua`、`Script/Blueprint/Prefabs/Monsters/Pet.lua`、`Script/Blueprint/UGCPlayerController.lua`：打工结算、宠物计时、KHDRPC 分发统一改用 `IsPlayerBusinessBlocked`，兼容在线 pending 与退出封口，不改所有 RPC 架构。
+- 越界与回滚（如实记录）：
+  - `Script/gamemode/PlayerGetMSCard.lua` 本批 files 未包含；曾追加统一门禁 6 行，已回滚为原封口检查，无本批残留。
+  - `Script/Blueprint/CF_FWDRPC.lua` 本批 files 未包含；曾改 `C_ShowOfflineWorkGoldTips` 第 6 参数 processing，已回滚原函数。该客户端配套已由主控另行派发的合规批 `WireOfflinePendingNotice` 完成并停写：其回包证据为真实 handler 6 场景 `ALL_ASSERTIONS_PASSED`，processing=true 仅中性提示、不调用 `RevueUIShow`、不显示 +0；旧 5 参/false 成功行为不变。本批未再改该文件。
+- 验证（lupa 2.8 / Lua 5.5，真实模块，系统 temp；未 PIE/真实档/网络修改/manager）：
+  - 13 个 Lua 文件 `compile` 全部通过（含回滚前的 CF_FWDRPC/PlayerGetMSCard 编译检查；最终交付以契约内 11 文件为准）。
+  - 隔离加载真实 `ControllerExitGame/ExpLevelUp/PlayerExitGame/PlayerLogin/NewPlayerTutorialRewardState/NewPlayerTutorialPetReward/WorkGold`，仅隔离平台 Get/Save、RPC、属性、UID/Pawn、GUID、计时器与表格。
+  - 核心矩阵 68 项断言：65 项通过；教程 unknown 3 项（延迟可见后金币未投影、操作未 Applied、finalize Save 数不足）在修复前失败，定位为 `Claim` 在已有未决金币操作时先写 prepare 被门禁挡住、且 `GrantGold` 把 granted 提前返回；修复后教程 unknown 8 项独立复验全过。
+  - 关键证据：原 Gold=1000、两宠各 10 次；首次 payload `Gold=1200`、`OfflineIncome.LastSettledExitTime=1000`、`ExitTime=0`、逐宠 `Level=2/Experience=0/WorkCount=0/Behavior=2/CharmValue=200`，`SomeField` 扩展键保留；确认前运行时 Gold=1000、WorkCount=10、Experience=0、CharmValue=100；`nil_old` 重入不新增 Save；`false` 同 payload 重试 Save=2 且只加一次 200；Apply 中途抛错保持 Confirmed，重试后 Gold=1200 不叠加；同 Path 双宠按 OriginIndex 分别 Level=2/Exp=0/Charm=200；在线 pending 使 Update/SaveAll/FinalTarget 被拒且 WorkGold 金币/工次/物品零变化；Save 异常 `SubmitUnknown` 只读、不重提，延迟可见后确认投影；教程 commit `Gold=11000/GoldStatus=granted/GoldAfter=11000`，重入 `already_granted` 0 Save；教程 unknown 续接后同样 11000；教程宠物 mutation 前已有另宠保留、目标追加，快照失败保持 `spawning` 不置 granted。
+  - 教程宠物快照 8 项断言全过；payload/WorkGold/Save 异常 16 项断言全过。合并去重后本批共 94 项断言通过。
+- 未验证/剩余缺项：
+  - **跨代 handoff 未完成（review 确认，需 reason 定案，不自行修）**：`ArchiveOperations` 按 UID 单例保存未 Applied 的旧 token 操作；新 controller 调 `AdvanceArchiveOperation` 会因 token 不匹配返回 `OwnerChanged`，而 `GetUnresolvedArchiveOperation` 仍按 UID 返回该记录，普通写/FinalTarget 被永久阻断。不能采用“按 token 过滤”或“直接 Review 移出阻断”，会丢失未确认/已确认待投影结果；需定最小跨代 handoff（保留记录、允许新 owner 只读确认/投影或显式 handoff 状态）。
+  - **1 秒 LastSettled tolerance 仍在**：`PlayerLogin.SETTLED_EXIT_TIME_TOLERANCE_SECONDS=1` 仍用于旧记录尊重，违背“精确 ExitTime 不 1 秒容差合并”；需 reason 定是否改为精确相等或只对旧档标记兼容。
+  - **WorkYou/actor=nil 投影缺口**：离线 applyPlan 的 Pets 未包含 WorkYou 冻结字段（payload PetData 无 WorkYou），`ApplyExperiencePlan` 在 actor=nil 时只更新 record 的 Level/Experience/EXPMax/WorkingLevel/Size/Reducing/CharmValue，未更新 record.WorkCount/Behavior；actor 失效时工次/行为不落记录。需 reason 定最小修法。
+  - 未 PIE/实机；平台真实 nil/旧档/截断档/异常、自然跨局与 DS 硬截止未验证；`ReadbackVisible` 非 durable/CAS。
+  - 新 DS 无可信历史且空/nil/size0 仍无法区分新号 vs 读取失败，保留 `UnverifiedBootstrap` 兼容分支但未 certified；需平台 NotFound/ReadFailed 或新号服务端信号。
+  - 支付外部契约仍缺稳定订单 ID/查询/重放/确认语义；本批未新增支付账本、补发或退款。
+  - 客户端“离线收益处理中”提示已由独立合规批 `WireOfflinePendingNotice` 完成并停写：真实 handler 6 场景 `ALL_ASSERTIONS_PASSED`，processing=true 仅中性提示、无 Revue/+0，旧 5 参/false 成功行为不变（证据来源：其回包；本批未重复验证客户端）。
+  - `Pet:CalculateWorkRates` 仍非纯函数；纯 plan 阶段只刷新倍率缓存，已断言金币/工次/经验/派生魅力零变动。
+  - 管理器条目保持 `pending_verification`，本批未写管理器、未标 done。
+- 知识库：更新项目页 `2026-12-04_玩家存档弱网断网深度审计与故障注入.md` §十五 与通用手册 `2026-12-04_玩家存档深度排查与故障注入手册.md` §十九；补记上一 reader 批次“6 组 69 断言”范围。
+- 状态：代码已修改，契约内隔离验证通过；越界文件已回滚；无在途写入。
 
 ## 2026-12-04 教程结束操作按钮消失：终态交接改为百科接管布局（静态/离线验证，未 PIE/实机）
 
