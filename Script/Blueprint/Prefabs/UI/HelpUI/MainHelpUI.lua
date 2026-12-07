@@ -20,7 +20,7 @@ local MainHelpUI = { bInitDoOnce = false } -- 游戏百科UI的Lua模块表及�
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 local HELP_SHOP_LAYOUT_PATH = 'Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C' -- 游戏百科打开期间使用的主界面布局
-local MAIN_UI_WIDGET_LAYOUT_PATH = 'Asset/Blueprint/MainWidget.MainWidget_C' -- 教程打开百科时对应 UGCPlayerController.MainUIClass 的游玩布局
+local MAIN_UI_WIDGET_LAYOUT_PATH = 'Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C' -- 教程打开百科关闭后恢复的游玩布局（与全工程 OBTimer / RestoreDefault 一致）
 -- [Editor Generated Lua] function define Begin:
 --
 
