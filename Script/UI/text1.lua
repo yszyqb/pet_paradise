@@ -87,6 +87,7 @@ local text1 = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local UIUtils = require("Script.Common.UI.UIUtils")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
+local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 统一服务器时间，仅用于Buff剩余时间倒计时显示
 local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 local PlayerControllers = nil -- 当前客户端控制器，必须在属性绑定前初始化
@@ -152,7 +153,7 @@ local function RetireOtherWarehouseInstances(self)
     end
 end
 
---- 尝试给格子 Slot 设置尺寸；对不导出 SetSize 的 Slot（如 ButtonSlot）只探测一次并记住结果。
+--- 尝试给格子 Slot 设置尺寸；对不支持 SetSize 的 Slot（如 ButtonSlot）直接跳过并按类型键缓存，避免每次打开抛异常。
 --- @param slot userdata 目标 Slot
 --- @param size table 期望尺寸 { X = number, Y = number }
 --- @return boolean 是否真正设置成功
@@ -160,22 +161,18 @@ local function TryApplySlotSize(slot, size)
     if not slot then
         return false
     end
-    local className = nil -- Slot 类名，作为能力缓存键；取不到类名时不做缓存
-    pcall(function()
-        local slotClass = slot:GetClass()
-        if slotClass then
-            className = tostring(slotClass:GetName())
-        end
-    end)
-    if className and slotSizeSupportByClass[className] == false then
+    -- ButtonSlot 在引擎 Lua 绑定中既不导出 GetClass 也不导出 SetSize；
+    -- 用 tostring 提取槽位类型键（不会触发属性不存在异常），避免每次构造连抛 54 次 LuaException 卡死主线程。
+    local slotDesc = tostring(slot)
+    local typeKey = string.match(slotDesc, "^(.-)_%d+$") or slotDesc
+    if typeKey == "ButtonSlot" or slotSizeSupportByClass[typeKey] == false then
+        slotSizeSupportByClass[typeKey] = false
         return false
     end
     local applied = pcall(function()
         slot:SetSize(size)
     end)
-    if className then
-        slotSizeSupportByClass[className] = applied and true or false
-    end
+    slotSizeSupportByClass[typeKey] = applied and true or false
     return applied and true or false
 end
 
@@ -324,6 +321,13 @@ function text1:Construct()
     end
     if PlayerControllers then
         UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
+    end
+    -- Buff状态面板：绑定图标点击、立即刷新并按秒本地倒计时（只读展示）
+    local buffInitOk, buffInitErr = pcall(function()
+        self:InitBuffStatusPanel()
+    end)
+    if not buffInitOk then
+        ugcprint("[text1+Construct] 错误: Buff状态面板初始化失败, Error=" .. tostring(buffInitErr))
     end
     if self.NameBtn then
         self.NameBtn:SetVisibility(ESlateVisibility.Visible)
@@ -537,12 +541,17 @@ function text1:OnItemSelected(Index)
     -- 2. 调用RPC同步到服务端
     --[[ output log disabled ]]
     UnrealNetwork.CallUnrealRPC(Controller, Controller, "KHDRPC_Call", "OnItemSelected", Index)
+    -- 3. 切换选中宠物后立即刷新Buff状态，并收起上一只宠物的详情说明
+    self:RefreshBuffStatus()
+    self:CollapseBuffDetail()
     --[[ output log disabled ]]
 end
 -- function text1:Tick(MyGeometry, InDeltaTime)
 -- end
 function text1:Destruct()
     --[[ output log disabled ]]
+    -- 清理Buff状态面板的本地倒计时与详情，避免实例销毁后定时器残留
+    self:CleanupBuffStatusPanel()
     -- 销毁3D展示预览模型
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
     if PlayerController then
@@ -597,6 +606,343 @@ function text1:LuaInit()
 	-- self.BackBtn.OnClicked:Add(self.BackBtn_OnClicked, self);
 	-- [Editor Generated Lua] BindingEvent End;
 end
+
+-- ==================== Buff状态面板（只读展示，不参与结算） ====================
+-- 面板只展示当前仓库选中宠物的三项打工增益，但三项的数据归属不同：
+--   1. 完美打工卡：宠物级——宠物Actor上的 WorkPerfectCard（到期时间戳，秒），
+--      权威写点为 CF_KHDRPC.lua:1549 的 SetGameAttributeValue(Actor, "WorkPerfectCard", ...)（Actor 即目标宠物）；
+--   2. 打工翻倍卡：玩家级——本地玩家Pawn上的 WorkDouble（剩余打工收益次数，所有宠物共享同一计数），
+--      权威写点为 WorkMult.lua:57 的 AddGameAttributeValue(PlayerPawn, 'WorkDouble', 10)，
+--      扣减点为 WorkGold.lua:288 的 SetGameAttributeValue(player, "WorkDouble", workDouble - 1)，
+--      其中 player = UGCActorComponentUtility.GetOwner(Pet)，即宠物主人玩家Pawn；
+--      同口径读点为 Pet.lua:3308 与 TimeItem.lua:93，均从玩家Pawn读取，宠物Actor上不存在该属性；
+--   3. 完美打工状态：宠物级——宠物Actor上的 IsPerfect（0/1），由 Pet.lua:3358/3361 实时写入。
+-- 展示前置：必须存在有效选宠，否则整栏隐藏；但 WorkDouble 的数值不属于该宠物，不随切宠改变。
+-- 本段只读取上述属性并驱动界面，不写收益、不扣次数、不修改卡效果、不调用RPC。
+local BUFF_STATUS_REFRESH_INTERVAL = 1 -- 本地倒计时刷新间隔（秒），只刷新显示，不修改任何源数据
+local BUFF_DETAIL_PERFECT_CARD = "PerfectCard" -- 详情面板当前展示：完美打工卡
+local BUFF_DETAIL_DOUBLE_WORK = "DoubleWork" -- 详情面板当前展示：打工翻倍卡
+local BUFF_DETAIL_PERFECT_STATE = "PerfectState" -- 详情面板当前展示：完美打工状态
+
+--- 安全读取属性值，读取失败返回 nil（区别于属性本身的 0）。
+---@param Owner userdata 属性持有者
+---@param AttributeName string 属性名称
+---@return number|string|nil 属性值
+local function ReadBuffAttribute(Owner, AttributeName)
+    if not Owner or not AttributeName then
+        return nil
+    end
+    local ok, value = pcall(function()
+        return UGCAttributeSystem.GetGameAttributeValue(Owner, AttributeName)
+    end)
+    if ok then
+        return value
+    end
+    return nil
+end
+
+--- 判断Actor是否仍然有效，避免对已销毁宠物读属性。
+---@param Actor userdata 待检查的Actor
+---@return boolean 是否有效
+local function IsBuffSourceActorValid(Actor)
+    if not Actor then
+        return false
+    end
+    local ok, valid = pcall(function()
+        return UGCObjectUtility.IsObjectValid(Actor)
+    end)
+    return ok and valid == true
+end
+
+--- 将剩余秒数格式化为“X天X小时X分X秒”，与 PlayerAttributeDetailUI.FormatRemainingDuration 同口径。
+---@param RemainingSeconds number 剩余秒数
+---@return string 剩余时长文本
+local function FormatBuffRemaining(RemainingSeconds)
+    local remaining = math.max(0, math.floor(tonumber(RemainingSeconds) or 0))
+    if remaining <= 0 then
+        return "0秒"
+    end
+    local days = math.floor(remaining / 86400) -- 剩余天数
+    local hours = math.floor((remaining % 86400) / 3600) -- 剩余小时数
+    local minutes = math.floor((remaining % 3600) / 60) -- 剩余分钟数
+    local seconds = remaining % 60 -- 剩余秒数
+    local text = "" -- 组合后的剩余时长文本
+    if days > 0 then
+        text = text .. tostring(days) .. "天"
+    end
+    if hours > 0 then
+        text = text .. tostring(hours) .. "小时"
+    end
+    if minutes > 0 then
+        text = text .. tostring(minutes) .. "分"
+    end
+    if seconds > 0 or text == "" then
+        text = text .. tostring(seconds) .. "秒"
+    end
+    return text
+end
+
+--- 读取当前选中宠物Actor；面板只针对当前选宠，无有效宠物时整栏隐藏。
+---@return userdata|nil 当前选中宠物Actor
+function text1:GetBuffStatusPetActor()
+    local _, PetState = GetPlayerControllerAndPetState()
+    local PetActor = PetState and PetState.PetActor
+    if IsBuffSourceActorValid(PetActor) then
+        return PetActor
+    end
+    return nil
+end
+
+--- 读取玩家级“打工翻倍卡剩余收益次数”（WorkDouble）。
+--- 数据归属：本地玩家Pawn，不是宠物Actor；所有宠物共享同一计数，切宠不影响该值。
+--- 权威写点：WorkMult.lua:57 每张+10；WorkGold.lua:288 每次打工结算-1（作用于宠物主人玩家Pawn）。
+--- 读点先例：Pet.lua:3308、TimeItem.lua:93、PlayerAttributeDetailUI.lua:54 均从玩家Pawn读取。
+--- 读数失败、非法值或非正数一律视为未生效，返回0；本函数只读，不写属性、不调用RPC。
+---@return number 玩家剩余次数（未生效返回0）
+function text1:GetBuffDoubleWorkRemaining()
+    local Controller = GetPlayerControllerAndPetState() -- 本地玩家控制器，用于定位玩家Pawn
+    local PlayerPawn = nil -- 当前本地玩家Pawn，WorkDouble 的唯一权威持有者
+    if Controller then
+        local pawnOk, pawnResult = pcall(function()
+            return UGCGameSystem.GetPlayerPawnByPlayerController(Controller)
+        end)
+        if pawnOk then
+            PlayerPawn = pawnResult
+        end
+    end
+    -- 控制器路径取不到时退回本地玩家Pawn（与 TimeItem.lua:47 同口径），属于真实读取路径，不是伪造数值兜底
+    if not IsBuffSourceActorValid(PlayerPawn) then
+        local pawnOk, pawnResult = pcall(function()
+            return UGCGameSystem.GetLocalPlayerPawn()
+        end)
+        if pawnOk then
+            PlayerPawn = pawnResult
+        end
+    end
+    if not IsBuffSourceActorValid(PlayerPawn) then
+        return 0 -- 玩家Pawn不可用时按未生效处理，避免把旧宠物字段或缓存值当作翻倍次数
+    end
+    local count = tonumber(ReadBuffAttribute(PlayerPawn, "WorkDouble")) or 0
+    if count <= 0 then
+        return 0
+    end
+    return count
+end
+
+--- 汇总当前选中宠物的Buff状态快照（只读）。
+---@return table|nil 状态快照；无有效宠物时返回nil
+function text1:GetBuffStatusData()
+    local PetActor = self:GetBuffStatusPetActor()
+    if not PetActor then
+        return nil
+    end
+    local nowSeconds = 0 -- 当前服务器时间戳（秒）
+    local nowOk, nowResult = pcall(function()
+        return TimeUtils.GetCurrentTimeSec()
+    end)
+    if nowOk then
+        nowSeconds = tonumber(nowResult) or 0
+    end
+    local perfectExpire = tonumber(ReadBuffAttribute(PetActor, "WorkPerfectCard")) or 0 -- 完美打工卡到期时间戳
+    local perfectRemaining = 0 -- 完美打工卡剩余秒数
+    -- 时间戳读取失败（0）时不把任何卡判为激活，避免零时长或异常时间造成误显示
+    if nowSeconds > 0 and perfectExpire > nowSeconds then
+        perfectRemaining = math.floor(perfectExpire - nowSeconds + 0.5)
+    end
+    local doubleRemaining = self:GetBuffDoubleWorkRemaining() -- 打工翻倍卡剩余次数（玩家级，所有宠物共享）
+    local isPerfect = tonumber(ReadBuffAttribute(PetActor, "IsPerfect")) or 0 -- 完美打工状态 0/1
+    return {
+        PerfectCardActive = perfectRemaining > 0,
+        PerfectCardRemaining = perfectRemaining,
+        DoubleWorkActive = doubleRemaining > 0,
+        DoubleWorkRemaining = doubleRemaining,
+        PerfectStateActive = isPerfect == 1,
+    }
+end
+
+--- 设置控件可见性，控件缺失（视觉未落地）时静默跳过。
+---@param Widget userdata|nil 目标控件
+---@param bVisible boolean 是否显示
+function text1:SetBuffWidgetVisible(Widget, bVisible)
+    if not Widget or not Widget.SetVisibility then
+        return
+    end
+    pcall(function()
+        Widget:SetVisibility(bVisible and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+    end)
+end
+
+--- 设置文本控件内容，控件缺失时静默跳过。
+---@param Widget userdata|nil 文本控件
+---@param Text string 文本内容
+function text1:SetBuffText(Widget, Text)
+    if not Widget or not Widget.SetText then
+        return
+    end
+    pcall(function()
+        Widget:SetText(tostring(Text or ""))
+    end)
+end
+
+--- 刷新三项Buff的可见性与当前值；全部无效时隐藏整个状态栏。
+function text1:RefreshBuffStatus()
+    local data = self:GetBuffStatusData()
+    if not data then
+        self:SetBuffWidgetVisible(self.BuffStatusPanel, false)
+        self:CollapseBuffDetail()
+        return
+    end
+    self:SetBuffWidgetVisible(self.BuffPerfectCardEntry, data.PerfectCardActive)
+    self:SetBuffWidgetVisible(self.BuffDoubleWorkEntry, data.DoubleWorkActive)
+    self:SetBuffWidgetVisible(self.BuffPerfectStateEntry, data.PerfectStateActive)
+    if data.PerfectCardActive then
+        self:SetBuffText(self.BuffPerfectCardValue, FormatBuffRemaining(data.PerfectCardRemaining))
+    end
+    if data.DoubleWorkActive then
+        self:SetBuffText(self.BuffDoubleWorkValue, tostring(math.ceil(data.DoubleWorkRemaining)) .. "次")
+    end
+    if data.PerfectStateActive then
+        self:SetBuffText(self.BuffPerfectStateValue, "已激活")
+    end
+    local anyActive = data.PerfectCardActive or data.DoubleWorkActive or data.PerfectStateActive -- 三项是否至少一项生效
+    self:SetBuffWidgetVisible(self.BuffStatusPanel, anyActive)
+    self:RefreshBuffDetail(data)
+end
+
+--- 点击图标后在详情面板展示名称、效果与当前剩余值。
+---@param DetailKey string 详情类型（完美打工卡/打工翻倍卡/完美打工状态）
+function text1:ShowBuffDetail(DetailKey)
+    self._buffDetailKey = DetailKey
+    self:RefreshBuffDetail(self:GetBuffStatusData())
+end
+
+--- 收起详情面板并清除当前详情类型；切宠与关闭时调用。
+function text1:CollapseBuffDetail()
+    self._buffDetailKey = nil
+    self:SetBuffWidgetVisible(self.BuffDetailPanel, false)
+end
+
+--- 根据当前快照刷新详情面板；当前查看项已失效时自动收起。
+---@param data table|nil Buff状态快照
+function text1:RefreshBuffDetail(data)
+    local detailKey = self._buffDetailKey -- 当前查看的详情类型
+    if not detailKey then
+        self:SetBuffWidgetVisible(self.BuffDetailPanel, false)
+        return
+    end
+    if not data then
+        self:CollapseBuffDetail()
+        return
+    end
+    local title = nil -- 详情标题
+    local body = nil -- 详情正文
+    if detailKey == BUFF_DETAIL_PERFECT_CARD and data.PerfectCardActive then
+        title = "完美打工卡"
+        body = "效果：使用后24小时内宠物四大状态保持完美，打工按完美状态加成结算。\n剩余时间：" .. FormatBuffRemaining(data.PerfectCardRemaining)
+    elseif detailKey == BUFF_DETAIL_DOUBLE_WORK and data.DoubleWorkActive then
+        title = "打工翻倍卡"
+        body = "效果：每使用一张为玩家增加10次打工收益翻倍次数，该次数为玩家级、所有宠物共享；每次打工结算消耗玩家1次，该次打工的金币与经验翻倍。\n玩家剩余次数：" .. tostring(math.ceil(data.DoubleWorkRemaining)) .. "次"
+    elseif detailKey == BUFF_DETAIL_PERFECT_STATE and data.PerfectStateActive then
+        title = "完美打工状态"
+        body = "效果：宠物饱食度、清洁度、生命、心情均达到90，打工收益按完美状态结算。\n当前状态：已激活"
+    end
+    if not title then
+        self:CollapseBuffDetail()
+        return
+    end
+    self:SetBuffWidgetVisible(self.BuffDetailPanel, true)
+    self:SetBuffText(self.BuffDetailTitle, title)
+    self:SetBuffText(self.BuffDetailBody, body)
+end
+
+--- 绑定三个图标与详情关闭按钮；重复调用不会重复绑定。
+function text1:BindBuffStatusButtons()
+    if self._buffStatusButtonBound then
+        return
+    end
+    self._buffStatusButtonBound = true
+    if self.BuffPerfectCardButton and self.BuffPerfectCardButton.OnClicked then
+        pcall(function()
+            self.BuffPerfectCardButton.OnClicked:Add(function()
+                self:ShowBuffDetail(BUFF_DETAIL_PERFECT_CARD)
+            end)
+        end)
+    end
+    if self.BuffDoubleWorkButton and self.BuffDoubleWorkButton.OnClicked then
+        pcall(function()
+            self.BuffDoubleWorkButton.OnClicked:Add(function()
+                self:ShowBuffDetail(BUFF_DETAIL_DOUBLE_WORK)
+            end)
+        end)
+    end
+    if self.BuffPerfectStateButton and self.BuffPerfectStateButton.OnClicked then
+        pcall(function()
+            self.BuffPerfectStateButton.OnClicked:Add(function()
+                self:ShowBuffDetail(BUFF_DETAIL_PERFECT_STATE)
+            end)
+        end)
+    end
+    if self.BuffDetailCloseButton and self.BuffDetailCloseButton.OnClicked then
+        pcall(function()
+            self.BuffDetailCloseButton.OnClicked:Add(function()
+                self:CollapseBuffDetail()
+            end)
+        end)
+    end
+end
+
+--- 停止本地倒计时；重复调用安全。
+function text1:StopBuffStatusRefresh()
+    if self._buffRefreshTimer then
+        local timer = self._buffRefreshTimer
+        self._buffRefreshTimer = nil
+        pcall(function()
+            UGCGameSystem.ClearTimer(self, timer)
+        end)
+    end
+end
+
+--- 启动本地倒计时：每秒刷新显示与服务端属性变化，不修改源数据。
+function text1:StartBuffStatusRefresh()
+    self:StopBuffStatusRefresh()
+    self:RefreshBuffStatus()
+    self._buffRefreshTimer = UGCGameSystem.SetTimer(self, function()
+        local valid = false -- 当前UI实例是否仍然有效
+        pcall(function()
+            valid = UIUtils:IsWidgetValid(self)
+        end)
+        if not valid then
+            self:StopBuffStatusRefresh()
+            return
+        end
+        local gridOk, gridErr = pcall(function()
+            self:RefreshWarehouseGrid(false)
+        end)
+        if not gridOk then
+            LimitedLog.Print(self, "WarehouseGridRefreshError", "[text1+Warehouse] 错误: 仓库格刷新失败, Error=" .. tostring(gridErr))
+        end
+        local ok, err = pcall(function()
+            self:RefreshBuffStatus()
+        end)
+        if not ok then
+            ugcprint("[text1+BuffStatus] 错误: 刷新Buff状态失败, Error=" .. tostring(err))
+        end
+    end, BUFF_STATUS_REFRESH_INTERVAL, true)
+    ugcprint("[text1+BuffStatus] 分支: Buff状态面板初始化完成, 每秒刷新显示")
+end
+
+--- 初始化Buff状态面板：绑定按钮、立即刷新、启动倒计时（幂等）。
+function text1:InitBuffStatusPanel()
+    self:BindBuffStatusButtons()
+    self:StartBuffStatusRefresh()
+end
+
+--- 清理Buff状态面板：停止倒计时并收起详情，关闭/销毁时必须调用。
+function text1:CleanupBuffStatusPanel()
+    self:StopBuffStatusRefresh()
+    self:CollapseBuffDetail()
+end
+
 -- 安全读取PetActor的属性值，失败时返回默认值
 ---@param AttributeName string 属性名称
 ---@param default number 默认值
@@ -621,50 +967,34 @@ function text1:Name_Text(ReturnValue)
     return PetState and PetState.Name or ""
 end
 function text1:Close_OnClicked()
+    if self._isClosing then
+        return nil
+    end
+    self._isClosing = true
     ugcprint("[text1] 开始执行Close_OnClicked函数")
+    -- 关闭前先停止Buff状态面板的本地倒计时并收起详情，避免重复绑定或定时器残留
+    self:CleanupBuffStatusPanel()
     -- 1. 关闭仓库前，先处理残留的UseItemForPet：取道具名→调用NoUseItem返还→再销毁
     pcall(function()
-        -- local itemUI = UIUtils.LoadedUIWidgets["UseItemForPet"]
-        -- if itemUI then
-        --     -- UseItemForPet还没手动关闭，需要先返还道具
-        --     local itemName = ""
-        --     pcall(function()
-        --         if itemUI.TextBlock_134 then
-        --             itemName = itemUI.TextBlock_134:GetText()
-        --             ugcprint("[text1+Close_OnClicked] 获取道具名: " .. tostring(itemName))
-        --         end
-        --     end)
-        --     -- 调用NoUseItem RPC返还道具
-        --     if itemName and itemName ~= "" then
-        --         pcall(function()
-        --             UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "NoUseItem", itemName)
-        --             ugcprint("[text1+Close_OnClicked] NoUseItem已调用, 道具名: " .. tostring(itemName))
-        --         end)
-        --     end
-        -- end
-        -- 通过UIUtils正常关闭
         UIUtils:RemoveUI("UseItemForPet")
         --[[ output log disabled ]]
     end)
-    -- 2. 扫描挂点销毁全部残留UseItemForPet（防止RemoveUI未覆盖的孤儿实例）
+    -- 2. 扫描销毁全部残留UseItemForPet（先 false 全量枚举并用 IsWidgetValid 过滤，避免对 invalid 对象调 GetParent）
     pcall(function()
         local itemUIClassPath = "Asset/Blueprint/Prefabs/UI/UseItemForPet.UseItemForPet_C"
         local itemUIClass = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(itemUIClassPath))
         if itemUIClass then
-            local allWidgets = UGCWidgetManagerSystem.GetAllWidgetsOfClass(itemUIClass, true)
-            if allWidgets then
+            local allWidgets = UGCWidgetUtility.GetAllWidgetsOfClass(itemUIClass, false)
+            if type(allWidgets) == "table" then
                 for _, w in ipairs(allWidgets) do
                     if w and w ~= self and UIUtils:IsWidgetValid(w) then
                         pcall(function() UGCWidgetManagerSystem.HideWidget(w) end)
                         pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(w) end)
                         pcall(function() w:RemoveFromViewport() end)
                         pcall(function() UGCWidgetManagerSystem.DestroyWidget(w) end)
-                        --[[ output log disabled ]]
                     end
                 end
             end
-        else
-            --[[ output log disabled ]]
         end
     end)
     UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
@@ -673,19 +1003,24 @@ function text1:Close_OnClicked()
     if pc then
         -- 销毁当前客户端本地预览模型
         CF_FWDRPC.ClientDestroyPreviewModel(pc)
-        --[[ output log disabled ]]
     end
     UGCGameSystem.SetMouseCursorShowState(false)
-    -- 必须先从官方挂点摘除：本UI用 AddToSlot(self,"UI.UISlot.MainUISlot_Low",0) 挂载，
-    -- 只 HideWidget+DestroyWidget 会在挂点上残留已销毁控件；重建的新实例与残留控件同 ZOrder(=0)，
-    -- 同层排序不确定，新实例可能被压在残留控件之下 —— 表现为"仓库UI打开了却点不动"。
+    -- 同时清理挂点与视口残留，避免 AddToViewport + AddToSlot 后仅摘挂点导致视口/同层残留
     local RemoveFromSlotOk, RemoveFromSlotErr = pcall(function()
         UGCWidgetManagerSystem.RemoveFromSlot(self)
     end)
+    pcall(function()
+        self:RemoveFromViewport()
+    end)
     ugcprint("[text1+Close_OnClicked] 分支: 从UI挂点摘除, ok=" .. tostring(RemoveFromSlotOk) .. ", err=" .. tostring(RemoveFromSlotErr))
+    if ActiveInstance == self then
+        ActiveInstance = nil
+    end
     -- 关闭时必须同步清除UIUtils缓存：Destruct依赖蓝图事件，实测未触发（LuaLog中【text1+Destruct】计数为0），
     -- 残留的已销毁实例会让下次点击仓库进入"复用现有实例"分支，对无效控件ShowWidget后没有任何界面弹出。
-    UIUtils.LoadedUIWidgets["text1"] = nil
+    if UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["text1"] == self then
+        UIUtils.LoadedUIWidgets["text1"] = nil
+    end
     ugcprint("[text1+Close_OnClicked] 分支: 已清除仓库UI缓存, 下次点击将重建实例")
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -800,16 +1135,16 @@ function text1:Behavior_Text(ReturnValue)
         return "未知"
     end
 end
--- 经验文本：实时读取PetActor的Experience和ExpMax属性，保留两位小数
+-- 经验文本：实时读取PetActor的Experience和EXPMax属性，保留两位小数
 function text1:Exc_Text(ReturnValue)
     local exp = self:GetPetAttribute("Experience", 0)
-    local expMax = self:GetPetAttribute("ExpMax", 0)
+    local expMax = self:GetPetAttribute("EXPMax", 0)
     return string.format("%.2f", exp) .. "/" .. string.format("%.2f", expMax)
 end
--- 经验进度条：实时读取PetActor的Experience和ExpMax属性
+-- 经验进度条：实时读取PetActor的Experience和EXPMax属性
 function text1:ExcTiao_Percent(ReturnValue)
     local exp = self:GetPetAttribute("Experience", 0)
-    local expMax = self:GetPetAttribute("ExpMax", 1)
+    local expMax = self:GetPetAttribute("EXPMax", 1)
     if expMax <= 0 then
         return 0
     end
