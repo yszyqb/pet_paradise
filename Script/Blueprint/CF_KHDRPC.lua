@@ -662,8 +662,6 @@ local CF_KHDRPC = {}
 local AREA_CARE_COMPLETE_DELAY = 3.0 -- 喂食/清洁行为完成前的等待秒数
 local AREA_PLAY_MOOD_INTERVAL = 1.0 -- 娱乐区心情恢复的循环间隔秒数
 local AREA_CARE_STATUS_DELTA = 30 -- 喂食/清洁完成时恢复的对应属性点数（商业化测试用例：食品区投喂恢复饥饿30点，洗澡区普通清洁恢复清洁30点）
-local PET_LEVEL_CAP_FOR_EXP_CARD = 100 -- 宠物等级上限，达到该等级后经验卡经验溢出折算金币（商业化测试用例）
-local EXP_TO_GOLD_RATE = 5 -- 经验溢出折算金币比例，1经验=5金币（商业化测试用例）
 local PET_STATUS_MAX_ATTRIBUTE_MAP = { -- 宠物四项当前属性到宠物Actor上限属性的映射
     HP = "PetHealthMaxAdd",
     Hunger = "PetHungerMaxAdd",
@@ -1565,21 +1563,14 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
     local effectCallOk, effectError = pcall(function() -- 道具效果执行是否发生Lua异常及错误信息
         if itemConfig.ExpPerItem then
             local totalExp = itemConfig.ExpPerItem * effectUseCount -- 本次批量增加的宠物经验
-            -- 商业化测试用例：经验溢出100级上限，则自动转化为金币（1经验=5金币）
-            local petLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "Level")) or 1 -- 宠物当前等级
-            if petLevel >= PET_LEVEL_CAP_FOR_EXP_CARD then
-                local convertGold = math.floor(totalExp * EXP_TO_GOLD_RATE) -- 溢出经验折算的金币
-                local rewardPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 接收折算金币的玩家Pawn
-                if convertGold > 0 and rewardPawn then
-                    UGCAttributeSystem.AddGameAttributeValue(rewardPawn, "Gold", convertGold)
-                    ugcprint("【CF_KHDRPC+ServerReceiveUseItem】分支: 宠物等级已达" .. tostring(PET_LEVEL_CAP_FOR_EXP_CARD) .. "级, 经验转金币, TotalExp=" .. tostring(totalExp) .. ", ConvertGold=" .. tostring(convertGold))
-                else
-                    ugcprint("【CF_KHDRPC+ServerReceiveUseItem】分支: 宠物等级已达" .. tostring(PET_LEVEL_CAP_FOR_EXP_CARD) .. "级但折算金币为0或玩家Pawn缺失, TotalExp=" .. tostring(totalExp) .. ", HasPawn=" .. tostring(rewardPawn ~= nil))
-                end
-            else
-                UGCGameSystem.SendModeCustomEvent("ExpLevelUp", Actor, totalExp)
+            -- 经验卡统一走权威经验结算：宠物等级没有硬性上限（100 级后按 GetRequiredExp 线性成长），
+            -- 不再按旧版 100 级截断折算金币，否则 100 级以上使用经验卡会既不升级也不加经验。
+            local expApplied, expDetail = ExpLevelUp.ApplyExperience(self, Actor, totalExp)
+            if not expApplied then
+                ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 宠物经验权威结算未完成, Detail=" .. tostring(expDetail) .. ", TotalExp=" .. tostring(totalExp))
             end
-            ugcprint("【CF_KHDRPC+ServerReceiveUseItem】数据: 经验卡使用, PetLevel=" .. tostring(petLevel) .. ", TotalExp=" .. tostring(totalExp))
+            local petLevel = tonumber((ExpLevelUp.GetAuthoritativeValues(self, nil, Actor))) or tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "Level")) or 1 -- 结算后的宠物等级（权威优先，Actor 仅最后兜底），仅用于日志
+            ugcprint("【CF_KHDRPC+ServerReceiveUseItem】数据: 经验卡使用, PetLevel=" .. tostring(petLevel) .. ", TotalExp=" .. tostring(totalExp) .. ", ExpApplied=" .. tostring(expApplied) .. ", Detail=" .. tostring(expDetail))
             effectSuccess = true
         elseif itemConfig.RestoreAttributes then
             local allRestoreSuccess = true -- 所有宠物状态恢复是否成功
