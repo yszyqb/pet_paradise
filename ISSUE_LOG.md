@@ -2,6 +2,25 @@
 
 用于记录项目运行、UI、数值和交互问题。每条记录包含现象、原因、修改和验证状态。
 
+## 2026-12-07 签到第7天宠物未发放：月度奖励表天序 + 1036 到账队列
+
+- 现象/范围（管理器条目 `79ce4d8005c94c56ada65c742c405e3a`）：签到第 7 天配置虚拟物品 1036（宠物券），签到后 `records`/`attachments` 为空，宠物未发放。只改签到奖励读取与 1036→宠物转换；不改支付、其他签到时序；未 PIE。
+- 根因（前序 reason/deep 只读，本轮未复跑）：
+  - `ExtendResource/.../SignInEventComponent.lua` 的 `ReadAwardTable` 用 `pairs(Table)` + `Count` 递增写 `DayIndex`；`MonthlyAward` 行名是“第一天…第三十天”（资产内已确认 30 个中文行名），`pairs` 顺序不可靠，`Awards[7]` 可能取到非第 7 天行。
+  - `Script/gamemode/VirtualItem1036ToPet.lua` 只在 Action `Execute` 时临时取 `VirtualItemManager` 并直接 `Add`，读档未完成即 `SpawnPet`；`SpawnPet` 返回值未检查，失败也写 `_ownedPetIds` 并弹成功。
+- 修改（4 个 Lua）：
+  - `SignInEventComponent.lua`：新增 `MONTHLY_AWARD_SOFT_PATH`/`MONTHLY_DAY_NAMES`/`IsMonthlyAwardTablePath`/`BuildMonthlyAwards`；月度表用 `KismetSystemLibrary.BreakSoftObjectPath` 严格等值识别（仅 `/pet_paradise/Asset/Data/Table/MonthlyAward.MonthlyAward`），按天名显式映射、行数必须 30、缺行拒绝发布；`ReadConfigTable` 每轮 `local AwardTablePath` 供异步回调与读取共用；其余表保留原 `pairs` 逻辑；`:552-559` 先存档再发奖未动。
+  - `VirtualItem1036ToPet.lua`（整文件 `write` 重写）：`Bind(PC)` 先监听 `GamePartLoadedForPlayer`（只认 `VirtualItemManager` 且 `PlayerController==PC`）再试现管理器，幂等；委托绑定对象固定 PC；`Execute` 共用 `Bind`；到账仅当前 PC 成功回执 1036 正整数入 `_Pet1036PendingCount`；`FlushPending(PC)` 要求服务端/未退出/`_PlayerArchiveLoaded`/`IsPetArchiveReady()`，防重入按数量发，失败入 `_Pet1036FailedCount` 不自动重试；`Unbind(PC)` 先封口再移除委托与消息监听、记录数量并清内存；`GivePetFromCSCWDPool` 用 `PetDataStrct.Path`/`PetDataArr.PetPath`/`WarehouseData.PetActor.PetPath` + 成功缓存排重，`SpawnPet` 有效 Actor 才算成功，全拥有/空池/nil/异常均失败且不通知。
+  - `Script/Blueprint/UGCPlayerController.lua`：`ReceiveBeginPlay` 服务端 `playerUID` 后、登录触发前 `Bind(self)`；`ReceiveEndPlay` `_ArchiveExitStarted=true` 后、`RunExitArchiveFlow` 前 `Unbind(self)`（均 pcall）。
+  - `Script/gamemode/PetActorDic.lua`：`:1044` 关键数据日志后、登录奖励阶段前，`loadSuccess` 为真时 pcall `FlushPending(Controller)`；未在 `:974 _PetArchiveReady=true` 处挂载，避免后续监听失败清宠。
+- 已验证（工程外 throwaway，未 PIE/未实机）：
+  - 环境：Windows temp；`lupa 2.8` / Lua 5.5；`dofile` 加载真实修改后的 `SignInEventComponent.lua` 与 `VirtualItem1036ToPet.lua`，仅对 `UGCGameSystem`/`UnrealNetwork`/`UGCGenericMessageSystem`/`UGCGamePartSystem`/`KismetSystemLibrary`/`Common` 打桩。
+  - 最终一次 `ASSERTIONS=50 FAILURES=0`：乱序月度表按 1..30 发布且 `Awards[7]=1036×1`；非目标同名表保持原逻辑、缺行时非目标不拒绝而月度路径拒绝；`ReadConfigTable` 路径捕获后仍 30 天；重复 `Bind`+`Execute` 仅 1 委托 1 监听；读档前入队不发、完整成功后按数量发、中途失败即停并记失败数；三容器+成功缓存排重、全拥有不生成不通知；`SpawnPet` nil 失败不通知不写缓存；`Unbind` 后迟到到账与迟到加载消息均无效；签到先 `WriteData` 再 `AddVirtualItem` 顺序断言。
+  - 本机无 luacheck/luac，未执行语法检查；`loadfile` 仅证明工程外 Lua 可解析执行。
+- 未验证/风险：引擎真实 `AddItemResultDelegate` 回调时序、`BreakSoftObjectPath` 返回形态、`SpawnPet` 真实返回值与读档/登录竞态均需 PIE/实机确认；内存队列跨退出/崩溃/跨局丢失，不承诺 exactly once、不补发历史奖励。
+- 手工复测步骤：GM 时间调到第 6 天并签到 → 第 7 天签到领奖 → 观察是否生成一只 CSCWD 宠物并弹出抽取 UI。失败时提供：玩家 UID、EventID 与 `DayNum`、日志中 `BuildMonthlyAwards`/`1036到账入队`/`FlushPending`/`GivePetFromCSCWDPool` 行、CSCWD 池行数与已拥有列表。
+- 状态：代码已修改，工程外离线 harness 通过；**未 PIE/实机**，待用户实测；管理器 `pending_verification`，不标 done。
+
 ## 2026-12-04 仓库打开即消失/看不到购买宠物：有效性查询不再改可见性 + 仓库格增量刷新
 
 - 现象/范围（管理器项目 `e79cc741b6db4003a1c952e30c1f5c2f` / 条目 `991355bd39d34cc289e19bb0c25c7bc6`）：打开仓库后界面很快消失，看不到购买的宠物。只处理仓库 UI 的有效性判定与仓库格刷新；不改 OpenShop/购买/存档/WidgetLayout/RenWu，未授权 PIE。

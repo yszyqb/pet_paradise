@@ -564,6 +564,72 @@ function SignInEventComponent:Server_UseSupplement(EventID, LocalEventDatas)
     end
 end
 
+-- 月度签到奖励表：该表行名是“第一天…第三十天”，pairs 遍历顺序不保证按天，必须按显式天数映射。
+local MONTHLY_AWARD_SOFT_PATH = "/pet_paradise/Asset/Data/Table/MonthlyAward.MonthlyAward"
+
+local MONTHLY_DAY_NAMES = {
+    "第一天", "第二天", "第三天", "第四天", "第五天", "第六天",
+    "第七天", "第八天", "第九天", "第十天", "第十一天", "第十二天",
+    "第十三天", "第十四天", "第十五天", "第十六天", "第十七天", "第十八天",
+    "第十九天", "第二十天", "第二十一天", "第二十二天", "第二十三天", "第二十四天",
+    "第二十五天", "第二十六天", "第二十七天", "第二十八天", "第二十九天", "第三十天",
+}
+
+--- 判断奖励表软路径是否为项目月度签到表（仅该表按天序发布）。
+--- @param TablePath FSoftObjectPath|string|nil 奖励表软路径
+--- @return boolean 是否为月度签到表
+local function IsMonthlyAwardTablePath(TablePath)
+    if TablePath == nil then
+        return false
+    end
+    if type(TablePath) == "string" then
+        return TablePath == MONTHLY_AWARD_SOFT_PATH
+    end
+    local breakOk, brokenPath = pcall(function()
+        return KismetSystemLibrary.BreakSoftObjectPath(TablePath)
+    end)
+    if not breakOk or type(brokenPath) ~= "string" then
+        return false
+    end
+    return string.gsub(brokenPath, "%s+$", "") == MONTHLY_AWARD_SOFT_PATH
+end
+
+--- 按“第一天…第三十天”显式映射构建月度签到奖励；不完整、有重复或越界时拒绝发布。
+--- @param Table table|nil 奖励表数据
+--- @return table|nil Awards 按天序排列的奖励列表；校验失败返回 nil
+function SignInEventComponent:BuildMonthlyAwards(Table)
+    if Table == nil then
+        ugcprint("[SignInEventComponent:BuildMonthlyAwards] 错误: 月度奖励表为空，拒绝发布")
+        return nil
+    end
+
+    local rowCount = 0
+    for _ in pairs(Table) do
+        rowCount = rowCount + 1
+    end
+    if rowCount ~= #MONTHLY_DAY_NAMES then
+        ugcprint("[SignInEventComponent:BuildMonthlyAwards] 错误: 月度奖励行数不完整或越界, RowCount=" .. tostring(rowCount))
+        return nil
+    end
+
+    local Awards = {}
+    for day = 1, #MONTHLY_DAY_NAMES do
+        local DayName = MONTHLY_DAY_NAMES[day]
+        local Data = Table[DayName]
+        if Data == nil then
+            ugcprint("[SignInEventComponent:BuildMonthlyAwards] 错误: 缺少天名行, DayName=" .. DayName)
+            return nil
+        end
+        Awards[day] = {
+            DayName  = DayName,
+            DayIndex = day,
+            ItemID   = Data.ItemID,
+            ItemNum  = Data.ItemNum,
+        }
+    end
+    return Awards
+end
+
 function SignInEventComponent:ReadConfigTable()
     
     if self.ConfigTablePath == nil then
@@ -592,10 +658,12 @@ function SignInEventComponent:ReadConfigTable()
         ConfigData.SupplementItemNum = Data.SupplementItemNum;
         ConfigData.Highlight7thDay   = Data.HighLight7thDay;
 
-        Common.LoadObjectWithSoftPathAsync(Data.AwardTablePath, 
+        -- 每轮捕获本轮奖励表软路径：异步回调与同步读取使用同一个实际引用，不依赖循环变量。
+        local AwardTablePath = Data.AwardTablePath;
+        Common.LoadObjectWithSoftPathAsync(AwardTablePath,
             function (Asset)
                 if self ~= nil then
-                    ConfigData.Awards = self:ReadAwardTable(Data.AwardTablePath);
+                    ConfigData.Awards = self:ReadAwardTable(AwardTablePath);
                     Cnt = Cnt + 1;
                     if Cnt == EventCnt then
                         self.OnConfigDataLoaded();
@@ -618,6 +686,11 @@ function SignInEventComponent:ReadAwardTable(TablePath)
     end
 
     local Table = UGCGameSystem.GetTableData(Common.GetDataTablePath(TablePath));
+
+    -- 项目月度签到表行名是“第一天…第三十天”，pairs 顺序不可靠，必须按显式天序发布；其余表保持原逻辑。
+    if IsMonthlyAwardTablePath(TablePath) then
+        return self:BuildMonthlyAwards(Table);
+    end
 
     local AwardDatas = {};
     local Count = 1;

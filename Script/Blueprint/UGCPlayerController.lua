@@ -518,6 +518,13 @@ function UGCPlayerController:ReceiveBeginPlay()
     if hasAuthority then
         --[[ output log disabled ]]
         local playerUID = UGCGameSystem.GetUIDByPlayerController(self) -- 当前新控制器对应的玩家 UID
+        -- 签到奖励1036→宠物：读档前先绑定到账监听，到账先入内存队列，读档完整成功后才发放。
+        local item1036Ok, item1036Error = pcall(function()
+            require("Script.gamemode.VirtualItem1036ToPet"):Bind(self)
+        end)
+        if not item1036Ok then
+            ugcprint("【UGCPlayerController+ReceiveBeginPlay】错误: 绑定虚拟物品1036宠物转换失败, Error=" .. tostring(item1036Error))
+        end
         local resetOk = ControllerExitGame.ResetPlayerArchiveSaveState(playerUID, "ControllerReceiveBeginPlay") -- 本轮 UID 存档状态重置结果
         local registerOk = ControllerExitGame.RegisterConnectedController(self) -- 当前服务端控制器注册结果
         local connectedControllers = ControllerExitGame.GetConnectedControllersSnapshot() -- 当前有效在线控制器快照
@@ -669,6 +676,13 @@ function UGCPlayerController:ReceiveEndPlay()
     --[[ output log disabled ]]
     if hasAuthority then
         --[[ output log disabled ]]
+        -- 签到奖励1036→宠物：退出封口后、最终保存前解绑，迟到到账/加载回调不再处理。
+        local item1036UnbindOk, item1036UnbindError = pcall(function()
+            require("Script.gamemode.VirtualItem1036ToPet"):Unbind(self)
+        end)
+        if not item1036UnbindOk then
+            ugcprint("【UGCPlayerController+ReceiveEndPlay】错误: 解绑虚拟物品1036宠物转换失败, Error=" .. tostring(item1036UnbindError))
+        end
         -- 购买到账回执：服务端生命周期结束解绑官方委托，避免控制器销毁后仍收到回调。
         if self._ShopReceiptDelegateBound and self._ShopReceiptManager then
             local unbindOk, unbindError = pcall(function()

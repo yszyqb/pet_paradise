@@ -1,171 +1,379 @@
 -- 监听玩家获得虚拟物品ID=1036，自动从仓鼠宠物池(CSCWD)随机抽取一只未拥有的宠物赠送给玩家
 -- 添加宠物逻辑参照商店购买宠物蛋(ServerRPC_BuyPetFromPool)
+-- 到账队列只存在内存：读档完成前只入队，读档完整成功后才发宠；退出/崩溃/跨局会丢失，不做历史补发。
 local VirtualItem1036ToPet = {
     -- 可配置参数，参数将显示在Action配置面板
     PlayerKey = 0,
 }
 
--- 虚拟物品1036对应的监听回调函数名，用于动态绑定
-local LISTENER_KEY = "VirtualItem1036ToPet_OnAdd"
+local ITEM_ID = 1036
+local PET_POOL_TABLE_NAME = "CSCWD"
+local GAMEPART_NAME = "VirtualItemManager"
 
---- 获取虚拟物品管理器实例
---- @return VirtualItemManager|nil
-local function GetVirtualItemManager()
-    local VIMgr = UGCGamePartSystem.GetGamePartGlobalActor("VirtualItemManager")
-    return VIMgr
+--- 获取 GamePart 加载完成消息索引（延迟取值，避免模块加载期消息表尚未就绪）。
+--- @return string|nil 消息索引
+local function GetGamePartLoadedMessage()
+    if UGCGenericMessageSystem == nil or UGCGenericMessageSystem.Messages == nil then
+        return nil
+    end
+    local GamePartMessages = UGCGenericMessageSystem.Messages.UGC
+    if GamePartMessages == nil or GamePartMessages.GamePart == nil then
+        return nil
+    end
+    return GamePartMessages.GamePart.GamePartLoadedForPlayer
 end
 
--- 触发器激活时执行
-function VirtualItem1036ToPet:Execute(...)
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
+--- 获取虚拟物品管理器实例
+--- @return VirtualItemManager|nil 已加载的管理器，未加载时返回 nil
+local function GetVirtualItemManager()
+    if UGCGamePartSystem == nil then
+        return nil
+    end
+    local ok, manager = pcall(function()
+        return UGCGamePartSystem.GetGamePartGlobalActor(GAMEPART_NAME)
+    end)
+    if not ok then
+        return nil
+    end
+    return manager
+end
 
-    local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(self.PlayerKey)
-    if not PlayerController then
-        ugcprint("【VirtualItem1036ToPet+Execute】错误: 无法获取PlayerController")
-        ugcprint("【VirtualItem1036ToPet+Execute】=== [注册虚拟物品1036监听]完毕(错误) ===")
+--- 收集玩家已拥有的宠物唯一键（路径优先，旧版本运行时ID兼容）。
+--- 来源：PetDataStrct.Path、PetDataArr.PetPath、WarehouseData.PetActor.PetPath 以及本模块成功缓存。
+--- 参照 CF_KHDRPC.lua:1776-1813 的 BuildOwnedPetKeys。
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @return table<string, boolean> 已拥有唯一键集合
+local function BuildOwnedPetKeys(PlayerController)
+    local ownedPetKeys = {}
+
+    local function AddPathKey(petPath)
+        if petPath and petPath ~= "" then
+            ownedPetKeys["path:" .. tostring(petPath)] = true
+        end
+    end
+
+    local ownedPetIds = PlayerController._ownedPetIds
+    if ownedPetIds then
+        for _, ownedId in ipairs(ownedPetIds) do
+            ownedPetKeys["id:" .. tostring(ownedId)] = true
+        end
+    end
+
+    local grantedKeys = PlayerController._Pet1036GrantedKeys
+    if grantedKeys then
+        for key in pairs(grantedKeys) do
+            ownedPetKeys[key] = true
+        end
+    end
+
+    local PetDataStrct = PlayerController.PetDataStrct
+    if PetDataStrct then
+        for index = 1, #PetDataStrct do
+            local petData = PetDataStrct[index]
+            AddPathKey(petData and petData.Path)
+        end
+    end
+
+    local PetDataArr = PlayerController.PetDataArr
+    if PetDataArr then
+        for index = 1, #PetDataArr do
+            local petActor = PetDataArr[index]
+            AddPathKey(petActor and petActor.PetPath)
+        end
+    end
+
+    local WarehouseData = PlayerController.WarehouseData
+    if WarehouseData then
+        for _, warehouseData in ipairs(WarehouseData) do
+            local petActor = warehouseData and warehouseData.PetActor
+            AddPathKey(petActor and petActor.PetPath)
+        end
+    end
+
+    return ownedPetKeys
+end
+
+--- 虚拟物品到账回调：只接受当前控制器的成功回执，把1036正整数数量累加到内存待处理队列。
+--- 绑定对象固定为 PlayerController（Add 的第二参数），因此 self 即当前控制器。
+--- @param PlayerController UGCPlayerController_C 当前玩家控制器
+--- @param Result VirtualItemAddItemResult 添加结果
+local function HandleAddItemResult(PlayerController, Result)
+    if PlayerController == nil or PlayerController._Pet1036Sealed == true then
+        return
+    end
+    if Result == nil or Result.bSucceeded ~= true then
+        return
+    end
+
+    local itemCount = Result.ItemList and Result.ItemList[ITEM_ID] or 0
+    if type(itemCount) ~= "number" or itemCount <= 0 or itemCount % 1 ~= 0 then
+        return
+    end
+
+    local currentPlayerKey = UGCGameSystem.GetPlayerKeyByPlayerController(PlayerController)
+    if currentPlayerKey == nil or currentPlayerKey == 0 then
+        currentPlayerKey = PlayerController.PlayerKey
+    end
+    if currentPlayerKey == nil or currentPlayerKey == 0 or Result.PlayerKey ~= currentPlayerKey then
+        return
+    end
+
+    PlayerController._Pet1036PendingCount = (PlayerController._Pet1036PendingCount or 0) + itemCount
+    ugcprint("【VirtualItem1036ToPet+HandleAddItemResult】数据: 1036到账入队, Add=" .. tostring(itemCount)
+        .. ", Pending=" .. tostring(PlayerController._Pet1036PendingCount))
+end
+
+--- 服务端绑定当前控制器：先监听 GamePart 加载消息，再立即尝试现管理器。
+--- 同一控制器重复调用幂等，只保留一份委托与一份监听。
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @return boolean 是否处于已绑定状态
+function VirtualItem1036ToPet:Bind(PlayerController)
+    if PlayerController == nil then
         return false
     end
-    --[[ output log disabled ]]
-
-
-    -- 注册虚拟物品添加回调（服务端+客户端双端触发）
-    local VIMgr = GetVirtualItemManager()
-    if not VIMgr then
-        ugcprint("【VirtualItem1036ToPet+Execute】错误: 无法获取VirtualItemManager")
-        ugcprint("【VirtualItem1036ToPet+Execute】=== [注册虚拟物品1036监听]完毕(错误) ===")
+    if UGCGameSystem.IsServer() ~= true then
         return false
     end
-    VIMgr.AddItemResultDelegate:Add(self.OnAddVirtualItem1036, self)
-    --[[ output log disabled ]]
+    if PlayerController._Pet1036Sealed == true then
+        return false
+    end
 
-    --[[ output log disabled ]]
+    if PlayerController._Pet1036Bound == true then
+        self:TryAttachManager(PlayerController)
+        return true
+    end
+    PlayerController._Pet1036Bound = true
+
+    local message = GetGamePartLoadedMessage()
+    if message ~= nil then
+        local listenOk, listenError = pcall(function()
+            UGCGenericMessageSystem.ListenGlobalMessage(
+                PlayerController,
+                message,
+                PlayerController,
+                function(GamePart, LoadedController)
+                    -- 封口后迟到的 GamePart 回调一律不处理
+                    if PlayerController._Pet1036Sealed == true then
+                        return
+                    end
+                    if GamePart ~= GAMEPART_NAME then
+                        return
+                    end
+                    if LoadedController ~= nil and LoadedController ~= PlayerController then
+                        return
+                    end
+                    VirtualItem1036ToPet:TryAttachManager(PlayerController)
+                end
+            )
+        end)
+        if not listenOk then
+            ugcprint("【VirtualItem1036ToPet+Bind】错误: 监听GamePart加载消息失败, Error=" .. tostring(listenError))
+        end
+    else
+        ugcprint("【VirtualItem1036ToPet+Bind】警告: 未取得GamePart加载消息索引，仅尝试当前管理器")
+    end
+
+    self:TryAttachManager(PlayerController)
     return true
 end
 
---- 虚拟物品添加结果回调
---- 当任意虚拟物品添加时触发，过滤出ItemID=1036并在服务端执行宠物赠送
---- @param Result VirtualItemAddItemResult 添加结果
----   - bSucceeded bool  是否添加成功
----   - PlayerKey int    添加玩家的PlayerKey
----   - ItemList table   添加的物品列表，以[ItemID]=Number为形式的table
----   - RequestMark string 发起添加物品请求的标记
----   - Source EVirtualItemAddItemSource 添加物品的来源
-function VirtualItem1036ToPet:OnAddVirtualItem1036(Result)
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
+--- 尝试把到账委托挂到已存在的管理器上；同一控制器只挂一次。
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @return boolean 是否已挂上
+function VirtualItem1036ToPet:TryAttachManager(PlayerController)
+    if PlayerController == nil or PlayerController._Pet1036Sealed == true then
+        return false
+    end
+    if PlayerController._Pet1036ManagerBound == true then
+        return true
+    end
 
+    local manager = GetVirtualItemManager()
+    if manager == nil then
+        return false
+    end
 
+    local attachOk, attachError = pcall(function()
+        manager.AddItemResultDelegate:Add(HandleAddItemResult, PlayerController)
+    end)
+    if not attachOk then
+        ugcprint("【VirtualItem1036ToPet+TryAttachManager】错误: 绑定到账委托失败, Error=" .. tostring(attachError))
+        return false
+    end
 
+    PlayerController._Pet1036Manager = manager
+    PlayerController._Pet1036ManagerBound = true
+    ugcprint("【VirtualItem1036ToPet+TryAttachManager】数据: 已绑定虚拟物品到账委托")
+    return true
+end
 
-
-    -- 校验添加是否成功
-    if not Result.bSucceeded then
-        ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】添加失败，跳过处理")
-        ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】=== [虚拟物品添加回调]完毕(添加失败) ===")
+--- 服务端解绑当前控制器：先封口，再移除到账委托与消息监听，记录未处理数量并清空内存状态。
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @return nil 无返回值
+function VirtualItem1036ToPet:Unbind(PlayerController)
+    if PlayerController == nil then
         return
     end
 
-    -- 检查是否包含虚拟物品ID 1036
-    local itemCount = 0
-    if Result.ItemList then
-        itemCount = Result.ItemList[1036] or 0
-    end
-    --[[ output log disabled ]]
-    if itemCount <= 0 then
-        --[[ output log disabled ]]
-        --[[ output log disabled ]]
-        return
-    end
+    -- 先封口：之后迟到的到账/加载回调一律不处理
+    PlayerController._Pet1036Sealed = true
 
-    -- 过滤：只处理配置的PlayerKey
-    if Result.PlayerKey ~= self.PlayerKey then
-        --[[ output log disabled ]]
-
-        --[[ output log disabled ]]
-        return
-    end
-
-    -- 仅在服务端执行宠物创建逻辑
-    if UGCGameSystem.IsServer() then
-        --[[ output log disabled ]]
-        local success, err = pcall(function()
-            self:GivePetFromCSCWDPool(Result.PlayerKey)
+    local manager = PlayerController._Pet1036Manager
+    if manager ~= nil and PlayerController._Pet1036ManagerBound == true then
+        local removeOk, removeError = pcall(function()
+            manager.AddItemResultDelegate:Remove(HandleAddItemResult, PlayerController)
         end)
-        if not success then
-            ugcprint("【VirtualItem1036ToPet+OnAddVirtualItem1036】错误: 赠送宠物过程异常: " .. tostring(err))
+        if not removeOk then
+            ugcprint("【VirtualItem1036ToPet+Unbind】错误: 解绑到账委托失败, Error=" .. tostring(removeError))
         end
-    else
-        --[[ output log disabled ]]
     end
 
-    --[[ output log disabled ]]
+    local message = GetGamePartLoadedMessage()
+    if message ~= nil then
+        local unlistenOk, unlistenError = pcall(function()
+            UGCGenericMessageSystem.UnListenMessage(PlayerController, message)
+        end)
+        if not unlistenOk then
+            ugcprint("【VirtualItem1036ToPet+Unbind】错误: 解除GamePart加载监听失败, Error=" .. tostring(unlistenError))
+        end
+    end
+
+    local unprocessedCount = PlayerController._Pet1036PendingCount or 0
+    local failedCount = PlayerController._Pet1036FailedCount or 0
+    if unprocessedCount > 0 or failedCount > 0 then
+        ugcprint("【VirtualItem1036ToPet+Unbind】数据: 未处理1036数量=" .. tostring(unprocessedCount)
+            .. ", 已记录失败数量=" .. tostring(failedCount))
+    end
+
+    PlayerController._Pet1036PendingCount = 0
+    PlayerController._Pet1036FailedCount = 0
+    PlayerController._Pet1036GrantedKeys = nil
+    PlayerController._Pet1036Manager = nil
+    PlayerController._Pet1036ManagerBound = false
+    PlayerController._Pet1036Bound = false
+    PlayerController._Pet1036Flushing = false
+end
+
+--- 触发器激活时执行：解析 PlayerKey 后走统一 Bind。
+--- @param ... any 可变参数
+--- @return boolean 是否绑定成功
+function VirtualItem1036ToPet:Execute(...)
+    local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(self.PlayerKey)
+    if not PlayerController then
+        ugcprint("【VirtualItem1036ToPet+Execute】错误: 无法获取PlayerController")
+        return false
+    end
+    return self:Bind(PlayerController)
+end
+
+--- 读档完整成功后按到账数量发放：逐只抽取并生成，失败立即停止并记入内存失败记录。
+--- 要求服务端、未退出、_PlayerArchiveLoaded==true 且 IsPetArchiveReady()==true；防重入。
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @return boolean 是否已处理完当前待处理数量
+function VirtualItem1036ToPet:FlushPending(PlayerController)
+    if PlayerController == nil then
+        return false
+    end
+    if UGCGameSystem.IsServer() ~= true then
+        return false
+    end
+    if PlayerController._ArchiveExitStarted == true then
+        return false
+    end
+    if PlayerController._Pet1036Sealed == true then
+        return false
+    end
+    if PlayerController._PlayerArchiveLoaded ~= true then
+        return false
+    end
+    if not (PlayerController.IsPetArchiveReady and PlayerController:IsPetArchiveReady()) then
+        return false
+    end
+    if PlayerController._Pet1036Flushing == true then
+        return false
+    end
+
+    local pendingCount = PlayerController._Pet1036PendingCount or 0
+    if pendingCount <= 0 then
+        return true
+    end
+
+    PlayerController._Pet1036Flushing = true
+    local givenCount = 0
+    local flushOk, flushError = pcall(function()
+        while (PlayerController._Pet1036PendingCount or 0) > 0 do
+            if PlayerController._Pet1036Sealed == true or PlayerController._ArchiveExitStarted == true then
+                break
+            end
+            local grantOk, grantResult = pcall(function()
+                return VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerController)
+            end)
+            if grantOk and grantResult == true then
+                PlayerController._Pet1036PendingCount = PlayerController._Pet1036PendingCount - 1
+                givenCount = givenCount + 1
+            else
+                -- 失败不再自动重试：数量移入内存失败记录，等待下一次显式读档/动作入口
+                PlayerController._Pet1036PendingCount = PlayerController._Pet1036PendingCount - 1
+                PlayerController._Pet1036FailedCount = (PlayerController._Pet1036FailedCount or 0) + 1
+                ugcprint("【VirtualItem1036ToPet+FlushPending】错误: 赠送失败，保留失败记录不自动重试, Ok="
+                    .. tostring(grantOk) .. ", Result=" .. tostring(grantResult))
+                break
+            end
+        end
+    end)
+    PlayerController._Pet1036Flushing = false
+
+    if not flushOk then
+        ugcprint("【VirtualItem1036ToPet+FlushPending】错误: 发放过程异常, Error=" .. tostring(flushError))
+    end
+    ugcprint("【VirtualItem1036ToPet+FlushPending】数据: 发放完成, Given=" .. tostring(givenCount)
+        .. ", Pending=" .. tostring(PlayerController._Pet1036PendingCount or 0)
+        .. ", Failed=" .. tostring(PlayerController._Pet1036FailedCount or 0))
+    return (PlayerController._Pet1036PendingCount or 0) <= 0
 end
 
 --- 从CSCWD仓鼠宠物池随机抽取一只未拥有的宠物，生成宠物Actor并通知客户端
 --- 逻辑参照 UGCPlayerController:ServerRPC_BuyPetFromPool
---- @param PlayerKey number 玩家PlayerKey
-function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
-
-
-    -- 获取玩家Controller和PlayerState
-    local PlayerController = UGCGameSystem.GetPlayerControllerByPlayerKey(PlayerKey)
-    if not PlayerController then
-        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】错误: 无法获取PlayerController")
-        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】=== [从CSCWD池赠送宠物]完毕(错误) ===")
-        return
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @return boolean 是否成功生成并记录
+function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerController)
+    if PlayerController == nil then
+        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】错误: PlayerController为空")
+        return false
     end
-    local PlayerState = UGCGameSystem.GetPlayerStateByPlayerKey(PlayerKey)
+    if PlayerController._Pet1036Sealed == true then
+        return false
+    end
+
+    local PlayerState = UGCGameSystem.GetPlayerStateByPlayerController(PlayerController)
     if not PlayerState then
         ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】错误: 无法获取PlayerState")
-        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】=== [从CSCWD池赠送宠物]完毕(错误) ===")
-        return
+        return false
     end
-    --[[ output log disabled ]]
-
 
     -- 构建CSCWD宠物池DataTable完整路径
     -- 表结构: UGCTemplateRowStruct_GJCWD (含 Name/Id/Texture/ModelName/PetPath)
-    local PET_POOL_TABLE_NAME = "CSCWD"
     local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath(
         'Asset/Data/Table/Customized/PetPool/' .. PET_POOL_TABLE_NAME .. '.' .. PET_POOL_TABLE_NAME)
-    --[[ output log disabled ]]
-
-    -- 获取宠物池行数
     local rowCount = UGCGameSystem.GetTableCount(petPoolTablePath) or 0
-    --[[ output log disabled ]]
     if rowCount <= 0 then
         ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】错误: CSCWD宠物池为空或无法读取")
-        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】=== [从CSCWD池赠送宠物]完毕(错误) ===")
-        return
+        return false
     end
 
-    -- 获取玩家已拥有的宠物Id集合（从PlayerController读取）
     PlayerController._ownedPetIds = PlayerController._ownedPetIds or {}
-    --[[ output log disabled ]]
+    local ownedPetKeys = BuildOwnedPetKeys(PlayerController)
 
-
-    -- 遍历宠物池所有行，筛选出未拥有的宠物
+    -- 遍历宠物池所有行，筛选出未拥有的宠物（路径优先、ID兼容）
     local availablePets = {}
     for i = 1, rowCount do
         local rowData = UGCGameSystem.GetTableDataByRowName(petPoolTablePath, i)
         if rowData and rowData.Id then
-            -- 检查该Id是否已拥有
-            local bOwned = false
-            for _, ownedId in ipairs(PlayerController._ownedPetIds) do
-                if ownedId == rowData.Id then
-                    bOwned = true
-                    --[[ output log disabled ]]
-
-                    break
-                end
-            end
+            local petPathKey = rowData.PetPath and ("path:" .. tostring(rowData.PetPath)) or nil
+            local petIdKey = "id:" .. tostring(rowData.Id)
+            local bOwned = (petPathKey ~= nil and ownedPetKeys[petPathKey] == true) or ownedPetKeys[petIdKey] == true
             if not bOwned then
                 table.insert(availablePets, rowData)
-                --[[ output log disabled ]]
-
             end
         else
             ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】警告: 第" ..
@@ -173,60 +381,60 @@ function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerKey)
         end
     end
 
-    -- 检查是否有可用宠物
     if #availablePets <= 0 then
-        --[[ output log disabled ]]
-        --[[ output log disabled ]]
-        return
+        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】错误: CSCWD宠物池已全部拥有")
+        return false
     end
 
     -- 从可用列表中随机选取一个（参照ServerRPC_BuyPetFromPool使用服务端时间种子）
     math.randomseed(UGCGameSystem.GetServerTimeSec())
-    local randomIndex = math.random(1, #availablePets)
-    local selectedPet = availablePets[randomIndex]
-    --[[ output log disabled ]]
+    local selectedPet = availablePets[math.random(1, #availablePets)]
 
-
-
-
-
-    -- 提取宠物关键属性
     local petPath = selectedPet.PetPath or ""
     local iconTexture = selectedPet.Texture or ""
     local petName = selectedPet.Name or ""
     local modelName = selectedPet.ModelName or ""
     -- CSCWD暂未配置魅力值（参照ServerRPC_BuyPetFromPool中CSCWD的处理方式）
     local charmValue = 0
-    --[[ output log disabled ]]
 
-
-
-
-
-
-    -- 生成宠物Actor（参照商店购买流程 UGCPlayerState:SpawnPet）
-    PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 },
-        petName, iconTexture, charmValue, modelName)
-    --[[ output log disabled ]]
-
-    -- 将Id加入已拥有列表，防止重复赠送
-    table.insert(PlayerController._ownedPetIds, selectedPet.Id)
-    --[[ output log disabled ]]
-
-
-    -- 通知客户端打开抽取UI（传入modelName和petName；来源标志=false，关闭孵化界面不启动新手引导）
-    if modelName and modelName ~= "" then
-        local rpcResult = UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController,
-            "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName, false)
-        --[[ output log disabled ]]
-
-
-
-    else
-        --[[ output log disabled ]]
+    -- 生成宠物Actor：只有返回有效 Actor 才认为成功
+    local spawnOk, spawnedPetActor = pcall(function()
+        return PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 },
+            petName, iconTexture, charmValue, modelName)
+    end)
+    if not spawnOk then
+        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】错误: 生成宠物异常, Error=" .. tostring(spawnedPetActor))
+        return false
+    end
+    if not spawnedPetActor then
+        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】错误: 宠物生成失败, PetPath=" .. tostring(petPath))
+        return false
     end
 
-    --[[ output log disabled ]]
+    -- 有效 Actor 后才记录成功缓存，防止重复赠送
+    local grantedKeys = PlayerController._Pet1036GrantedKeys or {}
+    PlayerController._Pet1036GrantedKeys = grantedKeys
+    if petPath ~= "" then
+        grantedKeys["path:" .. tostring(petPath)] = true
+    end
+    grantedKeys["id:" .. tostring(selectedPet.Id)] = true
+    table.insert(PlayerController._ownedPetIds, selectedPet.Id)
+
+    -- 通知客户端打开抽取UI；通知异常不得重发宠物
+    if modelName and modelName ~= "" then
+        local notifyOk, notifyError = pcall(function()
+            UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController,
+                "FWDRPC_Call", "ClientOpenChongWuChouQu", modelName, petName, false)
+        end)
+        if not notifyOk then
+            ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】错误: 客户端孵化通知失败(宠物已生成，不重发), Error="
+                .. tostring(notifyError))
+        end
+    else
+        ugcprint("【VirtualItem1036ToPet+GivePetFromCSCWDPool】警告: 宠物缺少ModelName，跳过客户端孵化通知")
+    end
+
+    return true
 end
 
 return VirtualItem1036ToPet

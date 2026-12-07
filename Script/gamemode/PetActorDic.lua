@@ -809,6 +809,16 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
         Controller._LoadedArchiveExitTime = loadSuccess and archivedExitTimeForSettlement > 0 and archivedExitTimeForSettlement or nil -- 重试流程使用的精确退出时间戳缓存
             Controller._LoadedArchiveLastSettledExitTime = archivedLastSettledExitTime -- 已结算过的退出时间戳缓存，供离线结算幂等判断
         ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: loadSuccess=" .. tostring(loadSuccess) .. ", cachedPreciseExitTime=" .. tostring(Controller._LoadedArchiveExitTime) .. ", Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority))
+        -- 签到奖励1036→宠物：只在本轮完整读档成功、可信/缓存字段写回之后发放，避免先发宠再被失败分支清掉。
+        -- 转换异常只报告，不影响已完成的读档结果。
+        if loadSuccess then
+            local item1036FlushOk, item1036FlushError = pcall(function()
+                require("Script.gamemode.VirtualItem1036ToPet"):FlushPending(Controller)
+            end)
+            if not item1036FlushOk then
+                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 发放签到1036宠物异常, Error=" .. tostring(item1036FlushError))
+            end
+        end
         --[[ output log disabled ]]
         if loadSuccess and PlayerPawn then
             local PlayerLogin = require("Script.gamemode.PlayerLogin") -- 读档完成后负责执行离线收益结算的模块
