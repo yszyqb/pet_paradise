@@ -1,5 +1,10 @@
 ---@class ShanDian_CWLZB_C:UUserWidget
 ---@field BHCWD UImage
+---@field Btn_Slot4 UImage
+---@field Btn_Slot5 UImage
+---@field Btn_Slot6 UImage
+---@field Btn_Slot7 UImage
+---@field Btn_Slot8 UImage
 ---@field Button_78 UButton
 ---@field Button_201 UButton
 ---@field ChonWuButton_69 UButton
@@ -17,12 +22,36 @@
 ---@field Image_323 UImage
 ---@field Image_406 UImage
 ---@field Image_686 UImage
+---@field Image_Slot4 UImage
+---@field Image_Slot5 UImage
+---@field Image_Slot6 UImage
+---@field Image_Slot7 UImage
+---@field Image_Slot8 UImage
 ---@field JiaGe_LvZhouBi JiaGe_LvZhouBi_C
+---@field JiaGe_LvZhouBi_4 JiaGe_LvZhouBi_C
+---@field JiaGe_LvZhouBi_5 JiaGe_LvZhouBi_C
+---@field JiaGe_LvZhouBi_6 JiaGe_LvZhouBi_C
+---@field JiaGe_LvZhouBi_7 JiaGe_LvZhouBi_C
+---@field JiaGe_LvZhouBi_8 JiaGe_LvZhouBi_C
 ---@field JiaGe_LvZhouBi_107 JiaGe_LvZhouBi_C
 ---@field JiaGe_LvZhouBi_318 JiaGe_LvZhouBi_C
 ---@field JinBi UTextBlock
 ---@field LvZhuoBi UTextBlock
 ---@field QLCWD UImage
+---@field Text_Name4 UTextBlock
+---@field Text_Name5 UTextBlock
+---@field Text_Name6 UTextBlock
+---@field Text_Name7 UTextBlock
+---@field Text_Name8 UTextBlock
+---@field Text_Price4 UTextBlock
+---@field Text_Price5 UTextBlock
+---@field Text_Price6 UTextBlock
+---@field Text_Price7 UTextBlock
+---@field Text_Price8 UTextBlock
+---@field TextBlock_101 UTextBlock
+---@field TextBlock_107 UTextBlock
+---@field TextBlock_108 UTextBlock
+---@field TextBlock_111 UTextBlock
 ---@field TextBlock_112 UTextBlock
 ---@field TextBlock_114 UTextBlock
 ---@field TextBlock_115 UTextBlock
@@ -74,15 +103,13 @@ local OASIS_PET_PAGES = {
 		{ RowName = "QLCWD", DisplayName = "青龙宠物蛋", Price = 18, IconPath = "TuPian/ShanDian/CWFH/SD8.SD8" },
 		{ RowName = "BHCWD", DisplayName = "白虎宠物蛋", Price = 18, IconPath = "TuPian/ShanDian/CWFH/SD10.SD10" },
 		{ RowName = "HLCWD", DisplayName = "狐狸宠物蛋", Price = 18, IconPath = "TuPian/ShanDian/CWFH/SD9.SD9" },
-	},
-	{
 		{ RowName = "NWCWD", DisplayName = "奶泡蛙宠物蛋", Price = 300, IconPath = "Asset/TuPian/TouXiang/T_Naiwa_Icon.T_Naiwa_Icon" },
 		{ RowName = "WLCWD", DisplayName = "啸月狼宠物蛋", Price = 300, IconPath = "Asset/TuPian/TouXiang/T_Wolf_Icon.T_Wolf_Icon" },
-		{ RowName = "XWCWD", DisplayName = "玄武宠物蛋",   Price = 300, IconPath = "Asset/TuPian/TouXiang/T_Xuanwu_Icon.T_Xuanwu_Icon" },
-	},
-	{
+		{ RowName = "XWCWD", DisplayName = "玄武宠物蛋", Price = 300, IconPath = "Asset/TuPian/TouXiang/T_Xuanwu_Icon.T_Xuanwu_Icon" },
 		{ RowName = "KFCWD", DisplayName = "翠小羽宠物蛋", Price = 300, IconPath = "Asset/TuPian/TouXiang/T_Kingfisher_Icon.T_Kingfisher_Icon" },
 		{ RowName = "SYCWD", DisplayName = "潮流鲨宠物蛋", Price = 300, IconPath = "Asset/TuPian/TouXiang/T_Shark_Icon.T_Shark_Icon" },
+	},
+	{
 		{ RowName = "XHCWD", DisplayName = "香蕉猴宠物蛋", Price = 300, IconPath = "Asset/TuPian/TouXiang/T_BananaMonkey_Icon.T_BananaMonkey_Icon" },
 	},
 }
@@ -195,13 +222,43 @@ function ShanDian_CWLZB:IsVoucherDisplayMode()
 	return self._voucherAvailable == true
 end
 
---- 获取当前页指定槽位配置（1=左, 2=中, 3=右）。
+--- 获取当前页指定槽位配置（1..8），空槽位返回 nil。
 --- @param slotIndex number 槽位索引
---- @return table slotConfig 槽位配置表
+--- @return table|nil slotConfig 槽位配置表
 function ShanDian_CWLZB:GetCurrentSlotConfig(slotIndex)
 	local pageIndex = self._currentPage or 1
 	local pageSlots = OASIS_PET_PAGES[pageIndex] or OASIS_PET_PAGES[1]
-	return pageSlots[slotIndex] or OASIS_PET_PAGES[1][slotIndex]
+	return pageSlots[slotIndex]
+end
+
+--- 返回 8 个商品槽位对应的控件组。
+--- @return table slotWidgets
+function ShanDian_CWLZB:GetSlotWidgets()
+	return {
+		{ img = self.Image_92,    name = self.TextBlock_101, jg = self.JiaGe_LvZhouBi,     price = self.TextBlock_112, btn = self.QLCWD },
+		{ img = self.Image_99,    name = self.TextBlock_108, jg = self.JiaGe_LvZhouBi_107, price = self.TextBlock_114, btn = self.BHCWD },
+		{ img = self.Image_98,    name = self.TextBlock_107, jg = self.JiaGe_LvZhouBi_318, price = self.TextBlock_115, btn = self.HLCWD },
+		{ img = self.Image_Slot4, name = self.Text_Name4,    jg = self.JiaGe_LvZhouBi_4,   price = self.Text_Price4,   btn = self.Btn_Slot4 },
+		{ img = self.Image_Slot5, name = self.Text_Name5,    jg = self.JiaGe_LvZhouBi_5,   price = self.Text_Price5,   btn = self.Btn_Slot5 },
+		{ img = self.Image_Slot6, name = self.Text_Name6,    jg = self.JiaGe_LvZhouBi_6,   price = self.Text_Price6,   btn = self.Btn_Slot6 },
+		{ img = self.Image_Slot7, name = self.Text_Name7,    jg = self.JiaGe_LvZhouBi_7,   price = self.Text_Price7,   btn = self.Btn_Slot7 },
+		{ img = self.Image_Slot8, name = self.Text_Name8,    jg = self.JiaGe_LvZhouBi_8,   price = self.Text_Price8,   btn = self.Btn_Slot8 },
+	}
+end
+
+--- 获取指定槽位当前应展示的价格文本。
+--- @param slotIndex number 槽位索引
+--- @return string priceText
+function ShanDian_CWLZB:GetSlotPriceText(slotIndex)
+	local slot = self:GetCurrentSlotConfig(slotIndex)
+	if not slot then
+		return ""
+	end
+	local ugcprint = LimitedLog.CreateStatePrinter(self, "SlotPrice_" .. tostring(slotIndex), tostring(slot.RowName) .. ":" .. tostring(IsOasisPetSoldOut(self, slot.RowName)))
+	if IsOasisPetSoldOut(self, slot.RowName) then
+		return "已售罄"
+	end
+	return self:GetPriceText(slot.Price)
 end
 
 --- 当前价格文本：显式券模式或有券显示“1张自选券”，明确无券显示对应价格，未知显示“检查中”。
@@ -217,31 +274,51 @@ function ShanDian_CWLZB:GetPriceText(slotPrice)
 	return "检查中"
 end
 
---- 刷新当前页的 3 个宠物图标、名称与翻页按钮显隐。
+--- 刷新当前页的 8 个宠物槽位、页码与翻页按钮显隐（空槽整组隐藏）。
 --- @return nil 无返回值
 function ShanDian_CWLZB:ApplyPageUI()
 	local pageIndex = self._currentPage or 1
 	local pageSlots = OASIS_PET_PAGES[pageIndex] or OASIS_PET_PAGES[1]
-	local slotWidgets = {
-		{ img = self.Image_92, name = self.TextBlock_101 },
-		{ img = self.Image_99, name = self.TextBlock_108 },
-		{ img = self.Image_98, name = self.TextBlock_107 },
-	}
-	for idx = 1, 3 do
+	local slotWidgets = self:GetSlotWidgets()
+	for idx = 1, 8 do
 		local slot = pageSlots[idx]
 		local widgets = slotWidgets[idx]
-		if slot and widgets then
-			if widgets.name then
-				widgets.name:SetText(slot.DisplayName)
-			end
-			if widgets.img and slot.IconPath then
-				local fullPath = UGCGameSystem.GetUGCResourcesFullPath(slot.IconPath)
-				local texObj = fullPath and UGCObjectUtility.LoadObject(fullPath) or nil
-				if texObj and widgets.img.SetBrushFromTexture then
-					widgets.img:SetBrushFromTexture(texObj, false)
+		if widgets then
+			if slot then
+				if widgets.img then
+					widgets.img:SetVisibility(ESlateVisibility.Visible)
+					if slot.IconPath then
+						local fullPath = UGCGameSystem.GetUGCResourcesFullPath(slot.IconPath)
+						local texObj = fullPath and UGCObjectUtility.LoadObject(fullPath) or nil
+						if texObj and widgets.img.SetBrushFromTexture then
+							widgets.img:SetBrushFromTexture(texObj, false)
+						end
+					end
 				end
+				if widgets.name then
+					widgets.name:SetVisibility(ESlateVisibility.Visible)
+					widgets.name:SetText(slot.DisplayName)
+				end
+				if widgets.jg then
+					widgets.jg:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+				end
+				if widgets.price then
+					widgets.price:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+				end
+				if widgets.btn then
+					widgets.btn:SetVisibility(ESlateVisibility.Visible)
+				end
+			else
+				if widgets.img then widgets.img:SetVisibility(ESlateVisibility.Collapsed) end
+				if widgets.name then widgets.name:SetVisibility(ESlateVisibility.Collapsed) end
+				if widgets.jg then widgets.jg:SetVisibility(ESlateVisibility.Collapsed) end
+				if widgets.price then widgets.price:SetVisibility(ESlateVisibility.Collapsed) end
+				if widgets.btn then widgets.btn:SetVisibility(ESlateVisibility.Collapsed) end
 			end
 		end
+	end
+	if self.TextBlock_111 then
+		self.TextBlock_111:SetText(tostring(pageIndex))
 	end
 	if self.Button_78 then
 		self.Button_78:SetVisibility(pageIndex > 1 and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
@@ -272,27 +349,27 @@ function ShanDian_CWLZB:GetPaymentMode()
 	return self._paymentMode or PAYMENT_MODE_COIN
 end
 
---- 按当前支付模式刷新宠物页展示：三处绿洲币价格底板与左侧图标恒定展示（SelfHitTestInvisible），
---- 价格文本独立按券态切换（“1张自选券”/18/检查中），券模式不再折叠底板组件。
+--- 按当前支付模式刷新宠物页展示：有商品的槽位展示底板与价格，空槽保持隐藏。
 --- @return nil 无返回值
 function ShanDian_CWLZB:ApplyPaymentModeUI()
-	if self.JiaGe_LvZhouBi then
-		self.JiaGe_LvZhouBi:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
-	end
-	if self.JiaGe_LvZhouBi_107 then
-		self.JiaGe_LvZhouBi_107:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
-	end
-	if self.JiaGe_LvZhouBi_318 then
-		self.JiaGe_LvZhouBi_318:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
-	end
-	if self.TextBlock_112 then
-		self.TextBlock_112:SetText(self:TextBlock_112_Text(nil))
-	end
-	if self.TextBlock_114 then
-		self.TextBlock_114:SetText(self:TextBlock_114_Text(nil))
-	end
-	if self.TextBlock_115 then
-		self.TextBlock_115:SetText(self:TextBlock_115_Text(nil))
+	local slotWidgets = self:GetSlotWidgets()
+	for idx = 1, 8 do
+		local widgets = slotWidgets[idx]
+		local slot = self:GetCurrentSlotConfig(idx)
+		if widgets then
+			if slot then
+				if widgets.jg then
+					widgets.jg:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+				end
+				if widgets.price then
+					widgets.price:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+					widgets.price:SetText(self:GetSlotPriceText(idx))
+				end
+			else
+				if widgets.jg then widgets.jg:SetVisibility(ESlateVisibility.Collapsed) end
+				if widgets.price then widgets.price:SetVisibility(ESlateVisibility.Collapsed) end
+			end
+		end
 	end
 end
 function ShanDian_CWLZB:LuaInit()
@@ -312,6 +389,11 @@ function ShanDian_CWLZB:LuaInit()
 	self.QLCWD.OnMouseButtonDownEvent:Bind(self.QLCWD_OnMouseButtonDownEvent, self);
 	self.BHCWD.OnMouseButtonDownEvent:Bind(self.BHCWD_OnMouseButtonDownEvent, self);
 	self.HLCWD.OnMouseButtonDownEvent:Bind(self.HLCWD_OnMouseButtonDownEvent, self);
+	if self.Btn_Slot4 then self.Btn_Slot4.OnMouseButtonDownEvent:Bind(self.Btn_Slot4_OnMouseButtonDownEvent, self); end
+	if self.Btn_Slot5 then self.Btn_Slot5.OnMouseButtonDownEvent:Bind(self.Btn_Slot5_OnMouseButtonDownEvent, self); end
+	if self.Btn_Slot6 then self.Btn_Slot6.OnMouseButtonDownEvent:Bind(self.Btn_Slot6_OnMouseButtonDownEvent, self); end
+	if self.Btn_Slot7 then self.Btn_Slot7.OnMouseButtonDownEvent:Bind(self.Btn_Slot7_OnMouseButtonDownEvent, self); end
+	if self.Btn_Slot8 then self.Btn_Slot8.OnMouseButtonDownEvent:Bind(self.Btn_Slot8_OnMouseButtonDownEvent, self); end
 	-- [Editor Generated Lua] BindingProperty End;
 
 	UGCEventSystem:AddListener("OasisPetPurchaseFlagsUpdated", self.OnOasisPetPurchaseFlagsUpdated, self);
@@ -326,14 +408,12 @@ end
 ---@param purchaseFlags number 客户端最新购买标记位
 function ShanDian_CWLZB:OnOasisPetPurchaseFlagsUpdated(purchaseFlags)
 	local refreshOk, refreshError = pcall(function()
-		if self.TextBlock_112 then
-			self.TextBlock_112:SetText(self:TextBlock_112_Text(nil))
-		end
-		if self.TextBlock_114 then
-			self.TextBlock_114:SetText(self:TextBlock_114_Text(nil))
-		end
-		if self.TextBlock_115 then
-			self.TextBlock_115:SetText(self:TextBlock_115_Text(nil))
+		local slotWidgets = self:GetSlotWidgets()
+		for idx = 1, 8 do
+			local widgets = slotWidgets[idx]
+			if widgets and widgets.price and self:GetCurrentSlotConfig(idx) then
+				widgets.price:SetText(self:GetSlotPriceText(idx))
+			end
 		end
 	end)
 	if not refreshOk then
@@ -433,30 +513,15 @@ function ShanDian_CWLZB:LvZhuoBi_Text(ReturnValue)
 end
 
 function ShanDian_CWLZB:TextBlock_112_Text(ReturnValue)
-	local slot = self:GetCurrentSlotConfig(1)
-	local ugcprint = LimitedLog.CreateStatePrinter(self, "TextBlock_112_Text", tostring(slot.RowName) .. ":" .. tostring(IsOasisPetSoldOut(self, slot.RowName)))
-	if IsOasisPetSoldOut(self, slot.RowName) then
-		return "已售罄"
-	end
-	return self:GetPriceText(slot.Price)
+	return self:GetSlotPriceText(1)
 end
 
 function ShanDian_CWLZB:TextBlock_114_Text(ReturnValue)
-	local slot = self:GetCurrentSlotConfig(2)
-	local ugcprint = LimitedLog.CreateStatePrinter(self, "TextBlock_114_Text", tostring(slot.RowName) .. ":" .. tostring(IsOasisPetSoldOut(self, slot.RowName)))
-	if IsOasisPetSoldOut(self, slot.RowName) then
-		return "已售罄"
-	end
-	return self:GetPriceText(slot.Price)
+	return self:GetSlotPriceText(2)
 end
 
 function ShanDian_CWLZB:TextBlock_115_Text(ReturnValue)
-	local slot = self:GetCurrentSlotConfig(3)
-	local ugcprint = LimitedLog.CreateStatePrinter(self, "TextBlock_115_Text", tostring(slot.RowName) .. ":" .. tostring(IsOasisPetSoldOut(self, slot.RowName)))
-	if IsOasisPetSoldOut(self, slot.RowName) then
-		return "已售罄"
-	end
-	return self:GetPriceText(slot.Price)
+	return self:GetSlotPriceText(3)
 end
 -- 宠物按钮（已在当前页，不跳转）
 function ShanDian_CWLZB:ChonWuButton_69_OnClicked()
@@ -628,31 +693,45 @@ end
 function ShanDian_CWLZB:Image_207_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	return nil;
 end
-function ShanDian_CWLZB:QLCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local slot = self:GetCurrentSlotConfig(1)
-	if IsOasisPetSoldOut(self, slot.RowName) then
+local function HandleSlotClick(self, slotIndex)
+	local slot = self:GetCurrentSlotConfig(slotIndex)
+	if not slot or IsOasisPetSoldOut(self, slot.RowName) then
 		return nil
 	end
 	OpenQueRenUI(self, slot.RowName)
-	return nil;
+	return nil
+end
+
+function ShanDian_CWLZB:QLCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return HandleSlotClick(self, 1)
 end
 
 function ShanDian_CWLZB:BHCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local slot = self:GetCurrentSlotConfig(2)
-	if IsOasisPetSoldOut(self, slot.RowName) then
-		return nil
-	end
-	OpenQueRenUI(self, slot.RowName)
-	return nil;
+	return HandleSlotClick(self, 2)
 end
 
 function ShanDian_CWLZB:HLCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local slot = self:GetCurrentSlotConfig(3)
-	if IsOasisPetSoldOut(self, slot.RowName) then
-		return nil
-	end
-	OpenQueRenUI(self, slot.RowName)
-	return nil;
+	return HandleSlotClick(self, 3)
+end
+
+function ShanDian_CWLZB:Btn_Slot4_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return HandleSlotClick(self, 4)
+end
+
+function ShanDian_CWLZB:Btn_Slot5_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return HandleSlotClick(self, 5)
+end
+
+function ShanDian_CWLZB:Btn_Slot6_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return HandleSlotClick(self, 6)
+end
+
+function ShanDian_CWLZB:Btn_Slot7_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return HandleSlotClick(self, 7)
+end
+
+function ShanDian_CWLZB:Btn_Slot8_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return HandleSlotClick(self, 8)
 end
 
 -- [Editor Generated Lua] function define End;
