@@ -852,7 +852,12 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                         restoredValue = attributeDefaultValue
                         --[[ output log disabled ]]
                     elseif attributeDefaultValue > 0 and savedValue <= 0 then
-                        restoredValue = attributeDefaultValue
+                        -- 允许合法 0 值的属性（如剩余助力次数 BoostNum）用尽后 0 是有效读数，不能用默认值刷新。
+                        if PlayerExitGame.IsZeroValueAllowed(attrName) and savedValue == 0 then
+                            restoredValue = 0
+                        else
+                            restoredValue = attributeDefaultValue
+                        end
                         --[[ output log disabled ]]
                     else
                         restoredValue = savedValue
