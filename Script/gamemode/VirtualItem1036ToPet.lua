@@ -1,6 +1,6 @@
 -- 监听玩家获得虚拟物品ID=1036，自动从仓鼠宠物池(CSCWD)随机抽取一只未拥有的宠物赠送给玩家
 -- 添加宠物逻辑参照商店购买宠物蛋(ServerRPC_BuyPetFromPool)
--- 到账队列只存在内存：读档完成前只入队，读档完整成功后才发宠；退出/崩溃/跨局会丢失，不做历史补发。
+-- 到账队列只存在内存：读档完成前只入队，读档完整成功后（登录完成点或在线已就绪当场）立即发放；退出/崩溃/跨局未冲刷项会丢失，不做历史补发。
 local VirtualItem1036ToPet = {
     -- 可配置参数，参数将显示在Action配置面板
     PlayerKey = 0,
@@ -121,6 +121,22 @@ local function HandleAddItemResult(PlayerController, Result)
     PlayerController._Pet1036PendingCount = (PlayerController._Pet1036PendingCount or 0) + itemCount
     ugcprint("【VirtualItem1036ToPet+HandleAddItemResult】数据: 1036到账入队, Add=" .. tostring(itemCount)
         .. ", Pending=" .. tostring(PlayerController._Pet1036PendingCount))
+
+    -- 玩家已处于读档完成且宠物存档就绪状态时，当场触发一次发放，避免在线签到第 7 天卡在内存队列。
+    local archiveReady = (PlayerController._PlayerArchiveLoaded == true)
+        and (PlayerController._ArchiveExitStarted ~= true)
+        and (PlayerController._Pet1036Sealed ~= true)
+        and (PlayerController._Pet1036Flushing ~= true)
+        and (PlayerController.IsPetArchiveReady ~= nil)
+        and (PlayerController:IsPetArchiveReady() == true)
+    if archiveReady then
+        local flushOk, flushError = pcall(function()
+            VirtualItem1036ToPet:FlushPending(PlayerController)
+        end)
+        if not flushOk then
+            ugcprint("【VirtualItem1036ToPet+HandleAddItemResult】错误: 在线即时发放异常, Error=" .. tostring(flushError))
+        end
+    end
 end
 
 --- 服务端绑定当前控制器：先监听 GamePart 加载消息，再立即尝试现管理器。
