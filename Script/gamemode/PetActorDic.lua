@@ -852,7 +852,12 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                         restoredValue = attributeDefaultValue
                         --[[ output log disabled ]]
                     elseif attributeDefaultValue > 0 and savedValue <= 0 then
-                        restoredValue = attributeDefaultValue
+                        -- 允许合法 0 值的属性（如剩余助力次数 BoostNum）用尽后 0 是有效读数，不能用默认值刷新。
+                        if PlayerExitGame.IsZeroValueAllowed(attrName) and savedValue == 0 then
+                            restoredValue = 0
+                        else
+                            restoredValue = attributeDefaultValue
+                        end
                         --[[ output log disabled ]]
                     else
                         restoredValue = savedValue
@@ -1056,6 +1061,16 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             end)
             if not item1036FlushOk then
                 ugcprint("【PetActorDic+LoadPlayerArchive】错误: 发放签到1036宠物异常, Error=" .. tostring(item1036FlushError))
+            end
+            if PlayerPawn then
+                local hamsterRecoveryOk, hamsterGranted, hamsterReason = pcall(function()
+                    return require("Script.gamemode.VirtualItem1036ToPet"):RecoverMissingSignInHamsterPet(Controller, PlayeData)
+                end)
+                if not hamsterRecoveryOk then
+                    ugcprint("【PetActorDic+LoadPlayerArchive】错误: 签到第7天仓鼠自动补发异常, Error=" .. tostring(hamsterGranted))
+                elseif hamsterGranted then
+                    ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: 签到第7天仓鼠自动补发完成, Reason=" .. tostring(hamsterReason))
+                end
             end
         end
         --[[ output log disabled ]]

@@ -1,6 +1,7 @@
 -- 监听玩家获得虚拟物品ID=1036，自动从仓鼠宠物池(CSCWD)随机抽取一只未拥有的宠物赠送给玩家
 -- 添加宠物逻辑参照商店购买宠物蛋(ServerRPC_BuyPetFromPool)
--- 到账队列只存在内存：读档完成前只入队，读档完整成功后（登录完成点或在线已就绪当场）立即发放；退出/崩溃/跨局未冲刷项会丢失，不做历史补发。
+-- 到账队列只存在内存：读档完成前只入队，读档完整成功后（登录完成点或在线已就绪当场）立即发放。
+-- 历史漏领自动补发：登录读档完成后若检测到签到累计天数 DayNum >= 7 且玩家尚未拥有任何仓鼠池(CSCWD)宠物，自动补发 1 只。
 local VirtualItem1036ToPet = {
     -- 可配置参数，参数将显示在Action配置面板
     PlayerKey = 0,
@@ -268,6 +269,7 @@ function VirtualItem1036ToPet:Unbind(PlayerController)
     PlayerController._Pet1036ManagerBound = false
     PlayerController._Pet1036Bound = false
     PlayerController._Pet1036Flushing = false
+    PlayerController._SignIn1036HamsterChecked = nil
 end
 
 --- 触发器激活时执行：解析 PlayerKey 后走统一 Bind。
@@ -451,6 +453,114 @@ function VirtualItem1036ToPet:GivePetFromCSCWDPool(PlayerController)
     end
 
     return true
+end
+
+--- 从玩家整档表提取最大累计签到天数（兼容数字键 1 与 JSON 字符串键 "1"）。
+--- @param ArchiveData table|nil 玩家归一化存档表
+--- @return number maxDayNum 最大累计签到天数（无有效签到记录时返回 0）
+local function ExtractSignInMaxDayNum(ArchiveData)
+    if type(ArchiveData) ~= "table" then
+        return 0
+    end
+    local signInEvent = ArchiveData.SignInEvent
+    if type(signInEvent) ~= "table" then
+        return 0
+    end
+
+    local maxDayNum = 0
+    for _, eventEntry in pairs(signInEvent) do
+        if type(eventEntry) == "table" then
+            local dayNum = math.floor(tonumber(eventEntry.DayNum) or 0)
+            if dayNum > maxDayNum then
+                maxDayNum = dayNum
+            end
+        end
+    end
+    return maxDayNum
+end
+
+--- 判断玩家是否已拥有 CSCWD 仓鼠池中的任意一只宠物，同时返回配置表行数。
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @return boolean hasHamster 是否已拥有至少一只仓鼠池宠物
+--- @return number rowCount CSCWD 宠物池有效配置行数
+local function HasAnyCSCWDPet(PlayerController)
+    local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath(
+        'Asset/Data/Table/Customized/PetPool/' .. PET_POOL_TABLE_NAME .. '.' .. PET_POOL_TABLE_NAME)
+    local rowCount = petPoolTablePath and (UGCGameSystem.GetTableCount(petPoolTablePath) or 0) or 0
+    if rowCount <= 0 then
+        return false, 0
+    end
+
+    local ownedPetKeys = BuildOwnedPetKeys(PlayerController)
+    for i = 1, rowCount do
+        local rowData = UGCGameSystem.GetTableDataByRowName(petPoolTablePath, i)
+        if rowData then
+            local petPathKey = rowData.PetPath and ("path:" .. tostring(rowData.PetPath)) or nil
+            local petIdKey = rowData.Id and ("id:" .. tostring(rowData.Id)) or nil
+            if (petPathKey ~= nil and ownedPetKeys[petPathKey] == true)
+                or (petIdKey ~= nil and ownedPetKeys[petIdKey] == true) then
+                return true, rowCount
+            end
+        end
+    end
+    return false, rowCount
+end
+
+--- 登录读档后自动补发签到第 7 天漏领的仓鼠池宠物。
+--- 条件：服务端、读档与宠物存档就绪、签到累计天数 DayNum >= 7、且当前未拥有任何 CSCWD 池宠物。
+--- 幂等保障：一旦玩家拥有任意仓鼠池宠物（含刚由 FlushPending 发放）或本局已检查完毕，不再重复发放。
+--- @param PlayerController UGCPlayerController_C 玩家控制器
+--- @param ArchiveData table|nil 玩家归一化存档表
+--- @return boolean granted 本次是否实际补发了 1 只仓鼠宠物
+--- @return string reason 结果原因码
+function VirtualItem1036ToPet:RecoverMissingSignInHamsterPet(PlayerController, ArchiveData)
+    if PlayerController == nil then
+        return false, "NilController"
+    end
+    if UGCGameSystem.IsServer() ~= true then
+        return false, "NotServer"
+    end
+    if PlayerController._ArchiveExitStarted == true or PlayerController._Pet1036Sealed == true then
+        return false, "SealedOrExiting"
+    end
+    if PlayerController._PlayerArchiveLoaded ~= true then
+        return false, "ArchiveNotLoaded"
+    end
+    if not (PlayerController.IsPetArchiveReady and PlayerController:IsPetArchiveReady()) then
+        return false, "PetArchiveNotReady"
+    end
+    if PlayerController._SignIn1036HamsterChecked == true then
+        return false, "AlreadyCheckedInSession"
+    end
+
+    local maxDayNum = ExtractSignInMaxDayNum(ArchiveData)
+    if maxDayNum < 7 then
+        PlayerController._SignIn1036HamsterChecked = true
+        return false, "SignInDayLessThan7"
+    end
+
+    local hasHamster, rowCount = HasAnyCSCWDPet(PlayerController)
+    if rowCount <= 0 then
+        return false, "CSCWDPoolEmpty"
+    end
+    if hasHamster then
+        PlayerController._SignIn1036HamsterChecked = true
+        return false, "AlreadyOwnedHamster"
+    end
+
+    local grantOk, grantResult = pcall(function()
+        return self:GivePetFromCSCWDPool(PlayerController)
+    end)
+    if grantOk and grantResult == true then
+        PlayerController._SignIn1036HamsterChecked = true
+        ugcprint("【VirtualItem1036ToPet+RecoverMissingSignInHamsterPet】关键数据: 签到DayNum="
+            .. tostring(maxDayNum) .. "且缺少仓鼠宠物，已自动补发1只CSCWD宠物")
+        return true, "Recovered"
+    end
+
+    ugcprint("【VirtualItem1036ToPet+RecoverMissingSignInHamsterPet】错误: 自动补发仓鼠宠物失败, DayNum="
+        .. tostring(maxDayNum) .. ", Ok=" .. tostring(grantOk) .. ", Result=" .. tostring(grantResult))
+    return false, "GrantFailed"
 end
 
 return VirtualItem1036ToPet
