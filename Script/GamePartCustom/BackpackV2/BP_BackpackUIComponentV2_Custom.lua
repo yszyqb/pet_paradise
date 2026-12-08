@@ -48,10 +48,239 @@ end
 --     BP_BackpackUIComponentV2_Custom.SuperClass.CloseBattleMainPanel(self)
 -- end
 
----打开背包界面后隐藏容量显示
+---判断控件对象是否有效（仅查询，不改状态）。
+---@param Widget userdata|nil
+---@return boolean
+local function IsWidgetObjectValid(Widget)
+    if not Widget then
+        return false
+    end
+    if UE and type(UE.IsValid) == "function" then
+        local ok, valid = pcall(UE.IsValid, Widget)
+        if ok then
+            return valid == true
+        end
+    end
+    if UGCObjectUtility and type(UGCObjectUtility.IsObjectValid) == "function" then
+        local ok, valid = pcall(UGCObjectUtility.IsObjectValid, Widget)
+        if ok then
+            return valid == true
+        end
+    end
+    return true
+end
+
+---安全获取子控件（优先使用 UGCWidgetUtility.GetSubWidget，避免废弃警告与直接索引触发 LuaExtend_GetProp 异常）。
+---@param Panel userdata
+---@param WidgetName string
+---@return userdata|nil
+local function GetSubWidgetSafe(Panel, WidgetName)
+    if not IsWidgetObjectValid(Panel) or not WidgetName then
+        return nil
+    end
+    if UGCWidgetUtility and type(UGCWidgetUtility.GetSubWidget) == "function" then
+        local ok, sub = pcall(UGCWidgetUtility.GetSubWidget, Panel, WidgetName)
+        if ok then
+            return IsWidgetObjectValid(sub) and sub or nil
+        end
+    end
+    if UGCWidgetManagerSystem and type(UGCWidgetManagerSystem.GetSubWidget) == "function" then
+        local ok, sub = pcall(UGCWidgetManagerSystem.GetSubWidget, Panel, WidgetName)
+        if ok and IsWidgetObjectValid(sub) then
+            return sub
+        end
+    end
+    return nil
+end
+
+---判断 Slot 是否为 CanvasPanelSlot（先判类名字符串，防止在非 CanvasPanelSlot 上访问 SetZOrder/GetSize 触发 LuaException）。
+---@param Slot userdata|nil
+---@return boolean
+local function IsCanvasPanelSlot(Slot)
+    if not Slot then
+        return false
+    end
+    local ok, s = pcall(tostring, Slot)
+    return ok and type(s) == "string" and string.find(s, "CanvasPanelSlot", 1, true) ~= nil
+end
+
+---构造 FVector2D（仅当全局 Vector2D.New 可用时返回实例）。
+---@param x number
+---@param y number
+---@return userdata|nil
+local function MakeVector2D(x, y)
+    if Vector2D and type(Vector2D.New) == "function" then
+        return Vector2D.New(x, y)
+    end
+    return nil
+end
+
+---格式化向量或尺寸文本，避免直接拼接 nil 报错。
+---@param v any
+---@return string
+local function FormatVec2(v)
+    if not v then
+        return "nil"
+    end
+    local ok, txt = pcall(function()
+        if v.X ~= nil and v.Y ~= nil then
+            return "(" .. tostring(v.X) .. "," .. tostring(v.Y) .. ")"
+        elseif v.x ~= nil and v.y ~= nil then
+            return "(" .. tostring(v.x) .. "," .. tostring(v.y) .. ")"
+        end
+        return tostring(v)
+    end)
+    return ok and txt or "err"
+end
+
+---确保单个控件可见、不透明且未因缩放为 0 不可见。
+---@param Widget userdata
+---@param TargetVis number
+---@param EnsureEnabled boolean|nil
+---@return string 诊断摘要
+local function RestoreWidgetPresentation(Widget, TargetVis, EnsureEnabled)
+    local visOk, beforeVis = pcall(function()
+        return Widget:GetVisibility()
+    end)
+    local opOk, beforeOp = pcall(function()
+        return tonumber(Widget:GetRenderOpacity())
+    end)
+
+    pcall(function()
+        if TargetVis ~= nil then
+            if TargetVis == ESlateVisibility.Visible then
+                Widget:SetVisibility(TargetVis)
+            elseif not visOk or beforeVis == ESlateVisibility.Collapsed or beforeVis == ESlateVisibility.Hidden or beforeVis == nil then
+                Widget:SetVisibility(TargetVis)
+            end
+        end
+    end)
+    pcall(function()
+        if not opOk or not beforeOp or beforeOp <= 0 then
+            Widget:SetRenderOpacity(1.0)
+        end
+    end)
+    pcall(function()
+        local scaleOne = MakeVector2D(1, 1)
+        if scaleOne then
+            Widget:SetRenderScale(scaleOne)
+        end
+    end)
+    if EnsureEnabled then
+        pcall(function()
+            Widget:SetIsEnabled(true)
+        end)
+    end
+    return "vis=" .. tostring(visOk and beforeVis or "err") .. ",op=" .. tostring(opOk and beforeOp or "err")
+end
+
+---将 CanvasPanelSlot 扩展为全铺锚点与指定 ZOrder，避免因父容器（如 361x210 的 DeleteItemSlot）或 0x0/屏幕外坐标导致不可见。
+---@param Widget userdata
+---@param TargetZOrder number
+---@return string 槽位诊断摘要
+local function EnsureFullCanvasSlotLayout(Widget, TargetZOrder)
+    if not IsWidgetObjectValid(Widget) then
+        return "invalidWidget"
+    end
+    local slot = nil
+    if UGCWidgetUtility and type(UGCWidgetUtility.SlotAsCanvasSlot) == "function" then
+        local ok, s = pcall(UGCWidgetUtility.SlotAsCanvasSlot, Widget)
+        if ok and s then
+            slot = s
+        end
+    end
+    if not slot then
+        local ok, s = pcall(function()
+            return Widget.Slot
+        end)
+        if ok and s then
+            slot = s
+        end
+    end
+    if not IsCanvasPanelSlot(slot) then
+        return "nonCanvas(" .. tostring(slot) .. ")"
+    end
+
+    local posOk, oldPos = pcall(function()
+        return slot:GetPosition()
+    end)
+    local sizeOk, oldSize = pcall(function()
+        return slot:GetSize()
+    end)
+    local zOk, oldZ = pcall(function()
+        return slot:GetZOrder()
+    end)
+
+    local anchoredOk = pcall(function()
+        if type(CreateStruct) == "function" and Vector2D and type(Vector2D.New) == "function" then
+            local anchors = CreateStruct("Anchors")
+            anchors.Minimum = Vector2D.New(0, 0)
+            anchors.Maximum = Vector2D.New(1, 1)
+            local margin = CreateStruct("Margin")
+            margin.Left = 0
+            margin.Top = 0
+            margin.Right = 0
+            margin.Bottom = 0
+            slot:SetAutoSize(false)
+            slot:SetAnchors(anchors)
+            slot:SetOffsets(margin)
+            slot:SetAlignment(Vector2D.New(0, 0))
+            return true
+        end
+        return false
+    end)
+
+    if not anchoredOk then
+        pcall(function()
+            local zeroPos = MakeVector2D(0, 0)
+            if zeroPos and UGCWidgetUtility and type(UGCWidgetUtility.SetWidgetSlotPosition) == "function" then
+                UGCWidgetUtility.SetWidgetSlotPosition(Widget, zeroPos)
+            elseif zeroPos then
+                slot:SetPosition(zeroPos)
+            end
+            local vpSize = nil
+            if UGCWidgetUtility and type(UGCWidgetUtility.GetViewportSize) == "function" then
+                local vpOk, s = pcall(UGCWidgetUtility.GetViewportSize)
+                if vpOk and s then
+                    vpSize = s
+                end
+            end
+            if not vpSize then
+                vpSize = MakeVector2D(1920, 1080)
+            end
+            if vpSize and UGCWidgetUtility and type(UGCWidgetUtility.SetWidgetSlotSize) == "function" then
+                UGCWidgetUtility.SetWidgetSlotSize(Widget, vpSize)
+            elseif vpSize then
+                slot:SetSize(vpSize)
+            end
+        end)
+    end
+
+    pcall(function()
+        slot:SetZOrder(TargetZOrder)
+    end)
+
+    return "pos="
+        .. (posOk and FormatVec2(oldPos) or "err")
+        .. ",size="
+        .. (sizeOk and FormatVec2(oldSize) or "err")
+        .. ",z="
+        .. tostring(zOk and oldZ or "err")
+        .. "->"
+        .. tostring(TargetZOrder)
+        .. ",anchorFull="
+        .. tostring(anchoredOk)
+end
+
+---打开背包界面后隐藏容量显示。
+---注意：SuperClass 在 C++ CDO 上无 OnOpenBattleMainPanel 属性，禁止访问 SuperClass.OnOpenBattleMainPanel。
 ---生效范围：客户端
 ---@param Panel UUserWidget @背包主界面控件
 function BP_BackpackUIComponentV2_Custom:OnOpenBattleMainPanel(Panel)
+    if not IsWidgetObjectValid(Panel) then
+        return
+    end
+
     local CapacityWidgetNames = {
         "TextBlock_Content4",
         "TextBlock_Num",
@@ -59,21 +288,140 @@ function BP_BackpackUIComponentV2_Custom:OnOpenBattleMainPanel(Panel)
     }
 
     for _, WidgetName in ipairs(CapacityWidgetNames) do
-        local Widget = UGCWidgetManagerSystem.GetSubWidget(Panel, WidgetName)
+        local Widget = GetSubWidgetSafe(Panel, WidgetName)
         if Widget then
-            Widget:SetVisibility(ESlateVisibility.Collapsed)
+            pcall(function()
+                Widget:SetVisibility(ESlateVisibility.Collapsed)
+            end)
         end
     end
 end
 
----打开删除弹窗
+---当打开删除/销毁确认弹窗时兜底完整祖先链、槽位几何与可见性，防止弹窗创建后不可见导致无法销毁。
+---注意：
+---  1. 绝不对已有父节点的 Panel 调用 RemoveFromParent，避免触发 Destruct 清除确认/取消按钮回调；
+---  2. SuperClass 在 C++ CDO 上无 OnOpenDeletePanel 属性，禁止访问 SuperClass.OnOpenDeletePanel。
 ---生效范围：客户端
----@param InstanceID number @物品实例ID
----@param type string @类型 是否销毁/丢弃/脱下背包
----@param AdditionData table @额外携带数据
--- function BP_BackpackUIComponentV2_Custom:OpenDeletePanel(InstanceID, type, AdditionData)
---     BP_BackpackUIComponentV2_Custom.SuperClass.OnOpenDeletePanel(self, InstanceID, type, AdditionData)
--- end
+---@param Panel UUserWidget @销毁确认弹窗控件（UGC_ItemConfirmPopup_Open_UIBP）
+function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
+    if not IsWidgetObjectValid(Panel) then
+        ugcprint("【BP_BackpackUIComponentV2_Custom+OnOpenDeletePanel】警告: Panel 无效或为空，无法展示销毁确认弹窗")
+        return
+    end
+
+    local parentOk, parentWidget = pcall(function()
+        return Panel:GetParent()
+    end)
+    local hasParent = parentOk and IsWidgetObjectValid(parentWidget)
+    local parentName = hasParent and tostring(parentWidget) or "nil"
+
+    local vpOk, inViewport = pcall(function()
+        return Panel:IsInViewport() == true
+    end)
+    local isInViewport = vpOk and inViewport == true
+
+    local visOk, beforeVis = pcall(function()
+        return Panel:GetVisibility()
+    end)
+
+    -- 仅当内核未挂载（既无父节点也不在视口）时才兜底 AddToViewport；已有父节点严禁 RemoveFromParent。
+    local fallbackMounted = false
+    local ancestorLogs = {}
+    local deleteSlotInfo = "none"
+    local panelSlotInfo = "viewport"
+
+    if not hasParent and not isInViewport then
+        local addOk, addErr = pcall(function()
+            Panel:AddToViewport(1000)
+        end)
+        fallbackMounted = addOk
+        if not addOk then
+            ugcprint("【BP_BackpackUIComponentV2_Custom+OnOpenDeletePanel】错误: AddToViewport 兜底失败, Error=" .. tostring(addErr))
+        end
+    elseif hasParent then
+        -- 沿 GetParent() 遍历完整祖先链（最多 16 层），逐层恢复可见性/透明度/缩放，并扩展 DeleteItemSlot 尺寸。
+        local cur = parentWidget
+        local visited = {}
+        local depth = 0
+        while IsWidgetObjectValid(cur) and depth < 16 do
+            local key = tostring(cur)
+            if visited[key] then
+                break
+            end
+            visited[key] = true
+            depth = depth + 1
+
+            local stateLog = RestoreWidgetPresentation(cur, ESlateVisibility.SelfHitTestInvisible, true)
+            if string.find(key, "DeleteItemSlot", 1, true) ~= nil then
+                deleteSlotInfo = EnsureFullCanvasSlotLayout(cur, 100)
+            end
+            table.insert(ancestorLogs, "#" .. tostring(depth) .. ":" .. key .. "(" .. stateLog .. ")")
+
+            local nextOk, nextParent = pcall(function()
+                return cur:GetParent()
+            end)
+            cur = nextOk and nextParent or nil
+        end
+
+        panelSlotInfo = EnsureFullCanvasSlotLayout(Panel, 1000)
+    end
+
+    -- 恢复弹窗本体、复位渲染偏移与缩放，并显式确保背景遮罩、弹窗容器、文本与按钮全部可见可用。
+    RestoreWidgetPresentation(Panel, ESlateVisibility.SelfHitTestInvisible, true)
+    pcall(function()
+        local zeroTrans = MakeVector2D(0, 0)
+        if zeroTrans then
+            Panel:SetRenderTranslation(zeroTrans)
+        end
+    end)
+
+    local ContainerNames = {
+        "CanvasPanel_0",
+        "UGC_Common_UIPopupBG",
+        "CanvasPanel_2",
+        "CanvasPanel_1",
+        "CanvasPanel_CommonItem",
+        "HorizontalBox_2",
+        "TextBlock_Title",
+        "Text_Content",
+        "Text_ok",
+        "Text_cancel",
+    }
+    for _, WidgetName in ipairs(ContainerNames) do
+        local sub = GetSubWidgetSafe(Panel, WidgetName)
+        if sub then
+            RestoreWidgetPresentation(sub, ESlateVisibility.SelfHitTestInvisible, false)
+        end
+    end
+
+    local ButtonNames = { "Button_OK", "Button_Cancel" }
+    for _, BtnName in ipairs(ButtonNames) do
+        local btn = GetSubWidgetSafe(Panel, BtnName)
+        if btn then
+            RestoreWidgetPresentation(btn, ESlateVisibility.Visible, true)
+        end
+    end
+
+    ugcprint(
+        "【BP_BackpackUIComponentV2_Custom+OnOpenDeletePanel】完成: hasParent="
+            .. tostring(hasParent)
+            .. ", parentName="
+            .. parentName
+            .. ", isInViewport="
+            .. tostring(isInViewport)
+            .. ", beforeVis="
+            .. tostring(visOk and beforeVis or "err")
+            .. ", fallbackMounted="
+            .. tostring(fallbackMounted)
+            .. ", panelSlot=["
+            .. panelSlotInfo
+            .. "], deleteSlot=["
+            .. deleteSlotInfo
+            .. "], ancestors=["
+            .. table.concat(ancestorLogs, " -> ")
+            .. "]"
+    )
+end
 
 ---禁用锁定格扩容入口
 ---生效范围：客户端
