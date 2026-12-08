@@ -133,28 +133,164 @@ local function FormatVec2(v)
     return ok and txt or "err"
 end
 
+local VIS_VISIBLE = 0
+local VIS_COLLAPSED = 1
+local VIS_HIDDEN = 2
+local VIS_HIT_TEST_INVISIBLE = 3
+local VIS_SELF_HIT_TEST_INVISIBLE = 4
+
+local VIS_FIELD_BY_NUM = {
+    [VIS_VISIBLE] = "Visible",
+    [VIS_COLLAPSED] = "Collapsed",
+    [VIS_HIDDEN] = "Hidden",
+    [VIS_HIT_TEST_INVISIBLE] = "HitTestInvisible",
+    [VIS_SELF_HIT_TEST_INVISIBLE] = "SelfHitTestInvisible",
+}
+
+---将可见性枚举值（number / userdata / string）解析为标准数字（0~4）。
+---@param v any
+---@return number|nil
+local function ParseVisibilityNumber(v)
+    if v == nil then
+        return nil
+    end
+    local num = tonumber(tostring(v))
+    if num ~= nil then
+        return num
+    end
+    local s = tostring(v)
+    if string.find(s, "SelfHitTestInvisible", 1, true) then
+        return VIS_SELF_HIT_TEST_INVISIBLE
+    elseif string.find(s, "HitTestInvisible", 1, true) then
+        return VIS_HIT_TEST_INVISIBLE
+    elseif string.find(s, "Collapsed", 1, true) then
+        return VIS_COLLAPSED
+    elseif string.find(s, "Hidden", 1, true) then
+        return VIS_HIDDEN
+    elseif string.find(s, "Visible", 1, true) then
+        return VIS_VISIBLE
+    end
+    return nil
+end
+
+---解析目标可见性：优先取 ESlateVisibility 枚举字段，保留数字常量 0~4 兜底。
+---@param targetVis any
+---@return any targetVal
+---@return number|nil targetNum
+local function ResolveVisibilityValue(targetVis)
+    if targetVis == nil then
+        return nil, nil
+    end
+    local targetNum = ParseVisibilityNumber(targetVis)
+    local fieldName = targetNum ~= nil and VIS_FIELD_BY_NUM[targetNum] or nil
+    if fieldName and ESlateVisibility and ESlateVisibility[fieldName] ~= nil then
+        return ESlateVisibility[fieldName], targetNum
+    end
+    if targetNum ~= nil then
+        return targetNum, targetNum
+    end
+    return targetVis, nil
+end
+
+---安全读取控件当前可见性及数字解析值。
+---@param Widget userdata
+---@return boolean ok
+---@return any rawVis
+---@return number|nil visNum
+local function ReadWidgetVisibility(Widget)
+    local ok, v = pcall(function()
+        return Widget:GetVisibility()
+    end)
+    return ok, v, ok and ParseVisibilityNumber(v) or nil
+end
+
 ---确保单个控件可见、不透明且未因缩放为 0 不可见。
 ---@param Widget userdata
----@param TargetVis number
+---@param TargetVis any
 ---@param EnsureEnabled boolean|nil
 ---@return string 诊断摘要
 local function RestoreWidgetPresentation(Widget, TargetVis, EnsureEnabled)
-    local visOk, beforeVis = pcall(function()
-        return Widget:GetVisibility()
-    end)
+    local visOk, beforeVis, beforeVisNum = ReadWidgetVisibility(Widget)
     local opOk, beforeOp = pcall(function()
         return tonumber(Widget:GetRenderOpacity())
     end)
 
-    pcall(function()
-        if TargetVis ~= nil then
-            if TargetVis == ESlateVisibility.Visible then
-                Widget:SetVisibility(TargetVis)
-            elseif not visOk or beforeVis == ESlateVisibility.Collapsed or beforeVis == ESlateVisibility.Hidden or beforeVis == nil then
-                Widget:SetVisibility(TargetVis)
+    local targetVal, targetNum = ResolveVisibilityValue(TargetVis)
+    local needSetVis = false
+    if targetVal ~= nil then
+        if targetNum == VIS_VISIBLE then
+            needSetVis = true
+        elseif targetNum == VIS_SELF_HIT_TEST_INVISIBLE then
+            needSetVis = (not visOk) or (beforeVisNum ~= VIS_VISIBLE)
+        else
+            needSetVis = true
+        end
+    end
+
+    local afterVisOk, afterVis, afterVisNum = visOk, beforeVis, beforeVisNum
+    local visErrs = {}
+    if needSetVis then
+        local setOk, setErr = pcall(function()
+            Widget:SetVisibility(targetVal)
+        end)
+        if not setOk then
+            table.insert(visErrs, "set(" .. tostring(targetVal) .. "):" .. tostring(setErr))
+        end
+        afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
+
+        -- 回退(a)：若调用失败或仍处于 Collapsed(1)/Hidden(2)，直接传数字枚举重试
+        if (not setOk or afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN) and targetNum ~= nil then
+            local numOk, numErr = pcall(function()
+                Widget:SetVisibility(targetNum)
+            end)
+            if not numOk then
+                table.insert(visErrs, "setNum(" .. tostring(targetNum) .. "):" .. tostring(numErr))
+            end
+            afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
+        end
+
+        -- 回退(b)：仍为 1/2 时尝试 UGCWidgetUtility.ShowWidget 与 UGCWidgetManagerSystem.ShowWidget
+        if afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN then
+            if UGCWidgetUtility and type(UGCWidgetUtility.ShowWidget) == "function" then
+                local showOk, showErr = pcall(UGCWidgetUtility.ShowWidget, Widget)
+                if not showOk then
+                    table.insert(visErrs, "utilShow:" .. tostring(showErr))
+                end
+                afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
             end
         end
-    end)
+        if afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN then
+            if UGCWidgetManagerSystem and type(UGCWidgetManagerSystem.ShowWidget) == "function" then
+                local showOk, showErr = pcall(UGCWidgetManagerSystem.ShowWidget, Widget)
+                if not showOk then
+                    table.insert(visErrs, "mgrShow:" .. tostring(showErr))
+                end
+                afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
+            end
+        end
+
+        -- 回退(c)：仍为 1/2 时尝试 Visible 枚举与数字 0
+        if afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN then
+            local visEnum = (ESlateVisibility and ESlateVisibility.Visible ~= nil) and ESlateVisibility.Visible or VIS_VISIBLE
+            local vOk, vErr = pcall(function()
+                Widget:SetVisibility(visEnum)
+            end)
+            if not vOk then
+                table.insert(visErrs, "setVisEnum:" .. tostring(vErr))
+            end
+            afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
+            if not vOk or afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN then
+                local vNumOk, vNumErr = pcall(function()
+                    Widget:SetVisibility(VIS_VISIBLE)
+                end)
+                if not vNumOk then
+                    table.insert(visErrs, "setVis0:" .. tostring(vNumErr))
+                end
+                afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
+            end
+        end
+    end
+
     pcall(function()
         if not opOk or not beforeOp or beforeOp <= 0 then
             Widget:SetRenderOpacity(1.0)
@@ -171,7 +307,16 @@ local function RestoreWidgetPresentation(Widget, TargetVis, EnsureEnabled)
             Widget:SetIsEnabled(true)
         end)
     end
-    return "vis=" .. tostring(visOk and beforeVis or "err") .. ",op=" .. tostring(opOk and beforeOp or "err")
+
+    local visErrStr = (#visErrs > 0) and table.concat(visErrs, "|") or "ok"
+    return "vis="
+        .. tostring(visOk and beforeVis or "err")
+        .. "->"
+        .. tostring(afterVisOk and afterVis or "err")
+        .. ",op="
+        .. tostring(opOk and beforeOp or "err")
+        .. ",visErr="
+        .. visErrStr
 end
 
 ---将 CanvasPanelSlot 扩展为全铺锚点与指定 ZOrder，避免因父容器（如 361x210 的 DeleteItemSlot）或 0x0/屏幕外坐标导致不可见。
@@ -351,7 +496,7 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
             visited[key] = true
             depth = depth + 1
 
-            local stateLog = RestoreWidgetPresentation(cur, ESlateVisibility.SelfHitTestInvisible, true)
+            local stateLog = RestoreWidgetPresentation(cur, VIS_SELF_HIT_TEST_INVISIBLE, true)
             if string.find(key, "DeleteItemSlot", 1, true) ~= nil then
                 deleteSlotInfo = EnsureFullCanvasSlotLayout(cur, 100)
             end
@@ -367,7 +512,7 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
     end
 
     -- 恢复弹窗本体、复位渲染偏移与缩放，并显式确保背景遮罩、弹窗容器、文本与按钮全部可见可用。
-    RestoreWidgetPresentation(Panel, ESlateVisibility.SelfHitTestInvisible, true)
+    local panelStateLog = RestoreWidgetPresentation(Panel, VIS_SELF_HIT_TEST_INVISIBLE, true)
     pcall(function()
         local zeroTrans = MakeVector2D(0, 0)
         if zeroTrans then
@@ -390,17 +535,27 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
     for _, WidgetName in ipairs(ContainerNames) do
         local sub = GetSubWidgetSafe(Panel, WidgetName)
         if sub then
-            RestoreWidgetPresentation(sub, ESlateVisibility.SelfHitTestInvisible, false)
+            RestoreWidgetPresentation(sub, VIS_SELF_HIT_TEST_INVISIBLE, false)
         end
     end
 
-    local ButtonNames = { "Button_OK", "Button_Cancel" }
+    local btnOkInfo = "missing"
+    local ButtonNames = { "Button_OK", "Button_Cancel", "Button_CloseUI" }
     for _, BtnName in ipairs(ButtonNames) do
         local btn = GetSubWidgetSafe(Panel, BtnName)
         if btn then
-            RestoreWidgetPresentation(btn, ESlateVisibility.Visible, true)
+            local btnState = RestoreWidgetPresentation(btn, VIS_VISIBLE, true)
+            if BtnName == "Button_OK" then
+                local enOk, isEn = pcall(function()
+                    return btn:GetIsEnabled()
+                end)
+                btnOkInfo = btnState .. ",enabled=" .. tostring(enOk and isEn or "err")
+            end
         end
     end
+
+    local afterPanelVisOk, afterPanelVis = ReadWidgetVisibility(Panel)
+    local panelVisLog = tostring(visOk and beforeVis or "err") .. "->" .. tostring(afterPanelVisOk and afterPanelVis or "err")
 
     ugcprint(
         "【BP_BackpackUIComponentV2_Custom+OnOpenDeletePanel】完成: hasParent="
@@ -409,9 +564,13 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
             .. parentName
             .. ", isInViewport="
             .. tostring(isInViewport)
-            .. ", beforeVis="
-            .. tostring(visOk and beforeVis or "err")
-            .. ", fallbackMounted="
+            .. ", panelVis="
+            .. panelVisLog
+            .. ", panelState=["
+            .. panelStateLog
+            .. "], btnOk=["
+            .. btnOkInfo
+            .. "], fallbackMounted="
             .. tostring(fallbackMounted)
             .. ", panelSlot=["
             .. panelSlotInfo
