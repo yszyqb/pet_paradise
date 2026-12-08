@@ -20,6 +20,7 @@ local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper")
 local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
 -- 季卡权益配置：离线托管时长与打工专属特效参数
 local SeasonCardBenefitConfig = require("Script.Common.SeasonCardBenefitConfig")
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物 EndPlay 权威进度解绑入口
 local Pet = {}
 local PET_STAGE_BASE_SCALE_MAP = { -- 五个宠物阶段对应的基础模型缩放值
     [1] = 1.0, -- 第一阶段基础模型缩放
@@ -47,6 +48,12 @@ local PET_UI_HIGHT_MAP = {
     QLA    = 12,   -- 麒麟
     BHA    = 12,   -- 白虎
     HLA    = 12,   -- 狐狸
+    NaiwaA = 12,   -- 奶泡蛙
+    WolfA  = 12,   -- 啸月狼
+    XuanwuA = 12,  -- 玄武
+    KingfisherA = 12, -- 翠小羽
+    SharkA = 12,   -- 潮流鲨
+    BananaMonkeyA = 12, -- 香蕉猴
 }
 local EXCLUSIVE_TITLE_OFFSET = { X = 0, Y = 0, Z = 30 }   -- 中上：称号
 local PET_DISPLAY_UI_PATH = "Asset/Blueprint/Prefabs/UI/districtDisplay/PetNameUI.PetNameUI_C"
@@ -125,7 +132,12 @@ local NEW_CARE_ANIMATION_PATHS = {
     HLA_C = { Feed = "animals/JWH/Eat.Eat", Clean = "animals/JWH/Clean.Clean" },
     QLA_C = { Feed = "animals/QL/Eat.Eat", Clean = "animals/QL/Clean.Clean" },
     nuilai1_C = { Feed = "animals/niulai/Eat.Eat", Clean = "animals/niulai/Clean.Clean" }, -- 牛来喂食与清洗护理动画
-    XuanwuA_C = { Feed = "Asset/animals/Xuanwu/Updated/玄武宠物用_Anim_pet_eat.玄武宠物用_Anim_pet_eat" }, -- 玄武仅喂食单段；无Clean资源
+    NaiwaA_C = { Feed = "Asset/animals/Naiwa/Naiwa_SK_Naiwa_Anim_Armature_AN_Naiwa_Eat.Naiwa_SK_Naiwa_Anim_Armature_AN_Naiwa_Eat", Clean = "Asset/animals/Naiwa/Naiwa_SK_Naiwa_Anim_Armature_AN_Naiwa_Wash.Naiwa_SK_Naiwa_Anim_Armature_AN_Naiwa_Wash" },
+    WolfA_C = { Feed = "Asset/animals/Wolf/Wolf_SK_Wolf_Anim_Armature_AN_Wolf_Eat.Wolf_SK_Wolf_Anim_Armature_AN_Wolf_Eat", Clean = "Asset/animals/Wolf/Wolf_SK_Wolf_Anim_Armature_AN_Wolf_Wash.Wolf_SK_Wolf_Anim_Armature_AN_Wolf_Wash" },
+    XuanwuA_C = { Feed = "Asset/animals/Xuanwu/Xuanwu_SK_Xuanwu_Anim_Armature_AN_Xuanwu_Eat.Xuanwu_SK_Xuanwu_Anim_Armature_AN_Xuanwu_Eat", Clean = "Asset/animals/Xuanwu/Xuanwu_SK_Xuanwu_Anim_Armature_AN_Xuanwu_Wash.Xuanwu_SK_Xuanwu_Anim_Armature_AN_Xuanwu_Wash" },
+    KingfisherA_C = { Feed = "Asset/animals/Kingfisher/Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Eat.Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Eat", Clean = "Asset/animals/Kingfisher/Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Wash.Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Wash" },
+    SharkA_C = { Feed = "Asset/animals/Shark/Shark_SK_Shark_Anim_Armature_AN_Shark_Eat.Shark_SK_Shark_Anim_Armature_AN_Shark_Eat", Clean = "Asset/animals/Shark/Shark_SK_Shark_Anim_Armature_AN_Shark_Wash.Shark_SK_Shark_Anim_Armature_AN_Shark_Wash" },
+    BananaMonkeyA_C = { Feed = "Asset/animals/BananaMonkey/BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Eat.BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Eat", Clean = "Asset/animals/BananaMonkey/BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Wash.BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Wash" },
 }
 
 -- JSON 中使用 AnimationSingleNode 的旧宠物，护理结束后恢复其蓝图默认 Idle 循环。
@@ -165,11 +177,12 @@ local PET_PATH_ANIMATION_KEYS = {
     { "monsters/cs/csa", "CSA_C" },
     { "monsters/hl/hla", "HLA_C" },
     { "monsters/ql/qla", "QLA_C" },
-    { "monsters/whale/whalea", "WhaleA_C" },
-    { "monsters/kingfisher/kingfishera", "KingfisherA_C" },
-    { "monsters/xuanwu/xuanwua", "XuanwuA_C" },
+    { "monsters/naiwa/naiwaa", "NaiwaA_C" },
     { "monsters/wolf/wolfa", "WolfA_C" },
-    { "monsters/littlefox/littlefoxa", "LittleFoxA_C" },
+    { "monsters/xuanwu/xuanwua", "XuanwuA_C" },
+    { "monsters/kingfisher/kingfishera", "KingfisherA_C" },
+    { "monsters/shark/sharka", "SharkA_C" },
+    { "monsters/bananamonkey/bananamonkeya", "BananaMonkeyA_C" },
 }
 
 local function GetPetPath(petActor)
@@ -713,11 +726,18 @@ local function GetOwnerPawn(pet)
         return owner
     end
 
-    local okLocalState, localState = pcall(function()
-        return UGCGameSystem.GetLocalPlayerState()
+    -- GetLocalPlayerState 生效范围仅客户端：服务器端调用会触发 UGCApiEnvCheck 并返回 nil。
+    -- 这里先判权威端，服务器端跳过该兜底，避免每次 GetOwnerPawn 都打一条环境错误日志。
+    local authOk, hasAuth = pcall(function()
+        return pet:HasAuthority()
     end)
-    if okLocalState and localState and IsValidActor(localState.PlayerPawn) then
-        return localState.PlayerPawn
+    if not authOk or hasAuth ~= true then
+        local okLocalState, localState = pcall(function()
+            return UGCGameSystem.GetLocalPlayerState()
+        end)
+        if okLocalState and localState and IsValidActor(localState.PlayerPawn) then
+            return localState.PlayerPawn
+        end
     end
 
     return nil
@@ -3470,6 +3490,17 @@ function Pet:Timer()
         return
     end
 
+    -- 退出封口后不得再推进打工进度、发 WorkGold 或扣 WorkCount；必须在任何属性变化之前拦下。
+    local timerOwnerPlayer = UGCActorComponentUtility.GetOwner(self)
+    local timerOwnerController = self.PlayerController or (timerOwnerPlayer and UGCGameSystem.GetPlayerControllerByPlayerPawn(timerOwnerPlayer)) or nil
+    if timerOwnerController then
+        local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一业务门禁
+        local timerBlocked, timerBlockReason = ControllerExitGame.IsPlayerBusinessBlocked(timerOwnerController)
+        if timerBlocked then
+            return
+        end
+    end
+
     -- 获取宠物拥有者玩家，读取打工时间缩减属性
     local player = UGCActorComponentUtility.GetOwner(self)
     local petWorkTimeReduceTotal = 0
@@ -3828,9 +3859,16 @@ function Pet:ReceiveBeginPlay()
     self.RuntimeTimerHandles = {}
     -- ugcprint("【Pet+ReceiveBeginPlay】RuntimeTimerHandles已初始化")
 
-    UGCPlayerState = UGCGameSystem.GetLocalPlayerState()
-    if UGCPlayerState then
-        self.Player = UGCPlayerState.PlayerPawn
+    -- GetLocalPlayerState 的生效范围仅客户端，服务器端调用会触发 UGCApiEnvCheck 并返回 nil，
+    -- 同时污染模块级 UGCPlayerState。这里只在客户端取本地玩家状态，服务器端直接走 GetOwnerPawn。
+    if not self:HasAuthority() then
+        local stateOk, localState = pcall(function()
+            return UGCGameSystem.GetLocalPlayerState()
+        end)
+        if stateOk and localState then
+            UGCPlayerState = localState
+            self.Player = localState.PlayerPawn
+        end
     end
     self.Player = GetOwnerPawn(self)
     self.IsWorking = false
@@ -3938,6 +3976,8 @@ end
 function Pet:ReceiveEndPlay()
     --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前宠物实例是否具有服务端权限
+    -- 只解绑 Actor 索引，保留控制器与稳定记录；保存失败重试仍能取到精确等级/经验。
+    ExpLevelUp.OnPetActorEndPlay(self)
     local runtimeTimerType = type(self.RuntimeTimerHandles) -- Lua 运行时定时器集合的实际类型
     --[[ output log disabled ]]
 

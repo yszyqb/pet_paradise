@@ -2,7 +2,7 @@
 local PetCharmConfig = {} -- 对外提供宠物魅力分类与计算函数的模块表
 
 local GOLD_POOL_NAMES = { "DJCWD", "ZJCWD", "GJCWD" } -- 金币宠物池名称列表
-local OASIS_POOL_NAMES = { "QLCWD", "BHCWD", "HLCWD", "CSCWD" } -- 绿洲币及活动宠物池名称列表
+local OASIS_POOL_NAMES = { "QLCWD", "BHCWD", "HLCWD", "CSCWD", "NWCWD", "WLCWD", "XWCWD", "KFCWD", "SYCWD", "XHCWD" } -- 绿洲币及活动宠物池名称列表
 local GOLD_BASE_CHARM = 100 -- 金币宠物1级基础魅力
 local GOLD_LEVEL_CHARM = 100 -- 金币宠物每提升1级增加的魅力
 local OASIS_BASE_CHARM = 500 -- 绿洲币宠物1级基础魅力

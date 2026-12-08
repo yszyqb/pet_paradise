@@ -1,4 +1,5 @@
 ---@class UGCPlayerController_C:BP_UGCPlayerController_C
+---@field UGCMailboxComponent UGCMailboxComponent_C
 ---@field TaskTemplateComponent TaskTemplateComponent_C
 ---@field SignInEventComponent SignInEventComponent_C
 ---@field RankingListComponent RankingListComponent_C
@@ -25,6 +26,7 @@ local UIUtils = require("Script.Common.UI.UIUtils")
 local TipsPopupHelper = require("Script.Common.UI.TipsPopupHelper")
 local CareZoneSkillHelper = require("Script.Common.Utils.CareZoneSkillHelper")
 local WorkDistrictDisplayRegistry = require("Script.Common.Utils.WorkDistrictDisplayRegistry")
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 战力/等级判断的权威等级来源
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 -- RPC 分发脚本
 local CF_KHDRPC = require("Script.Blueprint.CF_KHDRPC")
@@ -34,7 +36,6 @@ local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager")
 local CleanPetSlotManager = require("Script.Common.Utils.CleanPetSlotManager") -- 清洗区四角站位占用管理
 local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
 local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
-
 --- 获取排行榜管理全局 Actor。
 --- @return AActor|nil GlobalActor 排行榜管理全局 Actor，未加载时返回 nil。
 local GetGlobalActor = GamePartAccessor.GetRankingListGlobalActor -- 保留原调用名，统一走公共实现
@@ -249,7 +250,8 @@ function UGCPlayerController:SetWorkArea(workArea, shouldCheckWorkLevel)
         local checkOk, checkError = pcall(function() -- 宠物打工等级检查的保护结果及错误信息
             for petIndex, petActor in ipairs(petList) do
                 if petActor then
-                    local petLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "Level")) or 0 -- 当前宠物等级
+                    local authPetLevel = ExpLevelUp.GetAuthoritativeValues(self, nil, petActor) -- 权威等级优先，避免投影量化影响打工区等级判断
+                    local petLevel = tonumber(authPetLevel) or tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "Level")) or 0 -- 当前宠物等级
                     local petWorkingLevel = 0 -- 根据宠物等级计算得到的打工等级
                     if petLevel > 0 then
                         petWorkingLevel = math.floor(petLevel / 10) + 1
@@ -483,10 +485,19 @@ function UGCPlayerController:GetAvailableClientRPCs()
     return "FWDRPC_Call"
 end
 --- 服务端 RPC 分发器：按函数名派发到 CF_KHDRPC。
+--- 退出封口后服务端拒绝新的游戏操作，客户端通知分发不受影响。
 --- @param funcName string 需要派发执行的 CF_KHDRPC 函数名。
 --- @param ... any 透传给目标 RPC 函数的参数。
 --- @return nil 无返回值。
 function UGCPlayerController:KHDRPC_Call(funcName, ...)
+    if self:HasAuthority() then
+        local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一业务门禁
+        local businessBlocked, businessBlockReason = ControllerExitGame.IsPlayerBusinessBlocked(self)
+        if businessBlocked then
+            ugcprint("【UGCPlayerController+KHDRPC_Call】分支: 玩家业务门禁阻断，拒绝新的游戏RPC, Func=" .. tostring(funcName) .. ", Reason=" .. tostring(businessBlockReason))
+            return
+        end
+    end
     CF_KHDRPC(funcName, self, ...)
 end
 
@@ -505,7 +516,10 @@ end
 function UGCPlayerController:ReceiveBeginPlay()
     --[[ output log disabled ]]
     self.SuperClass.ReceiveBeginPlay(self)
+    ExpLevelUp.BeginSession(self) -- 真实登录开始新的 Lua session token，旧 session 迟到回调/释放不得影响本代宠物
     self._PlayerArchiveLoaded = false -- 新一轮控制器登录前清理宠物读档完成标记
+    self._ArchiveExitStarted = false -- 新一轮控制器：服务端退出流程未开始，运行期进度快照仍可参与
+    self._ExitArchiveAttempt = nil -- 新一轮控制器清理上一代退出尝试缓存，不沿用旧目标/旧结果
     self._LoadedArchiveExitTime = nil -- 新一轮控制器登录前清理上轮精确退出时间戳缓存
     self._OfflineIncomeLoginSettled = false -- 新一轮控制器登录前清理离线结算幂等标记
     self._OfflineIncomeLoginRetryCount = nil -- 新一轮控制器登录前清理离线结算重试次数
@@ -559,6 +573,11 @@ function UGCPlayerController:ReceiveBeginPlay()
         )
     else
         --[[ output log disabled ]]
+        -- 孵化展示队列按控制器隔离：新控制器开始时清理上一实例可能残留的队列与定时器。
+        local hatchQueueOk, PetHatchQueue = pcall(require, "Script.Common.Utils.PetHatchQueue")
+        if hatchQueueOk and type(PetHatchQueue) == "table" then
+            PetHatchQueue.Reset(self)
+        end
         -- 客户端称号Widget刷新定时器
         local refreshDelegate = ObjectExtend.CreateDelegate(self, function()
             CF_FWDRPC.RefreshTitleWidgets(self)
@@ -591,6 +610,11 @@ function UGCPlayerController:ReceiveBeginPlay()
         if not layoutApplied then
             ugcprint("【UGCPlayerController+OBTimer】错误: 默认主界面布局应用失败, error=" .. tostring(layoutError))
         end
+        -- 登录后主界面已就绪：恢复此前因 HUD 未就绪而延后的孵化展示（无排队项时安全返回）。
+        local hatchQueueOk, PetHatchQueue = pcall(require, "Script.Common.Utils.PetHatchQueue")
+        if hatchQueueOk and type(PetHatchQueue) == "table" and not self:HasAuthority() then
+            PetHatchQueue.Resume(self, "ControllerOBTimer")
+        end
 
         if self:HasAuthority() then
             local PlayerPawn = self:GetPlayerCharacterSafety()
@@ -602,14 +626,33 @@ function UGCPlayerController:ReceiveBeginPlay()
             -- 注意：宠物存档未就绪时上面这次调用会被门禁拦下（不会用半初始化数据覆盖月榜），
             -- 武器改由读档完成后的 RefreshTotalCharmValue 链路配发。
             self:RefreshPlayerCombatPower()
-            -- 宠物存档异步恢复兜底：读档流程异常未置位时，超时后按当前数据补算一次，
-            -- 避免门禁导致排行榜与玩家属性永远不更新。
+            -- 宠物存档异步恢复兜底：只有可信读档成功、当前所有者/代次未变且无 pending/封口时才允许补算；
+            -- 已知旧档坏读或未知空引导不得在15秒后强行放开就绪门禁。
             if not self:IsPetArchiveReady() then
                 local petArchiveFallback = ObjectExtend.CreateDelegate(self, function()
                     if self:IsPetArchiveReady() then
                         return
                     end
-                    ugcprint("【UGCPlayerController+OBTimer】分支: 宠物存档就绪超时，按当前数据强制补算战力与魅力")
+                    local fallbackUID = UGCGameSystem.GetUIDByPlayerController(self) -- 就绪兜底使用的玩家 UID
+                    local currentToken = ExpLevelUp.GetSessionToken(self) -- 当前控制器 session token
+                    local trusted = self._PlayerArchiveTrusted == true
+                        and self._PlayerArchiveLoaded == true
+                        and fallbackUID ~= nil
+                        and tostring(self._PlayerArchiveTrustedUID or "") == tostring(fallbackUID)
+                        and (self._PlayerArchiveTrustedToken == nil or currentToken == self._PlayerArchiveTrustedToken)
+                        and self._ArchiveExitStarted ~= true
+                    if not trusted then
+                        ugcprint("【UGCPlayerController+OBTimer】警告: 存档未取得可信读取，保持保护中，不强制放开就绪门禁, UID=" .. tostring(fallbackUID))
+                        pcall(function()
+                            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "存档保护中，请稍后重新进入")
+                        end)
+                        return
+                    end
+                    if ControllerExitGame.HasUnresolvedPendingExitArchive(fallbackUID) or ControllerExitGame.GetFinalTarget(fallbackUID) ~= nil then
+                        ugcprint("【UGCPlayerController+OBTimer】分支: 退出冻结批次未确认交接或已有最终目标，跳过就绪超时补算")
+                        return
+                    end
+                    ugcprint("【UGCPlayerController+OBTimer】分支: 宠物存档可信且无未解批次，就绪超时按当前数据补算战力与魅力")
                     self._PetArchiveReady = true
                     self:RefreshTotalCharmValue()
                 end)
@@ -671,11 +714,17 @@ function UGCPlayerController:ReceiveEndPlay()
         self._ShopReceiptPopup = nil
         self._ShopReceiptItems = nil
         self._ShopReceiptLastSequence = nil
+        -- 孵化展示队列：控制器结束时清理定时器与队列，避免跨控制器复用残留。
+        local hatchQueueOk, PetHatchQueue = pcall(require, "Script.Common.Utils.PetHatchQueue")
+        if hatchQueueOk and type(PetHatchQueue) == "table" then
+            PetHatchQueue.Reset(self)
+        end
     end
     local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 控制器结束时仍可获取到的玩家 Pawn
     --[[ output log disabled ]]
     if hasAuthority then
         --[[ output log disabled ]]
+        self._ArchiveExitStarted = true -- 服务端退出流程开始：先置位，进度快照不得再参与，最终存档仍照常执行
         -- 签到奖励1036→宠物：退出封口后、最终保存前解绑，迟到到账/加载回调不再处理。
         local item1036UnbindOk, item1036UnbindError = pcall(function()
             require("Script.gamemode.VirtualItem1036ToPet"):Unbind(self)
@@ -699,7 +748,7 @@ function UGCPlayerController:ReceiveEndPlay()
         if releasedCleanSlots > 0 then
             ugcprint("【UGCPlayerController+ReceiveEndPlay】数据: 清洗位回收数量=" .. tostring(releasedCleanSlots))
         end
-        local saveOk, saveMessage = ControllerExitGame.SaveAllPlayerArchive(self, playerPawn, "ControllerReceiveEndPlay") -- Controller EndPlay最终存档结果与说明
+        local saveOk, saveMessage = ControllerExitGame.RunExitArchiveFlow(self, playerPawn, "ControllerReceiveEndPlay") -- 与模式退出事件共用的退出存档分流：先保存，再销毁宠物
         --[[ output log disabled ]]
         if saveOk then
             --[[ output log disabled ]]
@@ -739,12 +788,24 @@ local PetPoolProductMap = {
     [9000047] = "QLCWD",
     [9000048] = "BHCWD",
     [9000049] = "HLCWD",
+    [9000053] = "NWCWD",
+    [9000054] = "WLCWD",
+    [9000055] = "XWCWD",
+    [9000056] = "KFCWD",
+    [9000057] = "SYCWD",
+    [9000058] = "XHCWD",
 }
 
 local OasisPetPurchaseBitMap = {
-    [9000047] = 1, -- 青龙宠物购买标记
-    [9000048] = 2, -- 白虎宠物购买标记
-    [9000049] = 4, -- 九尾狐宠物购买标记
+    [9000047] = 1,   -- 青龙宠物购买标记
+    [9000048] = 2,   -- 白虎宠物购买标记
+    [9000049] = 4,   -- 九尾狐宠物购买标记
+    [9000053] = 8,   -- 奶泡蛙宠物购买标记
+    [9000054] = 16,  -- 啸月狼宠物购买标记
+    [9000055] = 32,  -- 玄武宠物购买标记
+    [9000056] = 64,  -- 翠小羽宠物购买标记
+    [9000057] = 128, -- 潮流鲨宠物购买标记
+    [9000058] = 256, -- 香蕉猴宠物购买标记
 }
 
 --- 处理宠物商品购买回调，包含改名卡自动使用、宠物池抽取和抽取 UI 通知。
@@ -765,6 +826,12 @@ function UGCPlayerController:OnBuyPet(bSucceeded, PlayerKey, CommodityID, Count,
     end
     local selfPlayerKey = UGCGameSystem.GetPlayerKeyByPlayerController(self)
     if PlayerKey ~= selfPlayerKey then
+        return
+    end
+    if self._ArchiveExitStarted == true then
+        -- 封口后到达的已付款购买回调不得静默丢弃或直接发完：标记外部交易待核对并阻断 GameOver。
+        ControllerExitGame.MarkExternalTransactionUnresolved(self, "OnBuyPetAfterArchiveFreeze")
+        ugcprint("【UGCPlayerController+OnBuyPet】警告: 退出封口后收到已付款购买回调，标记待核对，不发放不提示, ProductID=" .. tostring(ProductID))
         return
     end
 
@@ -931,6 +998,35 @@ function UGCPlayerController:CheckPlayerRankingFirstPlace()
     return false
 end
 
+--- 宠物等级提升的统一魅力成长副作用（幂等）。
+--- 权威等级提交时显式调用；Float Level 属性委托只作为兼容兜底，不会重复加魅力。
+--- @param petActor userdata 宠物 Actor
+--- @param previousLevel number 变化前等级
+--- @param currentLevel number 变化后等级
+--- @return nil 无返回值
+function UGCPlayerController:HandlePetLevelCharmGrowth(petActor, previousLevel, currentLevel)
+    if not petActor or not self:HasAuthority() then
+        return
+    end
+    self.PetCharmLevelState = self.PetCharmLevelState or {}
+    local petKey = tostring(petActor)
+    local recordedLevel = tonumber(self.PetCharmLevelState[petKey])
+    local fromLevel = recordedLevel or tonumber(previousLevel) or 1
+    local toLevel = tonumber(currentLevel) or fromLevel
+    local levelIncrease = math.max(0, toLevel - fromLevel)
+    self.PetCharmLevelState[petKey] = math.max(fromLevel, toLevel)
+    if levelIncrease <= 0 then
+        return
+    end
+    local PetCharmConfig = require("Script.Common.Utils.PetCharmConfig") -- 统一宠物魅力基础值与等级成长规则模块
+    local petPath = petActor.PetPath or ""
+    local currentCharm = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "CharmValue")) or 0
+    local _, charmPerLevel = PetCharmConfig.GetCharmRule(petPath)
+    local newCharm = currentCharm + (tonumber(charmPerLevel) or 0) * levelIncrease
+    UGCAttributeSystem.SetGameAttributeValue(petActor, "CharmValue", newCharm)
+    self:RefreshPlayerCombatPower()
+end
+
 --- 注册玩家宠物的魅力值和等级属性变化监听，仅服务端执行且可重复调用。
 --- @return nil 无返回值。
 function UGCPlayerController:RegisterPetAttributeChangedListeners()
@@ -950,6 +1046,8 @@ function UGCPlayerController:RegisterPetAttributeChangedListeners()
                     else
                         --[[ output log disabled ]]
                         local initialPetLevel = UGCAttributeSystem.GetGameAttributeValue(pet, "Level") or 1 -- 注册监听时宠物当前等级，用于后续计算实际升级级数
+                        self.PetCharmLevelState = self.PetCharmLevelState or {} -- 按宠物记录的统一魅力成长高水位，避免委托与权威提交重复加魅力
+                        self.PetCharmLevelState[petKey] = tonumber(initialPetLevel) or 1
                         local delegateData = { Pet = pet, LastLevel = initialPetLevel }  -- 当前宠物的监听记录，保存对象、上次等级和两个属性代理
                         local charmOk, charmDelegate = pcall(function()
                             return UGCAttributeSystem.AddGameAttributeChangedDelegate(pet, "CharmValue", function(attributeOwner, attrName, curValue)
@@ -976,24 +1074,10 @@ function UGCPlayerController:RegisterPetAttributeChangedListeners()
                                 --[[ output log disabled ]]
                                 if self:HasAuthority() then
                                     --[[ output log disabled ]]
-                                    local PetCharmConfig = require("Script.Common.Utils.PetCharmConfig") -- 统一宠物魅力基础值与等级成长规则模块
-                                    local petPath = attributeOwner and attributeOwner.PetPath or "" -- 等级变化宠物的来源蓝图路径
-                                    local currentCharm = attributeOwner and UGCAttributeSystem.GetGameAttributeValue(attributeOwner, "CharmValue") or 0 -- 等级变化时宠物当前魅力
                                     local previousLevel = tonumber(delegateData.LastLevel) or 1 -- 本次等级变化前记录的宠物等级
                                     local currentLevel = tonumber(curValue) or previousLevel -- 本次回调传入的宠物最新等级
-                                    local levelIncrease = math.max(0, currentLevel - previousLevel) -- 本次实际提升的宠物等级数量
-                                    local _, charmPerLevel, petType = PetCharmConfig.GetCharmRule(petPath) -- 当前宠物类型对应的每级魅力成长值
-                                    local charmIncrease = charmPerLevel * levelIncrease -- 本次等级提升应增加的魅力值
-                                    local newCharm = currentCharm + charmIncrease -- 等级成长后的宠物魅力值
-                                    --[[ output log disabled ]]
-                                    if attributeOwner and levelIncrease > 0 then
-                                        --[[ output log disabled ]]
-                                        delegateData.LastLevel = currentLevel
-                                        UGCAttributeSystem.SetGameAttributeValue(attributeOwner, "CharmValue", newCharm)
-                                    else
-                                        --[[ output log disabled ]]
-                                    end
-                                    self:RefreshPlayerCombatPower()
+                                    delegateData.LastLevel = currentLevel
+                                    self:HandlePetLevelCharmGrowth(attributeOwner, previousLevel, currentLevel)
                                 else
                                     --[[ output log disabled ]]
                                 end
@@ -1148,54 +1232,64 @@ function UGCPlayerController:RefreshPlayerCombatPower()
     --[[ output log disabled ]]
     if self:HasAuthority() then
         --[[ output log disabled ]]
-        if not self:IsPetArchiveReady() then
-            ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 宠物存档尚未恢复完成，跳过战力属性写入与战力榜上报")
-            return
+        -- 存档门禁只约束「战力/宠物属性」这类依赖存档数据的写入；
+        -- 发枪是独立保底逻辑（武器 ID 硬编码、不依赖宠物数据），
+        -- 不能因为存档未就绪就让玩家空手开局，因此这里只跳过战力部分，继续往下走。
+        local archiveReady = self:IsPetArchiveReady() -- 宠物存档是否已恢复完成
+        if not archiveReady then
+            ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 宠物存档尚未恢复完成，跳过战力属性写入与战力榜上报，但仍执行保底发枪")
         end
         local workOk, workError = pcall(function()
             local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)  -- 当前玩家 Pawn，用于写入 CP 属性
             if playerPawn then
-                local totalLevel = 0  -- 所有宠物等级累计值，用于战力计算
-                local totalCharm = 0  -- 所有宠物魅力累计值，用于战力计算
-                if self.PetDataArr then
+                local combatPower = self._combatPower or 0  -- 玩家总战力，未就绪时沿用旧值
+                if archiveReady then
+                    local totalLevel = 0  -- 所有宠物等级累计值，用于战力计算
+                    local totalCharm = 0  -- 所有宠物魅力累计值，用于战力计算
+                    if self.PetDataArr then
+                        --[[ output log disabled ]]
+                        for i = 1, #self.PetDataArr do
+                            local pet = self.PetDataArr[i]  -- 当前参与战力计算的宠物 Actor
+                            if pet then
+                                local authLevel = ExpLevelUp.GetAuthoritativeValues(self, nil, pet) -- 权威等级优先，避免 Actor float 投影影响战力
+                                local level = tonumber(authLevel) or UGCAttributeSystem.GetGameAttributeValue(pet, "Level") or 0  -- 当前宠物等级
+                                local charm = UGCAttributeSystem.GetGameAttributeValue(pet, "CharmValue") or 0  -- 当前宠物魅力值
+                                totalLevel = totalLevel + level
+                                totalCharm = totalCharm + charm
+                                --[[ output log disabled ]]
+                            else
+                                --[[ output log disabled ]]
+                            end
+                        end
+                    else
+                        --[[ output log disabled ]]
+                    end
+                    combatPower = totalLevel * 10 + totalCharm * 1  -- 玩家总战力，等级权重10、魅力权重1
                     --[[ output log disabled ]]
-                    for i = 1, #self.PetDataArr do
-                        local pet = self.PetDataArr[i]  -- 当前参与战力计算的宠物 Actor
-                        if pet then
-                            local level = UGCAttributeSystem.GetGameAttributeValue(pet, "Level") or 0  -- 当前宠物等级
-                            local charm = UGCAttributeSystem.GetGameAttributeValue(pet, "CharmValue") or 0  -- 当前宠物魅力值
-                            totalLevel = totalLevel + level
-                            totalCharm = totalCharm + charm
+                    if self._combatPower ~= combatPower then
+                        --[[ output log disabled ]]
+                        self._combatPower = combatPower
+                    else
+                        --[[ output log disabled ]]
+                    end
+                    UGCAttributeSystem.SetGameAttributeValue(playerPawn, "CP", combatPower)
+                    --[[ output log disabled ]]
+                    local globalActor = GetGlobalActor()  -- 排行榜管理全局 Actor，用于更新 RankID=5 战力榜
+                    if globalActor then
+                        local uid = UGCGameSystem.GetUIDByPlayerController(self)  -- 当前玩家 UID，用于写入战力排行榜
+                        if uid and uid > 0 then
+                            globalActor:UpdateScore(self, uid, 5, combatPower, false)
                             --[[ output log disabled ]]
                         else
                             --[[ output log disabled ]]
                         end
-                    end
-                else
-                    --[[ output log disabled ]]
-                end
-                local combatPower = totalLevel * 10 + totalCharm * 1  -- 玩家总战力，等级权重10、魅力权重100
-                --[[ output log disabled ]]
-                if self._combatPower ~= combatPower then
-                    --[[ output log disabled ]]
-                    self._combatPower = combatPower
-                else
-                    --[[ output log disabled ]]
-                end
-                UGCAttributeSystem.SetGameAttributeValue(playerPawn, "CP", combatPower)
-                --[[ output log disabled ]]
-                local globalActor = GetGlobalActor()  -- 排行榜管理全局 Actor，用于更新 RankID=5 战力榜
-                if globalActor then
-                    local uid = UGCGameSystem.GetUIDByPlayerController(self)  -- 当前玩家 UID，用于写入战力排行榜
-                    if uid and uid > 0 then
-                        globalActor:UpdateScore(self, uid, 5, combatPower, false)
-                        --[[ output log disabled ]]
                     else
                         --[[ output log disabled ]]
                     end
                 else
-                    --[[ output log disabled ]]
+                    ugcprint("【UGCPlayerController+RefreshPlayerCombatPower】分支: 存档未就绪，仅执行保底发枪，战力沿用旧值=" .. tostring(combatPower))
                 end
+                -- 发枪与存档门禁解耦：无论存档是否恢复，都必须保证玩家手上有武器
                 self:ApplyWeaponByCombatPower(combatPower)
             else
                 --[[ output log disabled ]]
@@ -1231,7 +1325,7 @@ function UGCPlayerController:CanEquipItemSafely(PlayerPawn, ItemID)
 end
 
 --- 兜底：确认武器真的在手上，确实缺枪才补装一次。
---- 🔴 核心结论（2026-11-24 查证）：UGCBattleItem 表里 8310059（UZI 冲锋枪）配置了
+--- ? 核心结论（2026-11-24 查证）：UGCBattleItem 表里 8310059（UZI 冲锋枪）配置了
 --- AutoEquipAndDrop=True，AddItemV2 之后引擎已经把武器自动装到主武器槽。
 --- 此时再调 EquipItemToAnySlotV2 属于「重复装备」，官方判定失败并弹原生「装备失败！」。
 --- 因此这里先查当前武器：手上已有武器就什么都不做；只有真的空手才提交一次装备。
@@ -1295,25 +1389,35 @@ function UGCPlayerController:ApplyWeaponByCombatPower(combatPower)
     end
     self._lastWeaponCombatPower = combatPower
     local weaponItemID = 8310059
-    local existingCount = UGCBackpackSystemV2.GetItemCountV2(PlayerPawn, weaponItemID)
+    local existingCount = UGCBackpackSystemV2.GetItemCountV2(PlayerPawn, weaponItemID) -- 背包里已有的该武器数量
+    local CapturedDefineID = nil -- 新发武器的 DefineID，留给延时兜底检查用
+    local needEquipCheck = false -- 是否需要执行「手上是否真的持枪」的兜底检查
     if existingCount and existingCount > 0 then
-        return
-    end
-    local oldCount = UGCBackpackSystemV2.GetItemCountV2(PlayerPawn, weaponItemID)
-    if oldCount and oldCount > 0 then
-        pcall(UGCBackpackSystemV2.RemoveItemV2, PlayerPawn, weaponItemID, oldCount)
-    end
-    local pcallOk, addCount, defineIDs = pcall(UGCBackpackSystemV2.AddItemV2, PlayerPawn, weaponItemID, 1)
-    if pcallOk and addCount and addCount > 0 then
-        local CapturedDefineID = nil -- 新发武器的 DefineID，留给延时兜底检查用
-        if defineIDs and #defineIDs > 0 then
-            -- 🔴 这里刻意不调 EquipItemToAnySlotV2：UGCBattleItem 表里 8310059 配了
-            -- AutoEquipAndDrop=True，AddItemV2 之后引擎已经自动装备到主武器槽。
-            -- 再手动装一次是「重复装备」，官方直接判失败并弹原生「装备失败！」——
-            -- 这就是进游戏弹提示的真正来源（不是同帧竞态）。
-            CapturedDefineID = defineIDs[1]
-            ugcprint("【UGCPlayerController+ApplyWeaponByCombatPower】分支: 武器由 AutoEquipAndDrop 自动装备，跳过手动装备, ItemID=" .. tostring(weaponItemID))
+        -- 背包里已经有这把枪，但仍可能没装到手上（例如自动装备被跳过、或上个 Pawn 的装备状态没继承），
+        -- 旧逻辑在这里直接 return 会让玩家空手开局，因此改为继续做持枪兜底检查。
+        needEquipCheck = true
+        local defineOk, defineList = pcall(UGCBackpackSystemV2.GetItemDefineIDsByIDV2, PlayerPawn, weaponItemID)
+        if defineOk and defineList and #defineList > 0 then
+            CapturedDefineID = defineList[1] -- 已有武器的 DefineID，供空手兜底装备使用
         end
+        ugcprint("【UGCPlayerController+ApplyWeaponByCombatPower】分支: 背包已有武器，跳过发放，仅做持枪兜底检查, ItemID=" .. tostring(weaponItemID) .. ", Count=" .. tostring(existingCount) .. ", HasDefineID=" .. tostring(CapturedDefineID ~= nil))
+    else
+        local pcallOk, addCount, defineIDs = pcall(UGCBackpackSystemV2.AddItemV2, PlayerPawn, weaponItemID, 1)
+        if pcallOk and addCount and addCount > 0 then
+            needEquipCheck = true
+            if defineIDs and #defineIDs > 0 then
+                -- ? 这里刻意不调 EquipItemToAnySlotV2：UGCBattleItem 表里 8310059 配了
+                -- AutoEquipAndDrop=True，AddItemV2 之后引擎已经自动装备到主武器槽。
+                -- 再手动装一次是「重复装备」，官方直接判失败并弹原生「装备失败！」——
+                -- 这就是进游戏弹提示的真正来源（不是同帧竞态）。
+                CapturedDefineID = defineIDs[1]
+                ugcprint("【UGCPlayerController+ApplyWeaponByCombatPower】分支: 武器由 AutoEquipAndDrop 自动装备，跳过手动装备, ItemID=" .. tostring(weaponItemID))
+            end
+        else
+            ugcprint("【UGCPlayerController+ApplyWeaponByCombatPower】错误: 发放武器失败, ItemID=" .. tostring(weaponItemID) .. ", pcallOk=" .. tostring(pcallOk) .. ", addCount=" .. tostring(addCount))
+        end
+    end
+    if needEquipCheck then
         local SelfRef = self
         local CapturedCombatPower = combatPower
         local SwitchWeaponDelegate = ObjectExtend.CreateDelegate(self, function()
