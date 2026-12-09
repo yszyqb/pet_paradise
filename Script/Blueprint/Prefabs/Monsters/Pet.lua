@@ -21,6 +21,7 @@ local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
 -- 季卡权益配置：离线托管时长与打工专属特效参数
 local SeasonCardBenefitConfig = require("Script.Common.SeasonCardBenefitConfig")
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物 EndPlay 权威进度解绑入口
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
 local Pet = {}
 local PET_STAGE_BASE_SCALE_MAP = { -- 五个宠物阶段对应的基础模型缩放值
     [1] = 1.0, -- 第一阶段基础模型缩放
@@ -1654,6 +1655,15 @@ function Pet:StatusChange(value, Attribute)
             return true
         end
 
+        local ownerPawnForCalc = UGCActorComponentUtility.GetOwner(self)
+        local ownerCtrlForCalc = self.PlayerController or (ownerPawnForCalc and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawnForCalc)) or nil
+        if numericValue < 0 then
+            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrlForCalc, self)
+            if decayMul <= 0 then
+                return true
+            end
+        end
+
         local actualValue = numericValue -- 经过上限裁剪后实际提交给属性系统的变化量
         local maxAttributeName = nil -- 当前四项属性对应的宠物上限属性名
         local maxValue = nil -- 当前四项属性允许达到的最大值
@@ -1676,17 +1686,19 @@ function Pet:StatusChange(value, Attribute)
             maxValue = maxOk and tonumber(maxResult) or nil
             if maxValue == nil or maxValue <= 0 then
                 maxValue = 100
-                --[[ output log disabled ]]
-            else
-                --[[ output log disabled ]]
+            end
+            local statusMaxMap = PetProgressionCalc.GetPetStatusMax(ownerCtrlForCalc, self, ownerPawnForCalc)
+            local tierStatusMax = statusMaxMap and statusMaxMap[Attribute] or 100
+            if tierStatusMax > maxValue then
+                maxValue = tierStatusMax
+                pcall(function()
+                    UGCAttributeSystem.SetGameAttributeValue(self, maxAttributeName, maxValue)
+                end)
             end
 
             local requestedValue = oldValue + numericValue -- 本次变化后的请求值
             if requestedValue > maxValue then
                 actualValue = maxValue - oldValue
-                --[[ output log disabled ]]
-            else
-                --[[ output log disabled ]]
             end
         end
 
@@ -2517,12 +2529,8 @@ function Pet:RPC_StartWork(bool)
             UGCGameSystem.ClearTimer(self, self._WorkProgressTimer)
             self._WorkProgressTimer = nil
         end
-        local petWorkTimeReduceTotal = 0
         local pc = UGCGameSystem.GetLocalPlayerController()
-        if pc and pc.Pawn then
-            petWorkTimeReduceTotal = UGCAttributeSystem.GetGameAttributeValue(pc.Pawn, "PetWorkTimeReduceTotal") or 0
-        end
-        local workDuration = math.max(15 - petWorkTimeReduceTotal, 1)
+        local workDuration = PetProgressionCalc.GetWorkDuration(pc, self, pc and pc.Pawn or nil)
         local increment = 1.0 / workDuration
         self._WorkProgressTimer = UGCGameSystem.SetTimer(self, function()
             self._WorkProgress = math.min((self._WorkProgress or 0) + increment, 1.0)
@@ -3404,6 +3412,11 @@ function Pet:CalculateWorkRates()
         if size == 5 then
             perfectGoldMul = math.max(perfectGoldMul, 2.0) -- 体型5：2.0倍
         end
+        local ownerCtrl = self.PlayerController or (player and UGCGameSystem and UGCGameSystem.GetPlayerControllerByPlayerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(player)) or nil
+        local petPools = PetProgressionCalc.GetPetPools(ownerCtrl, self)
+        if petPools and (petPools.perfectMulAdd or 0) > 0 then
+            perfectGoldMul = perfectGoldMul + petPools.perfectMulAdd
+        end
         -- 在线侧按「倍率相加」累加进 otherGoldRate，需先换算为相对 1.0 的加成量
         otherGoldRate = otherGoldRate + (perfectGoldMul - 1)
         -- ugcprint("[Pet+CalculateWorkRates] 完美打工加成: perfectGoldMul=" .. perfectGoldMul .. ", otherGoldRate=" .. otherGoldRate)
@@ -3501,16 +3514,9 @@ function Pet:Timer()
         end
     end
 
-    -- 获取宠物拥有者玩家，读取打工时间缩减属性
+    -- 获取宠物拥有者玩家，统一由 PetProgressionCalc 计算单次打工耗时
     local player = UGCActorComponentUtility.GetOwner(self)
-    local petWorkTimeReduceTotal = 0
-    if player then
-        petWorkTimeReduceTotal = UGCAttributeSystem.GetGameAttributeValue(player, "PetWorkTimeReduceTotal") or 0
-    end
-    -- ugcprint("[Pet+Timer] player=" .. tostring(player) .. ", PetWorkTimeReduceTotal=" .. tostring(petWorkTimeReduceTotal))
-
-    -- 基础打工时长15秒，减去缩减时间，最低保底1秒
-    local workDuration = math.max(15 - petWorkTimeReduceTotal, 1)
+    local workDuration = PetProgressionCalc.GetWorkDuration(timerOwnerController, self, player)
     -- 每0.6秒的递增步长 = 0.6 / workDuration，使TimerCount在workDuration秒后达到1.0
     local increment = 0.6 / workDuration
     -- ugcprint("[Pet+Timer] workDuration=" .. tostring(workDuration) .. "s, increment=" .. tostring(increment))
@@ -3739,10 +3745,12 @@ function Pet:PreHealth(condition)
             end
         end)
         self.HealthTimer = UGCGameSystem.SetTimer(self, function()
-            -- ugcprint("[Pet+HealthReduceTimer] 健康值衰减触发")
             local curHP = UGCAttributeSystem.GetGameAttributeValue(self, "HP") -- 健康衰减前的当前HP
+            local ownerPawn = UGCActorComponentUtility.GetOwner(self)
+            local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
+            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
             local hpChangeOk, hpChangeResult = pcall(function()
-                return self:StatusChange(-0.2, "HP")
+                return self:StatusChange(-0.2 * decayMul, "HP")
             end)
             if hpChangeOk and hpChangeResult ~= false then
                 --[[ output log disabled ]]
@@ -3830,7 +3838,10 @@ function Pet:StatusKeep(Attribute, Condition)
         end
         local interval = (Attribute == "Hunger") and 360 or 480
         StatusTimer = UGCGameSystem.SetTimer(self, function()
-            self:StatusChange(-5, Attribute)
+            local ownerPawn = UGCActorComponentUtility.GetOwner(self)
+            local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
+            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+            self:StatusChange(-5 * decayMul, Attribute)
         end, interval, true)
         self.TimeDic[Attribute] = StatusTimer
         pcall(function() table.insert(self.RuntimeTimerHandles, StatusTimer) end)
@@ -3894,8 +3905,12 @@ function Pet:ReceiveBeginPlay()
             -- 步骤1: 创建饥饿值定时器
             -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 步骤1: 创建HungerTimer")
             pcall(function()
-                self.HungerTimer = UGCGameSystem.SetTimer(self,
-                    function() self:StatusChange(-0.14, "Hunger") end, 10, true)
+                self.HungerTimer = UGCGameSystem.SetTimer(self, function()
+                    local ownerPawn = UGCActorComponentUtility.GetOwner(self)
+                    local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
+                    local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+                    self:StatusChange(-0.14 * decayMul, "Hunger")
+                end, 10, true)
                 if self.RuntimeTimerHandles then
                     table.insert(self.RuntimeTimerHandles, self.HungerTimer)
                 end
@@ -3905,8 +3920,12 @@ function Pet:ReceiveBeginPlay()
             -- 步骤2: 创建清洁度定时器
             -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 步骤2: 创建CleanTimer")
             pcall(function()
-                self.CleanTimer = UGCGameSystem.SetTimer(self,
-                    function() self:StatusChange(-0.1, "Cleanliness") end, 10, true)
+                self.CleanTimer = UGCGameSystem.SetTimer(self, function()
+                    local ownerPawn = UGCActorComponentUtility.GetOwner(self)
+                    local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
+                    local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+                    self:StatusChange(-0.1 * decayMul, "Cleanliness")
+                end, 10, true)
                 if self.RuntimeTimerHandles then
                     table.insert(self.RuntimeTimerHandles, self.CleanTimer)
                 end

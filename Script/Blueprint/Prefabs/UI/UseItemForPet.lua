@@ -102,7 +102,8 @@ IsPetSelected = false -- 当前是否已选中宠物的兼容状态
 --- 获取当前UI所属本地玩家控制器的端侧权限状态。
 ---@param self UseItemForPet_C 当前UI实例
 ---@return boolean hasAuthority 当前本地玩家控制器是否具有服务端权限
-local MAX_WAREHOUSE_BUTTON_COUNT = 27 -- UseItemForPet 固定提供了 Button_1..Button_27
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local MAX_WAREHOUSE_BUTTON_COUNT = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- UseItemForPet 固定提供了 Button_1..Button_36
 
 --- 安全读取 WarehouseData 数量（ULuaArrayHelper 必须用 :Num()，普通表回退 #）。
 ---@param controller userdata|nil 玩家控制器
@@ -243,7 +244,7 @@ function UseItemForPet:Construct()
         end
     end
 
-    for emptyIndex = slotCount + 1, 28 do
+    for emptyIndex = slotCount + 1, MAX_WAREHOUSE_BUTTON_COUNT do
         local itemage = self["Image_" .. emptyIndex]
         -- 获取纹理路径
         local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/TouMingDi.TouMingDi')

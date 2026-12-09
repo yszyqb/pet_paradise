@@ -88,7 +88,8 @@ local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日�
 local UIUtils = require("Script.Common.UI.UIUtils")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 统一服务器时间，仅用于Buff剩余时间倒计时显示
-local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local PetScrollButtonCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_36
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 local PlayerControllers = nil -- 当前客户端控制器，必须在属性绑定前初始化
 local PET_ICON_SIZE = { X = 139, Y = 136 } -- 宠物格子图标的期望尺寸（与蓝图格子排布配套）
@@ -353,7 +354,7 @@ function text1:Construct()
         self.NameBtn:SetVisibility(ESlateVisibility.Visible)
     end
     UGCEventSystem:AddListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
-    -- 仓库格：27 个按钮只绑定一次；首开强制绘制，之后由每秒回调按格子数据变化增量刷新。
+    -- 仓库格：36 个按钮只绑定一次；首开强制绘制，之后由每秒回调按格子数据变化增量刷新。
     self:BindWarehouseSlots()
     self:RefreshWarehouseGrid(true)
     -- 设置显示层级为0（底层），确保UseItemForPet(层级1)在上面
@@ -362,7 +363,7 @@ function text1:Construct()
         --[[ output log disabled ]]
     end)
 end
---- 绑定 27 个仓库格按钮；只绑定一次，闭包固定当次索引，点击时再读取当前仓库数据。
+--- 绑定 36 个仓库格按钮；只绑定一次，闭包固定当次索引，点击时再读取当前仓库数据。
 function text1:BindWarehouseSlots()
     if self._warehouseButtonsBound then
         return
@@ -510,7 +511,7 @@ function text1:RefreshWarehouseSelection(Count, WarehouseData)
     end
 end
 
---- 刷新 27 个仓库格：只重绘数据发生变化的格子（含新增、移除、同数量替换）。
+--- 刷新 36 个仓库格：只重绘数据发生变化的格子（含新增、移除、同数量替换）。
 ---@param Force boolean|nil 是否强制重绘全部格子（首开/重开时使用）
 ---@return number 本次重绘的格子数量
 function text1:RefreshWarehouseGrid(Force)

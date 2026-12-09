@@ -7,6 +7,7 @@ local playerController = nil
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
 local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物经验唯一同端权威结算入口
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
 -- 等级掉落配置：1~10 级，每个等级对应一组物品
 -- 物品格式：{物品ID, 最小数量, 最大数量, 概率百分比}  ID为字符串"random_rare"表示随机稀有道具
 local levelRewards = require("Script.Common.Utils.WorkRewardConfig") -- 统一的等级掉落配置
@@ -28,10 +29,12 @@ function WorkGold:RandomGenerate(level)
     if not items then
         return
     end
+    local accPools = playerController and PetProgressionCalc.GetAccountPools(playerController) or nil
+    local dropBonus = accPools and (accPools.dropRateAdd or 0) or 0
     for _, item in ipairs(items) do
         local id, minQuantity, maxQuantity, prob = item[1], item[2], item[3], item[4]
-        -- 概率判定（默认为100%）
-        local rate = prob
+        -- 概率判定（叠加山海奇缘等账号掉率加成）
+        local rate = prob * (1 + dropBonus)
         if math.random(1, 100) <= rate then
             local count = math.random(minQuantity, maxQuantity)
             local itemId = id
@@ -307,24 +310,30 @@ function WorkGold:Execute(...)
         ugcprint("【WorkGold+Execute】分支: 已消耗一次打工翻倍卡, 消耗前次数=" .. tostring(workDouble) .. ", 剩余次数=" .. tostring(workDouble - 1))
     end
 
-    -- ==================== 计算最终倍率与收益 ====================
-    local finalGold = math.floor(baseGold * goldRate)
-    local finalExp = math.floor(baseExp * expRate)
-    ugcprint("【WorkGold+Execute】结算结果: BaseWorkGold=" .. tostring(baseGold) .. ", GoldRate=" .. tostring(goldRate) .. ", FinalGold=" .. tostring(finalGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", ExpRate=" .. tostring(expRate) .. ", FinalExp=" .. tostring(finalExp))
-
-    -- 助力倍率：商业化测试用例「助力对方获得5%收益加成 / 单场打工最高叠加10次助力」
-    -- 每被助力一次，本次打工金币收益 +5%，叠加次数上限 10 次（最多 +50%）。
+    -- ==================== 计算最终倍率与收益（接入表 21 统一加算池） ====================
     local boostCount = PowerCharmManager.GetBoostCount(self.Pet)
     local BOOST_GOLD_RATE_PER_BOOST = 0.05 -- 单次助力提供的金币收益加成
     local MAX_BOOST_STACK_PER_WORK = 10 -- 单场打工助力叠加次数上限
+    local boostGoldRate = 1.0
     if boostCount > 0 then
         local effectiveBoostCount = math.min(boostCount, MAX_BOOST_STACK_PER_WORK) -- 本次结算实际生效的助力叠加次数
-        local boostGoldRate = 1 + BOOST_GOLD_RATE_PER_BOOST * effectiveBoostCount -- 助力带来的金币倍率
-        finalGold = math.floor(finalGold * boostGoldRate)
-        ugcprint("【WorkGold+Execute】分支: 宠物被助力, BoostCount=" .. tostring(boostCount) .. ", EffectiveBoostCount=" .. tostring(effectiveBoostCount) .. ", BoostGoldRate=" .. tostring(boostGoldRate) .. ", FinalGold=" .. tostring(finalGold))
+        boostGoldRate = 1 + BOOST_GOLD_RATE_PER_BOOST * effectiveBoostCount -- 助力带来的金币倍率
+        ugcprint("【WorkGold+Execute】分支: 宠物被助力, BoostCount=" .. tostring(boostCount) .. ", EffectiveBoostCount=" .. tostring(effectiveBoostCount) .. ", BoostGoldRate=" .. tostring(boostGoldRate))
     else
         ugcprint("【WorkGold+Execute】分支: 宠物未被助力，不叠加助力收益加成")
     end
+
+    local finalGold, finalExp, rewardDetail = PetProgressionCalc.ComputeFinalWorkReward(
+        playerController,
+        self.Pet,
+        baseGold,
+        baseExp,
+        goldRate,
+        expRate,
+        boostGoldRate,
+        { isOffline = false }
+    )
+    ugcprint("【WorkGold+Execute】结算结果: BaseWorkGold=" .. tostring(baseGold) .. ", GoldRate=" .. tostring(goldRate) .. ", FinalGold=" .. tostring(finalGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", ExpRate=" .. tostring(expRate) .. ", FinalExp=" .. tostring(finalExp) .. ", AccGoldPool=" .. tostring(rewardDetail and rewardDetail.accountGoldPool) .. ", PetGoldPool=" .. tostring(rewardDetail and rewardDetail.petGoldPool) .. ", IsCrit=" .. tostring(rewardDetail and rewardDetail.isCrit))
 
     -- 通知客户端显示打工收益UI
     if playerController then

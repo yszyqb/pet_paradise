@@ -7,6 +7,7 @@ local RankPrivacyHelper = require("Script.Common.Utils.RankPrivacyHelper") -- �
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工具，用于计算真实离线时长
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物经验唯一同端权威结算入口
 local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 无 Capture/无 ExitTime 改写的属性合并
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
 
 local OFFLINE_WORK_GOLD_TIPS_RPC = "FWDRPC_Call" -- 客户端离线收益提示 RPC 分发器名称
 local BASE_WORK_DURATION_SECONDS = 15 -- 单次打工基础耗时，单位为秒
@@ -62,14 +63,13 @@ local function RefreshPetWorkRates(petActor)
   return false
 end
 
---- 按在线打工规则计算当前单次打工耗时。
+--- 按在线打工规则计算当前单次打工耗时（复用 PetProgressionCalc）。
 --- @param playerPawn userdata 玩家 Pawn
+--- @param playerController userdata|nil 玩家控制器
+--- @param petActor userdata|nil 宠物 Actor
 --- @return number 单次打工耗时（秒）
-local function GetWorkDurationSeconds(playerPawn)
-  local hasAuthority = playerPawn and playerPawn:HasAuthority() or false -- 玩家Pawn当前是否为服务端权威实例
-  local reduceSeconds = GetNumberAttr(playerPawn, "PetWorkTimeReduceTotal", 0) -- 玩家天赋提供的单次打工减免秒数
-  local workDurationSeconds = math.max(BASE_WORK_DURATION_SECONDS - reduceSeconds, 1) -- 最低1秒的实际单次打工耗时
-  return workDurationSeconds
+local function GetWorkDurationSeconds(playerPawn, playerController, petActor)
+  return PetProgressionCalc.GetWorkDuration(playerController, petActor, playerPawn)
 end
 
 --- 计算本次登录距上次退出的真实离线时长，优先使用未经过Float属性的精确存档时间。
@@ -176,8 +176,16 @@ local function PlanPetOfflineWork(playerPawn, petActor, availableHours, workDura
   local baseWorkExp = math.max(GetNumberAttr(petActor, "BaseWorkExp", 0), 0) -- 离线前打工区基础经验存档值
   local goldRate = math.max(GetNumberAttr(petActor, "GoldRate", 1), 0) -- 当前宠物金币倍率
   local expRate = math.max(GetNumberAttr(petActor, "ExpRate", 1), 0) -- 当前宠物经验倍率
-  local goldEarned = math.floor(settledCount * goldRate * baseWorkGold) -- 本只宠物离线金币收益
-  local expEarned = math.floor(settledCount * expRate * baseWorkExp) -- 本只宠物离线经验收益
+  local goldEarned, expEarned = PetProgressionCalc.ComputeFinalWorkReward(
+    playerController,
+    petActor,
+    settledCount * baseWorkGold,
+    settledCount * baseWorkExp,
+    goldRate,
+    expRate,
+    1.0,
+    { isOffline = true }
+  )
   local expPlan, expReason = ExpLevelUp.PreviewExperience(playerController, petActor, expEarned)
   if not expPlan then
     return nil, "exp_preview_failed:" .. tostring(expReason)
@@ -219,7 +227,6 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
   local settlementHours = math.min(offlineIncomeHours, elapsedOfflineHours) -- 非永久托管可用于打工结算的真实时长上限
   local remainingOfflineHours = hasPermanentPrivilege and offlineIncomeHours or math.max(offlineIncomeHours - elapsedOfflineHours, 0) -- 登录后剩余托管时长
   local remainingSettlementHours = hasPermanentPrivilege and elapsedOfflineHours or settlementHours -- 多只宠物依次结算时可继续消耗的时长
-  local workDurationSeconds = GetWorkDurationSeconds(playerPawn) -- 当前单次打工耗时
   local petStruct = playerController.PetDataStrct or {} -- 运行时宠物结构数组
   local archivedPets = latestData.PetData
   if type(archivedPets) ~= "table" then
@@ -240,6 +247,7 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
       if behavior == 3 and workCount > 0 then
         hasWorkingPet = true
       end
+      local workDurationSeconds = GetWorkDurationSeconds(playerPawn, playerController, petActor) -- 当前宠物单次打工耗时
       local plan, planReason = PlanPetOfflineWork(playerPawn, petActor, remainingSettlementHours, workDurationSeconds, playerController)
       if plan == nil and planReason ~= nil then
         return nil, nil, "pet_plan_failed:" .. tostring(slot) .. ":" .. tostring(planReason)

@@ -37,6 +37,7 @@ local CleanPetSlotManager = require("Script.Common.Utils.CleanPetSlotManager") -
 local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
 local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 local ShopUseTipSuppressor = require("Script.Common.Utils.ShopUseTipSuppressor") -- 商城虚拟物品自动转背包时屏蔽误导性「使用道具成功」弹窗
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
 --- 获取排行榜管理全局 Actor。
 --- @return AActor|nil GlobalActor 排行榜管理全局 Actor，未加载时返回 nil。
 local GetGlobalActor = GamePartAccessor.GetRankingListGlobalActor -- 保留原调用名，统一走公共实现
@@ -1182,14 +1183,17 @@ function UGCPlayerController:RefreshTotalCharmValue()
             local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)  -- 当前玩家 Pawn，用于写入总魅力属性
             if playerPawn then
                 --[[ output log disabled ]]
-                local maxCharm = 0  -- 所有宠物 CharmValue 的最大值，用于玩家属性和魅力排行榜
+                local maxCharm = 0  -- 所有宠物有效魅力的最大值，用于玩家属性和魅力排行榜
                 if self.PetDataArr then
                     --[[ output log disabled ]]
                     for i = 1, #self.PetDataArr do
                         local pet = self.PetDataArr[i]  -- 当前参与魅力汇总的宠物 Actor
                         if pet then
-                            local charm = UGCAttributeSystem.GetGameAttributeValue(pet, "CharmValue") or 0  -- 当前宠物魅力值
-                            maxCharm = math.max(maxCharm, charm)
+                            local rawCharm = UGCAttributeSystem.GetGameAttributeValue(pet, "CharmValue") or 0  -- 当前宠物魅力基础值
+                            local authLevel = ExpLevelUp.GetAuthoritativeValues(self, nil, pet)
+                            local petLevel = tonumber(authLevel) or UGCAttributeSystem.GetGameAttributeValue(pet, "Level") or 1
+                            local effectiveCharm = PetProgressionCalc.GetPetEffectiveCharm(self, pet, rawCharm, petLevel)
+                            maxCharm = math.max(maxCharm, effectiveCharm)
                             --[[ output log disabled ]]
                         else
                             --[[ output log disabled ]]
@@ -1257,9 +1261,10 @@ function UGCPlayerController:RefreshPlayerCombatPower()
                             if pet then
                                 local authLevel = ExpLevelUp.GetAuthoritativeValues(self, nil, pet) -- 权威等级优先，避免 Actor float 投影影响战力
                                 local level = tonumber(authLevel) or UGCAttributeSystem.GetGameAttributeValue(pet, "Level") or 0  -- 当前宠物等级
-                                local charm = UGCAttributeSystem.GetGameAttributeValue(pet, "CharmValue") or 0  -- 当前宠物魅力值
+                                local rawCharm = UGCAttributeSystem.GetGameAttributeValue(pet, "CharmValue") or 0  -- 当前宠物魅力基础值
+                                local effectiveCharm = PetProgressionCalc.GetPetEffectiveCharm(self, pet, rawCharm, math.max(1, level))
                                 totalLevel = totalLevel + level
-                                totalCharm = totalCharm + charm
+                                totalCharm = totalCharm + effectiveCharm
                                 --[[ output log disabled ]]
                             else
                                 --[[ output log disabled ]]
@@ -1268,7 +1273,8 @@ function UGCPlayerController:RefreshPlayerCombatPower()
                     else
                         --[[ output log disabled ]]
                     end
-                    combatPower = totalLevel * 10 + totalCharm * 1  -- 玩家总战力，等级权重10、魅力权重1
+                    local oldCP = totalLevel * 10 + totalCharm * 1  -- 原口径基础战力
+                    combatPower = PetProgressionCalc.ComputeFinalCP(self, oldCP) -- 表 21 + 表 17 统一战力 CP
                     --[[ output log disabled ]]
                     if self._combatPower ~= combatPower then
                         --[[ output log disabled ]]

@@ -78,6 +78,10 @@ BackpackArchiveHelper.PersistItemIDs = {
     [8310062] = true, -- 扫荡卡（8310062/8310070/8310071 三条配置行 ItemName 均为"扫荡卡"，
     [8310070] = true, --   ItemHandlePath 均为 SDK.SDK_C，三个 ID 都必须兜底，否则收到旧 ID
     [8310071] = true, --   的扫荡卡仍会跨局丢失）
+    [8320013] = true, -- 轮盘单抽券（(2)期混合存储实体背包白名单）
+    [8320014] = true, -- 轮盘十连券（(2)期混合存储实体背包白名单）
+    [8320031] = true, -- SSR 新宠自选箱（(2)期混合存储实体背包白名单）
+    [8320032] = true, -- UR 至尊神兽自选箱（(2)期混合存储实体背包白名单）
 }
 
 --- 判断某个 ItemID 是否需要写入跨局快照
@@ -261,6 +265,10 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
     if type(archivedBackpack) ~= "table" then
         ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】分支: 存档无背包快照，跳过恢复")
         SetRestoreState(Controller, RESTORE_STATE_READY)
+        pcall(function()
+            local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper")
+            Phase2ArchiveHelper.FlushPendingRewards(PlayerPawn, Controller)
+        end)
         return true, 0
     end
     local archiveDetailText = "" -- 存档快照明细，便于回归时核对
@@ -277,7 +285,13 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
         end)
         if not initOk or initCompleted ~= false then
             -- 初始化已完成（或接口异常时不阻塞，按现有背包差量补发）
-            local ok, restoredCount = RestoreMissingItems(PlayerPawn, Controller, archivedBackpack)
+            local ok, restoredCount, blockedByCap = RestoreMissingItems(PlayerPawn, Controller, archivedBackpack)
+            if ok and not blockedByCap then
+                pcall(function()
+                    local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper")
+                    Phase2ArchiveHelper.FlushPendingRewards(PlayerPawn, Controller)
+                end)
+            end
             ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】出口: ok=" .. tostring(ok) .. ", RestoredCount=" .. tostring(restoredCount) .. ", Attempt=" .. tostring(attempt))
             SetRestoreState(Controller, ok == true and RESTORE_STATE_READY or RESTORE_STATE_FAILED)
             return ok, restoredCount

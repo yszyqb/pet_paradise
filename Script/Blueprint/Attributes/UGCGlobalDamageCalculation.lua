@@ -8,6 +8,7 @@ local function SafeUGCRequire(Path)
     return LoadOk and Module or nil
 end
 SafeUGCRequire('Script.GameAttribute.game_attribute_type')
+local PetProgressionCalc = SafeUGCRequire('Script.Common.Utils.PetProgressionCalc')
 local UGCGlobalDamageCalculation = {}
 
 -- 判断对象是否为有效 Actor。校验阶段 UE 可能不可用，退回非空判断。
@@ -268,8 +269,11 @@ function UGCGlobalDamageCalculation:GetCalculationResult(Context, ExtraResult)
         --[[ output log disabled ]]
     end
 
-    -- 玩家伤害加成乘区：伤害 = 基础战力/伤害 * (1 + PlayerDamageRateAdd / 100)。
+    -- 玩家伤害加成乘区（接入表 21 账号礼盒池、UR/SSR_03 礼盒加成及祥瑞三灵 10% 3 倍暴击）。
     local playerDamageMultiplier = 1 + playerDamageRateAdd
+    if PetProgressionCalc and PetProgressionCalc.ComputeBoxDamageMultiplier then
+        playerDamageMultiplier = PetProgressionCalc.ComputeBoxDamageMultiplier(InstigatorController, playerDamageRateAdd)
+    end
     SkillAttack = SkillAttack * playerDamageMultiplier
     --[[ output log disabled ]]
 

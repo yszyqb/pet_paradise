@@ -8,6 +8,8 @@ local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 玩家属性
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物等级经验阈值唯一来源，供 100 级及以上旧档恢复重算
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 重连读档前处理上一代退出冻结快照
 local NewPlayerTutorialRewardState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程奖励持久状态（登录恢复入口）
+local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档扩展与混合存储
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 数值加算池与四维上限算子
 
 --- 计算读档恢复时应写入的宠物经验上限。
 --- 100 级以内保留存档原值，兼容旧存档缓存；100 级及以上按当前等级经验曲线重算。
@@ -598,13 +600,15 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
         runtimeResetStarted = true
         Controller._PetArchiveReady = false -- 读档期间宠物是半初始化状态，先关闭属性写入与排行榜上报门禁
         local runtimeResetSucceeded = ResetRuntimePetState(Controller) -- 旧宠物Actor、监听和数组的统一清理结果
-        --[[ output log disabled ]]
         if runtimeResetSucceeded then
             --[[ output log disabled ]]
         else
             ugcprint("【PetActorDic+LoadPlayerArchive】错误: 旧运行时宠物状态清理不完整，停止读档")
             error("旧运行时宠物状态清理失败")
         end
+
+        -- 恢复（2）期顶层存档状态至 Controller._Phase2State（确保宠物恢复时四维上限与魅力等能读取到图鉴/圣殿数据）
+        Phase2ArchiveHelper.RestoreIntoController(Controller, PlayeData)
 
         -- 遍历宠物数据数组，生成每个宠物Actor
         for i = 1, #PlayerData do
@@ -628,6 +632,20 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             end
             Actor.Name = Pet.Name or "" -- 宠物 Actor 的权威显示名称，供网络复制到旁观客户端。
             Actor.PetPath = Pet.Path or "" -- 宠物来源蓝图路径，供服务端等级成长时识别魅力规则
+            if type(Pet.PetKey) == "string" and Pet.PetKey ~= "" then
+                Actor.PetKey = Pet.PetKey
+            end
+            local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
+            local restoredStarLevel = math.max(0, math.min(5, math.floor(tonumber(Pet.StarLevel) or 0)))
+            local restoredRebirthLevel = math.max(0, math.floor(tonumber(Pet.RebirthLevel) or 0))
+            local talentAttrSource = type(playerAttributes) == "table" and playerAttributes or PlayerPawn
+            local tierStatusMaxMap = PetProgressionCalc.GetPetStatusMax(Controller, {
+                Path = Pet.Path or "",
+                PetKey = Pet.PetKey,
+                Level = restoredLevel,
+                StarLevel = restoredStarLevel,
+                RebirthLevel = restoredRebirthLevel,
+            }, talentAttrSource)
             --[[ output log disabled ]]
 
             -- 从存档数据恢复宠物所有属性值
@@ -655,6 +673,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 else
                     --[[ output log disabled ]]
                 end
+                ownerMaxValue = math.max(ownerMaxValue, tierStatusMaxMap[currentAttributeName] or 100)
                 local savedCurrentValue = tonumber(Pet[currentAttributeName]) -- 存档中宠物当前属性的数值化结果
                 if savedCurrentValue == nil then
                     savedCurrentValue = math.min(100, ownerMaxValue)
@@ -685,10 +704,9 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 restoredPetCurrentValues[currentAttributeName] = restoredCurrentValue
                 --[[ output log disabled ]]
             end
-            local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
             local restoredExpMax = ResolveRestoredExpMax(restoredLevel, Pet.EXPMax) -- 100级及以上按新曲线重算阈值，等级与剩余经验保持原值
             local savedCharm = Pet.CharmValue or 0 -- 存档中已有的宠物魅力值
-            local minimumCharm = PetCharmConfig.GetMinimumCharm(Pet.Path, restoredLevel) -- 当前等级按新规则应达到的最低魅力
+            local minimumCharm = PetCharmConfig.GetMinimumCharm(Pet.Path, restoredLevel, Pet.PetKey) -- 当前等级按新规则应达到的最低魅力
             local restoredCharm = math.max(savedCharm, minimumCharm) -- 保留额外魅力，并将旧宠物补足到新规则最低值
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Level", restoredLevel)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Experience", Pet.Experience or 0)
@@ -796,6 +814,9 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 ExpRate = Pet.ExpRate or 1.0,
                 NameCount = Pet.NameCount or 0,
                 UI3D = ui3dName,
+                StarLevel = restoredStarLevel,
+                RebirthLevel = restoredRebirthLevel,
+                PetKey = Pet.PetKey,
             }
             Controller.PetDataStrct:Add(PetItem)
             -- 读档原始 Level/Experience 先进入唯一权威表，再让 Actor 属性只作投影；

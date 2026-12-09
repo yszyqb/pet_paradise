@@ -20,6 +20,7 @@ local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper") -
 local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
 local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
 local PlayerCompensationCatalog = require("Script.Common.PlayerCompensationCatalog") -- 商品目录：虚拟物品与实体背包的唯一映射来源
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
 
 -- 模块级变量
 local SHOP_RECEIPT_ADD_SOURCE_BUY = 1 -- EVirtualItemAddItemSource.Buy：商业化购买触发的虚拟物品到账
@@ -1621,8 +1622,17 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
             local baseExp = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "BaseWorkExp")) or 0 -- 宠物基础打工经验
             local goldRate = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "GoldRate")) or 1 -- 宠物金币倍率
             local expRate = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "ExpRate")) or 1 -- 宠物经验倍率
-            local totalGold = math.floor(baseGold * goldRate * itemConfig.WorkRewardMultiplier * effectUseCount) -- 本次批量获得金币
-            local totalExp = math.floor(baseExp * expRate * itemConfig.WorkRewardMultiplier * effectUseCount) -- 本次批量获得宠物经验
+            local sweepMultiplier = itemConfig.WorkRewardMultiplier * effectUseCount
+            local totalGold, totalExp = PetProgressionCalc.ComputeFinalWorkReward(
+                self,
+                Actor,
+                baseGold * sweepMultiplier,
+                baseExp * sweepMultiplier,
+                goldRate,
+                expRate,
+                1.0,
+                { isOffline = false, allowTemple3Crit = false }
+            ) -- 本次批量扫荡获得金币与经验（同源表 21 算子）
             local playerGold = tonumber(UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "Gold")) or 0 -- 玩家当前金币
             UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "Gold", playerGold + totalGold)
             local sweepExpApplied, sweepExpDetail = ExpLevelUp.ApplyExperience(self, Actor, totalExp)
@@ -2865,7 +2875,9 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
         local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前控制器所属玩家Pawn
         local resolvedPetActor = ResolveOwnedPetActor(self, PetActor) -- 归属校验后的宠物Actor
         local requestedWorkCount = tonumber(WorkCount) -- 客户端请求的打工次数
-        local workMaxCount = playerPawn and tonumber(UGCAttributeSystem.GetGameAttributeValue(playerPawn, "WorkMaxCount")) or 0 -- 玩家权威打工次数上限
+        local baseWorkMaxCount = playerPawn and tonumber(UGCAttributeSystem.GetGameAttributeValue(playerPawn, "WorkMaxCount")) or 0 -- 玩家基础打工次数上限
+        local accPools = PetProgressionCalc.GetAccountPools(self)
+        local workMaxCount = baseWorkMaxCount + (accPools and accPools.workMaxCountAdd or 0) -- 叠加羁绊额外派遣上限
         --[[ output log disabled ]]
         if not playerPawn then
             --[[ output log disabled ]]

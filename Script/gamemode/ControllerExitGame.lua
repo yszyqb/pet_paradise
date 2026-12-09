@@ -7,6 +7,7 @@ local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager") 
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工具，用于在 Pawn 已失效时仍记录退出时间
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物等级/经验唯一权威来源
 local NewPlayerTutorialRewardState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程奖励持久状态（退出存档同次合并）
+local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档扩展与混合存储助手
 local ArchiveSaveStates = {} -- UID 级存档状态表，值为 Updating、Saving 或 Saved
 local ConnectedControllers = {} -- 服务端当前有效玩家控制器列表，供持久 GameState 在 DS 关闭前统一保存
 local PendingExitArchives = {} -- [uidKey] = 冻结退出批次 { UID, BatchId, Token, Data, Reason, CreatedAt, State }
@@ -1613,7 +1614,18 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             WorkPerfectTime = (srcItem and srcItem.WorkPerfectTime) or fallback.WorkPerfectTime or 0,
             CharmValue = (srcItem and srcItem.CharmValue) or fallback.CharmValue or 0,
             UI3D = ui3dValue,
+            StarLevel = math.max(0, math.min(5, math.floor(tonumber((srcItem and srcItem.StarLevel) or fallback.StarLevel) or 0))),
+            RebirthLevel = math.max(0, math.floor(tonumber((srcItem and srcItem.RebirthLevel) or fallback.RebirthLevel) or 0)),
         }
+        local resolvedPetKey = (srcItem and srcItem.PetKey) or fallback.PetKey
+        if not resolvedPetKey and PetActorRef then
+            pcall(function()
+                resolvedPetKey = PetActorRef.PetKey
+            end)
+        end
+        if type(resolvedPetKey) == "string" and resolvedPetKey ~= "" then
+            PetItem.PetKey = resolvedPetKey
+        end
         if authEntry then
             PetItem.Level = math.max(1, math.floor(tonumber(authEntry.Level) or 1))
             PetItem.Experience = tonumber(authEntry.Experience) or 0
@@ -1869,6 +1881,7 @@ local function MergeControllerData(PlayerData, Controller)
             mergedData["NewPlayerTutorialState"] = archivedTutorialState
         end
     end
+    Phase2ArchiveHelper.MergeIntoArchive(mergedData, Controller)
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     return true, mergedData
