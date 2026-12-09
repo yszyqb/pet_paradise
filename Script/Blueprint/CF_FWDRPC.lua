@@ -3088,6 +3088,317 @@ function CF_FWDRPC.ClientSyncRankPrivacyState(self, uid, state)
     ugcprint("【CF_FWDRPC+ClientSyncRankPrivacyState】出口: UID=" .. tostring(effectiveUID) .. ", State=" .. tostring(effectiveState) .. ", Saved=" .. tostring(saved))
 end
 
+--- 客户端：同步（2）期轮盘保底、星砂账本、图鉴与仓库槽位 PetKey 元数据。
+--- @param self UGCPlayerController_C 客户端控制器
+--- @param payload table 服务端下发的同步快照
+function CF_FWDRPC.ClientSyncPhase2State(self, payload)
+    if not self or type(payload) ~= "table" then
+        return
+    end
+    local hasAuth = false
+    pcall(function() hasAuth = self:HasAuthority() == true end)
+    if hasAuth then
+        return
+    end
+    self._Phase2State = self._Phase2State or {}
+    self._Phase2State.TempleLevels = payload.TempleLevels or self._Phase2State.TempleLevels
+    self._Phase2State.WheelPity = payload.WheelPity or self._Phase2State.WheelPity
+    self._Phase2State.SoulWallet = payload.SoulWallet or self._Phase2State.SoulWallet
+    self._Phase2State.PetDexUnlocked = payload.PetDexUnlocked or self._Phase2State.PetDexUnlocked
+    self._Phase2SyncSnapshot = payload
+    self._ClientPetMetaBySlot = type(payload.PetMetaBySlot) == "table" and payload.PetMetaBySlot or {}
+    self._ClientOwnedPetKeys = type(payload.OwnedPetKeys) == "table" and payload.OwnedPetKeys or {}
+
+    local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
+    if okEvt and UGCEventSystem then
+        UGCEventSystem:SendEvent("Phase2StateSynced", payload)
+    end
+    local okDex, PetDexService = pcall(require, "Script.Common.Service.PetDexService")
+    if okDex and PetDexService and PetDexService.ApplyPhase2StateTable then
+        PetDexService.ApplyPhase2StateTable(self._Phase2State)
+    end
+end
+
+--- 客户端：购券到账通知（供 WBP_PetWheel 自动联动开抽）。
+function CF_FWDRPC.ClientNotifyWheelVoucherPurchased(self, productId, ticketItemId, grantStatus, grantedCount, queuedCount)
+    if not self then return end
+    local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
+    if okEvt and UGCEventSystem then
+        UGCEventSystem:SendEvent("WheelVoucherPurchased", {
+            productId = tonumber(productId) or 0,
+            ticketItemId = tonumber(ticketItemId) or 0,
+            grantStatus = tostring(grantStatus or ""),
+            grantedCount = tonumber(grantedCount) or 0,
+            queuedCount = tonumber(queuedCount) or 0,
+        })
+    end
+end
+
+--- 客户端：抽奖券不足提示服务端推荐购买的商品 ID（10/30/270）。
+function CF_FWDRPC.ClientNotifyWheelNeedPurchase(self, drawCount, suggestedProductId)
+    if not self then return end
+    local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
+    if okEvt and UGCEventSystem then
+        UGCEventSystem:SendEvent("WheelNeedPurchase", {
+            drawCount = tonumber(drawCount) or 1,
+            suggestedProductId = tonumber(suggestedProductId) or 9000232,
+        })
+    end
+end
+
+--- 客户端：轮盘抽奖结果通知（优先交给已打开的 WBP_PetWheel 播放动画与弹窗；若未打开则兜底播新宠孵化）。
+function CF_FWDRPC.ClientNotifyWheelResult(self, results, pitySnapshot, sandBalance, queuedItemHint)
+    if not self or type(results) ~= "table" then return end
+    local hasAuth = false
+    pcall(function() hasAuth = self:HasAuthority() == true end)
+    if hasAuth then return end
+
+    local wheelUI = UIUtils and UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetWheel"] or nil
+    local wheelValid = false
+    if wheelUI then
+        pcall(function() wheelValid = UE.IsValid(wheelUI) == true end)
+    end
+
+    if wheelValid then
+        local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
+        if okEvt and UGCEventSystem then
+            UGCEventSystem:SendEvent("WheelSpinResult", {
+                results = results,
+                pitySnapshot = pitySnapshot,
+                sandBalance = tonumber(sandBalance) or 0,
+                queuedItemHint = queuedItemHint == true,
+            })
+            return
+        end
+    end
+
+    -- 兜底：若玩家已关闭轮盘窗口，直接把新宠推入 PetHatchQueue 避免漏播孵化
+    for _, r in ipairs(results) do
+        if type(r) == "table" and r.isNewPet and type(r.hatchInfo) == "table" then
+            CF_FWDRPC.ClientOpenChongWuChouQu(self, r.hatchInfo.modelName, r.hatchInfo.petName, false)
+        end
+    end
+end
+
+--- 客户端：从背包使用抽奖券时关闭背包并打开宠物轮盘界面。
+function CF_FWDRPC.ClientOpenPetWheelFromBackpack(self)
+    if not self then return end
+    local hasAuth = false
+    pcall(function() hasAuth = self:HasAuthority() == true end)
+    if hasAuth then return end
+    pcall(function() UGCBackpackSystemV2.CloseBackpackPanel() end)
+    local wheelClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/Wheel/WBP_PetWheel.WBP_PetWheel_C"))
+    if not wheelClass then
+        ugcprint("【CF_FWDRPC+ClientOpenPetWheelFromBackpack】错误: 无法加载 WBP_PetWheel")
+        return
+    end
+    local existing = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetWheel"] or nil
+    if existing and UIUtils:IsWidgetValid(existing) then
+        pcall(function() existing:SetVisibility(ESlateVisibility.Visible) end)
+        return
+    end
+    local widget = UserWidget.NewWidgetObjectBP(self, wheelClass)
+    if widget then
+        UIUtils.LoadedUIWidgets["WBP_PetWheel"] = widget
+        widget:AddToViewport(1000)
+    end
+end
+
+--- 客户端：从背包使用 8320031/8320032 自选箱时关闭背包并弹出 WBP_PetSelectBox。
+function CF_FWDRPC.ClientOpenPetSelectBox(self, boxItemId)
+    if not self then return end
+    local hasAuth = false
+    pcall(function() hasAuth = self:HasAuthority() == true end)
+    if hasAuth then return end
+    pcall(function() UGCBackpackSystemV2.CloseBackpackPanel() end)
+    local boxClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/Wheel/WBP_PetSelectBox.WBP_PetSelectBox_C"))
+    if not boxClass then
+        ugcprint("【CF_FWDRPC+ClientOpenPetSelectBox】错误: 无法加载 WBP_PetSelectBox")
+        return
+    end
+    local existing = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetSelectBox"] or nil
+    if existing and UIUtils:IsWidgetValid(existing) then
+        pcall(function()
+            UGCWidgetManagerSystem.HideWidget(existing)
+            UGCWidgetManagerSystem.DestroyWidget(existing)
+        end)
+        UIUtils.LoadedUIWidgets["WBP_PetSelectBox"] = nil
+    end
+    local widget = UserWidget.NewWidgetObjectBP(self, boxClass)
+    if widget then
+        UIUtils.LoadedUIWidgets["WBP_PetSelectBox"] = widget
+        if widget.SetBoxItemId then
+            widget:SetBoxItemId(tonumber(boxItemId) or 8320031)
+        end
+        widget:AddToViewport(1100)
+    end
+end
+
+--- 客户端：自选箱兑换结果通知。
+function CF_FWDRPC.ClientNotifySelectBoxResult(self, ok, msg, boxItemId, targetPetKey)
+    if not self then return end
+    local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
+    if okEvt and UGCEventSystem then
+        UGCEventSystem:SendEvent("PetSelectBoxResult", {
+            ok = ok == true,
+            msg = tostring(msg or ""),
+            boxItemId = tonumber(boxItemId) or 0,
+            targetPetKey = tostring(targetPetKey or ""),
+        })
+    end
+end
+
+----------------------------------------------------------------------
+-- （2）期：宠物图鉴客户端同步与「混沌至尊录」黄金脚底光环
+----------------------------------------------------------------------
+
+local CHAOS_AURA_ASSET_PATH = "Asset/Particles/texiao.texiao"
+local CHAOS_AURA_FALLBACK_PATH = "Asset/Particles/COIN.COIN"
+local _chaosAuraComponents = {} -- [playerKeyStr] = UParticleSystemComponent
+
+local function DestroyChaosAuraForKey(strKey)
+    local comp = _chaosAuraComponents[strKey]
+    _chaosAuraComponents[strKey] = nil
+    if comp then
+        pcall(function()
+            if comp.DeactivateSystem then
+                comp:DeactivateSystem()
+            end
+            if comp.K2_DestroyComponent then
+                comp:K2_DestroyComponent(comp)
+            end
+        end)
+    end
+end
+
+local function ApplyChaosAuraToPawn(strKey, pawn)
+    if not pawn then
+        return false
+    end
+    local existing = _chaosAuraComponents[strKey]
+    if existing then
+        local valid = false
+        pcall(function()
+            valid = UE.IsValid(existing) and existing:GetOwner() == pawn
+        end)
+        if valid then
+            return true
+        end
+        DestroyChaosAuraForKey(strKey)
+    end
+
+    local rootComp = nil
+    pcall(function()
+        rootComp = pawn:K2_GetRootComponent()
+    end)
+    if not rootComp then
+        return false
+    end
+
+    local particleSys = nil
+    for _, relPath in ipairs({ CHAOS_AURA_ASSET_PATH, CHAOS_AURA_FALLBACK_PATH }) do
+        local fullPath = UGCGameSystem.GetUGCResourcesFullPath(relPath)
+        if fullPath then
+            local ok, obj = pcall(function()
+                return UGCObjectUtility.LoadObject(fullPath)
+            end)
+            if ok and obj then
+                particleSys = obj
+                break
+            end
+        end
+    end
+    if not particleSys then
+        return false
+    end
+
+    local spawnOk, emitter = pcall(function()
+        return UGCGameSystem.SpawnEmitterAttached(
+            particleSys,
+            rootComp,
+            "None",
+            { X = 0, Y = 0, Z = -88 },
+            { X = 0, Y = 0, Z = 0 },
+            { X = 1.6, Y = 1.6, Z = 1.6 },
+            EAttachLocation.KeepRelativeOffset,
+            false
+        )
+    end)
+    if spawnOk and emitter then
+        _chaosAuraComponents[strKey] = emitter
+        return true
+    end
+    return false
+end
+
+--- 客户端：接收服务端紧凑同步的宠物图鉴状态快照
+function CF_FWDRPC.ClientSyncPetDexState(self, payloadStr)
+    if self and self.HasAuthority and self:HasAuthority() then
+        return
+    end
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.ApplyClientPayload(payloadStr)
+end
+
+--- 客户端：同步主城「万兽之王」黄金脚底粒子光环状态
+function CF_FWDRPC.ClientBroadcastChaosSupremeAura(self, PlayerKey, bActive)
+    if self and self.HasAuthority and self:HasAuthority() then
+        return
+    end
+    _G.GlobalChaosSupremeAuraMap = _G.GlobalChaosSupremeAuraMap or {}
+    local strKey = tostring(PlayerKey or "")
+    if strKey == "" then
+        return
+    end
+    local active = bActive == true
+    _G.GlobalChaosSupremeAuraMap[strKey] = active
+    if active then
+        local pawn = nil
+        pcall(function()
+            pawn = UGCGameSystem.GetPlayerPawnByPlayerKey(tonumber(strKey))
+        end)
+        ApplyChaosAuraToPawn(strKey, pawn)
+    else
+        DestroyChaosAuraForKey(strKey)
+    end
+end
+
+--- 客户端：定时刷新所有已激活混沌至尊录玩家的黄金脚底光环（兜底延迟进房/Pawn 重建）
+function CF_FWDRPC.RefreshChaosSupremeAuras(self)
+    if self and self.HasAuthority and self:HasAuthority() then
+        return
+    end
+    local map = _G.GlobalChaosSupremeAuraMap
+    if type(map) ~= "table" then
+        return
+    end
+    for strKey, active in pairs(map) do
+        if active == true then
+            local pawn = nil
+            pcall(function()
+                pawn = UGCGameSystem.GetPlayerPawnByPlayerKey(tonumber(strKey))
+            end)
+            if pawn then
+                ApplyChaosAuraToPawn(strKey, pawn)
+            end
+        else
+            DestroyChaosAuraForKey(strKey)
+        end
+    end
+end
+
+--- 客户端：控制器结束时清理本机缓存的光环粒子引用
+function CF_FWDRPC.ClearChaosSupremeAuras()
+    local keys = {}
+    for k in pairs(_chaosAuraComponents) do
+        keys[#keys + 1] = k
+    end
+    for _, k in ipairs(keys) do
+        DestroyChaosAuraForKey(k)
+    end
+    _G.GlobalChaosSupremeAuraMap = nil
+end
+
 setmetatable(CF_FWDRPC, {
     __call = function(t, funcName, ...)
         local fn = t[funcName]

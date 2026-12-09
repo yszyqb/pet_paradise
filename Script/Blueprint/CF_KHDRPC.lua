@@ -1756,6 +1756,11 @@ function CF_KHDRPC.Server_SendLoad(self)
         else
             ugcprint("【CF_KHDRPC+Server_SendLoad】分支: UID仍未就绪，未创建0键；后续保存失败日志将暴露该问题")
         end
+        pcall(function()
+            local PetWheelService = require("Script.Common.PetWheelService")
+            local payload = PetWheelService.BuildClientSyncPayload(self)
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+        end)
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
@@ -2855,6 +2860,10 @@ function CF_KHDRPC.Warehouse(self, behavior, actor)
             --[[ output log disabled ]]
         else
             --[[ output log disabled ]]
+        end
+        if actor and self.OnPetBehaviorChanged then
+            local currentActorBehavior = UGCAttributeSystem.GetGameAttributeValue(actor, "Behavior")
+            self:OnPetBehaviorChanged(actor, currentActorBehavior)
         end
     else
         --[[ output log disabled ]]
@@ -3993,6 +4002,83 @@ function CF_KHDRPC.ServerRPC_SetRankPrivacyState(self, state)
     end
     RankPrivacyHelper.SyncToAllClients(self) -- 把控权后的状态同步给所有榜单查看客户端
     ugcprint("【CF_KHDRPC+ServerRPC_SetRankPrivacyState】出口: State=" .. tostring(state) .. ", EngineWriteOk=" .. tostring(writeOk) .. ", EngineReadBack=" .. tostring(readBack) .. ", Broadcast=true")
+end
+
+----------------------------------------------------------------------
+-- （2）期宠物抽奖轮盘 / 星砂商店 / 自选箱与状态同步 RPC
+----------------------------------------------------------------------
+
+--- 服务端RPC：同步（2）期轮盘保底、虚拟账本、图鉴与仓库槽位 PetKey 元数据到客户端。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+function CF_KHDRPC.ServerRPC_RequestPhase2Sync(self)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    local payload = PetWheelService.BuildClientSyncPayload(self)
+    pcall(function()
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+    end)
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.RefreshChaosSupremeAura(self)
+    PetDexService.SyncToClient(self)
+end
+
+--- 服务端RPC：领取 6 大图鉴羁绊首集齐一次性奖励。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param bondIndex number 1..6
+function CF_KHDRPC.ServerRPC_ClaimDexBondReward(self, bondIndex)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.ClaimBondReward(self, bondIndex)
+end
+
+--- 服务端RPC：领取 1~15 级图鉴总积分里程碑奖励。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param milestoneLevel number 1..15
+function CF_KHDRPC.ServerRPC_ClaimDexMilestone(self, milestoneLevel)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.ClaimMilestoneReward(self, milestoneLevel)
+end
+
+--- 服务端RPC：宠物抽奖轮盘抽取（1 抽 / 10 抽）。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param drawCount number 1 | 10
+function CF_KHDRPC.ServerRPC_SpinPetWheel(self, drawCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleSpinRequest(self, drawCount)
+end
+
+--- 服务端RPC：幸运星砂商店兑换。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param shopItemId string 商品ID
+--- @param buyCount number|nil 购买份数（默认1）
+function CF_KHDRPC.ServerRPC_BuySandShopItem(self, shopItemId, buyCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleBuySandShopItem(self, shopItemId, buyCount)
+end
+
+--- 服务端RPC：打开 SSR / UR 自选箱确认选择。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param boxItemId number 8320031 | 8320032
+--- @param targetPetKey string 目标宠物 PetKey
+function CF_KHDRPC.ServerRPC_OpenPetSelectBox(self, boxItemId, targetPetKey)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleOpenPetSelectBox(self, boxItemId, targetPetKey)
 end
 
 setmetatable(CF_KHDRPC, {

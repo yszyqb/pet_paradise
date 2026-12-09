@@ -38,6 +38,7 @@ local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排�
 local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 local ShopUseTipSuppressor = require("Script.Common.Utils.ShopUseTipSuppressor") -- 商城虚拟物品自动转背包时屏蔽误导性「使用道具成功」弹窗
 local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
+local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期纯 Lua 运行时宠物元数据注册表
 --- 获取排行榜管理全局 Actor。
 --- @return AActor|nil GlobalActor 排行榜管理全局 Actor，未加载时返回 nil。
 local GetGlobalActor = GamePartAccessor.GetRankingListGlobalActor -- 保留原调用名，统一走公共实现
@@ -555,6 +556,10 @@ function UGCPlayerController:ReceiveBeginPlay()
             else
                 --[[ output log disabled ]]
             end
+            if otherPC ~= self and otherPC._ChaosSupremeAuraActive == true then
+                local otherPlayerKey = otherPC.PlayerKey
+                UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientBroadcastChaosSupremeAura", otherPlayerKey, true)
+            end
         end
 
         -- 武器事件监听（第二版本）
@@ -580,9 +585,14 @@ function UGCPlayerController:ReceiveBeginPlay()
         if hatchQueueOk and type(PetHatchQueue) == "table" then
             PetHatchQueue.Reset(self)
         end
-        -- 客户端称号Widget刷新定时器
+        local dexSvcOk, PetDexService = pcall(require, "Script.Common.Service.PetDexService")
+        if dexSvcOk and type(PetDexService) == "table" then
+            PetDexService.ResetClientCache()
+        end
+        -- 客户端称号与混沌至尊光环Widget刷新定时器
         local refreshDelegate = ObjectExtend.CreateDelegate(self, function()
             CF_FWDRPC.RefreshTitleWidgets(self)
+            CF_FWDRPC.RefreshChaosSupremeAuras(self)
         end)
         KismetSystemLibrary.K2_SetTimerDelegateForLua(refreshDelegate, self, 10.0, true)
         -- 商城购买虚拟物品自动转背包时抑制底层 UseUGCCommodity 误弹的「使用道具成功」提示框
@@ -724,6 +734,11 @@ function UGCPlayerController:ReceiveEndPlay()
         if hatchQueueOk and type(PetHatchQueue) == "table" then
             PetHatchQueue.Reset(self)
         end
+        local dexSvcOk, PetDexService = pcall(require, "Script.Common.Service.PetDexService")
+        if dexSvcOk and type(PetDexService) == "table" then
+            PetDexService.ResetClientCache()
+        end
+        CF_FWDRPC.ClearChaosSupremeAuras()
     end
     local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 控制器结束时仍可获取到的玩家 Pawn
     --[[ output log disabled ]]
@@ -829,8 +844,14 @@ function UGCPlayerController:OnBuyPet(bSucceeded, PlayerKey, CommodityID, Count,
     if not UGCGameSystem.IsServer() then
         return
     end
-    local selfPlayerKey = UGCGameSystem.GetPlayerKeyByPlayerController(self)
-    if PlayerKey ~= selfPlayerKey then
+    if selfPlayerKey ~= PlayerKey then
+        return
+    end
+    local wheelOk, wheelHandled = pcall(function()
+        local PetWheelService = require("Script.Common.PetWheelService")
+        return PetWheelService.HandleVoucherPurchaseCallback(self, ProductID, Count)
+    end)
+    if wheelOk and wheelHandled == true then
         return
     end
     if self._ArchiveExitStarted == true then
@@ -1025,11 +1046,60 @@ function UGCPlayerController:HandlePetLevelCharmGrowth(petActor, previousLevel, 
     end
     local PetCharmConfig = require("Script.Common.Utils.PetCharmConfig") -- 统一宠物魅力基础值与等级成长规则模块
     local petPath = petActor.PetPath or ""
+    local runtimeMeta = Phase2ArchiveHelper.GetPetRuntimeMeta(self, petActor)
+    local resolvedPetKey = (runtimeMeta and runtimeMeta.PetKey) or petActor.PetKey
     local currentCharm = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "CharmValue")) or 0
-    local _, charmPerLevel = PetCharmConfig.GetCharmRule(petPath)
-    local newCharm = currentCharm + (tonumber(charmPerLevel) or 0) * levelIncrease
+    local _, charmPerLevel = PetCharmConfig.GetCharmRule(petPath, resolvedPetKey)
+    local minCharmAtLevel = PetCharmConfig.GetMinimumCharm(petPath, toLevel, resolvedPetKey)
+    local newCharm = math.max(currentCharm + (tonumber(charmPerLevel) or 0) * levelIncrease, minCharmAtLevel)
     UGCAttributeSystem.SetGameAttributeValue(petActor, "CharmValue", newCharm)
+    PetProgressionCalc.SyncPetStatusMaxAttributes(self, petActor)
     self:RefreshPlayerCombatPower()
+end
+
+--- 服务端：刷新名下全部宠物的打工倍率缓存（切仓/召唤/召回导致 UR 光环变更时调用）。
+--- @return nil
+function UGCPlayerController:RefreshAllPetWorkRates()
+    if not self:HasAuthority() then
+        return
+    end
+    local seen = {}
+    if self.PetDataArr then
+        for i = 1, #self.PetDataArr do
+            local pet = self.PetDataArr[i]
+            if pet and not seen[pet] and type(pet.CalculateWorkRates) == "function" then
+                seen[pet] = true
+                pcall(function()
+                    pet:CalculateWorkRates()
+                end)
+            end
+        end
+    end
+end
+
+--- 服务端：宠物在场/仓库状态（Behavior）变更时的统一联动入口，使账号光环与单宠被动即时生效与注销。
+--- @param petActor userdata|nil 发生状态变化的宠物 Actor
+--- @param newBehavior number|nil 新 Behavior（1=跟随, 2=仓库, 3=打工）
+--- @return nil
+function UGCPlayerController:OnPetBehaviorChanged(petActor, newBehavior)
+    if not self:HasAuthority() or self._InOnPetBehaviorChanged then
+        return
+    end
+    self._InOnPetBehaviorChanged = true
+    pcall(function()
+        if petActor then
+            local resolvedBehavior = tonumber(newBehavior)
+            if resolvedBehavior == nil then
+                resolvedBehavior = tonumber(UGCAttributeSystem.GetGameAttributeValue(petActor, "Behavior")) or 1
+            end
+            Phase2ArchiveHelper.UpdatePetRuntimeBehavior(self, petActor, resolvedBehavior)
+        end
+        self:RefreshAllPetWorkRates()
+        if self:IsPetArchiveReady() then
+            self:RefreshTotalCharmValue()
+        end
+    end)
+    self._InOnPetBehaviorChanged = nil
 end
 
 --- 注册玩家宠物的魅力值和等级属性变化监听，仅服务端执行且可重复调用。
