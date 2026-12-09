@@ -54,6 +54,7 @@ local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一�
 local TutorialMissionTracker = require("Script.Common.Utils.TutorialMissionTracker") -- 新手引导「当前任务」常驻提示（本界面 NowMisson）
 local DailyTaskRedDot = require("Script.Common.Utils.DailyTaskRedDot") -- 每日任务可领取时，在任务入口图标右下角显示红点
 local SignInRedDot = require("Script.Common.Utils.SignInRedDot") -- 签到可签到时，在签到入口图标右下角显示红点
+local PetDexService = require("Script.Common.Service.PetDexService") -- 宠物图鉴：红点监听与客户端缓存
 local AVATAR_RETRY_INTERVAL = 1.0 -- 玩家头像数据未就绪时的重试间隔（秒）
 local AVATAR_MAX_ATTEMPTS = 10 -- 玩家头像初始化最大尝试次数
 --- 安全隐藏区按钮（入口按钮/停止按钮/打工按钮），避免这些视口按钮盖住OpenShop。
@@ -271,6 +272,12 @@ function OpenShop:Construct()
 	end
 	self.ChenHao.OnClicked:Add(self.Button_0_OnClicked, self);
 	self.Button_23.OnClicked:Add(self.Button_23_OnClicked, self);
+	if self.Button_PetWheel and self.Button_PetWheel.OnClicked then
+		self.Button_PetWheel.OnClicked:Add(self.OnPetWheelClicked, self)
+	end
+	if self.Button_PetTemple and self.Button_PetTemple.OnClicked then
+		self.Button_PetTemple.OnClicked:Add(self.OnPetTempleClicked, self)
+	end
 	local PlayerController = UGCGameSystem.GetLocalPlayerController() -- 本地玩家控制器，用于缓存并隐藏区按钮。
 	--[[ output log disabled ]]
 	if PlayerController then
@@ -301,6 +308,9 @@ function OpenShop:Construct()
 	-- 邮件红点：Button_23（邮箱入口）右下角常驻提示，按官方真实可领取集合判定：
 	-- 先订阅 OnMailListUpdateDelegate，再读 GetClaimableMailIDs 初值（未读/已读有附件且未过期才显示），不做轮询。
 	self:BindMailRedDot()
+	self:BindPetWheelRedDot()
+	self:BindPetTempleRedDot()
+	self:BindPetDexEntry()
 	--[[ output log disabled ]]
 end
 -- function OpenShop:Tick(MyGeometry, InDeltaTime)
@@ -312,6 +322,7 @@ function OpenShop:PlayEntryEntrance()
 	local Entries = {
 		self.RenWu, self.QianDao, self.ChanKu, self.BeiBao, self.DiTu,
 		self.PaiHangBan, self.Shangcheng, self.Image_36, self.HelpBtn, self.ChenHao,
+		self.Button_PetWheel, self.Button_PetTemple, self.Button_PetDex,
 	}
 	local Count = UIMotionKit.PlayListStagger(self, Entries)
 	ugcprint("【OpenShop+PlayEntryEntrance】数据: 入场项数=" .. tostring(Count))
@@ -323,6 +334,7 @@ function OpenShop:UniformEntryButtonSizes()
 	local Entries = {
 		self.RenWu, self.QianDao, self.ChanKu, self.BeiBao, self.DiTu,
 		self.PaiHangBan, self.Shangcheng, self.Image_36, self.HelpBtn, self.ChenHao,
+		self.Button_PetWheel, self.Button_PetTemple, self.Button_PetDex,
 	}
 	local Count = UIMotionKit.UniformizeRenderScale(self, Entries)
 	ugcprint("【OpenShop+UniformEntryButtonSizes】数据: 统一尺寸项数=" .. tostring(Count))
@@ -376,6 +388,9 @@ function OpenShop:Destruct()
 	DailyTaskRedDot.Unregister(self) -- 解绑任务红点属性委托与重试定时器
 	SignInRedDot.Unregister(self) -- 解绑签到红点委托与定时器
 	self:UnbindMailRedDot() -- 解绑邮件红点委托，避免官方组件回调已销毁的界面
+	self:UnbindPetWheelRedDot() -- 解绑宠物轮盘红点监听
+	self:UnbindPetTempleRedDot() -- 解绑神宠圣殿红点监听
+	self:UnbindPetDexEntry() -- 解绑图鉴红点监听
 	UIMotionKit.Release(self) -- 释放本界面动效句柄，避免控件销毁后回调悬挂
 	--[[ output log disabled ]]
 end
@@ -1259,4 +1274,252 @@ function OpenShop:UnbindMailRedDot()
 		ugcprint("【OpenShop+UnbindMailRedDot】警告: 解绑 OnMailListUpdateDelegate 失败, Error=" .. tostring(ErrorMessage))
 	end
 end
+
+--- 打开宠物抽奖轮盘 UI（WBP_PetWheel），复用/防重打开。
+function OpenShop:OnPetWheelClicked()
+	if self.Button_PetWheel then
+		UIMotionKit.PlayButtonTap(self, self.Button_PetWheel, "entry-wheel")
+	end
+	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
+	if not PlayerController then
+		return nil
+	end
+	local existing = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetWheel"] or nil
+	if existing and UIUtils:IsWidgetValid(existing) then
+		pcall(function() existing:SetVisibility(ESlateVisibility.Visible) end)
+		if existing.RefreshAll then
+			pcall(function() existing:RefreshAll() end)
+		end
+		return nil
+	end
+	local WheelClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/Wheel/WBP_PetWheel.WBP_PetWheel_C"))
+	if not WheelClass then
+		ugcprint("【OpenShop+OnPetWheelClicked】错误: 无法加载 WBP_PetWheel 类")
+		return nil
+	end
+	local WheelUI = UserWidget.NewWidgetObjectBP(PlayerController, WheelClass)
+	if not WheelUI then
+		ugcprint("【OpenShop+OnPetWheelClicked】错误: 无法创建 WBP_PetWheel 实例")
+		return nil
+	end
+	UIUtils.LoadedUIWidgets["WBP_PetWheel"] = WheelUI
+	WheelUI:AddToViewport(1000)
+	return nil
+end
+
+--- 刷新宠物轮盘红点：每日 1 元首抽可用、有抽奖券(8320013/8320014)或星砂可兑(>=25)时亮起。
+function OpenShop:RefreshPetWheelRedDot()
+	local dot = self.Image_PetWheelRedDot
+	if not dot or not IsMailDotObjectValid(dot) then
+		return
+	end
+	local pc = UGCGameSystem.GetLocalPlayerController()
+	local showDot = false
+	if pc then
+		local sync = pc._Phase2SyncSnapshot
+		local state = pc._Phase2State
+		if type(sync) == "table" and sync.dailyDiscountAvailable == true then
+			showDot = true
+		elseif type(state) == "table" then
+			local okSvc, PetWheelService = pcall(require, "Script.Common.PetWheelService")
+			if okSvc and PetWheelService and PetWheelService.IsDailyDiscountAvailable and PetWheelService.IsDailyDiscountAvailable(state) then
+				showDot = true
+			end
+		end
+		if not showDot and type(state) == "table" and type(state.SoulWallet) == "table" then
+			if (tonumber(state.SoulWallet.LuckyStarSand) or 0) >= 25 then
+				showDot = true
+			end
+		end
+		if not showDot and UGCBackpackSystemV2 and UGCBackpackSystemV2.GetItemCountV2 then
+			local ok1, c1 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8320013)
+			local ok2, c2 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8320014)
+			if (ok1 and (tonumber(c1) or 0) > 0) or (ok2 and (tonumber(c2) or 0) > 0) then
+				showDot = true
+			end
+		end
+	end
+	pcall(function()
+		dot:SetVisibility(showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+	end)
+end
+
+function OpenShop:BindPetWheelRedDot()
+	local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
+	if okEvt and UGCEventSystem then
+		UGCEventSystem:AddListener("Phase2StateSynced", self.RefreshPetWheelRedDot, self)
+	end
+	self:RefreshPetWheelRedDot()
+	local pc = UGCGameSystem.GetLocalPlayerController()
+	if pc then
+		pcall(function()
+			UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_RequestPhase2Sync")
+		end)
+	end
+end
+
+function OpenShop:UnbindPetWheelRedDot()
+	local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
+	if okEvt and UGCEventSystem then
+		UGCEventSystem:RemoveListener("Phase2StateSynced", self.RefreshPetWheelRedDot, self)
+	end
+end
+
+--- 图鉴入口：绑定点击与红点监听（控件由 OpenShop 蓝图新增，缺失时安全跳过）。
+function OpenShop:BindPetDexEntry()
+	local btn = self.Button_PetDex
+	if btn and btn.OnMouseButtonDownEvent and not self._petDexBound then
+		self._petDexBound = true
+		btn.OnMouseButtonDownEvent:Bind(self.OnPetDexClicked, self)
+	end
+	PetDexService.RegisterClientListener("OpenShopRedDot", function()
+		self:RefreshPetDexRedDot()
+	end)
+	self:RefreshPetDexRedDot()
+	if PetDexService.GetClientState() == nil then
+		local pc = UGCGameSystem.GetLocalPlayerController()
+		if pc then
+			pcall(function()
+				UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_RequestPhase2Sync")
+			end)
+		end
+	end
+end
+
+function OpenShop:UnbindPetDexEntry()
+	PetDexService.UnregisterClientListener("OpenShopRedDot")
+	self._petDexBound = false
+end
+
+--- 刷新图鉴红点：任一羁绊或里程碑可领取即亮。
+function OpenShop:RefreshPetDexRedDot()
+	local dot = self.Image_PetDexRedDot
+	if not dot or not IsMailDotObjectValid(dot) then
+		return
+	end
+	local state = PetDexService.GetClientState()
+	local show = false
+	if state then
+		show = PetDexService.HasClaimableReward(state) and true or false
+	end
+	pcall(function()
+		dot:SetVisibility(show and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+	end)
+end
+
+--- 打开宠物图鉴 UI（WBP_PetDex），复用/防重打开。
+function OpenShop:OnPetDexClicked(MyGeometry, MouseEvent)
+	if self.Button_PetDex then
+		UIMotionKit.PlayButtonTap(self, self.Button_PetDex, "entry-dex")
+	end
+	local pc = STExtraGameplayStatics.GetFirstPlayerController(self)
+	if not pc then
+		return nil
+	end
+	local existing = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetDex"] or nil
+	if existing and UIUtils:IsWidgetValid(existing) then
+		pcall(function() existing:SetVisibility(ESlateVisibility.Visible) end)
+		if existing.RefreshAll then
+			pcall(function() existing:RefreshAll() end)
+		end
+		return nil
+	end
+	local Cls = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/Dex/WBP_PetDex.WBP_PetDex_C"))
+	if not Cls then
+		ugcprint("【OpenShop+OnPetDexClicked】错误: 无法加载 WBP_PetDex 类")
+		return nil
+	end
+	local ui = UserWidget.NewWidgetObjectBP(pc, Cls)
+	if ui then
+		UIUtils.LoadedUIWidgets["WBP_PetDex"] = ui
+		ui:AddToViewport(1000)
+	end
+	return nil
+end
+
+--- 打开神宠圣殿独立 UI（WBP_PetTemple），单实例防重打开。
+function OpenShop:OnPetTempleClicked()
+	if self.Button_PetTemple then
+		UIMotionKit.PlayButtonTap(self, self.Button_PetTemple, "entry-temple")
+	end
+	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
+	if not PlayerController then
+		return nil
+	end
+	local existing = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetTemple"] or nil
+	if existing and UIUtils:IsWidgetValid(existing) then
+		pcall(function() existing:SetVisibility(ESlateVisibility.Visible) end)
+		if existing.RefreshAll then
+			pcall(function() existing:RefreshAll() end)
+		end
+		return nil
+	end
+	local TempleClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/Temple/WBP_PetTemple.WBP_PetTemple_C"))
+	if not TempleClass then
+		ugcprint("【OpenShop+OnPetTempleClicked】错误: 无法加载 WBP_PetTemple 类")
+		return nil
+	end
+	local TempleUI = UserWidget.NewWidgetObjectBP(PlayerController, TempleClass)
+	if not TempleUI then
+		ugcprint("【OpenShop+OnPetTempleClicked】错误: 无法创建 WBP_PetTemple 实例")
+		return nil
+	end
+	UIUtils.LoadedUIWidgets["WBP_PetTemple"] = TempleUI
+	TempleUI:AddToViewport(1000)
+	return nil
+end
+
+--- 刷新神宠圣殿红点：存在未满阶圣殿且当前绿洲币余额 ≥ 下一阶价格时亮起。
+function OpenShop:RefreshPetTempleRedDot()
+	local dot = self.Image_PetTempleRedDot
+	if not dot or not IsMailDotObjectValid(dot) then
+		return
+	end
+	local pc = UGCGameSystem.GetLocalPlayerController()
+	local showDot = false
+	if pc then
+		local coinBalance = 0
+		if UGCCommoditySystem and UGCCommoditySystem.GetTicket then
+			local okCoin, c = pcall(UGCCommoditySystem.GetTicket)
+			if okCoin and tonumber(c) then
+				coinBalance = math.max(0, math.floor(tonumber(c)))
+			end
+		end
+		local okSvc, PetTempleService = pcall(require, "Script.Common.PetTempleService")
+		if okSvc and PetTempleService then
+			local levels = PetTempleService.GetTempleLevels(pc)
+			for _, def in ipairs(PetTempleService.TEMPLE_DEFINITIONS) do
+				local curLv = levels[def.id] or 0
+				if curLv < def.maxTier then
+					local nextTierCfg = def.tiers[curLv + 1]
+					if nextTierCfg and coinBalance >= (nextTierCfg.price or 0) then
+						showDot = true
+						break
+					end
+				end
+			end
+		end
+	end
+	pcall(function()
+		dot:SetVisibility(showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+	end)
+end
+
+function OpenShop:BindPetTempleRedDot()
+	local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
+	if okEvt and UGCEventSystem then
+		UGCEventSystem:AddListener("Phase2StateSynced", self.RefreshPetTempleRedDot, self)
+		UGCEventSystem:AddListener("TempleUpgraded", self.RefreshPetTempleRedDot, self)
+	end
+	self:RefreshPetTempleRedDot()
+end
+
+function OpenShop:UnbindPetTempleRedDot()
+	local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
+	if okEvt and UGCEventSystem then
+		UGCEventSystem:RemoveListener("Phase2StateSynced", self.RefreshPetTempleRedDot, self)
+		UGCEventSystem:RemoveListener("TempleUpgraded", self.RefreshPetTempleRedDot, self)
+	end
+end
+
 return OpenShop

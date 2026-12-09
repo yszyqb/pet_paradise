@@ -4,6 +4,28 @@ local PetProgressionCalc = {}
 
 local PetMasterConfig = require("Script.Common.PetMasterConfig")
 
+-- 惰性加载避免与 ExpLevelUp / Phase2ArchiveHelper 产生循环 require 死锁
+local _cachedPhase2ArchiveHelper = nil
+local _cachedExpLevelUp = nil
+
+local function GetPhase2ArchiveHelper()
+    if _cachedPhase2ArchiveHelper ~= nil then
+        return _cachedPhase2ArchiveHelper or nil
+    end
+    local ok, mod = pcall(require, "Script.Common.Utils.Phase2ArchiveHelper")
+    _cachedPhase2ArchiveHelper = (ok and type(mod) == "table") and mod or false
+    return _cachedPhase2ArchiveHelper or nil
+end
+
+local function GetExpLevelUp()
+    if _cachedExpLevelUp ~= nil then
+        return _cachedExpLevelUp or nil
+    end
+    local ok, mod = pcall(require, "Script.gamemode.ExpLevelUp")
+    _cachedExpLevelUp = (ok and type(mod) == "table") and mod or false
+    return _cachedExpLevelUp or nil
+end
+
 PetProgressionCalc.SAFE_INTEGER_MAX = 9000000000000000 -- 9e15 (Lua double 精确整数红线)
 PetProgressionCalc.BASE_WORK_DURATION = 15.0
 PetProgressionCalc.DEFAULT_MIN_WORK_DURATION = 5.0
@@ -83,7 +105,7 @@ PetProgressionCalc.DEX_BONDS = {
         id = 5, key = "StarEra", name = "星海新纪元",
         requiredAnyOf = { "SSR_01", "SSR_02", "SSR_03", "SSR_04", "SSR_05", "SSR_06" },
         requiredMinCount = 4,
-        gold = 0.45,
+        gold = 0.45, affixCostReduce = 0.15, affixHighQualityAdd = 0.10,
     },
     {
         id = 6, key = "ChaosSupreme", name = "混沌至尊录",
@@ -141,6 +163,21 @@ local function SafeGetAttr(obj, attrName, fallback)
     return fallback or 0
 end
 
+local function IsActorObject(obj)
+    if obj == nil then
+        return false
+    end
+    local t = type(obj)
+    if t == "userdata" then
+        return true
+    end
+    return t == "table" and type(obj.StatusChange) == "function"
+end
+
+local function IsDescriptorTable(obj)
+    return type(obj) == "table" and not IsActorObject(obj)
+end
+
 local function ResolveController(pcOrContext)
     if not pcOrContext then
         return nil
@@ -176,7 +213,7 @@ end
 --- 解析单个宠物的运行时档案/Actor 描述信息
 --- @param pc userdata|table|nil
 --- @param pet userdata|table|nil
---- @return table info `{ petKey, petPath, level, starLevel, rebirthLevel, behavior, cfg, tier }`
+--- @return table info `{ petKey, petPath, level, starLevel, rebirthLevel, rebirthExtraMul, behavior, cfg, tier }`
 function PetProgressionCalc.ResolvePetInfo(pc, pet)
     local petPath = nil
     local petKey = nil
@@ -184,8 +221,9 @@ function PetProgressionCalc.ResolvePetInfo(pc, pet)
     local starLevel = 0
     local rebirthLevel = 0
     local behavior = 1
+    local ctrl = ResolveController(pc)
 
-    if type(pet) == "table" then
+    if IsDescriptorTable(pet) then
         petPath = pet.PetPath or pet.Path
         petKey = pet.PetKey
         level = SafeNumber(pet.Level, 1)
@@ -193,24 +231,56 @@ function PetProgressionCalc.ResolvePetInfo(pc, pet)
         rebirthLevel = SafeNumber(pet.RebirthLevel, 0)
         behavior = SafeNumber(pet.Behavior, 1)
     elseif pet ~= nil then
+        local archiveHelper = GetPhase2ArchiveHelper()
+        local meta = archiveHelper and archiveHelper.GetPetRuntimeMeta and archiveHelper.GetPetRuntimeMeta(ctrl, pet) or nil
+        if type(meta) == "table" then
+            petPath = meta.Path
+            petKey = meta.PetKey
+            starLevel = SafeNumber(meta.StarLevel, 0)
+            rebirthLevel = SafeNumber(meta.RebirthLevel, 0)
+            behavior = SafeNumber(meta.Behavior, 1)
+        end
+
         pcall(function()
-            petPath = pet.PetPath or pet.Path
-            petKey = pet.PetKey
+            if (not petPath or petPath == "") and (pet.PetPath or pet.Path) then
+                petPath = pet.PetPath or pet.Path
+            end
+            if (not petKey or petKey == "") and pet.PetKey then
+                petKey = pet.PetKey
+            end
         end)
-        level = SafeGetAttr(pet, "Level", 1)
-        behavior = SafeGetAttr(pet, "Behavior", 1)
-        -- 从 Controller.PetDataStrct 或 ExpLevelUp 中读取对应的 StarLevel / RebirthLevel / PetKey
-        local ctrl = ResolveController(pc)
+
+        -- 优先读取 ExpLevelUp 权威 Lua 等级，防止 float 投影失真或升级同帧滞后
+        local expMod = GetExpLevelUp()
+        local authLevel = nil
+        if expMod and expMod.GetAuthoritativeValues and ctrl then
+            local okAuth, lv = pcall(expMod.GetAuthoritativeValues, ctrl, nil, pet)
+            if okAuth and lv ~= nil then
+                authLevel = tonumber(lv)
+            end
+        end
+        level = authLevel or SafeGetAttr(pet, "Level", 1)
+        behavior = SafeGetAttr(pet, "Behavior", behavior)
+
+        -- 从 Controller.PetDataStrct 补充读取对应的字段兜底
         if ctrl then
             local ok, structList = pcall(function() return ctrl.PetDataStrct end)
             if ok and structList then
                 for i = 1, #structList do
                     local item = structList[i]
                     if item and item.PetActor == pet then
-                        petPath = petPath or item.Path
-                        petKey = petKey or item.PetKey
-                        starLevel = SafeNumber(item.StarLevel, starLevel)
-                        rebirthLevel = SafeNumber(item.RebirthLevel, rebirthLevel)
+                        if not petPath or petPath == "" then
+                            petPath = item.Path
+                        end
+                        if (not petKey or petKey == "") and item.PetKey then
+                            petKey = item.PetKey
+                        end
+                        if starLevel == 0 and item.StarLevel ~= nil then
+                            starLevel = SafeNumber(item.StarLevel, starLevel)
+                        end
+                        if rebirthLevel == 0 and item.RebirthLevel ~= nil then
+                            rebirthLevel = SafeNumber(item.RebirthLevel, rebirthLevel)
+                        end
                         break
                     end
                 end
@@ -226,6 +296,7 @@ function PetProgressionCalc.ResolvePetInfo(pc, pet)
         level = math.max(1, math.floor(level)),
         starLevel = math.max(0, math.min(5, math.floor(starLevel))),
         rebirthLevel = math.max(0, math.floor(rebirthLevel)),
+        rebirthExtraMul = tonumber(tier and tier.RebirthExtraMul) or 1.0,
         behavior = math.floor(behavior),
         cfg = cfg,
         tier = tier,
@@ -246,13 +317,32 @@ function PetProgressionCalc.CollectOwnedPets(pc, context)
     if not ctrl then
         return out
     end
+    local seenActors = {}
     local ok, structList = pcall(function() return ctrl.PetDataStrct end)
     if ok and structList then
         for i = 1, #structList do
             local item = structList[i]
             if item then
-                local info = PetProgressionCalc.ResolvePetInfo(ctrl, item.PetActor or item)
-                info.actorRef = item.PetActor
+                local actor = item.PetActor
+                if not actor or not seenActors[actor] then
+                    if actor then
+                        seenActors[actor] = true
+                    end
+                    local info = PetProgressionCalc.ResolvePetInfo(ctrl, actor or item)
+                    info.actorRef = actor
+                    out[#out + 1] = info
+                end
+            end
+        end
+    end
+    local okArr, arrList = pcall(function() return ctrl.PetDataArr end)
+    if okArr and arrList then
+        for i = 1, #arrList do
+            local actor = arrList[i]
+            if actor and not seenActors[actor] then
+                seenActors[actor] = true
+                local info = PetProgressionCalc.ResolvePetInfo(ctrl, actor)
+                info.actorRef = actor
                 out[#out + 1] = info
             end
         end
@@ -279,6 +369,9 @@ function PetProgressionCalc.ComputeDexBonuses(state)
         dropRateAdd = 0,
         boxCritChance = 0,
         boxCritMul = 1.0,
+        affixCostReduce = 0,
+        affixHighQualityAdd = 0,
+        chaosSupremeAura = false,
         activeBonds = {},
         milestoneLevel = 0,
     }
@@ -313,17 +406,18 @@ function PetProgressionCalc.ComputeDexBonuses(state)
         end
     end
 
-    -- 里程碑加成
-    local msGold, msExp = 0, 0
+    -- 里程碑加成（只取已达最高等级档位，避免跨级累加）
+    local msGold, msExp, msBoxDmg = 0, 0, 0
     for _, ms in ipairs(PetProgressionCalc.DEX_MILESTONES) do
         if result.totalScore >= ms.score then
             result.milestoneLevel = ms.lv
             msGold = ms.gold
             msExp = ms.exp
-            result.boxDmgAdd = result.boxDmgAdd + ms.boxDmg
+            msBoxDmg = ms.boxDmg
             result.milestoneCP = ms.cp
         end
     end
+    result.boxDmgAdd = result.boxDmgAdd + msBoxDmg
 
     -- 按表 21 安全校验将单宠点亮 + 里程碑收入账号池（上限 <= 2.64）
     result.goldAdd = math.min(unlockGoldSum + msGold, PetProgressionCalc.MAX_ACCOUNT_DEX_TOTAL_ADD)
@@ -363,6 +457,11 @@ function PetProgressionCalc.ComputeDexBonuses(state)
             result.freeCareExtra = result.freeCareExtra + (bond.freeCareExtra or 0)
             result.workMaxCountAdd = result.workMaxCountAdd + (bond.workMaxCountAdd or 0)
             result.dropRateAdd = result.dropRateAdd + (bond.dropRateAdd or 0)
+            result.affixCostReduce = result.affixCostReduce + (bond.affixCostReduce or 0)
+            result.affixHighQualityAdd = result.affixHighQualityAdd + (bond.affixHighQualityAdd or 0)
+            if bond.key == "ChaosSupreme" then
+                result.chaosSupremeAura = true
+            end
             if (bond.boxCritChance or 0) > result.boxCritChance then
                 result.boxCritChance = bond.boxCritChance
                 result.boxCritMul = bond.boxCritMul or 1.0
@@ -446,6 +545,9 @@ function PetProgressionCalc.GetAccountPools(pc, context)
         dropRateAdd = dex.dropRateAdd,
         boxCritChance = dex.boxCritChance,
         boxCritMul = dex.boxCritMul,
+        affixCostReduce = dex.affixCostReduce,
+        affixHighQualityAdd = dex.affixHighQualityAdd,
+        chaosSupremeAura = dex.chaosSupremeAura,
         workMinLimit = math.max(PetProgressionCalc.HARD_MIN_WORK_DURATION, workMinLimit),
         temple3CritChance = (t3Lv >= 5) and 0.10 or 0,
         offlineTempleMul = offlineTempleMul,
@@ -477,12 +579,13 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
     local info = PetProgressionCalc.ResolvePetInfo(pc, pet)
     local tierGold, tierExp, tier = PetProgressionCalc.GetTierWorkBonus(info.petPath, info.level, info.petKey)
 
-    -- 单宠被动
+    -- 单宠被动：仅在场状态（Behavior ~= 2 仓库）时生效，召回入仓时即时注销
+    local isActiveOnField = info.behavior ~= 2
     local passiveGold = 0
     local passiveExp = 0
     local passiveOfflineAdd = 0
     local decayMul = 1.0
-    if info.cfg and info.cfg.Passive then
+    if isActiveOnField and info.cfg and info.cfg.Passive then
         local p = info.cfg.Passive
         if p.Type == "SingleWorkGoldAdd" then
             passiveGold = SafeNumber(p.Value, 0)
@@ -505,7 +608,7 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
     local resonanceGold = 0
     local resonanceExp = 0
     local accountOwned = (context and context.ownedPets) or PetProgressionCalc.CollectOwnedPets(pc, context)
-    local targetActor = (type(pet) ~= "table") and pet or nil
+    local targetActor = IsActorObject(pet) and pet or nil
     for _, other in ipairs(accountOwned) do
         local isSelf = (targetActor ~= nil and other.actorRef == targetActor)
             or (info.petKey ~= nil and other.petKey ~= nil and other.petKey == info.petKey and (other.actorRef == nil or other.actorRef == targetActor))
@@ -545,6 +648,8 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
     return {
         info = info,
         tier = tier,
+        isActiveOnField = isActiveOnField,
+        tierRebirthExtraMul = info.rebirthExtraMul or 1.0,
         petGoldPool = 1.0 + tierGold + passiveGold + starGoldEffective + affixGold,
         petExpPool = 1.0 + tierExp + passiveExp + starExpEffective + affixExp,
         starCharmAdd = starCharmAdd,
@@ -738,6 +843,82 @@ function PetProgressionCalc.GetStatusDecayMultiplier(pc, pet, context)
     end
     local petPools = PetProgressionCalc.GetPetPools(pc, pet, { ownedPets = acc.ownedPets })
     return petPools.decayMul
+end
+
+--- 同步刷新单个宠物 Actor 的四维上限属性（只升不降，兼容老宠历史更高上限）
+--- @param pc userdata|table|nil
+--- @param pet userdata|table|nil
+--- @param playerPawn userdata|table|nil
+--- @param context table|nil
+--- @return table statusMaxMap
+function PetProgressionCalc.SyncPetStatusMaxAttributes(pc, pet, playerPawn, context)
+    local statusMaxMap = PetProgressionCalc.GetPetStatusMax(pc, pet, playerPawn, context)
+    if not pet or IsDescriptorTable(pet) then
+        return statusMaxMap
+    end
+    local attrMap = {
+        HP = "PetHealthMaxAdd",
+        Hunger = "PetHungerMaxAdd",
+        Mood = "PetMoodMaxAdd",
+        Cleanliness = "PetCleanMaxAdd",
+    }
+    local resolvedMap = {}
+    for statusKey, maxAttrName in pairs(attrMap) do
+        local tierMax = SafeNumber(statusMaxMap and statusMaxMap[statusKey], 100)
+        local curAttrMax = SafeGetAttr(pet, maxAttrName, 100)
+        local finalMax = math.max(100, curAttrMax, tierMax)
+        resolvedMap[statusKey] = finalMax
+        if UGCAttributeSystem and UGCAttributeSystem.SetGameAttributeValue and finalMax ~= curAttrMax then
+            pcall(UGCAttributeSystem.SetGameAttributeValue, pet, maxAttrName, finalMax)
+        end
+    end
+    return resolvedMap
+end
+
+--- 获取当前在场宠物激活的账号级光环摘要（供诊断、UI与回归验证使用）
+--- @param pc userdata|table|nil
+--- @param context table|nil
+--- @return table
+function PetProgressionCalc.GetEffectiveAuraSummary(pc, context)
+    local ownedPets = PetProgressionCalc.CollectOwnedPets(pc, context)
+    local summary = {
+        ur01Active = false,
+        ur02Active = false,
+        ssr03Active = false,
+        urAuraGold = 0,
+        urAuraExp = 0,
+        urAuraBoxDmg = 0,
+        ssr03BoxDmg = 0,
+    }
+    for _, info in ipairs(ownedPets) do
+        if info.behavior ~= 2 then
+            if info.petKey == "UR_01" then
+                summary.ur01Active = true
+                summary.urAuraGold = 0.20
+            elseif info.petKey == "UR_02" then
+                summary.ur02Active = true
+                summary.urAuraExp = 0.20
+                summary.urAuraBoxDmg = 0.30
+            elseif info.petKey == "SSR_03" then
+                summary.ssr03Active = true
+                summary.ssr03BoxDmg = 0.25
+            end
+        end
+    end
+    return summary
+end
+
+--- 4 星及以上的词条效果放大预留钩子（供后续(1)期词条系统调用，4 星起效果 +10%）
+--- @param pc userdata|table|nil
+--- @param pet userdata|table|nil
+--- @param context table|nil
+--- @return number amplifyMultiplier (1.10 或 1.00)
+function PetProgressionCalc.GetPetStarAffixAmplify(pc, pet, context)
+    local info = PetProgressionCalc.ResolvePetInfo(pc, pet)
+    if info and (info.starLevel or 0) >= 4 then
+        return 1.10
+    end
+    return 1.00
 end
 
 return PetProgressionCalc
