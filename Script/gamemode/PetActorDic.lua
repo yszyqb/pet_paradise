@@ -10,6 +10,7 @@ local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 重�
 local NewPlayerTutorialRewardState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程奖励持久状态（登录恢复入口）
 local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档扩展与混合存储
 local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 数值加算池与四维上限算子
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠统一主配置真源
 
 --- 计算读档恢复时应写入的宠物经验上限。
 --- 100 级以内保留存档原值，兼容旧存档缓存；100 级及以上按当前等级经验曲线重算。
@@ -301,6 +302,7 @@ local function ResetRuntimePetState(Controller)
     local petDataArrCleared = ClearRuntimePetArray(Controller.PetDataArr, "PetDataArr") -- Actor追踪数组清理结果
     local petDataStructCleared = ClearRuntimePetArray(Controller.PetDataStrct, "PetDataStrct") -- 宠物存档结构数组清理结果
     local warehouseDataCleared = ClearRuntimePetArray(Controller.WarehouseData, "WarehouseData") -- 宠物仓库数组清理结果
+    Phase2ArchiveHelper.ClearPetRuntimeMeta(Controller)
     if petDataArrCleared and petDataStructCleared and warehouseDataCleared then
         --[[ output log disabled ]]
     else
@@ -632,16 +634,30 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             end
             Actor.Name = Pet.Name or "" -- 宠物 Actor 的权威显示名称，供网络复制到旁观客户端。
             Actor.PetPath = Pet.Path or "" -- 宠物来源蓝图路径，供服务端等级成长时识别魅力规则
-            if type(Pet.PetKey) == "string" and Pet.PetKey ~= "" then
-                Actor.PetKey = Pet.PetKey
+            local resolvedPetKey = (type(Pet.PetKey) == "string" and Pet.PetKey ~= "") and Pet.PetKey or nil
+            if not resolvedPetKey then
+                local cfgByPath = PetMasterConfig.GetByPetPath(Pet.Path)
+                if cfgByPath and type(cfgByPath.PetKey) == "string" and cfgByPath.PetKey ~= "" then
+                    resolvedPetKey = cfgByPath.PetKey
+                end
+            end
+            if resolvedPetKey then
+                Actor.PetKey = resolvedPetKey
             end
             local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
             local restoredStarLevel = math.max(0, math.min(5, math.floor(tonumber(Pet.StarLevel) or 0)))
             local restoredRebirthLevel = math.max(0, math.floor(tonumber(Pet.RebirthLevel) or 0))
+            Phase2ArchiveHelper.SetPetRuntimeMeta(Controller, Actor, {
+                PetKey = resolvedPetKey,
+                StarLevel = restoredStarLevel,
+                RebirthLevel = restoredRebirthLevel,
+                Path = Pet.Path or "",
+                Behavior = Pet.Behavior or 1,
+            })
             local talentAttrSource = type(playerAttributes) == "table" and playerAttributes or PlayerPawn
             local tierStatusMaxMap = PetProgressionCalc.GetPetStatusMax(Controller, {
                 Path = Pet.Path or "",
-                PetKey = Pet.PetKey,
+                PetKey = resolvedPetKey,
                 Level = restoredLevel,
                 StarLevel = restoredStarLevel,
                 RebirthLevel = restoredRebirthLevel,
@@ -706,7 +722,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             end
             local restoredExpMax = ResolveRestoredExpMax(restoredLevel, Pet.EXPMax) -- 100级及以上按新曲线重算阈值，等级与剩余经验保持原值
             local savedCharm = Pet.CharmValue or 0 -- 存档中已有的宠物魅力值
-            local minimumCharm = PetCharmConfig.GetMinimumCharm(Pet.Path, restoredLevel, Pet.PetKey) -- 当前等级按新规则应达到的最低魅力
+            local minimumCharm = PetCharmConfig.GetMinimumCharm(Pet.Path, restoredLevel, resolvedPetKey) -- 当前等级按新规则应达到的最低魅力
             local restoredCharm = math.max(savedCharm, minimumCharm) -- 保留额外魅力，并将旧宠物补足到新规则最低值
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Level", restoredLevel)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Experience", Pet.Experience or 0)
@@ -816,7 +832,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 UI3D = ui3dName,
                 StarLevel = restoredStarLevel,
                 RebirthLevel = restoredRebirthLevel,
-                PetKey = Pet.PetKey,
+                PetKey = resolvedPetKey,
             }
             Controller.PetDataStrct:Add(PetItem)
             -- 读档原始 Level/Experience 先进入唯一权威表，再让 Actor 属性只作投影；
@@ -937,12 +953,19 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 if isDynamicRankTitle then
                     Controller.ChenHaoShuJu.PaiHangBan = false
                     ugcprint("【PetActorDic+LoadPlayerData】分支: 跳过存档中的排行榜称号资格, SavedValue=" .. tostring(v) .. ", CurrentValue=false")
-                else
+                elseif k == "YueKa" then
                     local restoreOk, restoreError = pcall(function() -- 永久称号字段恢复结果与错误信息
                         Controller.ChenHaoShuJu[k] = v
                     end)
                     if not restoreOk then
                         ugcprint("【PetActorDic+LoadPlayerData】错误: 恢复称号字段失败, Key=" .. tostring(k) .. ", Value=" .. tostring(v) .. ", Error=" .. tostring(restoreError))
+                    end
+                elseif v == true then
+                    -- 图鉴/二期预留称号键只恢复到 _Phase2State.PetDexUnlocked.titles，避免写入 UE UScriptStruct 报错
+                    local p2State = Phase2ArchiveHelper.GetControllerState(Controller)
+                    if p2State and p2State.PetDexUnlocked then
+                        p2State.PetDexUnlocked.titles = p2State.PetDexUnlocked.titles or {}
+                        p2State.PetDexUnlocked.titles[tostring(k)] = true
                     end
                 end
             end
@@ -1036,6 +1059,17 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
         else
             --[[ output log disabled ]]
         end
+        if Controller.RefreshAllPetWorkRates then
+            pcall(function()
+                Controller:RefreshAllPetWorkRates()
+            end)
+        end
+
+        pcall(function()
+            local PetWheelService = require("Script.Common.PetWheelService")
+            local payload = PetWheelService.BuildClientSyncPayload(Controller)
+            UnrealNetwork.CallUnrealRPC(Controller, Controller, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+        end)
 
         loadSuccess = true
         --[[ output log disabled ]]
@@ -1092,6 +1126,24 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 elseif hamsterGranted then
                     ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: 签到第7天仓鼠自动补发完成, Reason=" .. tostring(hamsterReason))
                 end
+            end
+            -- （2）期宠物图鉴：在全部宠物恢复与补发完成后执行一次性老档回填，同步刷新「混沌至尊录」光环与客户端快照
+            local dexOk, dexErr = pcall(function()
+                local PetDexService = require("Script.Common.Service.PetDexService")
+                PetDexService.BackfillFromController(Controller, PlayerPawn)
+                PetDexService.RefreshChaosSupremeAura(Controller)
+                PetDexService.SyncToClient(Controller)
+            end)
+            if not dexOk then
+                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 图鉴老档回填与同步异常, Error=" .. tostring(dexErr))
+            end
+            -- （2）期神宠圣殿与星魂：核对挂起账本、按需启动永恒保姆 5 秒巡检并同步星环与状态快照
+            local templeLoadOk, templeLoadErr = pcall(function()
+                local PetTempleService = require("Script.Common.PetTempleService")
+                PetTempleService.OnPlayerArchiveLoaded(Controller)
+            end)
+            if not templeLoadOk then
+                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 圣殿/星魂读档初始化异常, Error=" .. tostring(templeLoadErr))
             end
         end
         --[[ output log disabled ]]
