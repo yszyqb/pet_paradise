@@ -284,6 +284,38 @@ function SignInEventComponent:HourRefresh()
     end
 end
 
+-- 存档根表归一化：官方档在 PIE 下可能是三层嵌套 {uid={seq={业务键}}} 或两层 {seq={业务键}}，
+-- 直接往顶层写业务键会污染结构，导致业务侧读不到 PetData。
+-- 逐层下钻：只要「当前层恰好只有一个键、该键是纯数字、其值是 table」就继续下钻一层，最多 3 层。
+-- 注意：返回的是 rawPlayerData 内部的引用子表，原地修改后把 rawPlayerData 原样提交即可带上变更。
+-- @param rawPlayerData any 存档接口原样返回值
+-- @return table|nil 可读写的业务表；非 table 时为 nil
+local function ResolveArchiveRoot(rawPlayerData)
+    if type(rawPlayerData) ~= "table" then
+        return nil
+    end
+    local current = rawPlayerData -- 当前层
+    for depth = 1, 3 do
+        -- 已定位到业务根表（含 PetData）就不再下钻，避免把正常档继续往下钻坏
+        if current.PetData ~= nil then
+            break
+        end
+        local keyCount = 0 -- 当前层键数量
+        local onlyKey = nil -- 当前层唯一的键
+        local onlyValue = nil -- 唯一键对应的值
+        for key, value in pairs(current) do
+            keyCount = keyCount + 1
+            onlyKey = key
+            onlyValue = value
+        end
+        if keyCount ~= 1 or type(onlyValue) ~= "table" or not tostring(onlyKey):match("^%d+$") then
+            break
+        end
+        current = onlyValue
+    end
+    return current
+end
+
 function SignInEventComponent:ReadData()
     
     if self:GetOwner():HasAuthority() == false then
@@ -298,16 +330,22 @@ function SignInEventComponent:ReadData()
 
     ugcprint(string.format("SignInEventComponent: Begin read UID:%d PlayerData", UID));
 
-    local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
+    local rawPlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
 
+    -- 读档失败不再整表覆盖：原逻辑在 nil 时直接 Save {SignInEvent={}}，
+    -- 一旦读档接口抖动就会把整档覆盖成只剩签到键，PetData/PlayerAttributes 全部丢失。
+    if rawPlayerData == nil then
+        ugcprint(string.format("SignInEventComponent:UID:%d PlayerData is nil, skip overwrite, use in-memory default.", UID))
+        self.CachedEventData = {}
+        return self.CachedEventData
+    end
+
+    -- 兼容 PIE 下的嵌套档形态，下钻到真正的业务表再读写
+    local PlayerData = ResolveArchiveRoot(rawPlayerData)
     if PlayerData == nil then
-        ugcprint(string.format("SignInEventComponent:UID:%d PlayerData is empty, creating new one.", UID))
-
-        PlayerData = {
-            SignInEvent = {}
-        };
-
-        UGCPlayerStateSystem.SavePlayerArchiveData(UID, PlayerData);
+        ugcprint(string.format("SignInEventComponent:UID:%d PlayerData is not table, use in-memory default.", UID))
+        self.CachedEventData = {}
+        return self.CachedEventData
     end
 
     if PlayerData["SignInEvent"] == nil then
@@ -315,7 +353,9 @@ function SignInEventComponent:ReadData()
         
         PlayerData["SignInEvent"] = {};
 
-        UGCPlayerStateSystem.SavePlayerArchiveData(UID, PlayerData);
+        -- 提交 Get 的原样返回值：业务表是它的引用子表，修改已生效；
+        -- 原样提交可保证存档层级与平台读出的形态完全一致，不额外增删外壳层。
+        UGCPlayerStateSystem.SavePlayerArchiveData(UID, rawPlayerData);
     end
 
     ugcprint(string.format("SignInEventComponent:Read UID:%d PlayerData Success", UID));
@@ -329,12 +369,21 @@ end
 function SignInEventComponent:WriteData(Data)
     
     local UID = self:GetOwner():GetInt64UID();
-    local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
+    local rawPlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
+
+    -- 读档为 nil 或非表时不得直接索引，也不得以单键结构覆盖整档
+    local PlayerData = ResolveArchiveRoot(rawPlayerData)
+    if PlayerData == nil then
+        ugcprint(string.format("SignInEventComponent:UID:%d write skipped, archive unreadable.", UID))
+        return
+    end
+
     PlayerData["SignInEvent"] = Data;
 
     ugcprint(string.format("SignInEventComponent: Begin write UID:%d PlayerData", UID));
 
-    local bSuccess = UGCPlayerStateSystem.SavePlayerArchiveData(UID, PlayerData);
+    -- 提交 Get 的原样返回值：业务表是它的引用子表，修改已生效，层级形态保持不变
+    local bSuccess = UGCPlayerStateSystem.SavePlayerArchiveData(UID, rawPlayerData);
     if bSuccess == true then
         ugcprint(string.format("SignInEventComponent: Write UID:%d PlayerData Success", UID));
         self.CachedEventData = Data

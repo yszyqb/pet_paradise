@@ -335,9 +335,21 @@ function RankPrivacyHelper.RestoreToGlobalActor(playerController, retryCount)
         return false
     end
 
-    local playerData = TryCall(function() -- 玩家存档数据
-        return UGCPlayerStateSystem.GetPlayerArchiveData(uid)
-    end, nil)
+    local ControllerExitGame = nil -- 可信读档模块，懒加载避免循环依赖
+    local controllerModuleOk, controllerModule = pcall(require, "Script.gamemode.ControllerExitGame")
+    if controllerModuleOk and type(controllerModule) == "table" then
+        ControllerExitGame = controllerModule
+    end
+    if not ControllerExitGame then
+        ugcprint("【RankPrivacyHelper+RestoreToGlobalActor】错误: 可信读档模块不可用，跳过匿名状态回填, UID=" .. tostring(uid))
+        return false
+    end
+    local playerData, readCode = ControllerExitGame.ReadTrustedPlayerArchive(playerController, "RankPrivacyRestore", { UID = uid })
+    if readCode ~= "TrustedArchive" then
+        -- 已知旧档坏读、未知空引导、异常与结构损坏都不得把“无记录”当恢复完成。
+        ugcprint("【RankPrivacyHelper+RestoreToGlobalActor】分支: 存档读取不可信，保持未恢复状态, UID=" .. tostring(uid) .. ", ReadCode=" .. tostring(readCode))
+        return false
+    end
     local archivedState = RankPrivacyHelper.ReadArchiveState(playerData) -- 存档中的匿名状态
     if archivedState == nil then
         ugcprint("【RankPrivacyHelper+RestoreToGlobalActor】分支: 存档无匿名状态记录，保持平台默认值, UID=" .. tostring(uid))

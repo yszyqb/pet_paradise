@@ -115,6 +115,37 @@ end
     2. 如果跨天，扣除月卡/季卡天数（扣除 DaysPassed 天）
     3. 扣除后，给玩家发放奖励物品
 ]]
+--- 归一化月卡/季卡读取到的存档根表。
+--- PIE 下 GetPlayerArchiveData 可能原样返回 {uid={seq={业务键}}} 或 {seq={业务键}}，
+--- 也可能因接口抖动返回 nil；直接索引会抛错，嵌套形态下还会把季卡字段写到外壳层污染结构。
+--- 逐层下钻：当前层无 PetData、恰好一个键、键为纯数字、值是 table 时下钻，最多 3 层。
+--- @param rawPlayerData any 存档接口原样返回值
+--- @return table 可读写的业务表；无法判定时返回空表（不持久化，但不崩溃）
+local function ResolveMonthlyCardArchiveRoot(rawPlayerData)
+    if type(rawPlayerData) ~= "table" then
+        return {}
+    end
+    local current = rawPlayerData -- 当前层
+    for depth = 1, 3 do
+        if current.PetData ~= nil then
+            break
+        end
+        local keyCount = 0 -- 当前层键数量
+        local onlyKey = nil -- 当前层唯一的键
+        local onlyValue = nil -- 唯一键对应的值
+        for key, value in pairs(current) do
+            keyCount = keyCount + 1
+            onlyKey = key
+            onlyValue = value
+        end
+        if keyCount ~= 1 or type(onlyValue) ~= "table" or not tostring(onlyKey):match("^%d+$") then
+            break
+        end
+        current = onlyValue
+    end
+    return current
+end
+
 function MonthlyCardAndSeasonCard:Execute(...)
     -- 获取玩家相关信息
     --[[ output log disabled ]]
@@ -122,6 +153,9 @@ function MonthlyCardAndSeasonCard:Execute(...)
     local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerKey(self.PlayerKey)
     local PlayerUID = UGCGameSystem.GetUIDByPlayerKey(self.PlayerKey)
     local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(PlayerUID)
+    -- 读档可能返回 nil（接口抖动）或 PIE 下的嵌套档 {uid={seq={业务键}}}；
+    -- 直接索引会在 :142 抛 nil 索引错误，嵌套档下还会把季卡字段写到外壳层造成结构污染。
+    PlayerData = ResolveMonthlyCardArchiveRoot(PlayerData)
     local NowTimestamp = TimeUtils.GetCurrentTimeSec()
     local NowDateInfo, NowDateStr = GetCurrentDateInfo()
     local NextDayTime = GetNextDayTime(NowTimestamp)

@@ -1,4 +1,5 @@
 [LuaFiles]
+.mcp-trash/20261208_172830_348/content/Script/GamePartCustom/BackpackV2/BP_BackpackUIComponentV2_Custom.lua
 ExtendResource/GiftPack/OfficialPackage/Script/AutoUseItemon/AutoUseItemon.lua
 ExtendResource/GiftPack/OfficialPackage/Script/Common/Common.lua
 ExtendResource/GiftPack/OfficialPackage/Script/GiftPack/Arts_UI/UIBP/GiftPack_ApplyProp_Popup_UIBP.lua
@@ -13,6 +14,25 @@ ExtendResource/GiftPack/OfficialPackage/Script/GiftPack/Arts_UI/UIBP/Item/GiftPa
 ExtendResource/GiftPack/OfficialPackage/Script/GiftPack/Blueprint/GiftPackComponent.lua
 ExtendResource/GiftPack/OfficialPackage/Script/GiftPack/Blueprint/WBP_GiftPackBtn.lua
 ExtendResource/GiftPack/OfficialPackage/Script/GiftPack/GiftPackManager.lua
+ExtendResource/Mail/OfficialPackage/Script/Common/Common.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/CG028_PEL_Mail_UIBP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Common_Item_BP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/CommonAvatar_UIBP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Computer_Mail0.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Computer_Mail1.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Mail_BP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Mail_EscapeItem_UIBP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Mail_Item_UIBP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Mail_ItemDeatilTips.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Mail_ItemGet_UIBP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/Mail_UIBP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/MailItemDetail_UIBP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/MailListItem_UIBP.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/TY_PopupsBg.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/Arts_UI/UIBP/WBP_EntryExample.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/CMPT/UGCMailboxComponent.lua
+ExtendResource/Mail/OfficialPackage/Script/Mail/CMPT/UGCMailboxComponent_Test.lua
+ExtendResource/Mail/OfficialPackage/Script/Utils/gm.lua
 ExtendResource/RankingList/OfficialPackage/Script/Common/Common.lua
 ExtendResource/RankingList/OfficialPackage/Script/RankingList/Arts_UI/UIBP/Item/UGC_RankingList_ButTab_UIBP.lua
 ExtendResource/RankingList/OfficialPackage/Script/RankingList/Arts_UI/UIBP/Item/UGC_RankingList_Explanation_UIBP.lua
@@ -193,6 +213,7 @@ Script/Blueprint/Prefabs/Items/WorkItems/LevelOneHundredPack/ProMaxGMPack.lua
 Script/Blueprint/Prefabs/Items/WorkItems/TagItems/AllHealthCard.lua
 Script/Blueprint/Prefabs/Items/WorkItems/TagItems/Pet_First_Aid_Kit.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/NameCard.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/OasisPetVoucher.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/SDK.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WorkMult.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WorkPerfectCard.lua
@@ -228,6 +249,7 @@ Script/Blueprint/Prefabs/Monsters/PIG/PIGA.lua
 Script/Blueprint/Prefabs/Monsters/QL/QLA.lua
 Script/Blueprint/Prefabs/Monsters/rabbit/rabbitA.lua
 Script/Blueprint/Prefabs/Monsters/rabbit/rabbitB.lua
+Script/Blueprint/Prefabs/Monsters/Shark/SharkA.lua
 Script/Blueprint/Prefabs/Monsters/sheep/sheepA.lua
 Script/Blueprint/Prefabs/Monsters/sheep/sheepB.lua
 Script/Blueprint/Prefabs/Monsters/sheep/sheepC.lua
@@ -243,8 +265,6 @@ Script/Blueprint/Prefabs/UI/AN_TZ.lua
 Script/Blueprint/Prefabs/UI/AN_WSAN.lua
 Script/Blueprint/Prefabs/UI/AN_YLAN.lua
 Script/Blueprint/Prefabs/UI/BackPackUI/ItemPadUI.lua
-Script/Blueprint/Prefabs/UI/BuyMonthCard.lua
-Script/Blueprint/Prefabs/UI/BuySeasonCard.lua
 Script/Blueprint/Prefabs/UI/ChonWuFuHua/ChonWuFuHua.lua
 Script/Blueprint/Prefabs/UI/ChonWuFuHua/UI3D.lua
 Script/Blueprint/Prefabs/UI/Dining/DiningAreaUI.lua
@@ -344,6 +364,8 @@ Script/Blueprint/WorkingArea/YLQY_TiaoLouJi.lua
 Script/Common/Attribute/AttributeHelper.lua
 Script/Common/BatchUseItemConfig.lua
 Script/Common/MonthCardBenefitConfig.lua
+Script/Common/PlayerCompensationCatalog.lua
+Script/Common/PlayerCompensationConfig.lua
 Script/Common/Ride/RideOccupancyManager.lua
 Script/Common/Ride/RidePetSelector.lua
 Script/Common/SeasonCardBenefitConfig.lua
@@ -366,12 +388,14 @@ Script/Common/Utils/NativeHudHider.lua
 Script/Common/Utils/NewPlayerTutorial.lua
 Script/Common/Utils/OwnedPetHelper.lua
 Script/Common/Utils/PetCharmConfig.lua
+Script/Common/Utils/PetHatchQueue.lua
 Script/Common/Utils/PetHeadDisplay.lua
 Script/Common/Utils/PetSkillTargetHelper.lua
 Script/Common/Utils/PowerCharmManager.lua
 Script/Common/Utils/RankExclusiveTitle.lua
 Script/Common/Utils/RankPrivacyHelper.lua
 Script/Common/Utils/SeasonCardBenefitHelper.lua
+Script/Common/Utils/ShopUseTipSuppressor.lua
 Script/Common/Utils/SignInRedDot.lua
 Script/Common/Utils/SkillItemGrantHelper.lua
 Script/Common/Utils/TimeUtils.lua
@@ -387,6 +411,7 @@ Script/Common/Utils/WorkTimedCardHelper.lua
 Script/Function/GameSessionTestService.lua
 Script/Function/MotionConfigLoader.lua
 Script/Function/NewPlayerTutorialPetReward.lua
+Script/Function/NewPlayerTutorialRewardState.lua
 Script/GameAttribute/game_attribute_type.lua
 Script/gamemode/AutoUseItem.lua
 Script/gamemode/BuyPetFromCoinShop.lua
@@ -399,6 +424,7 @@ Script/gamemode/GoldIncrease.lua
 Script/gamemode/MonthlyCardAndSeasonCard.lua
 Script/gamemode/PetActorDic.lua
 Script/gamemode/PlayerComBack.lua
+Script/gamemode/PlayerCompensation.lua
 Script/gamemode/PlayerExitGame.lua
 Script/gamemode/PlayerGetMSCard.lua
 Script/gamemode/PlayerLogin.lua
@@ -426,8 +452,11 @@ Script/Pet3D/nuilai1.lua
 Script/Pet3D/Pet3DDisplayManager.lua
 Script/Pet3D/QL.lua
 Script/Pet3D/rabbitA.lua
+Script/Pet3D/Shark.lua
 Script/Pet3D/sheepA.lua
 Script/Pet3D/sheepC.lua
+Script/Pet3D/Wolf.lua
+Script/Pet3D/Xuanwu.lua
 Script/UI/3DUI/Gongzq.lua
 Script/UI/3DUI/ZhuChen.lua
 Script/UI/AreaPetChoice.lua
@@ -486,6 +515,7 @@ Script/utils/GMModules/TipsCommands.lua
 [AssetRoots]
 ../../../ShadowTrackerExtra/UGCProjects/pet_paradise/Asset|/pet_paradise/Asset
 ../../../ShadowTrackerExtra/UGCProjects/pet_paradise/ExtendResource/GiftPack/OfficialPackage/Asset|/pet_paradise/ExtendResource/GiftPack/OfficialPackage/Asset
+../../../ShadowTrackerExtra/UGCProjects/pet_paradise/ExtendResource/Mail/OfficialPackage/Asset|/pet_paradise/ExtendResource/Mail/OfficialPackage/Asset
 ../../../ShadowTrackerExtra/UGCProjects/pet_paradise/ExtendResource/RankingList/OfficialPackage/Asset|/pet_paradise/ExtendResource/RankingList/OfficialPackage/Asset
 ../../../ShadowTrackerExtra/UGCProjects/pet_paradise/ExtendResource/ShopV2/OfficialPackage/Asset|/pet_paradise/ExtendResource/ShopV2/OfficialPackage/Asset
 ../../../ShadowTrackerExtra/UGCProjects/pet_paradise/ExtendResource/SignInEvent/OfficialPackage/Asset|/pet_paradise/ExtendResource/SignInEvent/OfficialPackage/Asset

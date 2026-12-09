@@ -508,12 +508,19 @@ function PetChoice:Behavior_Text(ReturnValue)
 	end
 end
 function PetChoice:Exc_Text(ReturnValue)
-	local PetData = tostring(PlayerControllers.PetStateUI.Exp).."/"..tostring(PlayerControllers.PetStateUI.ExpMax)
-		return PetData
+	local petStateUI = PlayerControllers and PlayerControllers.PetStateUI or nil
+	local exp = tonumber(petStateUI and petStateUI.Exp) or 0
+	local expMax = tonumber(petStateUI and petStateUI.ExpMax) or 0
+	return tostring(exp) .. "/" .. tostring(expMax)
 end
 function PetChoice:ExcTiao_Percent(ReturnValue)
-	local PetData = PlayerControllers.PetStateUI.Exp
-	return PetData / PlayerControllers.PetStateUI.ExpMax
+	local petStateUI = PlayerControllers and PlayerControllers.PetStateUI or nil
+	local exp = tonumber(petStateUI and petStateUI.Exp) or 0
+	local expMax = tonumber(petStateUI and petStateUI.ExpMax) or 0
+	if expMax <= 0 then
+		return 0
+	end
+	return exp / expMax
 end
 
 function PetChoice:Leve_Text(ReturnValue)

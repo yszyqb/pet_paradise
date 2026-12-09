@@ -6,6 +6,7 @@ local WorkGold = { -- 玩家实体
 local playerController = nil
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
 local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物经验唯一同端权威结算入口
 -- 等级掉落配置：1~10 级，每个等级对应一组物品
 -- 物品格式：{物品ID, 最小数量, 最大数量, 概率百分比}  ID为字符串"random_rare"表示随机稀有道具
 local levelRewards = require("Script.Common.Utils.WorkRewardConfig") -- 统一的等级掉落配置
@@ -72,16 +73,33 @@ function WorkGold:Execute(...)
         return false
     end
     --ugcprint("[WorkGold] 成功获取玩家控制器: "..tostring(playerController))
+    if playerController._ArchiveExitStarted == true then
+        -- 退出封口后不得随机发奖、扣道具或改属性；必须在实际副作用之前拦下。
+        ugcprint("【WorkGold+Execute】分支: 玩家已进入退出封口，拒绝结算, Pet=" .. tostring(self.Pet))
+        return false
+    end
+    -- 在线/离线一次性操作未完成（未确认或未投影）时同样禁止打工副作用，避免确认后绝对投影覆盖期间新收入。
+    local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一业务门禁
+    local businessBlocked, businessBlockReason = ControllerExitGame.IsPlayerBusinessBlocked(playerController)
+    if businessBlocked then
+        ugcprint("【WorkGold+Execute】分支: 玩家业务门禁阻断，拒绝结算, Reason=" .. tostring(businessBlockReason) .. ", Pet=" .. tostring(self.Pet))
+        return false
+    end
 
-    local workingLevel = UGCAttributeSystem.GetGameAttributeValue(self, "WorkingLevel")
-    if workingLevel == nil then
-        --ugcprint("[WorkGold] 警告: 无法获取WorkingLevel属性")
-    else
-        --ugcprint("[WorkGold] 成功获取WorkingLevel属性: "..tostring(workingLevel))
+    -- 掉落等级取宠物当前打工区等级（Pet:StartWork 写入 self.WorkArea）。
+    -- WorkingLevel 是另一个属性，不代表打工区等级，不能混用。
+    -- 工作区无效或等级无法解析时回落 1 级，金币/经验结算路径保持不变。
+    local workArea = self.Pet.WorkArea
+    local workAreaLevel = workArea and tonumber(workArea.Level)
+    local dropLevel = workAreaLevel and math.floor(workAreaLevel) or 1
+    if dropLevel < 1 then
+        dropLevel = 1
+    elseif dropLevel > 10 then
+        dropLevel = 10
     end
 
     --ugcprint("[WorkGold] 开始生成道具")
-    self:RandomGenerate(1)
+    self:RandomGenerate(dropLevel)
     --ugcprint("[WorkGold] 道具生成完成")
 
     -- 玩家属性（所有局部变量）
@@ -329,14 +347,19 @@ function WorkGold:Execute(...)
 
     -- ==================== 更新玩家属性 ====================
     --ugcprint("[WorkGold] 开始更新玩家属性")
+    -- 发奖前检查权威绑定：未知/旧会话宠物拒绝整笔结算，不扣收益、不推进打工计数。
+    if not ExpLevelUp.IsRegistered(playerController, self.Pet) then
+        ugcprint("【WorkGold+Execute】错误: 宠物未在当前会话登记权威进度，拒绝结算, Pet=" .. tostring(self.Pet))
+        return false
+    end
     local newGold = gold + finalGold
     UGCAttributeSystem.SetGameAttributeValue(player, "Gold", newGold)    -- ugcprint("[WorkGold] 玩家获得金币: " .. tostring(finalGold) .. ", 新金币: " .. tostring(newGold))
 
-    local currentPetExp = UGCAttributeSystem.GetGameAttributeValue(self.Pet, "Experience") or 0
-    local newPetExp = currentPetExp + finalExp
-    -- UGCAttributeSystem.SetGameAttributeValue(self.Pet, "Experience", newPetExp)
-    UGCGameSystem.SendModeCustomEvent("ExpLevelUp", self.Pet, finalExp)
-    -- ugcprint("[WorkGold] 宠物获得经验: " .. tostring(finalExp) .. ", 新经验: " .. tostring(newPetExp))
+    -- 直接进入唯一同端权威结算入口，经验不再经 SendModeCustomEvent 的 float 参数中转。
+    local expApplied, expDetail = ExpLevelUp.ApplyExperience(playerController, self.Pet, finalExp)
+    if not expApplied then
+        ugcprint("【WorkGold+Execute】错误: 宠物经验权威结算未完成, Detail=" .. tostring(expDetail) .. ", FinalExp=" .. tostring(finalExp))
+    end
 
     local dayWorkCount = UGCAttributeSystem.GetGameAttributeValue(player, "DaylityWorkCount") or 0
     dayWorkCount = dayWorkCount + 1

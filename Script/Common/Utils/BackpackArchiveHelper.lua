@@ -31,6 +31,40 @@ local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelp
 BackpackArchiveHelper.ARCHIVE_KEY = "PlayerBackpack" -- 存档中背包快照字段名（[itemID]=count）
 local RESTORE_RETRY_DELAY_SECONDS = 1 -- 背包未完成初始化持久化时的重试间隔秒数
 local RESTORE_RETRY_MAX_COUNT = 5 -- 单轮恢复最大重试次数
+local RESTORE_STATE_PENDING = "Pending" -- 已进入恢复流程，仍在等待背包初始化持久化
+local RESTORE_STATE_READY = "Ready" -- 本轮恢复已完成（含存档无快照、无需恢复）
+local RESTORE_STATE_FAILED = "Failed" -- 本轮恢复失败或等待超时
+local RESTORE_STATE_INVALID = "Invalid" -- 输入或端侧无效，未进入恢复流程
+
+--- 记录本轮登录的背包跨局恢复状态（供补偿等下游业务判断背包是否真的可用）。
+--- @param Controller userdata 玩家控制器
+--- @param state string Pending/Ready/Failed/Invalid
+local function SetRestoreState(Controller, state)
+    if not Controller then
+        return
+    end
+    pcall(function()
+        Controller._BackpackRestoreState = state
+    end)
+end
+
+--- 读取本轮登录的背包跨局恢复状态。
+--- 注意：Controller._PlayerArchiveLoaded 只表示整档读档完成，不代表背包已恢复；
+--- 需要背包实际可用的业务必须使用本函数，不得用 _PlayerArchiveLoaded 代替。
+--- @param Controller userdata 玩家控制器
+--- @return string state Pending/Ready/Failed/Invalid
+function BackpackArchiveHelper.GetRestoreState(Controller)
+    if not Controller then
+        return RESTORE_STATE_INVALID
+    end
+    local ok, state = pcall(function()
+        return Controller._BackpackRestoreState
+    end)
+    if not ok or type(state) ~= "string" then
+        return RESTORE_STATE_INVALID
+    end
+    return state
+end
 
 -- 持久化范围开关：allowlist=只快照下方白名单；all=整包快照（不推荐，会把武器/金币补回来）；off=关闭兜底
 BackpackArchiveHelper.PersistMode = "allowlist"
@@ -64,11 +98,13 @@ end
 --- 按白名单固定 ID 直查当前 V2 背包中"需要跨局保留"的道具数量。
 --- 只依赖 GetItemCountV2，不再依赖 GetAllItemDefineIDsV2（实测返回非 table，恒失败）。
 ---@param owner userdata|table PlayerPawn 或 PlayerController（服务端）
----@return table snapshot 快照表 {[itemID]=count}，仅收录数量 > 0 的道具
----@return number failedCount 读取失败的道具种类数（>0 时该道具不会写入快照）
+--- @return table snapshot 快照表 {[itemID]=count}，仅收录数量 > 0 的道具
+--- @return number failedCount 读取失败的道具种类数（>0 时该道具不会写入快照）
+--- @return table failedItemIDs 读取失败的白名单道具 ID 集合，供合并时保留旧值
 local function SnapshotAllowlist(owner)
     local snapshot = {} -- 本次快照结果 {[itemID]=count}
     local failedCount = 0 -- 读取失败的种类数
+    local failedItemIDs = {} -- 读取失败的道具 ID 集合
     local successCount = 0 -- 读取成功且数量 > 0 的种类数
     for itemID in pairs(BackpackArchiveHelper.PersistItemIDs) do
         local normalizedItemID = tonumber(itemID) -- 白名单键数值化结果
@@ -77,9 +113,10 @@ local function SnapshotAllowlist(owner)
                 return UGCBackpackSystemV2.GetItemCountV2(owner, normalizedItemID)
             end)
             local normalizedCount = countOk and tonumber(itemCount) or nil -- 读取失败的道具保持 nil，禁止用 0 覆盖
-            if normalizedCount == nil then
+            if normalizedCount == nil or normalizedCount < 0 then
                 failedCount = failedCount + 1
-                ugcprint("【BackpackArchiveHelper+SnapshotAllowlist】错误: 道具数量读取失败，本次不写入快照, ItemID=" .. tostring(normalizedItemID) .. ", Error=" .. tostring(itemCount))
+                failedItemIDs[normalizedItemID] = true
+                ugcprint("【BackpackArchiveHelper+SnapshotAllowlist】错误: 道具数量读取失败，本次不写入快照, ItemID=" .. tostring(normalizedItemID) .. ", Value=" .. tostring(itemCount))
             elseif math.floor(normalizedCount) > 0 then
                 snapshot[normalizedItemID] = math.floor(normalizedCount)
                 successCount = successCount + 1
@@ -87,13 +124,14 @@ local function SnapshotAllowlist(owner)
         end
     end
     ugcprint("【BackpackArchiveHelper+SnapshotAllowlist】出口: 快照种类=" .. tostring(successCount) .. ", 读取失败种类=" .. tostring(failedCount))
-    return snapshot, failedCount
+    return snapshot, failedCount, failedItemIDs
 end
 
 --- 快照当前 V2 背包中"需要跨局保留"的物品（默认白名单模式，只收录卡类道具）。
 ---@param owner userdata|table PlayerPawn 或 PlayerController（服务端）
 ---@return table|nil snapshot 快照表 {[itemID]=count}，失败返回 nil
 ---@return string|nil errorReason 失败原因
+---@return table|nil failedItemIDs 读取失败的白名单道具 ID 集合，供合并时保留旧值
 function BackpackArchiveHelper.SnapshotBackpack(owner)
     if BackpackArchiveHelper.PersistMode == "off" then
         return nil, "持久化兜底已关闭"
@@ -102,11 +140,11 @@ function BackpackArchiveHelper.SnapshotBackpack(owner)
         return nil, "owner无效"
     end
     if BackpackArchiveHelper.PersistMode == "allowlist" then
-        local snapshot, failedCount = SnapshotAllowlist(owner)
+        local snapshot, failedCount, failedItemIDs = SnapshotAllowlist(owner)
         if failedCount > 0 then
-            ugcprint("【BackpackArchiveHelper+SnapshotBackpack】分支: 部分道具数量读取失败，失败种类不写入快照, FailedCount=" .. tostring(failedCount))
+            ugcprint("【BackpackArchiveHelper+SnapshotBackpack】分支: 部分道具数量读取失败，失败项在合并时保留旧值, FailedCount=" .. tostring(failedCount))
         end
-        return snapshot, nil
+        return snapshot, nil, failedItemIDs
     end
     -- all 模式仍需枚举背包，而 GetAllItemDefineIDsV2 实测返回非 table，此分支当前不可用
     ugcprint("【BackpackArchiveHelper+SnapshotBackpack】错误: all模式依赖的枚举接口返回非table，暂不可用，请改回 allowlist")
@@ -115,6 +153,7 @@ end
 
 --- 最终存档前合并背包快照：把当前 V2 背包写入 PlayerData["PlayerBackpack"]。
 --- Pawn 失效时不覆盖旧快照，避免用空表清掉玩家上一局的物品。
+--- 单项读取失败时保留该项旧值，读取成功且数量为 0 时删除该项，其余成功项正常更新。
 ---@param PlayerData table 完整玩家存档表
 ---@param PlayerPawn userdata|nil 玩家 Pawn
 ---@param playerUID number|string 玩家 UID
@@ -129,19 +168,35 @@ function BackpackArchiveHelper.MergeBackpackIntoArchive(PlayerData, PlayerPawn, 
         ugcprint("【BackpackArchiveHelper+MergeBackpackIntoArchive】分支: Pawn已失效，保留既有背包快照, UID=" .. tostring(playerUID))
         return false
     end
-    local snapshot, snapError = BackpackArchiveHelper.SnapshotBackpack(PlayerPawn)
+    local snapshot, snapError, failedItemIDs = BackpackArchiveHelper.SnapshotBackpack(PlayerPawn)
     if not snapshot then
         ugcprint("【BackpackArchiveHelper+MergeBackpackIntoArchive】错误: 背包快照失败，保留既有快照, UID=" .. tostring(playerUID) .. ", Reason=" .. tostring(snapError))
         return false
     end
-    PlayerData[BackpackArchiveHelper.ARCHIVE_KEY] = snapshot
+    -- 单项读取失败不能整体丢弃旧快照：失败项沿用存档旧数量，读取成功项按当前值覆盖，读取成功且为 0 的项删除。
+    local existingBackpack = type(PlayerData[BackpackArchiveHelper.ARCHIVE_KEY]) == "table" and PlayerData[BackpackArchiveHelper.ARCHIVE_KEY] or {} -- 合并前存档中的旧背包快照
+    local failedItemSet = failedItemIDs or {} -- 本次读取失败的白名单道具 ID 集合
+    local mergedSnapshot = {} -- 合并后的背包快照 {[itemID]=count}
+    local retainedFailedCount = 0 -- 读取失败但保留旧值的种类数
+    for existingItemID, existingCount in pairs(existingBackpack) do
+        local normalizedItemID = tonumber(existingItemID) -- 旧快照键数值化结果
+        local normalizedCount = tonumber(existingCount) -- 旧快照数量数值化结果
+        if normalizedItemID and normalizedItemID > 0 and failedItemSet[normalizedItemID] and normalizedCount and normalizedCount > 0 then
+            mergedSnapshot[normalizedItemID] = math.floor(normalizedCount)
+            retainedFailedCount = retainedFailedCount + 1
+        end
+    end
+    for snapshotItemID, snapshotCount in pairs(snapshot) do
+        mergedSnapshot[snapshotItemID] = snapshotCount
+    end
+    PlayerData[BackpackArchiveHelper.ARCHIVE_KEY] = mergedSnapshot
     local itemCount = 0
     local detailText = "" -- 快照明细，便于回归时直接从日志核对每张卡的数量
-    for snapshotItemID, snapshotCount in pairs(snapshot) do
+    for snapshotItemID, snapshotCount in pairs(mergedSnapshot) do
         itemCount = itemCount + 1
         detailText = detailText .. tostring(snapshotItemID) .. "=" .. tostring(snapshotCount) .. ";"
     end
-    ugcprint("【BackpackArchiveHelper+MergeBackpackIntoArchive】出口: UID=" .. tostring(playerUID) .. ", Reason=" .. tostring(reason) .. ", 背包快照物品种类=" .. tostring(itemCount) .. ", 明细=" .. tostring(detailText))
+    ugcprint("【BackpackArchiveHelper+MergeBackpackIntoArchive】出口: UID=" .. tostring(playerUID) .. ", Reason=" .. tostring(reason) .. ", 背包快照物品种类=" .. tostring(itemCount) .. ", 保留失败项旧值=" .. tostring(retainedFailedCount) .. ", 明细=" .. tostring(detailText))
     return true
 end
 
@@ -194,15 +249,18 @@ end
 function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller, archiveData)
     if not PlayerPawn or not Controller or type(archiveData) ~= "table" then
         ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】错误: Pawn、Controller或存档表无效")
+        SetRestoreState(Controller, RESTORE_STATE_INVALID)
         return false, 0
     end
     if not (Controller.HasAuthority and Controller:HasAuthority()) then
         ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】错误: 非服务端调用，拒绝恢复")
+        SetRestoreState(Controller, RESTORE_STATE_INVALID)
         return false, 0
     end
     local archivedBackpack = archiveData[BackpackArchiveHelper.ARCHIVE_KEY]
     if type(archivedBackpack) ~= "table" then
         ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】分支: 存档无背包快照，跳过恢复")
+        SetRestoreState(Controller, RESTORE_STATE_READY)
         return true, 0
     end
     local archiveDetailText = "" -- 存档快照明细，便于回归时核对
@@ -210,6 +268,7 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
         archiveDetailText = archiveDetailText .. tostring(archivedItemID) .. "=" .. tostring(archivedCount) .. ";"
     end
     ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】入口: 存档快照明细=" .. tostring(archiveDetailText))
+    SetRestoreState(Controller, RESTORE_STATE_PENDING)
     local attempt = 0
     local function tryRestore()
         attempt = attempt + 1
@@ -220,14 +279,17 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
             -- 初始化已完成（或接口异常时不阻塞，按现有背包差量补发）
             local ok, restoredCount = RestoreMissingItems(PlayerPawn, Controller, archivedBackpack)
             ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】出口: ok=" .. tostring(ok) .. ", RestoredCount=" .. tostring(restoredCount) .. ", Attempt=" .. tostring(attempt))
+            SetRestoreState(Controller, ok == true and RESTORE_STATE_READY or RESTORE_STATE_FAILED)
             return ok, restoredCount
         end
         if attempt < RESTORE_RETRY_MAX_COUNT then
             ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】分支: 背包初始化持久化未完成，延迟重试, Attempt=" .. tostring(attempt))
+            SetRestoreState(Controller, RESTORE_STATE_PENDING)
             UGCGameSystem.SetTimer(Controller, tryRestore, RESTORE_RETRY_DELAY_SECONDS, false)
             return false, 0
         end
         ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】错误: 等待背包初始化超时，跳过本轮恢复")
+        SetRestoreState(Controller, RESTORE_STATE_FAILED)
         return false, 0
     end
     return tryRestore()

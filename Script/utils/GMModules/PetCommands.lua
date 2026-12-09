@@ -1,4 +1,5 @@
 local CF_KHDRPC = require("Script.Blueprint.CF_KHDRPC")
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- GM 新宠经验权威登记入口
 local Context = require("Script.utils.GMModules.Context")
 
 local PetCommands = {}
@@ -200,7 +201,7 @@ local function RegisterTestPet(PC, petActor, displayName, texturePath)
         TexturePath = resolvedTexturePath,
         UI3D = "",
     })
-    AppendArrayValue(petDataStruct, {
+    local testPetRecord = {
         Location = resolvedLocation,
         Path = DEFAULT_TEST_PET_PATH,
         PetActor = petActor,
@@ -218,7 +219,10 @@ local function RegisterTestPet(PC, petActor, displayName, texturePath)
         Canwork = 1,
         Behavior = DEFAULT_TEST_PET_ATTRIBUTES.Behavior,
         WorkPerfectTime = 0,
-    })
+    }
+    AppendArrayValue(petDataStruct, testPetRecord)
+    -- GM 新宠同样登记权威进度，首级上限保留本条记录的实际值。
+    ExpLevelUp.RegisterProgress(PC, testPetRecord, petActor, testPetRecord.Level, testPetRecord.Experience, testPetRecord.EXPMax)
 
     --[[ output log disabled ]]
     --[[ output log disabled ]]
@@ -370,6 +374,148 @@ function PetCommands.S_ClearOwnedPetIds(self, param, PC)
     PC._ownedPetIds = {}
     --[[ output log disabled ]]
     --[[ output log disabled ]]
+end
+
+--- 服务端：为当前玩家的指定宠物增加经验，统一走权威 ExpLevelUp 结算入口。
+--- 参数格式：宠物名,经验增量（正整数），例如 云球球,100；不支持负数、全体或指定其他玩家。
+--- @param self table GM对象
+--- @param param string|nil GM参数
+--- @param PC userdata 玩家控制器
+--- @return boolean 是否结算成功
+function PetCommands.S_AddPetExperience(self, param, PC)
+    if not UGCGameSystem.IsServer() then
+        ugcprint("【PetCommands+S_AddPetExperience】错误: 非服务端调用，拒绝执行")
+        return false
+    end
+    if not PC then
+        ugcprint("【PetCommands+S_AddPetExperience】错误: 玩家控制器为空")
+        return false
+    end
+
+    -- 解析 "宠物名,经验增量"，宠物名允许含空格，经验段必须为纯数字
+    local petName, amountText = string.match(tostring(param or ""), "^%s*([^,]-)%s*,%s*([^,]-)%s*$")
+    ugcprint("【PetCommands+S_AddPetExperience】数据: Param=" .. tostring(param)
+        .. ", PetName=" .. tostring(petName) .. ", AmountText=" .. tostring(amountText))
+    if not petName or petName == "" or not amountText or amountText == "" then
+        ugcprint("【PetCommands+S_AddPetExperience】错误: 参数格式应为 宠物名,经验增量(正整数)，例如 云球球,100")
+        return false
+    end
+
+    local amount = tonumber(amountText) -- 本次要增加的经验增量
+    -- 拒绝 nil、NaN、inf、非正数与小数，并给出宽松上界防止溢出
+    if not amount or amount ~= amount or amount <= 0 or amount >= 1e15 or math.floor(amount) ~= amount then
+        ugcprint("【PetCommands+S_AddPetExperience】错误: 经验增量必须为有限正整数, AmountText=" .. tostring(amountText))
+        return false
+    end
+
+    -- 定位目标宠物：仓库记录持有显示名与 PetActor，优先按显示名匹配
+    local targetPet = nil -- 按名称命中的有效宠物Actor
+    local nameMatchedButInvalid = false -- 名称命中但 PetActor 无效/尚未生成
+    local warehouseCount = 0 -- 仓库宠物记录数（用于日志）
+    local firstNames = {} -- 诊断用：前 3 个可用宠物名
+    local seenNames = {} -- 诊断名去重表
+
+    -- 主路径：PetDataArr 是 1 基、支持 # 的宠物 Actor 数组（GrayTestCommands.lua:24-38 已实测成功）
+    local petDataArr = PC.PetDataArr -- 当前玩家宠物追踪数组（1 基，元素为宠物 Actor）
+    if petDataArr then
+        local ok, count = pcall(function()
+            return #petDataArr
+        end)
+        if not ok or type(count) ~= "number" then
+            count = 0
+        end
+        ugcprint("【PetCommands+S_AddPetExperience】数据: PetDataArrCount=" .. tostring(count))
+        for i = 1, count do
+            local pet = petDataArr[i]
+            if pet then
+                local nameOk, petActorName = pcall(function()
+                    return pet.Name
+                end)
+                if nameOk and petActorName then
+                    local n = tostring(petActorName)
+                    -- 诊断名收集：最多 3 个且去重
+                    if #firstNames < 3 and not seenNames[n] then
+                        seenNames[n] = true
+                        firstNames[#firstNames + 1] = n
+                    end
+                    if n == petName then
+                        if IsValidActor(pet) then
+                            targetPet = pet
+                            break
+                        end
+                        nameMatchedButInvalid = true
+                    end
+                end
+            end
+        end
+    end
+
+    -- 兜底：遍历仓库记录（ULuaArrayHelper，必须冒号调用 :Num()），取 record.PetActor
+    if not targetPet then
+        local warehouseData = PC.WarehouseData -- ULuaArrayHelper，必须冒号调用 :Num()
+        if warehouseData then
+            local scanOk, scanErr = pcall(function()
+                local numOk, count = pcall(function()
+                    return warehouseData:Num()
+                end)
+                if numOk and type(count) == "number" then
+                    warehouseCount = count
+                    for i = 1, count do
+                        local record = warehouseData[i]
+                        if record then
+                            local actorOk, actor = pcall(function()
+                                return record.PetActor
+                            end)
+                            local nameOk, recordName = pcall(function()
+                                return record.Name
+                            end)
+                            if nameOk and recordName then
+                                local n = tostring(recordName)
+                                if #firstNames < 3 and not seenNames[n] then
+                                    seenNames[n] = true
+                                    firstNames[#firstNames + 1] = n
+                                end
+                                if n == petName then
+                                    if actorOk and IsValidActor(actor) then
+                                        targetPet = actor
+                                        break
+                                    end
+                                    nameMatchedButInvalid = true
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+            if not scanOk then
+                ugcprint("【PetCommands+S_AddPetExperience】错误: 遍历仓库宠物记录异常, PetName="
+                    .. tostring(petName) .. ", Error=" .. tostring(scanErr))
+            end
+        end
+    end
+    if not targetPet then
+        local availableNames = #firstNames > 0 and table.concat(firstNames, ",") or "无"
+        if nameMatchedButInvalid then
+            ugcprint("【PetCommands+S_AddPetExperience】错误: 宠物记录存在但 PetActor 无效或尚未生成, PetName="
+                .. tostring(petName) .. ", WarehouseCount=" .. tostring(warehouseCount) .. ", 可用宠物: " .. availableNames)
+        else
+            ugcprint("【PetCommands+S_AddPetExperience】错误: 未找到指定名称的宠物, PetName="
+                .. tostring(petName) .. ", WarehouseCount=" .. tostring(warehouseCount) .. ", 可用宠物: " .. availableNames)
+        end
+        return false
+    end
+
+    -- 权威结算：未登记 Actor 会在 ExpLevelUp 内部明确失败，此处不静默忽略
+    local applied, detail = ExpLevelUp.ApplyExperience(PC, targetPet, amount)
+    if not applied then
+        ugcprint("【PetCommands+S_AddPetExperience】错误: 权威经验结算失败, PetName=" .. tostring(petName)
+            .. ", Amount=" .. tostring(amount) .. ", Detail=" .. tostring(detail))
+        return false
+    end
+
+    ugcprint("【PetCommands+S_AddPetExperience】成功: 已为宠物增加经验, PetName=" .. tostring(petName)
+        .. ", Amount=" .. tostring(amount) .. ", Detail=" .. tostring(detail))
+    return true
 end
 
 return PetCommands

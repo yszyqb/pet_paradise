@@ -489,22 +489,24 @@ function CF_FWDRPC.ClientOpenWorkingAreaUI(self, WorkArea, UIPath)
             --[[ output log disabled ]]
             if Class then
                 --[[ output log disabled ]]
-                if self.CurrentWorkingAreaBtn then
-                    --[[ output log disabled ]]
-                    UGCWidgetManagerSystem.HideWidget(self.CurrentWorkingAreaBtn)
-                    UGCWidgetManagerSystem.DestroyWidget(self.CurrentWorkingAreaBtn)
-                    self.CurrentWorkingAreaBtn = nil
-                else
-                    --[[ output log disabled ]]
-                end
-                self.CurrentWorkingAreaBtn = UserWidget.NewWidgetObjectBP(self, Class)
-                --[[ output log disabled ]]
-                if self.CurrentWorkingAreaBtn then
-                    self.CurrentWorkingAreaBtn:AddToViewport(50)
+                -- 按钮与创建它的区域配对：同一区域重复打开时保留现有按钮，避免重建
+                if self.CurrentWorkingAreaBtn and self.CurrentWorkingAreaBtnArea == WorkArea then
                     self:SetWorkArea(WorkArea)
-                    --[[ output log disabled ]]
                 else
-                    ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】错误: 打工区UI创建失败")
+                    if self.CurrentWorkingAreaBtn then
+                        UGCWidgetManagerSystem.HideWidget(self.CurrentWorkingAreaBtn)
+                        UGCWidgetManagerSystem.DestroyWidget(self.CurrentWorkingAreaBtn)
+                        self.CurrentWorkingAreaBtn = nil
+                        self.CurrentWorkingAreaBtnArea = nil
+                    end
+                    self.CurrentWorkingAreaBtn = UserWidget.NewWidgetObjectBP(self, Class)
+                    if self.CurrentWorkingAreaBtn then
+                        self.CurrentWorkingAreaBtn:AddToViewport(50)
+                        self.CurrentWorkingAreaBtnArea = WorkArea
+                        self:SetWorkArea(WorkArea)
+                    else
+                        ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】错误: 打工区UI创建失败")
+                    end
                 end
             else
                 ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】错误: UI类加载失败, Path=" .. tostring(Path))
@@ -532,13 +534,13 @@ function CF_FWDRPC.ClientCloseWorkingAreaUI(self, WorkArea)
             --[[ output log disabled ]]
         else
             --[[ output log disabled ]]
-            if self.CurrentWorkingAreaBtn then
+            -- 旧区域的关闭不能销毁新区域按钮：按钮归属区域与传入区域一致时才关闭
+            local btnArea = self.CurrentWorkingAreaBtnArea
+            if self.CurrentWorkingAreaBtn and (btnArea == nil or btnArea == WorkArea) then
                 UGCWidgetManagerSystem.HideWidget(self.CurrentWorkingAreaBtn)
                 UGCWidgetManagerSystem.DestroyWidget(self.CurrentWorkingAreaBtn)
                 self.CurrentWorkingAreaBtn = nil
-                --[[ output log disabled ]]
-            else
-                --[[ output log disabled ]]
+                self.CurrentWorkingAreaBtnArea = nil
             end
         end
     end)
@@ -660,23 +662,93 @@ function CF_FWDRPC.ClientOpenUseItem(self, ItemType, ServerInventoryCount)
     return nil
 end
 
---- 客户端：打开宠物抽取UI
+--- 客户端：打开宠物抽取UI（统一入队入口）
+--- 收到 RPC 时只入队，由 PetHatchQueue 串行播放：连续多只不会互相覆盖，HUD 未就绪时延后。
 --- @param self UGCPlayerController_C 控制器实例
 --- @param modelName string 模型名称
 --- @param petName string 宠物名称
 --- @param isFirstAdopt boolean 本次开蛋是否来自首次领养流程（买蛋/道具/奖励开蛋一律为 false）
-function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName, isFirstAdopt)
-    ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】=== 开始[打开抽取UI] ===")
+--- @param hatchEventID string|nil 展示事件稳定 ID（补偿账本给出；旧三参数调用不传时本地生成）
+function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName, isFirstAdopt, hatchEventID)
+    if not self then
+        return nil
+    end
+    local queueOk, PetHatchQueue = pcall(require, "Script.Common.Utils.PetHatchQueue")
+    if not queueOk or type(PetHatchQueue) ~= "table" then
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】警告: 孵化队列模块不可用，回退为直接播放单只动画")
+        return CF_FWDRPC.StartHatchUI(self, modelName, petName, isFirstAdopt, hatchEventID)
+    end
+    local enqueueOk, enqueueResult = pcall(function()
+        return PetHatchQueue.Enqueue(self, modelName, petName, isFirstAdopt == true, hatchEventID)
+    end)
+    if not enqueueOk or enqueueResult ~= true then
+        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】分支: 孵化展示未入队, modelName=" .. tostring(modelName) .. ", petName=" .. tostring(petName) .. ", Result=" .. tostring(enqueueResult))
+    end
+    return nil
+end
+
+--- 客户端：新手教程奖励服务端回执；成功后才收尾，失败保留可重试状态。
+--- @param self UGCPlayerController_C 控制器实例
+--- @param success boolean 服务端是否确认宠物与金币都已结算
+--- @param reason string 结果说明
+--- @param petStatus string 宠物状态
+--- @param goldStatus string 金币状态
+--- @return nil
+function CF_FWDRPC.ClientTutorialRewardResult(self, success, reason, petStatus, goldStatus)
+    if not self then
+        return nil
+    end
+    local callOk, callResult = pcall(function()
+        return NewPlayerTutorial.OnRewardResult(self, success == true, tostring(reason or ""), tostring(petStatus or ""), tostring(goldStatus or ""))
+    end)
+    if callOk then
+        ugcprint("【CF_FWDRPC+ClientTutorialRewardResult】数据: Success=" .. tostring(success) .. ", Reason=" .. tostring(reason) .. ", Pet=" .. tostring(petStatus) .. ", Gold=" .. tostring(goldStatus) .. ", Handled=" .. tostring(callResult))
+    else
+        ugcprint("【CF_FWDRPC+ClientTutorialRewardResult】错误: 客户端处理教程回执异常, Error=" .. tostring(callResult))
+    end
+    return nil
+end
+
+--- 客户端：登录恢复「已领养、未结束」的教程入口。
+--- @param self UGCPlayerController_C 控制器实例
+--- @return nil
+function CF_FWDRPC.ClientResumeTutorialAfterAdopt(self)
+    if not self then
+        return nil
+    end
+    local callOk, callResult = pcall(function()
+        return NewPlayerTutorial.ResumeAfterAdopt(self)
+    end)
+    if callOk then
+        ugcprint("【CF_FWDRPC+ClientResumeTutorialAfterAdopt】数据: Resumed=" .. tostring(callResult))
+    else
+        ugcprint("【CF_FWDRPC+ClientResumeTutorialAfterAdopt】错误: 恢复教程入口异常, Error=" .. tostring(callResult))
+    end
+    return nil
+end
+
+--- 客户端：真正加载并播放一次开蛋展示（由 PetHatchQueue 出队时调用；队列不可用时作为回退入口）。
+--- 只负责展示，不发放宠物、不改账本；返回 true 表示已成功开始播放。
+--- @param self UGCPlayerController_C 控制器实例
+--- @param modelName string 模型名称
+--- @param petName string 宠物名称
+--- @param isFirstAdopt boolean 本次开蛋是否来自首次领养流程
+--- @param hatchEventID string|nil 展示事件稳定 ID
+--- @return boolean started 是否成功开始播放
+function CF_FWDRPC.StartHatchUI(self, modelName, petName, isFirstAdopt, hatchEventID)
+    if not self then
+        return false
+    end
+    ugcprint("【CF_FWDRPC+StartHatchUI】=== 开始[打开抽取UI] ===")
     -- 记录本次开蛋来源，供孵化结果关闭时判断是否启动新手引导。
-    -- 每次开蛋都重写，避免上一次（如首次领养）的标志遗留到之后的买蛋流程。
+    -- 只有真正出队播放时才写，避免排队期间多只开蛋互相覆盖来源标志。
     self._NewPlayerTutorialEggIsFirstAdopt = isFirstAdopt == true -- 本次开蛋是否来自首次领养
     local displayModelName = modelName -- 当前开蛋结果使用的3D展示模型名
     if (not displayModelName or displayModelName == "") and petName == "牛来" then
         displayModelName = "nuilai1"
-        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】分支: 牛来modelName为空，使用固定展示模型名=" .. displayModelName)
+        ugcprint("【CF_FWDRPC+StartHatchUI】分支: 牛来modelName为空，使用固定展示模型名=" .. displayModelName)
     end
-    ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】数据: modelName=" .. tostring(modelName) .. ", displayModelName=" .. tostring(displayModelName) .. ", petName=" .. tostring(petName) .. ", HasAuthority=" .. tostring(self and self:HasAuthority() or false))
-    local shopUI = UIUtils:GetLoadedUI("ShanDian_CWJB")
+    ugcprint("【CF_FWDRPC+StartHatchUI】数据: modelName=" .. tostring(modelName) .. ", displayModelName=" .. tostring(displayModelName) .. ", petName=" .. tostring(petName) .. ", hatchEventID=" .. tostring(hatchEventID) .. ", HasAuthority=" .. tostring(self and self:HasAuthority() or false))
 
     local hatchSequenceStarted = false -- 本次开蛋是否成功进入引导暂停状态
     local hatchBeginOk, hatchBeginResult = pcall(function() -- 开蛋期间暂停/延迟新手引导
@@ -685,7 +757,7 @@ function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName, isFirstAdop
     if hatchBeginOk and hatchBeginResult == true then
         hatchSequenceStarted = true
     else
-        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】警告: 开蛋序列暂停新手引导失败, hatchBeginOk=" .. tostring(hatchBeginOk) .. ", hatchBeginResult=" .. tostring(hatchBeginResult))
+        ugcprint("【CF_FWDRPC+StartHatchUI】警告: 开蛋序列暂停新手引导失败, hatchBeginOk=" .. tostring(hatchBeginOk) .. ", hatchBeginResult=" .. tostring(hatchBeginResult))
     end
 
     -- 开蛋界面缓存预检：已销毁实例调用 SetVisibility 不抛错，LoadUI 内部探活会误判有效并复用。
@@ -711,28 +783,35 @@ function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName, isFirstAdop
     if not hatchUICacheUncertain then
         UI = UIUtils:LoadUI(self, "ChongWuChouQu", "ShanDian/QueRen", TUTORIAL_HATCH_UI_ZORDER)
     end
+    if UI then
+        -- 事件 ID 交给 UI，用于结果预览关闭时幂等完成当前队列事件。
+        UI._hatchEventID = tostring(hatchEventID or "")
+    end
     if UI and displayModelName and displayModelName ~= "" and UI.SetModelName then
         UI:SetModelName(displayModelName, petName)
         --[[ output log disabled ]]
     elseif UI and (not displayModelName or displayModelName == "") then
-        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】错误: 展示模型名为空，仅播放ChongWuChouQu开蛋帧动画, petName=" .. tostring(petName))
+        ugcprint("【CF_FWDRPC+StartHatchUI】错误: 展示模型名为空，仅播放ChongWuChouQu开蛋帧动画, petName=" .. tostring(petName))
     elseif UI and not UI.SetModelName then
-        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】错误: ChongWuChouQu缺少SetModelName，无法创建3D展示模型, displayModelName=" .. tostring(displayModelName))
+        ugcprint("【CF_FWDRPC+StartHatchUI】错误: ChongWuChouQu缺少SetModelName，无法创建3D展示模型, displayModelName=" .. tostring(displayModelName))
+        return false
     elseif not UI then
         if hatchSequenceStarted then
             local hatchEndOk, hatchEndError = pcall(function() -- 开蛋UI加载失败时恢复新手引导
                 return NewPlayerTutorial.EndHatchSequence(self, "ClientOpenChongWuChouQuLoadFailed")
             end)
-            ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】数据: 开蛋UI加载失败，恢复引导结果 hatchEndOk=" .. tostring(hatchEndOk) .. ", hatchEndError=" .. tostring(hatchEndError))
+            ugcprint("【CF_FWDRPC+StartHatchUI】数据: 开蛋UI加载失败，恢复引导结果 hatchEndOk=" .. tostring(hatchEndOk) .. ", hatchEndError=" .. tostring(hatchEndError))
         end
-        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】错误: ChongWuChouQu加载失败，无法展示宠物模型, displayModelName=" .. tostring(displayModelName))
+        ugcprint("【CF_FWDRPC+StartHatchUI】错误: ChongWuChouQu加载失败，无法展示宠物模型, displayModelName=" .. tostring(displayModelName))
+        return false
     end
     local musicScheduleOk, musicScheduleResult = pcall(function()
         return self:ScheduleLocalBackgroundMusic(1.0)
     end)
     if not musicScheduleOk then
-        ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】背景音乐延迟挂载失败, Error=" .. tostring(musicScheduleResult))
+        ugcprint("【CF_FWDRPC+StartHatchUI】背景音乐延迟挂载失败, Error=" .. tostring(musicScheduleResult))
     end
+    return true
 end
 
 --- 客户端：打开首次领养宠物UI（FirstAdoptPet）
@@ -1139,6 +1218,59 @@ function CF_FWDRPC.ClientSyncOasisPetPurchaseFlags(self, flags)
     --[[ output log disabled ]]
 end
 
+--- 客户端：打开绿洲币宠物自选券页面。
+--- 先关闭背包与控制器上已有的商城宠物页，再创建全新的 ShanDian_CWLZB 实例并设为券模式；
+--- 不使用 UIUtils 缓存，避免复用到已销毁或已设为金币模式的历史实例。
+--- @param self UGCPlayerController_C 客户端控制器实例
+--- @return nil 无返回值
+function CF_FWDRPC.ClientOpenOasisPetVoucherPage(self)
+    local hasAuthority = self and self:HasAuthority() or false -- 当前控制器端侧
+    if not self or hasAuthority then
+        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 端侧校验失败, Self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
+        return nil
+    end
+
+    local backpackCloseOk, backpackCloseError = pcall(function()
+        UGCBackpackSystemV2.CloseBackpackPanel()
+    end)
+    if not backpackCloseOk then
+        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】警告: 关闭背包失败, Error=" .. tostring(backpackCloseError))
+    end
+
+    local oldPage = self._oasisPetShopPage -- 控制器上现有的商城宠物页引用
+    if oldPage and UGCObjectUtility.IsObjectValid(oldPage) then
+        local oldCloseOk, oldCloseError = pcall(function()
+            oldPage:ClosePage("VoucherEntry")
+        end)
+        if not oldCloseOk then
+            ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】警告: 关闭旧商城宠物页失败, Error=" .. tostring(oldCloseError))
+        end
+    end
+    self._oasisPetShopPage = nil
+
+    local PageClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWLZB.ShanDian_CWLZB_C'))
+    if not PageClass then
+        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 无法加载 ShanDian_CWLZB 类")
+        return nil
+    end
+    local page = UserWidget.NewWidgetObjectBP(self, PageClass)
+    if not page then
+        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 无法创建 ShanDian_CWLZB 实例")
+        return nil
+    end
+    local modeOk = page.SetPaymentMode and page:SetPaymentMode("voucher") or false -- 券模式设置结果
+    if not modeOk then
+        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 券模式设置失败，销毁本次页面")
+        UGCWidgetManagerSystem.HideWidget(page)
+        UGCWidgetManagerSystem.DestroyWidget(page)
+        return nil
+    end
+    page:AddToViewport(500)
+    self._oasisPetShopPage = page
+    ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】出口: 已打开券模式宠物页, Mode=voucher")
+    return nil
+end
+
 --- 客户端：显示离线打工收益汇总 UI 和金币提示。
 ---@param self UGCPlayerController_C 控制器实例
 ---@param totalGold number 总金币收益数
@@ -1146,10 +1278,12 @@ end
 ---@param totalSettledCount number 总结算次数
 ---@param remainingOfflineHours number 结算后剩余离线时长
 ---@param petCount number 本次处理的宠物数量
+---@param processing boolean|nil 服务端是否仍处于持久化处理中；true 时只提示处理中，不展示结算与到账
 ---@return nil 无返回值
-function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount)
+function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount, processing)
     local funcName = "C_ShowOfflineWorkGoldTips" -- 当前函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否为服务端权威实例
+    local isProcessing = processing == true -- 服务端是否仍处于持久化处理中；旧 5 参调用为 nil，按既有成功提示处理
     local goldValue = math.floor(tonumber(totalGold) or 0) -- 归一化后的金币收益
     local expValue = math.floor(tonumber(totalExp) or 0) -- 归一化后的经验收益
     local settledValue = math.floor(tonumber(totalSettledCount) or 0) -- 归一化后的结算次数
@@ -1165,6 +1299,14 @@ function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSet
 
     if hasAuthority then
         ugcprint("【CF_FWDRPC+" .. funcName .. "】分支: 异常服务端端侧，禁止访问客户端 UI API")
+    elseif isProcessing then
+        local tipOk, tipError = pcall(function() -- 处理中中性提示调用保护结果及错误信息
+            TipsPopupHelper.Show(self, "离线收益处理中，请稍候", 3)
+        end)
+        ugcprint("【CF_FWDRPC+" .. funcName .. "】数据: Processing=true, tipOk=" .. tostring(tipOk) .. ", error=" .. tostring(tipError))
+        if not tipOk then
+            ugcprint("【CF_FWDRPC+" .. funcName .. "】错误: 处理中提示异常, error=" .. tostring(tipError))
+        end
     else
         local uiOk, uiError = pcall(function() -- 客户端离线收益 UI 调用保护结果及错误信息
             local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前玩家 Pawn

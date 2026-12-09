@@ -141,28 +141,42 @@ function BackpackCapacityHelper.CheckGrantBlocked(owner, itemID)
 end
 
 --- 统一发放入口：容量拦截通过后才执行 AddItemV2，满包时提示玩家且不发放。
+--- 兼容旧调用：第一个返回值仍是「是否完整发放」的布尔值。
+--- 新增第 2/3 返回值供补偿类业务判断实际到账与能否按余量重试：
+---   actualGranted 实际到账数量，范围 0..requested；
+---   status 结果分类：
+---     Granted   完整到账；
+---     Partial   部分到账，调用方只能补发 requested - actualGranted；
+---     Zero      AddItemV2 明确返回 0，未到账，可按余量重试；
+---     Blocked   前置容量/状态拦截，AddItemV2 未执行，可延后重试；
+---     NotReady  背包初始化持久化未完成，AddItemV2 未执行，可延后重试；
+---     Invalid   owner/数量/物品ID非法，属于配置错误；
+---     Uncertain AddItemV2 已执行但结果无法确认（异常/回读失败/数量越界），禁止重发。
+--- 只有 Partial/Zero/Blocked/NotReady 允许按剩余数量重试，Uncertain 必须转人工核对。
 ---@param owner userdata|table PlayerPawn 或 PlayerController（服务端）
 ---@param itemID number 物品ID
 ---@param count number 数量
 ---@param logTag string 日志标签（用于定位发放来源）
----@return boolean granted 是否已执行发放
+---@return boolean granted 是否完整发放
+---@return number actualGranted 实际发放数量
+---@return string status 结果分类
 function BackpackCapacityHelper.TryAddItem(owner, itemID, count, logTag)
     local tag = tostring(logTag or "UnknownGrant")
     local addCount = math.max(math.floor(tonumber(count) or 1), 0)
-    if not owner or addCount <= 0 then
-        ugcprint("【BackpackCapacityHelper+TryAddItem】错误: owner无效或数量非法, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", Count=" .. tostring(count))
-        return false
+    if not owner or addCount <= 0 or not tonumber(itemID) or tonumber(itemID) <= 0 then
+        ugcprint("【BackpackCapacityHelper+TryAddItem】错误: owner无效或数量/物品ID非法, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", Count=" .. tostring(count))
+        return false, 0, "Invalid"
     end
     local persistenceReady = IsBackpackPersistenceReady(owner)
     if not persistenceReady then
         ugcprint("【BackpackCapacityHelper+TryAddItem】分支: 背包初始化持久化未完成，本次不发放等待重试, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", Count=" .. tostring(addCount))
-        return false
+        return false, 0, "NotReady"
     end
     local blocked, tip = BackpackCapacityHelper.CheckGrantBlocked(owner, itemID)
     if blocked then
         ugcprint("【BackpackCapacityHelper+TryAddItem】分支: 背包已满或状态异常，拦截发放, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", Count=" .. tostring(addCount))
         BackpackCapacityHelper.NotifyTip(ResolveController(owner), tip)
-        return false
+        return false, 0, "Blocked"
     end
     local beforeCount = ReadItemCount(owner, itemID) -- 发放前数量，用于校验 AddItemV2 是否真正生效
     local addedCount = nil -- AddItemV2 官方返回的实际添加数量
@@ -170,24 +184,38 @@ function BackpackCapacityHelper.TryAddItem(owner, itemID, count, logTag)
         return UGCBackpackSystemV2.AddItemV2(owner, itemID, addCount)
     end)
     if not addOk then
-        ugcprint("【BackpackCapacityHelper+TryAddItem】错误: AddItemV2执行失败, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", Count=" .. tostring(addCount) .. ", Error=" .. tostring(addResult))
-        return false
+        ugcprint("【BackpackCapacityHelper+TryAddItem】错误: AddItemV2执行异常，结果不确定禁止重发, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", Count=" .. tostring(addCount) .. ", Error=" .. tostring(addResult))
+        return false, 0, "Uncertain"
     end
     addedCount = tonumber(addResult)
     local afterCount = ReadItemCount(owner, itemID) -- 发放后数量，用于校验实际到账数量
     local countDelta = beforeCount ~= nil and afterCount ~= nil and (afterCount - beforeCount) or nil -- 发放前后数量差
-    local addedEnough = false -- 实际到账数量是否满足请求
+    local actualGranted = nil -- 归一化后的实际到账数量
     if addedCount ~= nil then
-        addedEnough = addedCount >= addCount
+        if addedCount < 0 or addedCount > addCount then
+            ugcprint("【BackpackCapacityHelper+TryAddItem】错误: AddItemV2返回数量越界，结果不确定禁止重发, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", ExpectCount=" .. tostring(addCount) .. ", AddedCount=" .. tostring(addedCount) .. ", BeforeCount=" .. tostring(beforeCount) .. ", AfterCount=" .. tostring(afterCount) .. ", CountDelta=" .. tostring(countDelta))
+            return false, 0, "Uncertain"
+        end
+        actualGranted = math.floor(addedCount)
     elseif countDelta ~= nil then
-        addedEnough = countDelta >= addCount
+        if countDelta < 0 or countDelta > addCount then
+            ugcprint("【BackpackCapacityHelper+TryAddItem】错误: 发放前后数量差越界，结果不确定禁止重发, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", ExpectCount=" .. tostring(addCount) .. ", AddedCount=" .. tostring(addedCount) .. ", BeforeCount=" .. tostring(beforeCount) .. ", AfterCount=" .. tostring(afterCount) .. ", CountDelta=" .. tostring(countDelta))
+            return false, 0, "Uncertain"
+        end
+        actualGranted = math.floor(countDelta)
+    else
+        ugcprint("【BackpackCapacityHelper+TryAddItem】错误: 缺少可确认的到账数量，结果不确定禁止重发, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", ExpectCount=" .. tostring(addCount) .. ", AddedCount=" .. tostring(addedCount) .. ", BeforeCount=" .. tostring(beforeCount) .. ", AfterCount=" .. tostring(afterCount))
+        return false, 0, "Uncertain"
     end
-    if not addedEnough then
-        ugcprint("【BackpackCapacityHelper+TryAddItem】错误: 发放数量校验失败，视为未发放, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", ExpectCount=" .. tostring(addCount) .. ", AddedCount=" .. tostring(addedCount) .. ", BeforeCount=" .. tostring(beforeCount) .. ", AfterCount=" .. tostring(afterCount) .. ", CountDelta=" .. tostring(countDelta))
-        return false
+    if actualGranted >= addCount then
+        ugcprint("【BackpackCapacityHelper+TryAddItem】出口: 发放成功, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", AddCount=" .. tostring(addCount) .. ", AddedCount=" .. tostring(addedCount) .. ", BeforeCount=" .. tostring(beforeCount) .. ", AfterCount=" .. tostring(afterCount))
+        return true, actualGranted, "Granted"
     end
-    ugcprint("【BackpackCapacityHelper+TryAddItem】出口: 发放成功, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", AddCount=" .. tostring(addCount) .. ", AddedCount=" .. tostring(addedCount) .. ", BeforeCount=" .. tostring(beforeCount) .. ", AfterCount=" .. tostring(afterCount))
-    return true
+    ugcprint("【BackpackCapacityHelper+TryAddItem】分支: 发放数量未满足请求, Tag=" .. tag .. ", ItemID=" .. tostring(itemID) .. ", ExpectCount=" .. tostring(addCount) .. ", ActualGranted=" .. tostring(actualGranted) .. ", AddedCount=" .. tostring(addedCount) .. ", BeforeCount=" .. tostring(beforeCount) .. ", AfterCount=" .. tostring(afterCount) .. ", CountDelta=" .. tostring(countDelta))
+    if actualGranted > 0 then
+        return false, actualGranted, "Partial"
+    end
+    return false, 0, "Zero"
 end
 
 return BackpackCapacityHelper

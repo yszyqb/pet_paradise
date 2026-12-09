@@ -1,5 +1,6 @@
 ---@class OpenShop_C:UUserWidget
 ---@field BeiBao UImage
+---@field Button_23 UButton
 ---@field Button_90 UButton
 ---@field ChanKu UImage
 ---@field ChenHao UButton
@@ -14,6 +15,9 @@
 ---@field Image_203 UImage
 ---@field Image_314 UImage
 ---@field Image_380 UImage
+---@field Image_MailUnreadDot UImage
+---@field Image_QianDaoRedDot UImage
+---@field Image_RenWuRedDot UImage
 ---@field PaiHangBan UImage
 ---@field QianDao UImage
 ---@field RenWu UImage
@@ -266,6 +270,7 @@ function OpenShop:Construct()
 		self:ScheduleAvatarInitRetry()
 	end
 	self.ChenHao.OnClicked:Add(self.Button_0_OnClicked, self);
+	self.Button_23.OnClicked:Add(self.Button_23_OnClicked, self);
 	local PlayerController = UGCGameSystem.GetLocalPlayerController() -- 本地玩家控制器，用于缓存并隐藏区按钮。
 	--[[ output log disabled ]]
 	if PlayerController then
@@ -293,6 +298,9 @@ function OpenShop:Construct()
 	DailyTaskRedDot.Register(self)
 	-- 签到红点：签到活动今日可签时，主界面签到入口图标右下角常驻提示，判定口径与签到界面 Tab 红点一致。
 	SignInRedDot.Register(self)
+	-- 邮件红点：Button_23（邮箱入口）右下角常驻提示，按官方真实可领取集合判定：
+	-- 先订阅 OnMailListUpdateDelegate，再读 GetClaimableMailIDs 初值（未读/已读有附件且未过期才显示），不做轮询。
+	self:BindMailRedDot()
 	--[[ output log disabled ]]
 end
 -- function OpenShop:Tick(MyGeometry, InDeltaTime)
@@ -367,6 +375,7 @@ function OpenShop:Destruct()
 	TutorialMissionTracker.Unregister(self) -- 注销引导提示宿主，避免句柄指向已销毁界面
 	DailyTaskRedDot.Unregister(self) -- 解绑任务红点属性委托与重试定时器
 	SignInRedDot.Unregister(self) -- 解绑签到红点委托与定时器
+	self:UnbindMailRedDot() -- 解绑邮件红点委托，避免官方组件回调已销毁的界面
 	UIMotionKit.Release(self) -- 释放本界面动效句柄，避免控件销毁后回调悬挂
 	--[[ output log disabled ]]
 end
@@ -399,6 +408,7 @@ function OpenShop:LuaInit()
 	self.TextBlock_234:BindingProperty("Text", self.TextBlock_234_Text, self);
 	-- [Editor Generated Lua] BindingProperty End;
 	-- [Editor Generated Lua] BindingEvent Begin:
+	
 	
 	
 	
@@ -435,97 +445,135 @@ function OpenShop:Image_117_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 	UIMotionKit.PlayButtonTap(self, self.QianDao, "entry-qd")
 	SignInEventManager:OpenMainUI();
 end
-function OpenShop:Image_119_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self);
-	-- ugcprint("OpenWarehouse 创建text1实例成功")
-	-- 【项9】防重复打开：已存在有效仓库UI实例时直接复用（确保可见），不再创建第二个实例。
-	-- 根因：本按钮此前每次点击都 NewWidgetObjectBP 新建 text1 并 AddToViewport(1000)，
-	-- 触屏设备连点/双击会创建两个实例，各自进入 MainUISlot_Low 插槽后表现为"仓库页双窗口"。
-	-- 点击动效只在真正打开仓库时播放：复用分支不再启动新的缩放链，
-	-- 避免 iPad 连点连续 KillTween 命中"刚自然完成的句柄"触发 Map.h:586 断言。
-	-- 【项9·加固】类扫描兜底：缓存可能因 Construct 中断、Destruct 未触发或摘挂点失败而与实际状态脱节，
-	-- 只查缓存仍可能漏掉挂点上残留的实例；这里按控件类枚举全部存活实例，保证本次点击后只留一个窗口。
-	local PetStateUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/text1.text1_C'));
-	if not PetStateUIClass then
-		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 无法加载text1类")
-		return nil;
+local WAREHOUSE_CLICK_DEBOUNCE_SEC = 0.35 -- 仓库入口防抖窗口，防止触屏连点或短时间重复弹窗
+
+--- 销毁多余的仓库 UI 实例；保留 KeepWarehouse（可为 nil）。
+--- @param List table 有效仓库实例列表
+--- @param KeepWarehouse userdata|nil 保留实例
+--- @return number RemovedCount 被回收实例数
+local function DestroyExtraWarehouseInstances(List, KeepWarehouse)
+	local RemovedCount = 0
+	for _, Warehouse in ipairs(List) do
+		if Warehouse ~= KeepWarehouse then
+			pcall(function() UGCWidgetManagerSystem.HideWidget(Warehouse) end)
+			pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(Warehouse) end)
+			pcall(function() Warehouse:RemoveFromViewport() end)
+			pcall(function() UGCWidgetManagerSystem.DestroyWidget(Warehouse) end)
+			RemovedCount = RemovedCount + 1
+		end
 	end
-	local AllWarehouseList = {} -- 全部存活的仓库UI实例（含未成功挂到挂点的异常残留）
-	local SlottedWarehouseList = {} -- 已挂到官方挂点的仓库UI实例（ShowWidget 仅对已挂挂点的控件生效）
-	local ScanOk, ScanError = pcall(function()
-		local AllWidgets = UGCWidgetUtility.GetAllWidgetsOfClass(PetStateUIClass, false)
-		if type(AllWidgets) == "table" then
-			for _, Widget in ipairs(AllWidgets) do
-				if Widget and UIUtils:IsWidgetValid(Widget) then
-					AllWarehouseList[#AllWarehouseList + 1] = Widget
-				end
-			end
-		end
-		local SlottedWidgets = UGCWidgetUtility.GetAllWidgetsOfClass(PetStateUIClass, true)
-		if type(SlottedWidgets) == "table" then
-			for _, Widget in ipairs(SlottedWidgets) do
-				if Widget and UIUtils:IsWidgetValid(Widget) then
-					SlottedWarehouseList[#SlottedWarehouseList + 1] = Widget
-				end
-			end
-		end
+	return RemovedCount
+end
+
+function OpenShop:Image_119_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	-- 重入锁：防止 AddToViewport / Construct 执行期间再次触发创建第二个仓库实例
+	if self._isOpeningWarehouse then
+		return nil
+	end
+	-- 短时防抖：防止触屏连点在关闭/打开临界帧反复弹出第二个窗口
+	local NowSec = nil
+	local TimeOk, CurrentSec = pcall(function()
+		return UGCGameSystem.GetTimeSeconds(self)
 	end)
-	local ExistingWarehouse = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["text1"] or nil
-	local ExistingValid = ExistingWarehouse ~= nil and UIUtils:IsWidgetValid(ExistingWarehouse) -- 缓存实例是否仍可调用
-	local KeepWarehouse = nil -- 本次保留并复用的仓库UI实例
-	if ScanOk and (#AllWarehouseList > 0 or not ExistingValid) then
-		-- 扫描可信（找到了实例，或缓存本来就无效）：只认已挂挂点的实例，ShowWidget 仅对这类实例生效。
+	if TimeOk and type(CurrentSec) == "number" then
+		NowSec = CurrentSec
+	end
+	if NowSec and self._lastWarehouseOpenTime and (NowSec - self._lastWarehouseOpenTime) < WAREHOUSE_CLICK_DEBOUNCE_SEC then
+		return nil
+	end
+	if NowSec then
+		self._lastWarehouseOpenTime = NowSec
+	end
+
+	self._isOpeningWarehouse = true
+	local OpenOk, OpenError = pcall(function()
+		local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
+		if not PlayerController then
+			ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: PlayerController为空")
+			return
+		end
+		local PetStateUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/text1.text1_C'))
+		if not PetStateUIClass then
+			ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 无法加载text1类")
+			return
+		end
+		-- 只传 false 全量枚举，先在 Lua 侧用 IsWidgetValid 过滤，再只对有效实例查询 IsWidgetAddedToSlot；
+		-- 禁止传 true（官方内部会对未 GC 的 text1_C(invalid) 直接调 GetParent 触发 LuaException）。
+		local AllWarehouseList = {} -- 全部存活的有效仓库UI实例
+		local SlottedWarehouseList = {} -- 已挂到官方挂点的有效仓库UI实例
+		local ScanOk, ScanError = pcall(function()
+			local AllWidgets = UGCWidgetUtility.GetAllWidgetsOfClass(PetStateUIClass, false)
+			if type(AllWidgets) == "table" then
+				for _, Widget in ipairs(AllWidgets) do
+					if Widget and UIUtils:IsWidgetValid(Widget) then
+						AllWarehouseList[#AllWarehouseList + 1] = Widget
+						local SlottedOk, IsSlotted = pcall(function()
+							return UGCWidgetUtility.IsWidgetAddedToSlot(Widget)
+						end)
+						if SlottedOk and IsSlotted then
+							SlottedWarehouseList[#SlottedWarehouseList + 1] = Widget
+						end
+					end
+				end
+			end
+		end)
+		local ExistingWarehouse = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["text1"] or nil
+		local ExistingValid = ExistingWarehouse ~= nil and UIUtils:IsWidgetValid(ExistingWarehouse)
+		-- 优先保留已挂槽实例；其次保留有效缓存实例或任意有效存活实例，避免“在视口但未挂槽”漏检导致再建第二个
+		local KeepWarehouse = nil
 		if #SlottedWarehouseList > 0 then
 			KeepWarehouse = SlottedWarehouseList[1]
+		elseif ExistingValid then
+			KeepWarehouse = ExistingWarehouse
+		elseif #AllWarehouseList > 0 then
+			KeepWarehouse = AllWarehouseList[1]
 		end
-	elseif ExistingValid then
-		-- 扫描不可用，或扫描结果与有效缓存明显矛盾：退回既有缓存复用逻辑，保证防重复能力不回退。
-		KeepWarehouse = ExistingWarehouse
-	end
-	ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】数据: 仓库UI类扫描, ScanOk=" .. tostring(ScanOk) .. ", AllCount=" .. tostring(#AllWarehouseList) .. ", SlottedCount=" .. tostring(#SlottedWarehouseList) .. ", Keep=" .. tostring(KeepWarehouse ~= nil) .. ", ScanError=" .. tostring(ScanError))
-	if KeepWarehouse then
-		-- 复用前先回收其余实例：iPad 连点/历史残留产生的重复窗口在这里被就地清理。
-		local RemovedCount = 0 -- 本次清理掉的重复仓库UI实例数量
-		for _, Warehouse in ipairs(AllWarehouseList) do
-			if Warehouse ~= KeepWarehouse then
-				pcall(function() UGCWidgetManagerSystem.HideWidget(Warehouse) end)
-				pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(Warehouse) end)
-				pcall(function() Warehouse:RemoveFromViewport() end)
-				pcall(function() UGCWidgetManagerSystem.DestroyWidget(Warehouse) end)
-				RemovedCount = RemovedCount + 1
+		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】数据: 仓库UI类扫描, ScanOk=" .. tostring(ScanOk) .. ", AllCount=" .. tostring(#AllWarehouseList) .. ", SlottedCount=" .. tostring(#SlottedWarehouseList) .. ", Keep=" .. tostring(KeepWarehouse ~= nil) .. ", ScanError=" .. tostring(ScanError))
+		if KeepWarehouse then
+			local RemovedCount = DestroyExtraWarehouseInstances(AllWarehouseList, KeepWarehouse)
+			UIUtils.LoadedUIWidgets["text1"] = KeepWarehouse
+			local KeepSlottedOk, KeepSlotted = pcall(function()
+				return UGCWidgetUtility.IsWidgetAddedToSlot(KeepWarehouse)
+			end)
+			if not (KeepSlottedOk and KeepSlotted) then
+				pcall(function()
+					UGCWidgetManagerSystem.AddToSlot(KeepWarehouse, "UI.UISlot.MainUISlot_Low", 0)
+				end)
 			end
+			pcall(function()
+				UGCWidgetManagerSystem.ShowWidget(KeepWarehouse)
+			end)
+			pcall(function()
+				KeepWarehouse:SetVisibility(ESlateVisibility.Visible)
+			end)
+			ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】分支: 仓库UI已打开，复用现有实例，不重复创建, RemovedDuplicates=" .. tostring(RemovedCount))
+			return
 		end
-		UIUtils.LoadedUIWidgets["text1"] = KeepWarehouse
-		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】分支: 仓库UI已打开，复用现有实例，不重复创建, RemovedDuplicates=" .. tostring(RemovedCount))
-		pcall(function()
-			UGCWidgetManagerSystem.ShowWidget(KeepWarehouse)
+		DestroyExtraWarehouseInstances(AllWarehouseList, nil)
+		local PetStateUI = UserWidget.NewWidgetObjectBP(PlayerController, PetStateUIClass)
+		if not PetStateUI then
+			ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 无法创建text1实例")
+			return
+		end
+		UIMotionKit.PlayButtonTap(self, self.ChanKu, "entry-ck")
+		UIUtils.LoadedUIWidgets["text1"] = PetStateUI -- 先登记缓存：AddToViewport 触发的 Construct 即使中途异常，下一次点击也不会再建第二个实例
+		local AddOk, AddError = pcall(function()
+			PetStateUI:AddToViewport(1000)
 		end)
-		return nil;
-	end
-	-- 缓存与挂点都没有可复用实例：先清掉不可复用的孤儿实例，再创建唯一新实例。
-	for _, Warehouse in ipairs(AllWarehouseList) do
-		pcall(function() UGCWidgetManagerSystem.HideWidget(Warehouse) end)
-		pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(Warehouse) end)
-		pcall(function() Warehouse:RemoveFromViewport() end)
-		pcall(function() UGCWidgetManagerSystem.DestroyWidget(Warehouse) end)
-	end
-	local PetStateUI = UserWidget.NewWidgetObjectBP(PlayerController, PetStateUIClass);
-	if not PetStateUI then
-		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 无法创建text1实例")
-		return nil;
-	end
-	UIMotionKit.PlayButtonTap(self, self.ChanKu, "entry-ck")
-	UIUtils.LoadedUIWidgets["text1"] = PetStateUI -- 先登记缓存：AddToViewport 触发的 Construct 即使中途异常，下一次点击也不会再建第二个实例
-	local AddOk, AddError = pcall(function()
-		PetStateUI:AddToViewport(1000)
+		if not AddOk then
+			UIUtils.LoadedUIWidgets["text1"] = nil
+			pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(PetStateUI) end)
+			pcall(function() PetStateUI:RemoveFromViewport() end)
+			pcall(function() UGCWidgetManagerSystem.DestroyWidget(PetStateUI) end)
+			ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 仓库UI加入视口失败, Error=" .. tostring(AddError))
+			return
+		end
 	end)
-	if not AddOk then
-		UIUtils.LoadedUIWidgets["text1"] = nil
-		pcall(function() UGCWidgetManagerSystem.DestroyWidget(PetStateUI) end)
-		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 仓库UI加入视口失败, Error=" .. tostring(AddError))
-		return nil;
+	self._isOpeningWarehouse = false
+	if not OpenOk then
+		ugcprint("【OpenShop+Image_119_OnMouseButtonDownEvent】错误: 打开仓库异常, Error=" .. tostring(OpenError))
 	end
-	return nil;
+	return nil
 end
 function OpenShop:Image_120_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	UIMotionKit.PlayButtonTap(self, self.BeiBao, "entry-bb")
@@ -643,7 +691,6 @@ end
 --- 这里按「Pawn 对象」缓存结果，只有 Pawn 变化（换角色/重生）时才重新取一次。
 local CachedNamePawn = nil -- 上次取到昵称时对应的 PlayerPawn
 local CachedPlayerName = "" -- 上次取到的玩家昵称
-
 --- TextBlock_55文本绑定：显示当前玩家昵称（按 Pawn 缓存，避免每帧调用引擎接口）
 ---@param ReturnValue string 默认返回值
 ---@return string 玩家昵称
@@ -998,6 +1045,23 @@ function OpenShop:OnGameEnd(GameResultData)
 	end
 	return nil
 end
+function OpenShop:Button_23_OnClicked()
+	-- 获取当前客户端的PlayerController
+	local playercontroller = UGCGameSystem.GetLocalPlayerController()
+	-- 加载UGCMailboxComponent类
+	local mailboxclass = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('ExtendResource/Mail/OfficialPackage/Asset/Mail/CMPT/UGCMailboxComponent.UGCMailboxComponent_C'))
+	-- 获取PlayerController中的UGCMailboxComponent，并执行打开邮箱主界面
+	local components = UGCActorComponentUtility.GetComponentsByClass(playercontroller, mailboxclass)
+	if #components == 0 then
+		ugcprint("错误：玩家控制器上没有找到 UGCMailboxComponent 组件")
+		return nil;
+	else
+		ugcprint("找到 UGCMailboxComponent 组件，数量: " .. tostring(#components))
+		local mailbox = components[1]
+		mailbox:OpenMailUI()
+	end
+	return nil;
+end
 -- [Editor Generated Lua] function define End;
 --- 动效初始化：面板入场缓动 + 交互反馈绑定。
 --- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
@@ -1009,6 +1073,190 @@ function OpenShop:InitMotion()
 	end
 	if self.Button_90 then
 		UIMotionKit.BindButton(self, self.Button_90, { ExtraKey = "button_90" })
+	end
+end
+-- ============================================================================
+-- 邮件入口红点（Button_23 右下角，控件名 Image_MailUnreadDot）
+--- 项目规则（2026-12-01 用户指令）：按官方 GetClaimableMailIDs 的真实可领取集合判定红点——
+--- 有附件、未读或已读、未过期即显示；纯未读无附件、已领取、已过期均隐藏。
+--- 初值与 OnMailListUpdateDelegate 列表更新都重新查询同一组件，不读 show_red_dot/unclaimed_count，不轮询。
+-- ============================================================================
+local MAIL_RED_DOT_WIDGET_NAME = "Image_MailUnreadDot" -- 邮箱入口右下角红点控件（由设计态补齐，运行时按名解析）
+--- 判断 UObject 是否仍然可用；UE.IsValid 不可用时按"非 nil 即有效"处理。
+---@param Object UObject|nil 待校验对象
+---@return boolean valid 是否可用
+local function IsMailDotObjectValid(Object)
+	if not Object then
+		return false
+	end
+	local Ok, Valid = pcall(function()
+		return UE.IsValid(Object)
+	end)
+	if Ok then
+		return Valid == true
+	end
+	return true
+end
+--- 获取官方 UGCMailboxComponent（与 WBP_EntryExample / Button_23_OnClicked 同一取用路径）。
+---@return UObject|nil component 客户端邮箱组件
+local function GetMailboxComponent()
+	local ClientComponent = UGCMailboxComponent and UGCMailboxComponent._ClientInstance
+	if IsMailDotObjectValid(ClientComponent) then
+		return ClientComponent
+	end
+	local PlayerController = UGCGameSystem.GetLocalPlayerController()
+	if not IsMailDotObjectValid(PlayerController) then
+		return nil
+	end
+	local ComponentPath = UGCGameSystem.GetUGCResourcesFullPath('ExtendResource/Mail/OfficialPackage/Asset/Mail/CMPT/UGCMailboxComponent.UGCMailboxComponent_C')
+	local ComponentClass = ComponentPath and UE.LoadClass(ComponentPath) or nil
+	if not ComponentClass then
+		return nil
+	end
+	local QueryOk, FallbackComponent = pcall(function()
+		return PlayerController:GetComponentByClass(ComponentClass)
+	end)
+	if QueryOk and IsMailDotObjectValid(FallbackComponent) then
+		return FallbackComponent
+	end
+	return nil
+end
+--- 读取组件当前真实可领取邮件：复用官方一键领取的 GetClaimableMailIDs（有附件、未读或已读、未过期）。
+--- 返回的 ids 是官方 Lua 表，这里只取 #ids，不复制集合也不自行遍历邮件。
+---@param Component UObject UGCMailboxComponent 实例
+---@return boolean|nil claimable 是否存在可领取邮件；接口缺失或调用失败时返回 nil（只告警，不用错误计数替代）
+---@return number count 可领取邮件数（接口缺失/失败时为 0，仅供日志）
+local function GetMailClaimableState(Component)
+	if not Component then
+		return nil, 0
+	end
+	if type(Component.GetClaimableMailIDs) ~= "function" then
+		ugcprint("【OpenShop+GetMailClaimableState】警告: 组件缺少 GetClaimableMailIDs，无法判定可领取邮件")
+		return nil, 0
+	end
+	local Ok, IDs = pcall(Component.GetClaimableMailIDs, Component)
+	if not Ok or type(IDs) ~= "table" then
+		ugcprint("【OpenShop+GetMailClaimableState】警告: GetClaimableMailIDs 调用失败, Error=" .. tostring(IDs))
+		return nil, 0
+	end
+	local Count = #IDs
+	return Count > 0, Count
+end
+--- 解析红点控件：优先蓝图变量，再按控件名查找（与 DailyTaskRedDot / SignInRedDot 同一解析顺序）。
+---@return UWidget|nil Dot 红点控件
+function OpenShop:GetMailRedDotWidget()
+	local Dot = nil
+	local ReadOk, FieldValue = pcall(function()
+		return self[MAIL_RED_DOT_WIDGET_NAME]
+	end)
+	if ReadOk then
+		Dot = FieldValue
+	end
+	if IsMailDotObjectValid(Dot) then
+		return Dot
+	end
+	if self.GetWidgetFromName then
+		local QueryOk, Found = pcall(function()
+			return self:GetWidgetFromName(MAIL_RED_DOT_WIDGET_NAME)
+		end)
+		if QueryOk and IsMailDotObjectValid(Found) then
+			return Found
+		end
+	end
+	if self.WidgetTree and self.WidgetTree.FindWidget then
+		local FindOk, Found = pcall(function()
+			return self.WidgetTree:FindWidget(MAIL_RED_DOT_WIDGET_NAME)
+		end)
+		if FindOk and IsMailDotObjectValid(Found) then
+			return Found
+		end
+	end
+	return nil
+end
+--- 按可领取状态写可见性：显示态 SelfHitTestInvisible 不抢 Button_23 点击，隐藏态 Collapsed。
+---@param ShowClaimable boolean|nil 是否存在可领取邮件
+---@return boolean applied 是否成功写入（控件缺失或写入异常时返回 false）
+---@return string visibility 写后回读的控件可见性（仅用于日志；失败时返回 missing/error/unknown）
+function OpenShop:ApplyMailRedDot(ShowClaimable)
+	local Dot = self:GetMailRedDotWidget()
+	if not Dot then
+		-- 控件由设计态补齐（合同唯一名 Image_MailUnreadDot）；缺失只跳过并留日志，不算成功，也不影响按钮点击。
+		ugcprint("【OpenShop+ApplyMailRedDot】警告: 未找到控件 " .. MAIL_RED_DOT_WIDGET_NAME .. "，跳过红点显示")
+		return false, "missing"
+	end
+	local Visibility = ShowClaimable == true and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed
+	local Ok, ErrorMessage = pcall(function()
+		Dot:SetVisibility(Visibility)
+	end)
+	if not Ok then
+		ugcprint("【OpenShop+ApplyMailRedDot】错误: 设置红点可见性失败, Error=" .. tostring(ErrorMessage))
+		return false, "error"
+	end
+	local ReadOk, Actual = pcall(function()
+		return Dot:GetVisibility()
+	end)
+	return true, (ReadOk and tostring(Actual) or "unknown")
+end
+--- 官方邮件列表更新回调：列表变化（同步/领取/删除）后重新查询同一组件的真实可领取集合。
+--- 只认列表事件，不读官方 show_red_dot/unclaimed_count，也不使用回调列表参数自行统计。
+---@param _MailList table 官方排序后的邮件列表（不参与判定）
+function OpenShop:OnMailListUpdated(_MailList)
+	local Claimable, Count = GetMailClaimableState(self._mailRedDotComponent)
+	if Claimable == nil then
+		return
+	end
+	local Applied, VisibilityName = self:ApplyMailRedDot(Claimable)
+	ugcprint(string.format("【OpenShop+OnMailListUpdated】数据: 触发源=列表更新, ClaimableCount=%d, Claimable=%s, Visibility=%s, Applied=%s",
+		Count, tostring(Claimable), VisibilityName, tostring(Applied)))
+end
+--- 订阅官方邮件列表更新委托并读初值；重复 Construct 先 Remove 再 Add，不会累积监听。
+---@return nil
+function OpenShop:BindMailRedDot()
+	self:UnbindMailRedDot()
+	local Component = GetMailboxComponent()
+	if not Component then
+		-- 组件晚于界面就绪时不做轮询/重试，只留日志；界面重建会重新绑定。
+		ugcprint("【OpenShop+BindMailRedDot】警告: 未获取到 UGCMailboxComponent，跳过邮件红点绑定")
+		return
+	end
+	if not Component.OnMailListUpdateDelegate then
+		ugcprint("【OpenShop+BindMailRedDot】警告: OnMailListUpdateDelegate 缺失，跳过邮件红点绑定")
+		return
+	end
+	-- 官方 Delegate 的 Add 不保证去重：先 Remove 再 Add。
+	local Ok, ErrorMessage = pcall(function()
+		Component.OnMailListUpdateDelegate:Remove(self.OnMailListUpdated, self)
+		Component.OnMailListUpdateDelegate:Add(self.OnMailListUpdated, self)
+	end)
+	if not Ok then
+		ugcprint("【OpenShop+BindMailRedDot】错误: 绑定 OnMailListUpdateDelegate 失败, Error=" .. tostring(ErrorMessage))
+		return
+	end
+	self._mailRedDotComponent = Component
+	-- 先订阅再读初值：同步完成前的列表广播与初值同一口径，不会互相覆盖。
+	local Claimable, Count = GetMailClaimableState(Component)
+	if Claimable == nil then
+		return
+	end
+	local Applied, VisibilityName = self:ApplyMailRedDot(Claimable)
+	ugcprint(string.format("【OpenShop+BindMailRedDot】数据: 已绑定 OnMailListUpdateDelegate, ClaimableCount=%d, Claimable=%s, Visibility=%s, Applied=%s",
+		Count, tostring(Claimable), VisibilityName, tostring(Applied)))
+end
+--- 解绑本界面添加的邮件列表委托（同一组件、同一函数 + self）。
+---@return nil
+function OpenShop:UnbindMailRedDot()
+	local Component = self._mailRedDotComponent
+	self._mailRedDotComponent = nil
+	if not Component then
+		return
+	end
+	local Ok, ErrorMessage = pcall(function()
+		if Component.OnMailListUpdateDelegate then
+			Component.OnMailListUpdateDelegate:Remove(self.OnMailListUpdated, self)
+		end
+	end)
+	if not Ok then
+		ugcprint("【OpenShop+UnbindMailRedDot】警告: 解绑 OnMailListUpdateDelegate 失败, Error=" .. tostring(ErrorMessage))
 	end
 end
 return OpenShop

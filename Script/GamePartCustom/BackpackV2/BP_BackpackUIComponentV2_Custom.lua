@@ -70,7 +70,7 @@ local function IsWidgetObjectValid(Widget)
     return true
 end
 
----安全获取子控件（优先使用 UGCWidgetUtility.GetSubWidget，避免废弃警告与直接索引触发 LuaExtend_GetProp 异常）。
+---安全获取子控件（只使用非废弃的 UGCWidgetUtility.GetSubWidget 与 GetWidgetFromName，避免触发 deprecated 警告与 LuaExtend_GetProp 异常）。
 ---@param Panel userdata
 ---@param WidgetName string
 ---@return userdata|nil
@@ -80,15 +80,18 @@ local function GetSubWidgetSafe(Panel, WidgetName)
     end
     if UGCWidgetUtility and type(UGCWidgetUtility.GetSubWidget) == "function" then
         local ok, sub = pcall(UGCWidgetUtility.GetSubWidget, Panel, WidgetName)
-        if ok then
-            return IsWidgetObjectValid(sub) and sub or nil
-        end
-    end
-    if UGCWidgetManagerSystem and type(UGCWidgetManagerSystem.GetSubWidget) == "function" then
-        local ok, sub = pcall(UGCWidgetManagerSystem.GetSubWidget, Panel, WidgetName)
         if ok and IsWidgetObjectValid(sub) then
             return sub
         end
+    end
+    local okName, subByName = pcall(function()
+        if type(Panel.GetWidgetFromName) == "function" then
+            return Panel:GetWidgetFromName(WidgetName)
+        end
+        return nil
+    end)
+    if okName and IsWidgetObjectValid(subByName) then
+        return subByName
     end
     return nil
 end
@@ -204,16 +207,107 @@ local function ReadWidgetVisibility(Widget)
     return ok, v, ok and ParseVisibilityNumber(v) or nil
 end
 
----确保单个控件可见、不透明且未因缩放为 0 不可见。
+---安全读取控件的强制折叠计数（AdvancedCollapsedCount）。
+---@param Widget userdata
+---@return boolean ok
+---@return number|nil count
+local function ReadAdvancedCollapsedCount(Widget)
+    local ok, cnt = pcall(function()
+        if type(Widget.GetAdvancedCollapsedCount) == "function" then
+            return Widget:GetAdvancedCollapsedCount()
+        end
+        return nil
+    end)
+    local num = ok and tonumber(cnt) or nil
+    return ok and num ~= nil, num
+end
+
+---安全读取 UVisibility 与 PCVisibility 字段用于不可见诊断。
+---@param Widget userdata
+---@return string
+local function ReadExtraVisibilityDebug(Widget)
+    local uOk, uVis = pcall(function()
+        if type(Widget.GetUVisibility) == "function" then
+            return Widget:GetUVisibility()
+        end
+        return nil
+    end)
+    local pcOk, pcVis = pcall(function()
+        if type(Widget.GetPCVisibility) == "function" then
+            return Widget:GetPCVisibility()
+        end
+        return nil
+    end)
+    return ",uvis=" .. tostring(uOk and uVis or "na") .. ",pcvis=" .. tostring(pcOk and pcVis or "na")
+end
+
+---安全清理因 SetWidgetLayout（WidgetType=0）叠加的强制折叠计数（AdvancedCollapsedCount）。
+---严禁在 count==0 或 count 未知时调用 SubAdvancedCollapsedCount(1)：该计数为 uint8，0-1 会下溢为 255 导致永久强制折叠。
+---@param Widget userdata
+---@return boolean afterOk
+---@return number|nil afterCnt
+---@return string summary
+local function ClearAdvancedCollapsedState(Widget)
+    local beforeOk, beforeCnt = ReadAdvancedCollapsedCount(Widget)
+    local actions = {}
+
+    -- 优先使用无下溢风险的 SetAdvancedCollapsed(false)：实测可将任意正值清零，且在 0 时保持 0
+    local setAdvOk = pcall(function()
+        if type(Widget.SetAdvancedCollapsed) == "function" then
+            Widget:SetAdvancedCollapsed(false)
+            table.insert(actions, "setAdvFalse")
+        end
+    end)
+    if not setAdvOk then
+        table.insert(actions, "setAdvErr")
+    end
+
+    local midOk, midCnt = ReadAdvancedCollapsedCount(Widget)
+    if midOk and midCnt and midCnt > 0 then
+        if UUGCBlueprintFunctionLibrary and type(UUGCBlueprintFunctionLibrary.SubAdvancedCollapsedCount) == "function" then
+            local libOk = pcall(UUGCBlueprintFunctionLibrary.SubAdvancedCollapsedCount, Widget, midCnt)
+            table.insert(actions, libOk and ("libSub" .. tostring(midCnt)) or "libSubErr")
+        end
+        local reOk, reCnt = ReadAdvancedCollapsedCount(Widget)
+        if reOk and reCnt and reCnt > 0 then
+            local memOk = pcall(function()
+                if type(Widget.SubAdvancedCollapsedCount) == "function" then
+                    Widget:SubAdvancedCollapsedCount(reCnt)
+                end
+            end)
+            table.insert(actions, memOk and ("memSub" .. tostring(reCnt)) or "memSubErr")
+        end
+    end
+
+    local afterOk, afterCnt = ReadAdvancedCollapsedCount(Widget)
+    if #actions == 0 then
+        table.insert(actions, "none")
+    end
+    return afterOk,
+        afterCnt,
+        "adv="
+            .. tostring(beforeOk and beforeCnt or "na")
+            .. "->"
+            .. tostring(afterOk and afterCnt or "na")
+            .. "("
+            .. table.concat(actions, "+")
+            .. ")"
+end
+
+---确保单个控件解锁强制折叠、恢复可见、不透明且未因缩放为 0 不可见。
 ---@param Widget userdata
 ---@param TargetVis any
 ---@param EnsureEnabled boolean|nil
+---@param IsUserWidget boolean|nil
 ---@return string 诊断摘要
-local function RestoreWidgetPresentation(Widget, TargetVis, EnsureEnabled)
+local function RestoreWidgetPresentation(Widget, TargetVis, EnsureEnabled, IsUserWidget)
     local visOk, beforeVis, beforeVisNum = ReadWidgetVisibility(Widget)
     local opOk, beforeOp = pcall(function()
         return tonumber(Widget:GetRenderOpacity())
     end)
+
+    -- 1. 先清理强制折叠计数，否则普通 SetVisibility 会被引擎忽略
+    local _, _, advSummary = ClearAdvancedCollapsedState(Widget)
 
     local targetVal, targetNum = ResolveVisibilityValue(TargetVis)
     local needSetVis = false
@@ -249,8 +343,33 @@ local function RestoreWidgetPresentation(Widget, TargetVis, EnsureEnabled)
             afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
         end
 
-        -- 回退(b)：仍为 1/2 时尝试 UGCWidgetUtility.ShowWidget 与 UGCWidgetManagerSystem.ShowWidget
+        -- 回退(b)：仍为 1/2 时尝试绕过 PC UI Style 的本地可见性设置
         if afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN then
+            local oldVal = beforeVis or ((ESlateVisibility and ESlateVisibility.Collapsed ~= nil) and ESlateVisibility.Collapsed or VIS_COLLAPSED)
+            local localOk, localErr = pcall(function()
+                if type(Widget.SetLocalVisibilityWithoutPCUIStyle) == "function" then
+                    Widget:SetLocalVisibilityWithoutPCUIStyle(oldVal, targetVal, Widget)
+                end
+            end)
+            if not localOk then
+                table.insert(visErrs, "setLocal:" .. tostring(localErr))
+            end
+            afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
+        end
+
+        -- 回退(c)：仍为 1/2 时尝试 UGCWidgetUtility.SetWidgetVisible(Widget, true)
+        if afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN then
+            if UGCWidgetUtility and type(UGCWidgetUtility.SetWidgetVisible) == "function" then
+                local svOk, svErr = pcall(UGCWidgetUtility.SetWidgetVisible, Widget, true)
+                if not svOk then
+                    table.insert(visErrs, "utilSetVisible:" .. tostring(svErr))
+                end
+                afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
+            end
+        end
+
+        -- 回退(d)：仅当调用方标明为 UserWidget 时才尝试 UGCWidgetUtility.ShowWidget
+        if (afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN) and IsUserWidget == true then
             if UGCWidgetUtility and type(UGCWidgetUtility.ShowWidget) == "function" then
                 local showOk, showErr = pcall(UGCWidgetUtility.ShowWidget, Widget)
                 if not showOk then
@@ -259,17 +378,8 @@ local function RestoreWidgetPresentation(Widget, TargetVis, EnsureEnabled)
                 afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
             end
         end
-        if afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN then
-            if UGCWidgetManagerSystem and type(UGCWidgetManagerSystem.ShowWidget) == "function" then
-                local showOk, showErr = pcall(UGCWidgetManagerSystem.ShowWidget, Widget)
-                if not showOk then
-                    table.insert(visErrs, "mgrShow:" .. tostring(showErr))
-                end
-                afterVisOk, afterVis, afterVisNum = ReadWidgetVisibility(Widget)
-            end
-        end
 
-        -- 回退(c)：仍为 1/2 时尝试 Visible 枚举与数字 0
+        -- 回退(e)：仍为 1/2 时尝试 Visible 枚举与数字 0
         if afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN then
             local visEnum = (ESlateVisibility and ESlateVisibility.Visible ~= nil) and ESlateVisibility.Visible or VIS_VISIBLE
             local vOk, vErr = pcall(function()
@@ -308,15 +418,22 @@ local function RestoreWidgetPresentation(Widget, TargetVis, EnsureEnabled)
         end)
     end
 
+    local extraDbg = ""
+    if afterVisNum == VIS_COLLAPSED or afterVisNum == VIS_HIDDEN then
+        extraDbg = ReadExtraVisibilityDebug(Widget)
+    end
     local visErrStr = (#visErrs > 0) and table.concat(visErrs, "|") or "ok"
     return "vis="
         .. tostring(visOk and beforeVis or "err")
         .. "->"
         .. tostring(afterVisOk and afterVis or "err")
+        .. ","
+        .. advSummary
         .. ",op="
         .. tostring(opOk and beforeOp or "err")
         .. ",visErr="
         .. visErrStr
+        .. extraDbg
 end
 
 ---将 CanvasPanelSlot 扩展为全铺锚点与指定 ZOrder，避免因父容器（如 361x210 的 DeleteItemSlot）或 0x0/屏幕外坐标导致不可见。
@@ -417,13 +534,21 @@ local function EnsureFullCanvasSlotLayout(Widget, TargetZOrder)
         .. tostring(anchoredOk)
 end
 
----打开背包界面后隐藏容量显示。
+---打开背包界面后隐藏容量显示，并预处理 DeleteItemSlot 上因 SetWidgetLayout（WidgetType=0）残留的强制折叠计数。
 ---注意：SuperClass 在 C++ CDO 上无 OnOpenBattleMainPanel 属性，禁止访问 SuperClass.OnOpenBattleMainPanel。
 ---生效范围：客户端
 ---@param Panel UUserWidget @背包主界面控件
 function BP_BackpackUIComponentV2_Custom:OnOpenBattleMainPanel(Panel)
     if not IsWidgetObjectValid(Panel) then
         return
+    end
+    self._LastBattleMainPanel = Panel
+
+    -- 提前清理 DeleteItemSlot 的强制折叠残留（切商店布局会误伤 ElemType=0 的 CustomizeCanvasPanel_BP）
+    local deleteSlot = GetSubWidgetSafe(Panel, "DeleteItemSlot")
+    if deleteSlot then
+        local slotState = RestoreWidgetPresentation(deleteSlot, VIS_SELF_HIT_TEST_INVISIBLE, true, false)
+        ugcprint("【BP_BackpackUIComponentV2_Custom+OnOpenBattleMainPanel】已预处理DeleteItemSlot: " .. tostring(slotState))
     end
 
     local CapacityWidgetNames = {
@@ -474,6 +599,7 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
     local ancestorLogs = {}
     local deleteSlotInfo = "none"
     local panelSlotInfo = "viewport"
+    local visited = {}
 
     if not hasParent and not isInViewport then
         local addOk, addErr = pcall(function()
@@ -484,9 +610,8 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
             ugcprint("【BP_BackpackUIComponentV2_Custom+OnOpenDeletePanel】错误: AddToViewport 兜底失败, Error=" .. tostring(addErr))
         end
     elseif hasParent then
-        -- 沿 GetParent() 遍历完整祖先链（最多 16 层），逐层恢复可见性/透明度/缩放，并扩展 DeleteItemSlot 尺寸。
+        -- 沿 GetParent() 遍历完整祖先链（最多 16 层），逐层解锁强制折叠、恢复可见性/透明度/缩放，并扩展 DeleteItemSlot 尺寸。
         local cur = parentWidget
-        local visited = {}
         local depth = 0
         while IsWidgetObjectValid(cur) and depth < 16 do
             local key = tostring(cur)
@@ -496,7 +621,7 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
             visited[key] = true
             depth = depth + 1
 
-            local stateLog = RestoreWidgetPresentation(cur, VIS_SELF_HIT_TEST_INVISIBLE, true)
+            local stateLog = RestoreWidgetPresentation(cur, VIS_SELF_HIT_TEST_INVISIBLE, true, false)
             if string.find(key, "DeleteItemSlot", 1, true) ~= nil then
                 deleteSlotInfo = EnsureFullCanvasSlotLayout(cur, 100)
             end
@@ -511,8 +636,17 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
         panelSlotInfo = EnsureFullCanvasSlotLayout(Panel, 1000)
     end
 
+    -- 若缓存的背包主面板存在 DeleteItemSlot 且未出现在上面祖先链中，也一并做清理保护
+    if IsWidgetObjectValid(self._LastBattleMainPanel) then
+        local cachedDeleteSlot = GetSubWidgetSafe(self._LastBattleMainPanel, "DeleteItemSlot")
+        if cachedDeleteSlot and not visited[tostring(cachedDeleteSlot)] then
+            local cachedLog = RestoreWidgetPresentation(cachedDeleteSlot, VIS_SELF_HIT_TEST_INVISIBLE, true, false)
+            table.insert(ancestorLogs, "#cachedDeleteSlot(" .. cachedLog .. ")")
+        end
+    end
+
     -- 恢复弹窗本体、复位渲染偏移与缩放，并显式确保背景遮罩、弹窗容器、文本与按钮全部可见可用。
-    local panelStateLog = RestoreWidgetPresentation(Panel, VIS_SELF_HIT_TEST_INVISIBLE, true)
+    local panelStateLog = RestoreWidgetPresentation(Panel, VIS_VISIBLE, true, true)
     pcall(function()
         local zeroTrans = MakeVector2D(0, 0)
         if zeroTrans then
@@ -535,7 +669,7 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
     for _, WidgetName in ipairs(ContainerNames) do
         local sub = GetSubWidgetSafe(Panel, WidgetName)
         if sub then
-            RestoreWidgetPresentation(sub, VIS_SELF_HIT_TEST_INVISIBLE, false)
+            RestoreWidgetPresentation(sub, VIS_SELF_HIT_TEST_INVISIBLE, false, false)
         end
     end
 
@@ -544,7 +678,7 @@ function BP_BackpackUIComponentV2_Custom:OnOpenDeletePanel(Panel)
     for _, BtnName in ipairs(ButtonNames) do
         local btn = GetSubWidgetSafe(Panel, BtnName)
         if btn then
-            local btnState = RestoreWidgetPresentation(btn, VIS_VISIBLE, true)
+            local btnState = RestoreWidgetPresentation(btn, VIS_VISIBLE, true, false)
             if BtnName == "Button_OK" then
                 local enOk, isEn = pcall(function()
                     return btn:GetIsEnabled()
@@ -637,6 +771,18 @@ function BP_BackpackUIComponentV2_Custom:Fragment(DefineID, DataType)
     else
         return false
     end
+end
+
+---自定义「合成道具」按钮响应（从 InnerBtnFuncList 移至 CustomBtnFuncList，避免挤占官方 1~7 硬编码按钮下标）。
+---@param DefineID userdata 物品DefineID
+---@param DataType number|string 背包数据类型
+function BP_BackpackUIComponentV2_Custom:OnClickFragmentButton(DefineID, DataType)
+    if not DefineID then
+        ugcprint("【BP_BackpackUIComponentV2_Custom+OnClickFragmentButton】错误: DefineID为空")
+        return
+    end
+    ugcprint("【BP_BackpackUIComponentV2_Custom+OnClickFragmentButton】触发碎片合成, ItemID=" .. tostring(DefineID.TypeSpecificID) .. ", DataType=" .. tostring(DataType))
+    return self:UseItem(DefineID, DataType)
 end
 
 --礼包按钮显隐

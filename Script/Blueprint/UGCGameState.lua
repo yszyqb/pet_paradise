@@ -22,14 +22,59 @@ local UGCGameState = {}
 
 -- BUG2 修复：DS 剩余时间在开局阶段可能瞬时读到 0（DS 剩余时间信息尚未就绪），
 -- 旧逻辑据此立即判定 DS 关闭并把仍在加载中的玩家踢回大厅，表现为「匹配加载后闪退回和平大厅」。
--- 关服收尾窗口：官方 SetDSCloseNotify({60}) 与每秒轮询共同使用；剩余时间进入 60 秒即执行最终存档、通知客户端断连并调用 GameOver。
--- 轮询来源仍保留「曾读到过正数剩余时间 + 连续两次读到非正数」的零值保护；官方 DSCloseNotify 事件来源不受该保护限制。
+-- 关服保护：普通采样只建立 pending，必须由下一独立样本按「时间差与秒数变化一致」确认后才收尾；
+-- 仅本次官方 DSCloseNotify 事件读到窗口内有效秒数可立即确认，永久 received 标记与任意 reason 都不构成授权。
+-- 确认后仍按 deadline 校验：正数次样本吻合才重试，零值必须连续两个独立样本且已过 deadline 才兜底。
 local DS_CLOSE_TRIGGER_SECONDS = 60 -- 距离 DS 关闭进入收尾窗口的秒数
-local DS_ZERO_STREAK_BEFORE_CLOSE = 2 -- 轮询来源判定零值关服前需连续读到的非正数次数
-local PROGRESS_SNAPSHOT_INTERVAL_SECONDS = 120 -- 运行期进度快照周期：DS 异常中断（崩溃 / 被回收）时最多只丢一个周期的进度
-local DS_REMAINING_JUMP_TOLERANCE_SECONDS = 30 -- 剩余时间单次回退超过该秒数即视为接口异常跳变，仅用于告警，不参与关服判定
+local DS_ZERO_STREAK_BEFORE_CLOSE = 2 -- 已确认后轮询零值兜底所需的连续独立零样本次数
+local DS_SAMPLE_MIN_INTERVAL_SECONDS = 1 -- 普通样本推进 pending/确认/零兜底/重试所需的最小独立间隔，同帧或短间隔不累计
+local DS_CONFIRM_TOLERANCE_SECONDS = 2 -- pending 确认与 confirmed 重试允许「秒数变化」与「采样时间差」之间的一致误差
+local PROGRESS_SNAPSHOT_INTERVAL_SECONDS = 60 -- 运行期进度快照周期：每轮重新采集并真实提交，尽量缩小异常中断的丢档窗口
 
 local GetGlobalActor = GamePartAccessor.GetRankingListGlobalActor -- 保留原调用名，统一走公共实现
+
+--- 判断数值是否为可参与运算的有限 number（拒绝 nil、非 number、NaN、inf）。
+--- @param value any 待判断的值
+--- @return boolean 是否为有限 number
+local function IsFiniteNumber(value)
+    return type(value) == "number" and value == value and value - value == 0
+end
+
+--- 归一化 DS 剩余秒数：只接受有限 number 或可转数值的字符串，floor 后返回；nil/NaN/inf 一律拒绝。
+--- @param rawValue any 原始剩余秒数
+--- @return number|nil 归一化后的整数秒，无效时为 nil
+local function NormalizeDSRemainingSeconds(rawValue)
+    local value = tonumber(rawValue)
+    if not IsFiniteNumber(value) then
+        return nil
+    end
+    return math.floor(value)
+end
+
+--- 读取服务端当前游戏时间作为采样时间；调用失败或结果非有限数值时返回 nil。
+--- @param self UGCGameState_C GameState 实例
+--- @return number|nil 采样时间（秒）
+local function GetDSSampleTime(self)
+    local callOk, value = pcall(function()
+        return UGCGameSystem.GetTimeSeconds(self)
+    end)
+    if not callOk or not IsFiniteNumber(value) then
+        return nil
+    end
+    return value
+end
+
+--- 计算两个数值之差的绝对值。
+--- @param a number 被减数
+--- @param b number 减数
+--- @return number 绝对差
+local function AbsDSDelta(a, b)
+    local delta = a - b
+    if delta < 0 then
+        delta = -delta
+    end
+    return delta
+end
 
 local function GetCurrentDateInfo()
     -- 从时间戳通过数学公式计算UTC年/月/日（不依赖 os.date 或蓝图API）
@@ -57,91 +102,348 @@ local function stopRankRegisterTimer(self)
 end
 
 --- 服务端读取 DS 剩余时间，并通过 FWDRPC 同步到所有在线客户端。
+--- 无 override 时同时推进关服保护状态机一次；带 override 只做同步，不推进状态，避免事件与轮询互相递归。
 ---@param self UGCGameState_C GameState 实例。
----@param remainingSecondsOverride number|nil DS 关闭通知携带的剩余秒数，可覆盖接口读取值。
+---@param remainingSecondsOverride number|nil DS 关闭通知携带的剩余秒数，仅用于同步客户端，不参与关服判定。
 ---@return nil 无返回值。
 function UGCGameState:BroadcastServerRemainingTime(remainingSecondsOverride)
     local hasAuthority = self:HasAuthority() -- 当前 GameState 是否具有服务端权限。
-    -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", Override=" .. tostring(remainingSecondsOverride))
     if not hasAuthority then
-        -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】错误: 客户端不得直接读取 DS 剩余时间")
-        -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】出口: 异常端结束")
         return nil
     end
 
-    local readOk = true -- 当前剩余时间读取是否成功。
-    local remainingRaw = remainingSecondsOverride -- 优先使用 DS 关闭通知携带的剩余时间。
-    if remainingRaw == nil then
-        readOk, remainingRaw = pcall(function() -- 保护服务端 DS 剩余时间接口调用。
+    local remainingSeconds = nil -- 本次同步与状态推进使用的剩余秒数。
+    if remainingSecondsOverride ~= nil then
+        remainingSeconds = NormalizeDSRemainingSeconds(remainingSecondsOverride)
+    else
+        local readOk, remainingRaw = pcall(function() -- 保护服务端 DS 剩余时间接口调用。
             return UGCGameSystem.GetDSRemainingTime()
         end)
-    else
-        -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】分支: 使用 DS 关闭通知携带的剩余时间")
+        if readOk then
+            remainingSeconds = NormalizeDSRemainingSeconds(remainingRaw)
+        end
+        if remainingSeconds == nil then
+            -- 无有效秒数：清 pending/零计数，不收尾；保留 confirmed 等待后续独立有效样本校验 deadline
+            self:_ClearDSPendingAndZero("invalid_poll")
+            return nil
+        end
     end
-    -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】数据: readOk=" .. tostring(readOk) .. ", RemainingRaw=" .. tostring(remainingRaw))
-    if not readOk then
-        -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】错误: 获取 DS 剩余时间失败, Error=" .. tostring(remainingRaw))
-        -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】出口: 本次不发送同步")
+    if remainingSeconds == nil then
         return nil
+    end
+    if remainingSeconds < 0 then
+        remainingSeconds = 0 -- floor 后的负值按零处理
     end
 
-    local remainingSeconds = tonumber(remainingRaw) -- 转换为可发送的剩余秒数。
-    if not remainingSeconds then
-        -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】错误: DS 剩余时间不是有效数字")
-        -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】出口: 本次不发送同步")
-        return nil
+    if remainingSecondsOverride == nil then
+        -- 普通轮询每轮只推进一次；同帧/短间隔样本在状态机内被拒绝
+        local sampleAt = GetDSSampleTime(self) -- 本次普通采样时间
+        if sampleAt ~= nil then
+            local decision = self:AdvanceDSCloseState(remainingSeconds, sampleAt, "poll") -- 本次采样对应的关服状态决策
+            if decision == "close" then
+                self:ExecuteDSCloseFinalSave("DSCloseNotify_Poll_Remaining=" .. tostring(remainingSeconds))
+                return nil
+            end
+        end
     end
-    remainingSeconds = math.max(math.floor(remainingSeconds), 0) -- 防止服务端发送负数。
 
     local connectedControllers = ControllerExitGame.GetConnectedControllersSnapshot() -- 获取在线控制器快照。
-    -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】关键数据: RemainingSeconds=" .. tostring(remainingSeconds) .. ", ControllerCount=" .. tostring(#connectedControllers))
-    if remainingSeconds <= 0 then
-        self._dsZeroRemainingStreak = (tonumber(self._dsZeroRemainingStreak) or 0) + 1 -- 连续读到非正数剩余时间的次数
-    else
-        self._dsZeroRemainingStreak = 0
-        local lastPositiveRemaining = tonumber(self._dsLastPositiveRemaining) or 0 -- 上一次读到的正数剩余时间
-        if lastPositiveRemaining > 0 and remainingSeconds < lastPositiveRemaining - DS_REMAINING_JUMP_TOLERANCE_SECONDS then
-            ugcprint("【UGCGameState+BroadcastServerRemainingTime】警告: DS剩余时间出现异常回退, Last=" .. tostring(lastPositiveRemaining) .. ", Current=" .. tostring(remainingSeconds) .. ", ToleranceSeconds=" .. tostring(DS_REMAINING_JUMP_TOLERANCE_SECONDS))
-        end
-        self._dsLastPositiveRemaining = remainingSeconds -- 记录最近一次正数剩余时间，供跳变告警比对
-        if self._dsRemainingTimeEverPositive ~= true then
-            self._dsRemainingTimeEverPositive = true -- 已确认剩余时间接口可用
-            ugcprint("【UGCGameState+BroadcastServerRemainingTime】分支: 首次读到有效DS剩余时间，确认剩余时间接口可用, RemainingSeconds=" .. tostring(remainingSeconds))
-        end
-    end
-    local zeroRemainingStreak = tonumber(self._dsZeroRemainingStreak) or 0 -- 当前连续非正数剩余时间次数
-    local inCloseWindow = remainingSeconds > 0 and remainingSeconds <= DS_CLOSE_TRIGGER_SECONDS -- 是否已进入60秒关服收尾窗口
-    if inCloseWindow then
-        self._dsCloseWindowSeen = true -- 已亲眼看到剩余时间平滑进入关服窗口，零值兜底才允许成立
-    end
-    local zeroCloseConfirmed = remainingSeconds <= 0 and self._dsRemainingTimeEverPositive == true and self._dsCloseWindowSeen == true and zeroRemainingStreak >= DS_ZERO_STREAK_BEFORE_CLOSE -- 轮询零值关服是否已确认；必须先见过关服窗口，避免接口抖动返回0时提前清服
-    local eventCloseConfirmed = self._dsCloseNotifiedByEvent == true and remainingSeconds <= DS_CLOSE_TRIGGER_SECONDS -- 官方事件是否已确认进入关服窗口
-    local dsCloseConfirmed = inCloseWindow or zeroCloseConfirmed or eventCloseConfirmed -- 关服条件是否已被确认
-    if dsCloseConfirmed and not self._dsCloseHandled and not self._dsCloseHandling then
-        ugcprint("【UGCGameState+BroadcastServerRemainingTime】分支: 关服条件成立，进入DS关闭处理, RemainingSeconds=" .. tostring(remainingSeconds) .. ", TriggerSeconds=" .. tostring(DS_CLOSE_TRIGGER_SECONDS) .. ", ZeroStreak=" .. tostring(zeroRemainingStreak) .. ", NotifiedByEvent=" .. tostring(self._dsCloseNotifiedByEvent) .. ", EverPositive=" .. tostring(self._dsRemainingTimeEverPositive))
-        self:HandleDSCloseNotify(remainingSeconds)
-        return nil
-    elseif remainingSeconds <= DS_CLOSE_TRIGGER_SECONDS then
-        ugcprint("【UGCGameState+BroadcastServerRemainingTime】分支: 读到关服窗口但条件未确认，本轮只同步不清服, RemainingSeconds=" .. tostring(remainingSeconds) .. ", ZeroStreak=" .. tostring(zeroRemainingStreak) .. ", NotifiedByEvent=" .. tostring(self._dsCloseNotifiedByEvent) .. ", EverPositive=" .. tostring(self._dsRemainingTimeEverPositive))
-    end
     for controllerIndex, controller in ipairs(connectedControllers) do
         local controllerValid = controller and UGCObjectUtility.IsObjectValid(controller) or false -- 当前控制器是否有效。
-        -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】分支: controllerIndex=" .. tostring(controllerIndex) .. ", ControllerValid=" .. tostring(controllerValid))
         if controllerValid then
             local sendOk, sendError = pcall(function() -- 保护服务端到客户端 RPC 发送。
                 UnrealNetwork.CallUnrealRPC(controller, controller, "FWDRPC_Call", "ClientUpdateServerRemainingTime", remainingSeconds)
             end)
-            if sendOk then
-                -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】分支: 已发送客户端剩余时间同步, controllerIndex=" .. tostring(controllerIndex))
-            else
-                -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】错误: 客户端剩余时间同步发送失败, controllerIndex=" .. tostring(controllerIndex) .. ", Error=" .. tostring(sendError))
+            if not sendOk then
+                -- 单个客户端同步失败不阻断其他客户端
             end
-        else
-            -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】分支: 控制器无效，跳过同步, controllerIndex=" .. tostring(controllerIndex))
         end
     end
-    -- ugcprint("【UGCGameState+BroadcastServerRemainingTime】出口: 本次服务端剩余时间同步完成")
     return nil
+end
+
+--- 清理 pending 与零阶段计数；confirmed 的 deadline 不在本函数清理（只表示当次不再授权，后续独立样本仍校验 deadline）。
+--- @param reason string 清理原因，仅用于日志追踪
+--- @return nil 无返回值
+function UGCGameState:_ClearDSPendingAndZero(reason)
+    self._dsPendingRemaining = nil
+    self._dsPendingSampleAt = nil
+    self._dsZeroStreak = 0
+    self._dsZeroSnapshotAttempted = false
+    return nil
+end
+
+--- 完整重置关服保护状态（含 confirmed），用于剩余时间回到 60 秒窗口外等撤销场景。
+--- @param reason string 重置原因，仅用于日志追踪
+--- @return nil 无返回值
+function UGCGameState:_ResetDSCloseState(reason)
+    self._dsCloseState = "idle"
+    self._dsConfirmedDeadline = nil
+    self:_ClearDSPendingAndZero(reason)
+    return nil
+end
+
+--- 推进关服保护状态机：普通样本先 pending、下一独立样本时间吻合才 confirmed；事件样本仅本次有效。
+--- 普通样本必须与上一次计入推进的样本至少间隔 DS_SAMPLE_MIN_INTERVAL_SECONDS；事件不受该门槛限制，但事件零值不能代替零样本。
+--- @param remainingSeconds number 已归一化的剩余秒数（有限 number，floor 后 >= 0）
+--- @param sampleAt number 本次采样时间（UGCGameSystem.GetTimeSeconds 结果）
+--- @param source string 采样来源："poll" 普通轮询 / "event" 本次官方 DSCloseNotify / 其他值按普通通知处理
+--- @return string 决策码：close 需要执行收尾；其余仅记录
+function UGCGameState:AdvanceDSCloseState(remainingSeconds, sampleAt, source)
+    if self._dsCloseHandled or self._dsCloseHandling then
+        return "already" -- 收尾已完成或进行中，不再推进状态
+    end
+    if not IsFiniteNumber(remainingSeconds) or remainingSeconds < 0 or not IsFiniteNumber(sampleAt) then
+        return "invalid" -- 任何无效输入不得推进状态
+    end
+
+    local isEvent = source == "event" -- 是否本次官方 DSCloseNotify 事件
+    local closeState = self._dsCloseState or "idle" -- 推进前的关服保护状态
+    local previousSampleAt = tonumber(self._dsLastDSSampleAt) or 0 -- 上一次计入推进的普通采样时间
+    local sampleDelta = sampleAt - previousSampleAt -- 距上一次计入样本的秒数
+    local isIndependentSample = isEvent or previousSampleAt <= 0 or sampleDelta >= DS_SAMPLE_MIN_INTERVAL_SECONDS -- 本次是否为独立样本
+    if not isIndependentSample then
+        return "sample_too_close" -- 同帧/短间隔样本不参与确认、零兜底与重试
+    end
+    self._dsLastDSSampleAt = sampleAt
+
+    local decision = "sync" -- 默认仅同步，不改变状态
+    if remainingSeconds > DS_CLOSE_TRIGGER_SECONDS then
+        local hadState = closeState ~= "idle" or self._dsConfirmedDeadline ~= nil or self._dsPendingRemaining ~= nil or (tonumber(self._dsZeroStreak) or 0) > 0 -- 是否存在需要撤销的历史状态
+        self:_ResetDSCloseState("remaining_out_of_window") -- >60 秒一律撤销 pending/confirmed/deadline/零计数
+        if hadState then
+            decision = "reset_out_of_window"
+        end
+    elseif isEvent and remainingSeconds <= 0 then
+        decision = "event_zero_ignored" -- 事件零值不能代替轮询零样本
+    elseif closeState == "confirmed" then
+        local confirmedDeadline = tonumber(self._dsConfirmedDeadline) -- confirmed 时推算的 DS 关闭时间戳
+        if not IsFiniteNumber(confirmedDeadline) then
+            self:_ResetDSCloseState("confirmed_deadline_invalid")
+            decision = "reset_confirmed_invalid"
+        elseif remainingSeconds <= 0 then
+            self._dsZeroStreak = (tonumber(self._dsZeroStreak) or 0) + 1 -- 已确认阶段的独立零样本
+            if self._dsZeroStreak >= DS_ZERO_STREAK_BEFORE_CLOSE and sampleAt >= confirmedDeadline then
+                decision = "close"
+            else
+                decision = "zero_wait"
+            end
+        else
+            local expectedRemaining = confirmedDeadline - sampleAt -- 按 deadline 推算的此刻应有剩余秒数
+            if expectedRemaining < 0 then
+                expectedRemaining = 0
+            end
+            if AbsDSDelta(expectedRemaining, remainingSeconds) <= DS_CONFIRM_TOLERANCE_SECONDS then
+                self._dsZeroStreak = 0
+                decision = "close" -- 正数重试与 deadline 吻合，允许再次收尾
+            else
+                -- 大回升或与 deadline 不吻合：撤销 confirmed，重新以当前样本建立 pending
+                self._dsCloseState = "pending"
+                self._dsPendingRemaining = remainingSeconds
+                self._dsPendingSampleAt = sampleAt
+                self._dsConfirmedDeadline = nil
+                self._dsZeroStreak = 0
+                self._dsZeroSnapshotAttempted = false
+                decision = "reconfirm_pending"
+            end
+        end
+    elseif isEvent then
+        -- 仅本次真正官方通知读到 0<r<=60 的有效秒数可立即 confirmed
+        self._dsCloseState = "confirmed"
+        self._dsConfirmedDeadline = sampleAt + remainingSeconds
+        self._dsPendingRemaining = nil
+        self._dsPendingSampleAt = nil
+        self._dsZeroStreak = 0
+        self._dsZeroSnapshotAttempted = false
+        decision = "close"
+    elseif remainingSeconds <= 0 then
+        -- 未 confirmed 的急跳 0：不踢人、不 GameOver；零阶段首次独立样本尽力做一次非最终快照
+        self._dsPendingRemaining = nil
+        self._dsPendingSampleAt = nil
+        self._dsZeroStreak = (tonumber(self._dsZeroStreak) or 0) + 1
+        if self._dsZeroSnapshotAttempted ~= true then
+            self._dsZeroSnapshotAttempted = true
+            local snapshotOk, snapshotError = pcall(ControllerExitGame.SnapshotAllOnlinePlayers, "ZeroRemainingUnconfirmed")
+            if not snapshotOk then
+                ugcprint("【UGCGameState+AdvanceDSCloseState】错误: 未确认零剩余应急快照异常, Error=" .. tostring(snapshotError))
+            end
+        end
+        decision = "zero_unconfirmed"
+    elseif closeState == "pending" then
+        local pendingRemaining = tonumber(self._dsPendingRemaining) -- pending 样本的剩余秒数
+        local pendingSampleAt = tonumber(self._dsPendingSampleAt) -- pending 样本的采样时间
+        if IsFiniteNumber(pendingRemaining) and IsFiniteNumber(pendingSampleAt) then
+            local expectedRemaining = pendingRemaining - (sampleAt - pendingSampleAt) -- 按 pending 样本推算的此刻应有剩余秒数
+            local deviation = AbsDSDelta(expectedRemaining, remainingSeconds) -- 推算值与实测值的偏差
+            if remainingSeconds < pendingRemaining and deviation <= DS_CONFIRM_TOLERANCE_SECONDS then
+                self._dsCloseState = "confirmed"
+                self._dsConfirmedDeadline = sampleAt + remainingSeconds
+                self._dsPendingRemaining = nil
+                self._dsPendingSampleAt = nil
+                self._dsZeroStreak = 0
+                decision = "close"
+            else
+                self._dsPendingRemaining = remainingSeconds
+                self._dsPendingSampleAt = sampleAt
+                decision = "repending"
+            end
+        else
+            self._dsPendingRemaining = remainingSeconds
+            self._dsPendingSampleAt = sampleAt
+            decision = "pending"
+        end
+    else
+        -- 普通首次进入窗口（含大跳）：只建立 pending，不做最终保存/清洗位释放/断连/GameOver
+        self._dsCloseState = "pending"
+        self._dsPendingRemaining = remainingSeconds
+        self._dsPendingSampleAt = sampleAt
+        self._dsZeroStreak = 0
+        self._dsZeroSnapshotAttempted = false
+        decision = "pending"
+    end
+
+    if decision ~= "sync" then
+        ugcprint("【UGCGameState+AdvanceDSCloseState】数据: Source=" .. tostring(source) .. ", Remaining=" .. tostring(remainingSeconds) .. ", SampleAt=" .. tostring(sampleAt) .. ", SampleDelta=" .. tostring(sampleDelta) .. ", State=" .. tostring(self._dsCloseState) .. ", Confirmed=" .. tostring(self._dsCloseState == "confirmed") .. ", Deadline=" .. tostring(self._dsConfirmedDeadline) .. ", ZeroStreak=" .. tostring(self._dsZeroStreak) .. ", Decision=" .. tostring(decision))
+    end
+    return decision
+end
+
+--- 执行 DS 关闭最终收尾：先保存全部在线玩家，再通知客户端断连，最后 GameOver 且只成功一次。
+--- 保存硬失败/单玩家异常时释放处理标记、不发断连、不 GameOver，后续独立有效样本仍可重试。
+--- 整个收尾体由 pcall 统一兜底：任何提前 return 或异常都必须释放 handling，原异常只上报，
+--- 不得因此通知断连或 GameOver；成功标记仍保证 GameOver 只执行一次。
+--- @param closeReason string 本次收尾原因
+--- @return boolean 是否完成全部保存并调用 GameOver
+function UGCGameState:ExecuteDSCloseFinalSave(closeReason)
+    if self._dsEndPlayed == true then
+        return false -- 旧实例迟到回调不得重新进入收尾
+    end
+    if self._dsCloseHandled then
+        -- 已终局：Unknown 不报成功，且绝不重复保存/断连/GameOver。
+        return self._dsGameOverState == "Returned"
+    end
+    if self._dsCloseHandling then
+        return false -- 已有收尾流程在执行
+    end
+    self._dsCloseHandling = true
+    local runOk, runResult = pcall(function()
+        return self:_ExecuteDSCloseFinalSaveBody(closeReason)
+    end)
+    if not runOk then
+        -- 收尾体异常：只释放本次 handling 并上报，不通知断连、不 GameOver，保留待后续独立样本重试。
+        self._dsCloseHandling = false
+        ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】错误: 收尾流程异常，已释放handling、不通知断连、不GameOver, Error=" .. tostring(runResult))
+        return false
+    end
+    if not self._dsCloseHandled then
+        -- 收尾体提前 return 未清标记时兜底释放；成功完成时保留 finished 标记。
+        self._dsCloseHandling = false
+    end
+    return runResult == true
+end
+
+--- ExecuteDSCloseFinalSave 的收尾体：调用方已置 handling，本函数只负责保存/通知/GameOver 与结果。
+--- 关服以“每个应保存会话的目标批都取得 ReadbackVisible 凭证”为准，不以 Save 返回值、Saved 标记或 pending 为空为准。
+--- @param closeReason string 本次收尾原因
+--- @return boolean 是否完成全部保存并调用 GameOver
+function UGCGameState:_ExecuteDSCloseFinalSaveBody(closeReason)
+    local reason = tostring(closeReason or "DSCloseNotify") -- 本次收尾原因
+    local connectedControllers = ControllerExitGame.GetConnectedControllersSnapshot() -- 本次收尾使用的在线控制器快照
+    self._dsCloseRoundSeq = (tonumber(self._dsCloseRoundSeq) or 0) + 1
+    local roundToken = "DSCloseRound:" .. tostring(self._dsCloseRoundSeq) -- 本轮推进令牌，防止线上目标与全局重试同轮双写
+    local allSaved = true -- 是否存在阻断性保存失败（真正未加载且无目标的跳过不算失败）
+    local skippedNotReadyCount = 0 -- 因玩家存档未加载且从未登记目标而跳过的玩家数
+    local failureMessages = {} -- 玩家最终目标失败信息列表
+    ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】入口: Reason=" .. tostring(reason) .. ", ControllerCount=" .. tostring(#connectedControllers) .. ", Round=" .. tostring(roundToken))
+    -- 1. 在线、权威、已加载（或已有最终目标）的会话建立/推进最终目标；已确认目标不重建。
+    for controllerIndex, controller in ipairs(connectedControllers) do
+        local controllerValid = controller and UGCObjectUtility.IsObjectValid(controller) or false -- 当前控制器是否仍有效
+        if controllerValid then
+            local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(controller) -- 当前控制器关联的玩家 Pawn
+            local playerUID = UGCGameSystem.GetUIDByPlayerController(controller) -- 当前控制器玩家 UID
+            local target = playerUID and ControllerExitGame.GetFinalTarget(playerUID) or nil -- 当前 UID 是否已有最终目标
+            local archiveLoaded = controller._PlayerArchiveLoaded == true -- 本轮玩家存档是否已加载
+            if archiveLoaded or target then
+                local callOk, targetOk, targetMessage, targetCode = pcall(ControllerExitGame.EnsureFinalTarget, controller, playerPawn, reason, roundToken) -- 单玩家最终目标结果
+                ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】数据: controllerIndex=" .. tostring(controllerIndex) .. ", Controller=" .. tostring(controller) .. ", CallOk=" .. tostring(callOk) .. ", TargetOk=" .. tostring(targetOk) .. ", Code=" .. tostring(targetCode) .. ", Message=" .. tostring(targetMessage))
+                if not callOk then
+                    allSaved = false
+                    table.insert(failureMessages, "Index=" .. tostring(controllerIndex) .. ", Error=" .. tostring(targetOk))
+                elseif not targetOk then
+                    if targetCode == "ArchiveNotReady" then
+                        skippedNotReadyCount = skippedNotReadyCount + 1
+                    else
+                        allSaved = false
+                        table.insert(failureMessages, "Index=" .. tostring(controllerIndex) .. ", Code=" .. tostring(targetCode) .. ", Reason=" .. tostring(targetMessage))
+                    end
+                end
+            else
+                -- 真正未加载且从未登记目标的会话：零写跳过，不算已保存。
+                skippedNotReadyCount = skippedNotReadyCount + 1
+            end
+        end
+    end
+    -- 2. 已注销玩家或没有在线控制器的未解批次：同一轮统一推进一次（同轮令牌防止与线上目标双写）。
+    local retrySucceeded, retryAttempted = ControllerExitGame.RetryPendingExitArchives(reason, roundToken)
+    ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】数据: PendingRetryAttempted=" .. tostring(retryAttempted) .. ", PendingRetrySucceeded=" .. tostring(retrySucceeded))
+    -- 3. 全部应保存目标必须有读回凭证，且无未解 pending / 外部交易待核。
+    local allConfirmed, blocking = ControllerExitGame.AreAllFinalTargetsConfirmed()
+    if not allConfirmed then
+        allSaved = false
+        for blockIndex, block in ipairs(blocking) do
+            table.insert(failureMessages, "Block=" .. tostring(block.State) .. ", Batch=" .. tostring(block.BatchId) .. ", Reason=" .. tostring(block.Reason))
+            ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】数据: blockingIndex=" .. tostring(blockIndex) .. ", State=" .. tostring(block.State) .. ", Batch=" .. tostring(block.BatchId) .. ", Reason=" .. tostring(block.Reason))
+        end
+    end
+    ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】数据: 无阻断性保存失败=" .. tostring(allSaved) .. ", 跳过未加载=" .. tostring(skippedNotReadyCount) .. ", 失败项数=" .. tostring(#failureMessages))
+    if not allSaved then
+        self._dsCloseHandling = false
+        ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】分支: 存在阻断性保存失败，释放handling、不释放清洗位、不通知断连、不GameOver，等待后续独立样本重试")
+        for failureIndex, failureMessage in ipairs(failureMessages) do
+            ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】数据: failureIndex=" .. tostring(failureIndex) .. ", failureMessage=" .. tostring(failureMessage))
+        end
+        return false
+    end
+    -- 4. 全部目标确认后才释放清洗位；按本次收尾只执行一次并记录结果。
+    if self._dsCleanSlotsReleased ~= true then
+        self._dsCleanSlotsReleased = true
+        local releaseOk, releasedCleanSlots = pcall(CleanPetSlotManager.ReleaseAll, "DSCloseNotify")
+        self._dsCleanSlotsResult = releaseOk and releasedCleanSlots or ("error:" .. tostring(releasedCleanSlots))
+        ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】数据: CleanSlotReleaseOk=" .. tostring(releaseOk) .. ", Released=" .. tostring(self._dsCleanSlotsResult))
+    end
+    -- 5. 逐客户端独立通知，不等待 ACK；单个异常继续尝试其他客户端。
+    local notifyOkCount = 0 -- 通知调用未抛异常的客户端数
+    local notifyUnknownCount = 0 -- 通知调用抛异常的客户端数（不阻断其他客户端）
+    for notifyIndex, notifyController in ipairs(connectedControllers) do
+        local notifyValid = notifyController and UGCObjectUtility.IsObjectValid(notifyController) or false -- 待通知控制器是否有效
+        if notifyValid then
+            local notifyOk, notifyError = pcall(function()
+                UnrealNetwork.CallUnrealRPC(notifyController, notifyController, "FWDRPC_Call", "ClientDisconnectForGameEnd", reason)
+            end)
+            if notifyOk then
+                notifyOkCount = notifyOkCount + 1
+            else
+                notifyUnknownCount = notifyUnknownCount + 1
+                ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】错误: 客户端断连通知异常，继续其他客户端, Index=" .. tostring(notifyIndex) .. ", Error=" .. tostring(notifyError))
+            end
+        end
+    end
+    ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】数据: ClientDisconnectNotifyOk=" .. tostring(notifyOkCount) .. ", NotifyUnknown=" .. tostring(notifyUnknownCount) .. ", CloseReason=" .. tostring(reason))
+    -- 6. GameOver 之前置 Attempted；返回记 Returned，抛错记 Unknown，两态都禁止重放。
+    self._dsGameOverState = "Attempted"
+    self._dsCloseHandled = true
+    self._dsCloseHandling = false
+    local gameOverOk, gameOverError = pcall(function()
+        UGCGameSystem.GameOver()
+    end)
+    if gameOverOk then
+        self._dsGameOverState = "Returned"
+        ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】出口: GameOver调用返回, CloseReason=" .. tostring(reason))
+        return true
+    end
+    self._dsGameOverState = "Unknown"
+    ugcprint("【UGCGameState+ExecuteDSCloseFinalSave】错误: GameOver调用抛错，结果未知，禁止自动重放或报告成功, Error=" .. tostring(gameOverError) .. ", CloseReason=" .. tostring(reason))
+    return false
 end
 
 --- 服务端定期把在线玩家进度落盘一次，兜住 DS 进程异常中断（崩溃 / 被回收）导致的整局进度丢失。
@@ -163,140 +465,70 @@ function UGCGameState:SnapshotOnlineProgress()
     return nil
 end
 
---- 处理 DS 关闭前通知：服务端先保存全部在线玩家，再结束游戏；客户端在 OnGameEnd 中断开长连接。
+--- 处理 DS 关闭前通知：本次官方事件读到窗口内有效秒数可立即确认收尾，否则只推进状态机并同步客户端。
 --- @param remainingTimeData table|number|nil DS 关闭通知数据，官方事件通常传入包含 DSRemainingTime 的表
---- @param fromEvent boolean|nil 是否来自官方 DSCloseNotify 事件；事件属于权威信号，可立即成立关服条件
+--- @param fromEvent boolean|nil 是否来自本次官方 DSCloseNotify 事件（GM 模拟同样走此入口，不构成永久授权）
 --- @return boolean 是否完成全部保存并调用 GameOver
 function UGCGameState:HandleDSCloseNotify(remainingTimeData, fromEvent)
-    ugcprint("【UGCGameState+HandleDSCloseNotify】入口: self=" .. tostring(self) .. ", remainingTimeData=" .. tostring(remainingTimeData) .. ", FromEvent=" .. tostring(fromEvent) .. ", HasAuthority=" .. tostring(self:HasAuthority()))
+    local isEvent = fromEvent == true -- 是否本次官方 DSCloseNotify 事件
     local hasAuthority = self:HasAuthority() -- 当前 GameState 是否具有服务端权限
-    if fromEvent == true then
-        self._dsCloseNotifiedByEvent = true -- 已收到官方 DS 关闭预告；仅用于提前收尾，不代表 DS 已关闭
-        ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 收到官方DS关闭预告，等待进入60秒收尾窗口, self=" .. tostring(self))
-    end
-    local remainingSeconds = nil -- DS 距离关闭的剩余秒数
-    --[[ output log disabled ]]
-    if hasAuthority then
-        --[[ output log disabled ]]
-        if type(remainingTimeData) == "table" then
-            remainingSeconds = remainingTimeData.DSRemainingTime
-            --[[ output log disabled ]]
-        elseif type(remainingTimeData) == "number" then
-            remainingSeconds = remainingTimeData
-            --[[ output log disabled ]]
-        else
-            --[[ output log disabled ]]
-        end
-        if remainingSeconds == nil then
-            local readRemainingOk, remainingOrError = pcall(function() -- 读取 DS 当前剩余时间的保护结果和值或错误
-                return UGCGameSystem.GetDSRemainingTime()
-            end)
-            if readRemainingOk then
-                remainingSeconds = remainingOrError
-                --[[ output log disabled ]]
-            else
-                ugcprint("【UGCGameState+HandleDSCloseNotify】错误: " .. tostring(remainingOrError))
-            end
-        else
-            --[[ output log disabled ]]
-        end
-        local normalizedRemainingSeconds = tonumber(remainingSeconds) -- 转换为可比较的剩余秒数
-        if normalizedRemainingSeconds ~= nil and normalizedRemainingSeconds > DS_CLOSE_TRIGGER_SECONDS then
-            self:BroadcastServerRemainingTime(normalizedRemainingSeconds)
-        elseif normalizedRemainingSeconds ~= nil then
-            --[[ output log disabled ]]
-        else
-            ugcprint("【UGCGameState+HandleDSCloseNotify】错误: 无法得到可同步的 DS 剩余时间")
-        end
-        if fromEvent == true and normalizedRemainingSeconds ~= nil and normalizedRemainingSeconds > DS_CLOSE_TRIGGER_SECONDS then
-            -- 官方预告事件只负责提前通知；真正结束对局必须等待剩余时间进入60秒收尾窗口。
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 当前仅为DS关闭预告，未进入60秒收尾窗口，不执行GameOver, RemainingSeconds=" .. tostring(normalizedRemainingSeconds))
-            return false
-        elseif self._dsCloseHandled then
-            --[[ output log disabled ]]
-            --[[ output log disabled ]]
-            return true
-        elseif self._dsCloseHandling then
-            --[[ output log disabled ]]
-            --[[ output log disabled ]]
-            return false
-        else
-            self._dsCloseHandling = true -- DS 关闭最终存档流程并发保护标记
-            --[[ output log disabled ]]
-        end
-
-        local connectedControllers = ControllerExitGame.GetConnectedControllersSnapshot() -- 本次 DS 关闭处理使用的在线控制器快照
-        local allSaved = true -- 所有有效在线玩家是否都完成最终存档
-        local failureMessages = {} -- 玩家最终存档失败信息列表
-        local closeReason = "DSCloseNotify_RemainingTime=" .. tostring(remainingSeconds) -- 最终存档与客户端断开使用的原因
-        local releasedCleanSlots = CleanPetSlotManager.ReleaseAll("DSCloseNotify") -- DS 关闭时清空全部清洗位占用，避免残留脏数据
-        ugcprint("【UGCGameState+HandleDSCloseNotify】数据: 清洗位回收数量=" .. tostring(releasedCleanSlots))
-        ugcprint("【UGCGameState+HandleDSCloseNotify】关键数据: RemainingSeconds=" .. tostring(remainingSeconds) .. ", ControllerCount=" .. tostring(#connectedControllers) .. ", CloseReason=" .. tostring(closeReason))
-        for controllerIndex, controller in ipairs(connectedControllers) do
-            local controllerValid = controller and UGCObjectUtility.IsObjectValid(controller) or false -- 当前控制器是否仍有效
-            --[[ output log disabled ]]
-            if controllerValid then
-                local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(controller) -- 当前控制器关联的玩家 Pawn
-                local saveOk, saveMessage = ControllerExitGame.SaveAllPlayerArchive(controller, playerPawn, closeReason) -- 当前玩家最终存档结果与说明
-                ugcprint("【UGCGameState+HandleDSCloseNotify】关键数据: controllerIndex=" .. tostring(controllerIndex) .. ", Controller=" .. tostring(controller) .. ", PlayerPawn=" .. tostring(playerPawn) .. ", SaveOk=" .. tostring(saveOk) .. ", SaveMessage=" .. tostring(saveMessage))
-                if saveOk then
-                    --[[ output log disabled ]]
-                else
-                    allSaved = false
-                    table.insert(failureMessages, "Index=" .. tostring(controllerIndex) .. ", Reason=" .. tostring(saveMessage))
-                    ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 当前玩家最终存档失败")
-                end
-            else
-                --[[ output log disabled ]]
-            end
-        end
-
-        if allSaved then
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 全部玩家存档完成，先通知客户端断连并返回大厅，再调用GameOver")
-            -- BUG1 修复：先通知在线客户端主动断开长连接检测，再结束游戏。
-            -- 官方 Wiki 272 第 4 步明确：DS 关闭后客户端需调用 DisconnectClient，否则会弹出"无法连接到服务器"报错（实机表现为"显示断开链接，退出游戏"）。
-            -- 客户端处理函数 CF_FWDRPC.ClientDisconnectForGameEnd 早已实现，但此前从未被任何服务端流程调用，导致该保护形同虚设。
-            local clientNotifyOk, clientNotifyError = pcall(function() -- 客户端断连通知发送保护结果及错误信息
-                for notifyIndex, notifyController in ipairs(connectedControllers) do
-                    local notifyValid = notifyController and UGCObjectUtility.IsObjectValid(notifyController) or false -- 待通知控制器是否有效
-                    if notifyValid then
-                        UnrealNetwork.CallUnrealRPC(notifyController, notifyController, "FWDRPC_Call", "ClientDisconnectForGameEnd", closeReason)
-                        ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 已通知客户端断开长连接, notifyIndex=" .. tostring(notifyIndex) .. ", Controller=" .. tostring(notifyController))
-                    else
-                        ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 待通知控制器无效，跳过客户端断连通知, notifyIndex=" .. tostring(notifyIndex))
-                    end
-                end
-            end)
-            ugcprint("【UGCGameState+HandleDSCloseNotify】数据: ClientDisconnectNotifyOk=" .. tostring(clientNotifyOk) .. ", ClientDisconnectNotifyError=" .. tostring(clientNotifyError) .. ", CloseReason=" .. tostring(closeReason))
-            local gameOverOk, gameOverError = pcall(function() -- 服务端触发游戏结束的保护结果及错误信息
-                UGCGameSystem.GameOver()
-            end)
-            if gameOverOk then
-                self._dsCloseHandled = true -- DS 关闭最终存档流程已完成标记
-                self._dsCloseHandling = false -- DS 关闭最终存档流程并发保护标记
-                ugcprint("【UGCGameState+HandleDSCloseNotify】出口: GameOver调用完成, CloseReason=" .. tostring(closeReason))
-                ugcprint("【UGCGameState+HandleDSCloseNotify】=== [处理DS关闭前最终存档]完毕：成功 ===")
-                return true
-            else
-                self._dsCloseHandling = false
-                ugcprint("【UGCGameState+HandleDSCloseNotify】错误: GameOver调用失败, Error=" .. tostring(gameOverError) .. ", CloseReason=" .. tostring(closeReason))
-                ugcprint("【UGCGameState+HandleDSCloseNotify】=== [处理DS关闭前最终存档]完毕：GameOver失败 ===")
-                return false
-            end
-        else
-            self._dsCloseHandling = false
-            ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 存在保存失败，不调用GameOver，允许后续通知再次尝试")
-            for failureIndex, failureMessage in ipairs(failureMessages) do
-                ugcprint("【UGCGameState+HandleDSCloseNotify】数据: failureIndex=" .. tostring(failureIndex) .. ", failureMessage=" .. tostring(failureMessage))
-            end
-            ugcprint("【UGCGameState+HandleDSCloseNotify】=== [处理DS关闭前最终存档]完毕：保存失败 ===")
-            return false
-        end
-    else
-        ugcprint("【UGCGameState+HandleDSCloseNotify】错误: 客户端不得执行DS关闭处理, self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority))
-        ugcprint("【UGCGameState+HandleDSCloseNotify】出口: 异常端结束")
+    ugcprint("【UGCGameState+HandleDSCloseNotify】入口: FromEvent=" .. tostring(isEvent) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", RemainingTimeData=" .. tostring(remainingTimeData))
+    if not hasAuthority then
+        ugcprint("【UGCGameState+HandleDSCloseNotify】错误: 客户端不得执行DS关闭处理")
         return false
     end
+    if self._dsEndPlayed == true then
+        return false -- 旧实例迟到通知不得重新进入收尾
+    end
+    if self._dsCloseHandled then
+        return self._dsGameOverState == "Returned" -- 已终局：Unknown 不报成功，不再重复处理
+    end
+    if self._dsCloseHandling then
+        return false -- 收尾进行中
+    end
+
+    local rawRemaining = nil -- 通知载荷中的原始剩余秒数
+    if type(remainingTimeData) == "table" then
+        rawRemaining = remainingTimeData.DSRemainingTime
+    elseif type(remainingTimeData) == "number" then
+        rawRemaining = remainingTimeData
+    end
+    local remainingSeconds = NormalizeDSRemainingSeconds(rawRemaining) -- 归一化后的剩余秒数
+    if remainingSeconds == nil then
+        -- 通知载荷缺失/无效：回读 API 一次，仍无效则明确返回，保留周期快照
+        local readOk, apiRemaining = pcall(function() -- 回读 DS 剩余时间的保护结果
+            return UGCGameSystem.GetDSRemainingTime()
+        end)
+        if readOk then
+            remainingSeconds = NormalizeDSRemainingSeconds(apiRemaining)
+        end
+    end
+    if remainingSeconds == nil then
+        self:_ClearDSPendingAndZero("invalid_notify")
+        ugcprint("【UGCGameState+HandleDSCloseNotify】错误: 无法得到有效DS剩余秒数，本次不推进关服状态, FromEvent=" .. tostring(isEvent))
+        return false
+    end
+    if remainingSeconds < 0 then
+        remainingSeconds = 0 -- floor 后的负值按零处理
+    end
+
+    local sampleAt = GetDSSampleTime(self) -- 本次采样时间
+    if sampleAt == nil then
+        ugcprint("【UGCGameState+HandleDSCloseNotify】错误: 无法获得服务端采样时间，本次不推进关服状态, FromEvent=" .. tostring(isEvent))
+        return false
+    end
+
+    local decision = self:AdvanceDSCloseState(remainingSeconds, sampleAt, isEvent and "event" or "notify") -- 本次通知对应的关服状态决策
+    if remainingSeconds > 0 then
+        self:BroadcastServerRemainingTime(remainingSeconds) -- 带 override 仅同步客户端，不推进状态，避免递归
+    end
+    if decision == "close" then
+        return self:ExecuteDSCloseFinalSave("DSCloseNotify_Remaining=" .. tostring(remainingSeconds))
+    end
+    if decision == "event_zero_ignored" then
+        ugcprint("【UGCGameState+HandleDSCloseNotify】分支: 本次事件载荷为0，不能代替轮询零样本，不执行关服收尾")
+    end
+    return false
 end
 
 --- GameState BeginPlay：服务端注册 DS 关闭通知，客户端初始化主界面与排行榜回调。
@@ -308,13 +540,20 @@ function UGCGameState:ReceiveBeginPlay()
     --[[ output log disabled ]]
     if self:HasAuthority() then
         --[[ output log disabled ]]
-        self._dsCloseHandled = false -- DS 关闭通知是否已成功完成
+        self._dsCloseHandled = false -- DS 关闭通知是否已尝试终局（含 GameOver Unknown）
         self._dsCloseHandling = false -- DS 关闭通知是否正在处理中
-        self._dsRemainingTimeEverPositive = false -- 是否曾读到过正数 DS 剩余时间，关服判定门槛
-        self._dsZeroRemainingStreak = 0 -- 连续读到非正数 DS 剩余时间的次数，关服判定门槛
-        self._dsCloseNotifiedByEvent = false -- 是否已收到官方 DS 关闭通知事件
-        self._dsCloseWindowSeen = false -- 是否亲眼看到剩余时间平滑进入过 60 秒关服窗口，零值兜底关服的前置条件
-        self._dsLastPositiveRemaining = 0 -- 最近一次读到的正数剩余时间，仅用于跳变告警
+        self._dsGameOverState = nil -- 终局状态：nil / Attempted / Returned / Unknown
+        self._dsCleanSlotsReleased = false -- 本次收尾是否已释放清洗位
+        self._dsCleanSlotsResult = nil -- 本次清洗位释放结果
+        self._dsEndPlayed = false -- 本实例是否已 EndPlay，阻止迟到回调重入
+        self._dsCloseRoundSeq = 0 -- 收尾轮次令牌序号
+        self._dsCloseState = "idle" -- 关服保护状态机：idle / pending / confirmed
+        self._dsPendingRemaining = nil -- pending 样本的剩余秒数
+        self._dsPendingSampleAt = nil -- pending 样本的采样时间
+        self._dsConfirmedDeadline = nil -- confirmed 后推算的 DS 关闭时间戳
+        self._dsZeroStreak = 0 -- confirmed 后连续独立零样本次数
+        self._dsZeroSnapshotAttempted = false -- 本零阶段是否已尝试过应急快照
+        self._dsLastDSSampleAt = 0 -- 上一次计入推进的普通采样时间，用于独立样本门槛
         UGCGameSystem.SetDSCloseNotify({DS_CLOSE_TRIGGER_SECONDS})
         self:BroadcastServerRemainingTime()
         self._serverRemainingTimeTimer = UGCGameSystem.SetTimer(self, function() -- 每秒向客户端同步一次服务端剩余时间。
@@ -553,6 +792,16 @@ function UGCGameState:ReceiveEndPlay()
         else
             ugcprint("【UGCGameState+ReceiveEndPlay】错误: " .. tostring(unlistenError))
         end
+        -- EndPlay 统一回收关服保护状态，避免对象复用/重播时残留 confirmed 或 pending。
+        -- 已进入 GameOver Attempted/Returned/Unknown 的实例保留终局标记，迟到回调不得重新变成可调度状态。
+        self:_ResetDSCloseState("ReceiveEndPlay")
+        self._dsLastDSSampleAt = 0
+        local wasTerminal = self._dsGameOverState == "Attempted" or self._dsGameOverState == "Returned" or self._dsGameOverState == "Unknown" -- 本实例是否已尝试终局
+        if not wasTerminal then
+            self._dsCloseHandled = false
+            self._dsCloseHandling = false
+        end
+        self._dsEndPlayed = true
     else
         --[[ output log disabled ]]
         if self._rankCallbackRegistered then

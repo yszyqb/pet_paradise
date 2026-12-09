@@ -8,6 +8,7 @@
 -- _G.bEnableUGCDebugLog = 1
 
 local UGCPlayerState = {}
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 新宠经验权威登记入口
 
 AdoptLocation = {}
 
@@ -243,6 +244,8 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 						Controller:AddWarehouseData(PetActor, Name, texturePathStr, ModelName)
 						Controller.PetDataArr:Add(PetActor)
 						Controller.PetDataStrct:Add(Pet)
+						-- 新宠首级等级/经验/上限来自本条结构记录，保留实际首级上限，不拿 Actor 默认值覆盖。
+						ExpLevelUp.RegisterProgress(Controller, Pet, PetActor, Pet.Level, Pet.Experience, Pet.EXPMax)
 						Controller:RefreshTotalCharmValue()
 						spawnedPetActor = PetActor
 					else
