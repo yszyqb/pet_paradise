@@ -245,7 +245,7 @@ end
 --- 安全提取仓库条目的档次/星级/被动展示信息
 ---@param Entry table|nil 仓库条目
 ---@return table|nil displayInfo
-local function ResolveWarehouseEntryMeta(Entry)
+local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
     if not Entry then
         return nil
     end
@@ -255,6 +255,22 @@ local function ResolveWarehouseEntryMeta(Entry)
     local modelName = Entry.UI3D
     local level = 1
     local starLevel = tonumber(Entry.StarLevel) or 0
+    local rebirthLevel = tonumber(Entry.RebirthLevel) or 0
+
+    if SlotIndex and PlayerControllers and type(PlayerControllers._ClientPetMetaBySlot) == "table" then
+        local slotMeta = PlayerControllers._ClientPetMetaBySlot[SlotIndex]
+        if type(slotMeta) == "table" then
+            if (not petKey or petKey == "") and type(slotMeta.petKey) == "string" and slotMeta.petKey ~= "" then
+                petKey = slotMeta.petKey
+            end
+            if tonumber(slotMeta.starLevel) then
+                starLevel = math.max(starLevel, math.floor(tonumber(slotMeta.starLevel) or 0))
+            end
+            if tonumber(slotMeta.rebirthLevel) then
+                rebirthLevel = math.max(rebirthLevel, math.floor(tonumber(slotMeta.rebirthLevel) or 0))
+            end
+        end
+    end
 
     if petActor then
         local valid = false
@@ -289,17 +305,21 @@ local function ResolveWarehouseEntryMeta(Entry)
         end
     end
 
-    return PetMasterConfig.GetWarehouseDisplayInfo(petPath, petKey, modelName, level, starLevel)
+    local info = PetMasterConfig.GetWarehouseDisplayInfo(petPath, petKey, modelName, level, starLevel)
+    if type(info) == "table" then
+        info.RebirthLevel = rebirthLevel
+    end
+    return info
 end
 
 --- 生成格子的绘制签名；用于比较数据是否变化，避免每秒重复加载纹理与重绘档次角标。
 ---@param Entry table|nil 仓库条目
 ---@return table 绘制签名
-local function BuildWarehouseSlotSignature(Entry)
+local function BuildWarehouseSlotSignature(Entry, SlotIndex)
     if not Entry then
         return { Empty = true }
     end
-    local info = ResolveWarehouseEntryMeta(Entry)
+    local info = ResolveWarehouseEntryMeta(Entry, SlotIndex)
     return {
         Empty = false,
         PetActor = Entry.PetActor,
@@ -415,6 +435,15 @@ function text1:Construct()
         self.NameBtn:SetVisibility(ESlateVisibility.Visible)
     end
     UGCEventSystem:AddListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
+    self:InitStarUpPanel()
+    UGCEventSystem:AddListener("Phase2StateSynced", self.OnPhase2SyncedForStarUp, self)
+    UGCEventSystem:AddListener("PetStarUpResult", self.OnPetStarUpResult, self)
+    UGCEventSystem:AddListener("URShardConverted", self.OnURShardConverted, self)
+    if PlayerControllers then
+        pcall(function()
+            UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "ServerRPC_RequestPhase2Sync")
+        end)
+    end
     -- 仓库格：36 个按钮只绑定一次；首开强制绘制，之后由每秒回调按格子数据变化增量刷新。
     self:BindWarehouseSlots()
     self:RefreshWarehouseGrid(true)
@@ -484,7 +513,7 @@ end
 --- 刷新详情区的档次色标徽章与固有/专属被动文本展示
 ---@param Entry table|nil 当前选中仓库条目；nil 时隐藏
 function text1:RefreshSelectedPetTierAndPassive(Entry)
-    local info = ResolveWarehouseEntryMeta(Entry)
+    local info = ResolveWarehouseEntryMeta(Entry, self._selectedWarehouseIndex)
     if self.TierBadgeText then
         pcall(function()
             if info then
@@ -513,6 +542,9 @@ function text1:RefreshSelectedPetTierAndPassive(Entry)
             end
         end)
     end
+    if self.RefreshStarUpEntry then
+        self:RefreshStarUpEntry(Entry)
+    end
 end
 
 --- 绘制单个仓库格（含 5 档品质边框色与星级角标）；条目纹理不可用时回退空槽占位图。
@@ -520,7 +552,7 @@ end
 ---@param Entry table|nil 仓库条目；nil 表示空槽
 ---@return boolean 是否成功设置纹理
 function text1:DrawWarehouseSlot(Index, Entry)
-    local info = ResolveWarehouseEntryMeta(Entry)
+    local info = ResolveWarehouseEntryMeta(Entry, Index)
     local button = self["Button_" .. tostring(Index)]
     if button and button.SetBackgroundColor then
         local targetColor = (info and info.ColorRGBA) or DEFAULT_SLOT_BG_COLOR
@@ -594,7 +626,7 @@ function text1:RefreshWarehouseSelection(Count, WarehouseData)
         -- 选中的宠物已被移除：有宠物时回落到第一只并同步服务端选择，没有宠物时清空本地展示。
         if Count > 0 and WarehouseData then
             self._selectedWarehouseIndex = 1
-            self._warehouseSelectedSignature = BuildWarehouseSlotSignature(WarehouseData[1])
+            self._warehouseSelectedSignature = BuildWarehouseSlotSignature(WarehouseData[1], 1)
             self:SyncPetStateUI(WarehouseData[1])
             self:RefreshSelectedPetTierAndPassive(WarehouseData[1])
             local Controller = GetPlayerControllerAndPetState()
@@ -617,7 +649,7 @@ function text1:RefreshWarehouseSelection(Count, WarehouseData)
         end
         return
     end
-    local Signature = BuildWarehouseSlotSignature(SelectedEntry)
+    local Signature = BuildWarehouseSlotSignature(SelectedEntry, SelectedIndex)
     if not IsWarehouseSlotSignatureEqual(self._warehouseSelectedSignature, Signature) then
         -- 选中格数据被替换（改名/换模型/升星等）：同步本地展示、档次被动与Buff，不重复发选择RPC。
         self._warehouseSelectedSignature = Signature
@@ -644,7 +676,7 @@ function text1:RefreshWarehouseGrid(Force)
         if WarehouseData and Index <= Count then
             Entry = WarehouseData[Index]
         end
-        local Signature = BuildWarehouseSlotSignature(Entry)
+        local Signature = BuildWarehouseSlotSignature(Entry, Index)
         if Force or not IsWarehouseSlotSignatureEqual(self._warehouseSlotSignatures[Index], Signature) then
             self:DrawWarehouseSlot(Index, Entry)
             self._warehouseSlotSignatures[Index] = Signature
@@ -674,7 +706,7 @@ function text1:OnItemSelected(Index)
         PetState.PetActor = selectedData.PetActor
         -- 记录当前选中索引与签名，供每秒刷新判断该格是否被移除/替换
         self._selectedWarehouseIndex = Index
-        self._warehouseSelectedSignature = BuildWarehouseSlotSignature(selectedData)
+        self._warehouseSelectedSignature = BuildWarehouseSlotSignature(selectedData, Index)
         self:RefreshSelectedPetTierAndPassive(selectedData)
     else
         self:RefreshSelectedPetTierAndPassive(nil)
@@ -701,6 +733,9 @@ function text1:Destruct()
         --[[ output log disabled ]]
     end
     UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
+    UGCEventSystem:RemoveListener("Phase2StateSynced", self.OnPhase2SyncedForStarUp, self)
+    UGCEventSystem:RemoveListener("PetStarUpResult", self.OnPetStarUpResult, self)
+    UGCEventSystem:RemoveListener("URShardConverted", self.OnURShardConverted, self)
     -- 单实例守卫：只有自己仍是当前实例时才注销，避免回收旧实例时把新实例的登记清掉
     if ActiveInstance == self then
         ActiveInstance = nil
@@ -1140,6 +1175,9 @@ function text1:Close_OnClicked()
         end
     end)
     UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
+    UGCEventSystem:RemoveListener("Phase2StateSynced", self.OnPhase2SyncedForStarUp, self)
+    UGCEventSystem:RemoveListener("PetStarUpResult", self.OnPetStarUpResult, self)
+    UGCEventSystem:RemoveListener("URShardConverted", self.OnURShardConverted, self)
     -- 销毁3D展示预览模型（Destruct可能因蓝图事件未绑定而不触发，此处同步清理）
     local pc = UGCGameSystem.GetLocalPlayerController()
     if pc then
@@ -1576,4 +1614,327 @@ function text1:UI3D_Visibility(ReturnValue)
 end
 
 -- [Editor Generated Lua] function define End;
+
+-- ==================== 单宠星魂突破与 UR 2.5:1 碎片兑换交互 ====================
+
+local function SafeSetStarText(widget, text)
+    if widget and widget.SetText then
+        pcall(function() widget:SetText(tostring(text or "")) end)
+    end
+end
+
+local function SafeSetStarVis(widget, vis)
+    if widget and widget.SetVisibility then
+        pcall(function() widget:SetVisibility(vis) end)
+    end
+end
+
+function text1:InitStarUpPanel()
+    if self._starUpBound then
+        return
+    end
+    self._starUpBound = true
+    self._starUpBusy = false
+    self._urExGroups = 1
+
+    if self.Btn_OpenStarUp and self.Btn_OpenStarUp.OnClicked then
+        self.Btn_OpenStarUp.OnClicked:Add(self.OpenStarUpPanel, self)
+    end
+    if self.Btn_CloseStarUp and self.Btn_CloseStarUp.OnClicked then
+        self.Btn_CloseStarUp.OnClicked:Add(self.CloseStarUpPanel, self)
+    end
+    if self.Btn_ConfirmStarUp and self.Btn_ConfirmStarUp.OnClicked then
+        self.Btn_ConfirmStarUp.OnClicked:Add(self.OnConfirmStarUpClicked, self)
+    end
+    if self.Btn_OpenURExchange and self.Btn_OpenURExchange.OnClicked then
+        self.Btn_OpenURExchange.OnClicked:Add(self.OpenURExchangePopup, self)
+    end
+    if self.Btn_ExMinus and self.Btn_ExMinus.OnClicked then
+        self.Btn_ExMinus.OnClicked:Add(function() self:StepURExchangeGroups(-1) end)
+    end
+    if self.Btn_ExPlus and self.Btn_ExPlus.OnClicked then
+        self.Btn_ExPlus.OnClicked:Add(function() self:StepURExchangeGroups(1) end)
+    end
+    if self.Btn_ExMax and self.Btn_ExMax.OnClicked then
+        self.Btn_ExMax.OnClicked:Add(self.SetURExchangeMaxGroups, self)
+    end
+    if self.Btn_ExConfirm and self.Btn_ExConfirm.OnClicked then
+        self.Btn_ExConfirm.OnClicked:Add(self.OnConfirmURExchangeClicked, self)
+    end
+    if self.Btn_ExCancel and self.Btn_ExCancel.OnClicked then
+        self.Btn_ExCancel.OnClicked:Add(self.CloseURExchangePopup, self)
+    end
+
+    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
+    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+end
+
+function text1:GetSelectedStarUpContext()
+    local slotIdx = self._selectedWarehouseIndex
+    if not slotIdx then
+        return nil
+    end
+    local entry = self:GetWarehouseEntry(slotIdx)
+    if not entry then
+        return nil
+    end
+    local info = ResolveWarehouseEntryMeta(entry, slotIdx)
+    if not info or not info.PetKey then
+        return nil
+    end
+    local PetStarService = require("Script.Common.PetStarService")
+    local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc")
+    local pc = GetPlayerControllerAndPetState()
+    local state = pc and pc._Phase2State or nil
+    local wallet = (state and type(state.SoulWallet) == "table") and state.SoulWallet or {}
+    local exclMap = type(wallet.PetExclusiveShards) == "table" and wallet.PetExclusiveShards or {}
+    local haveExcl = math.max(0, math.floor(tonumber(exclMap[info.PetKey]) or 0))
+    local haveUniv = math.max(0, math.floor(tonumber(wallet.UniversalSoulShard) or 0))
+    local curStar = math.max(0, math.min(PetStarService.MAX_STAR, math.floor(tonumber(info.StarLevel) or 0)))
+    local cfg = PetMasterConfig.GetByPetKey(info.PetKey)
+
+    return {
+        slotIdx = slotIdx,
+        entry = entry,
+        info = info,
+        cfg = cfg,
+        petKey = info.PetKey,
+        curStar = curStar,
+        haveExcl = haveExcl,
+        haveUniv = haveUniv,
+        PetStarService = PetStarService,
+        PetProgressionCalc = PetProgressionCalc,
+    }
+end
+
+function text1:RefreshStarUpEntry(Entry)
+    local entry = Entry or self:GetWarehouseEntry(self._selectedWarehouseIndex)
+    if not entry then
+        SafeSetStarVis(self.Btn_OpenStarUp, ESlateVisibility.Collapsed)
+        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        return
+    end
+    SafeSetStarVis(self.Btn_OpenStarUp, ESlateVisibility.Visible)
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx then
+        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        return
+    end
+    if ctx.curStar >= ctx.PetStarService.MAX_STAR then
+        SafeSetStarText(self.Text_OpenStarUp, "★5 星魂已满")
+        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        return
+    end
+    SafeSetStarText(self.Text_OpenStarUp, string.format("★ 星魂突破 (%d/5)", ctx.curStar))
+    local nextStar = ctx.curStar + 1
+    local gateOk = ctx.PetStarService.CheckStarGate({
+        level = ctx.info.Level or 1,
+        rebirthLevel = ctx.info.RebirthLevel or 0,
+    }, nextStar)
+    local plan = ctx.PetStarService.ComputeStarConsumePlan(ctx.cfg, ctx.curStar, ctx.haveExcl, ctx.haveUniv, true)
+    local showDot = (gateOk == true and plan and plan.ok == true)
+    SafeSetStarVis(self.Img_StarUpRedDot, showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+end
+
+function text1:OpenStarUpPanel()
+    self:RefreshStarUpPanel()
+    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Visible)
+end
+
+function text1:CloseStarUpPanel()
+    self._starUpBusy = false
+    self:CloseURExchangePopup()
+    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
+end
+
+function text1:RefreshStarUpPanel()
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx then
+        self:CloseStarUpPanel()
+        return
+    end
+    local cfg = ctx.cfg or {}
+    local isUR = (cfg.RarityGroup == "UR")
+    SafeSetStarText(self.Text_StarHeader, string.format("%s [%s]  当前星级：★%d / ★5", tostring(cfg.DisplayName or ctx.entry.Name or ctx.petKey), tostring(ctx.info.TierName or ""), ctx.curStar))
+
+    local curRule = ctx.PetProgressionCalc.STAR_CONFIG[ctx.curStar] or ctx.PetProgressionCalc.STAR_CONFIG[0]
+    if ctx.curStar >= ctx.PetStarService.MAX_STAR then
+        SafeSetStarText(self.Text_ShardWallet, string.format("专属星魂碎片：%d  |  万能星魂碎片：%d\n已达到最高 5 星满星状态", ctx.haveExcl, ctx.haveUniv))
+        SafeSetStarText(self.Text_StarGate, "等级/转生门槛：已全部达成")
+        SafeSetStarText(self.Text_StarCompare, string.format(
+            "当前满星总加成：金币+%d%%  经验+%d%%  魅力+%d%%  耗时-%.1fs  完美+%.1fx",
+            math.floor((curRule.goldAdd or 0) * 100 + 0.5),
+            math.floor((curRule.expAdd or 0) * 100 + 0.5),
+            math.floor((curRule.charmAdd or 0) * 100 + 0.5),
+            curRule.timeReduce or 0,
+            curRule.perfectMulAdd or 0
+        ))
+        SafeSetStarText(self.Text_ConfirmStarUp, "已满 5 星")
+    else
+        local nextStar = ctx.curStar + 1
+        local nextRule = ctx.PetProgressionCalc.STAR_CONFIG[nextStar]
+        local cost = ctx.PetStarService.STAR_SHARD_COSTS[nextStar] or 0
+        local plan = ctx.PetStarService.ComputeStarConsumePlan(cfg, ctx.curStar, ctx.haveExcl, ctx.haveUniv, true)
+        local consumeHint = ""
+        if isUR then
+            consumeHint = string.format("本次消耗：%d 专属碎片（UR限专属，不可直接扣万能）", cost)
+        else
+            consumeHint = string.format("本次消耗：总计 %d（优先扣专属 %d + 万能补足 %d）", cost, plan.needExcl or 0, plan.needUniv or 0)
+        end
+        SafeSetStarText(self.Text_ShardWallet, string.format("专属碎片：%d  |  万能碎片：%d\n%s", ctx.haveExcl, ctx.haveUniv, consumeHint))
+
+        local gateOk, gateDesc = ctx.PetStarService.CheckStarGate({
+            level = ctx.info.Level or 1,
+            rebirthLevel = ctx.info.RebirthLevel or 0,
+        }, nextStar)
+        SafeSetStarText(self.Text_StarGate, (gateOk and "突破门槛：[已达标] " or "突破门槛：[未达标] ") .. tostring(gateDesc))
+
+        local compat = PetMasterConfig.Phase2CompatConfig or {}
+        local curTimeRed = (curRule.timeReduce or 0) + ((not compat.UseRebirthGateForStar) and (curRule.phase2TransitionTimeReduce or 0) or 0)
+        local nextTimeRed = (nextRule.timeReduce or 0) + ((not compat.UseRebirthGateForStar) and (nextRule.phase2TransitionTimeReduce or 0) or 0)
+        SafeSetStarText(self.Text_StarCompare, string.format(
+            "★%d -> ★%d 属性对比：\n金币 +%d%% -> +%d%% | 经验 +%d%% -> +%d%% | 魅力 +%d%% -> +%d%%\n耗时缩减 %.1fs -> %.1fs | 完美倍率 +%.1fx -> +%.1fx\n新解锁：%s",
+            ctx.curStar, nextStar,
+            math.floor((curRule.goldAdd or 0) * 100 + 0.5), math.floor((nextRule.goldAdd or 0) * 100 + 0.5),
+            math.floor((curRule.expAdd or 0) * 100 + 0.5), math.floor((nextRule.expAdd or 0) * 100 + 0.5),
+            math.floor((curRule.charmAdd or 0) * 100 + 0.5), math.floor((nextRule.charmAdd or 0) * 100 + 0.5),
+            curTimeRed, nextTimeRed,
+            curRule.perfectMulAdd or 0, nextRule.perfectMulAdd or 0,
+            tostring(ctx.PetStarService.STAR_UNLOCK_DESCS[nextStar] or "")
+        ))
+        SafeSetStarText(self.Text_ConfirmStarUp, string.format("突破至 ★%d (%d碎片)", nextStar, cost))
+    end
+
+    SafeSetStarText(self.Text_StarResonanceTip, "5星全队共鸣：解锁5星后其余出战宠共享该宠15%基础星魂加成（即+22.5%金/经，全队共鸣合计上限+90%）。")
+    SafeSetStarVis(self.Btn_OpenURExchange, isUR and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+    SafeSetStarVis(self.Text_OpenURExchange, isUR and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+end
+
+function text1:OnConfirmStarUpClicked()
+    if self._starUpBusy then
+        return
+    end
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx or ctx.curStar >= ctx.PetStarService.MAX_STAR then
+        return
+    end
+    local pc = GetPlayerControllerAndPetState()
+    if not pc then
+        return
+    end
+    self._starUpBusy = true
+    pcall(function()
+        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_PetStarUp", ctx.slotIdx, true)
+    end)
+end
+
+function text1:OpenURExchangePopup()
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx or not ctx.cfg or ctx.cfg.RarityGroup ~= "UR" then
+        return
+    end
+    self._urExGroups = 1
+    self:RefreshURExchangePopup()
+    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Visible)
+end
+
+function text1:CloseURExchangePopup()
+    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
+end
+
+function text1:StepURExchangeGroups(delta)
+    local ctx = self:GetSelectedStarUpContext()
+    local maxGroups = ctx and math.max(1, math.floor(ctx.haveUniv / 5)) or 1
+    local nextVal = (tonumber(self._urExGroups) or 1) + (tonumber(delta) or 0)
+    self._urExGroups = math.max(1, math.min(maxGroups, nextVal))
+    self:RefreshURExchangePopup()
+end
+
+function text1:SetURExchangeMaxGroups()
+    local ctx = self:GetSelectedStarUpContext()
+    local maxGroups = ctx and math.max(1, math.floor(ctx.haveUniv / 5)) or 1
+    self._urExGroups = math.min(1000, maxGroups)
+    self:RefreshURExchangePopup()
+end
+
+function text1:RefreshURExchangePopup()
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx then
+        self:CloseURExchangePopup()
+        return
+    end
+    local groups = math.max(1, math.floor(tonumber(self._urExGroups) or 1))
+    local costUniv = groups * 5
+    local gainExcl = groups * 2
+    SafeSetStarText(self.Text_URExchangeTitle, "UR 专属碎片兑换 (2.5:1)")
+    SafeSetStarText(self.Text_URExchangeInfo, string.format(
+        "目标宠物：%s\n当前万能碎片：%d  |  当前专属碎片：%d\n本次将消耗 %d 万能碎片 -> 兑换 %d 专属碎片",
+        tostring(ctx.cfg and ctx.cfg.DisplayName or ctx.petKey),
+        ctx.haveUniv, ctx.haveExcl, costUniv, gainExcl
+    ))
+    SafeSetStarText(self.Text_ExCount, string.format("兑换 %d 组 (%d→%d)", groups, costUniv, gainExcl))
+end
+
+function text1:OnConfirmURExchangeClicked()
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx or not ctx.cfg or ctx.cfg.RarityGroup ~= "UR" then
+        return
+    end
+    local groups = math.max(1, math.floor(tonumber(self._urExGroups) or 1))
+    local pc = GetPlayerControllerAndPetState()
+    if not pc then
+        return
+    end
+    pcall(function()
+        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_ConvertUniversalToURShard", ctx.petKey, groups)
+    end)
+end
+
+function text1:OnPhase2SyncedForStarUp()
+    self._starUpBusy = false
+    self:RefreshWarehouseGrid(true)
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
+        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
+        if okVis and v == ESlateVisibility.Visible then
+            self:RefreshStarUpPanel()
+        end
+    end
+    if self.Panel_URExchangePopup and self.Panel_URExchangePopup.GetVisibility then
+        local okVis2, v2 = pcall(function() return self.Panel_URExchangePopup:GetVisibility() end)
+        if okVis2 and v2 == ESlateVisibility.Visible then
+            self:RefreshURExchangePopup()
+        end
+    end
+end
+
+function text1:OnPetStarUpResult()
+    self._starUpBusy = false
+    self:RefreshWarehouseGrid(true)
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
+        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
+        if okVis and v == ESlateVisibility.Visible then
+            self:RefreshStarUpPanel()
+        end
+    end
+end
+
+function text1:OnURShardConverted()
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
+        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
+        if okVis and v == ESlateVisibility.Visible then
+            self:RefreshStarUpPanel()
+        end
+    end
+    if self.Panel_URExchangePopup and self.Panel_URExchangePopup.GetVisibility then
+        local okVis2, v2 = pcall(function() return self.Panel_URExchangePopup:GetVisibility() end)
+        if okVis2 and v2 == ESlateVisibility.Visible then
+            self:RefreshURExchangePopup()
+        end
+    end
+end
+
 return text1

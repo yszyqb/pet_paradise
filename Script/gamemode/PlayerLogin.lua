@@ -8,6 +8,9 @@ local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物经验唯一同端权威结算入口
 local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 无 Capture/无 ExitTime 改写的属性合并
 local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
+local PetTempleService = require("Script.Common.PetTempleService") -- 神宠圣殿：离线倍增仪 5 阶掉落材料计算
+local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档待补发队列管理
+local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 背包发奖与满包保护
 
 local OFFLINE_WORK_GOLD_TIPS_RPC = "FWDRPC_Call" -- 客户端离线收益提示 RPC 分发器名称
 local BASE_WORK_DURATION_SECONDS = 15 -- 单次打工基础耗时，单位为秒
@@ -237,6 +240,8 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
   local totalSettledCount = 0 -- 全部宠物累计结算次数
   local hasWorkingPet = false -- 是否存在打工宠物
   local petPlans = {} -- 冻结的逐宠绝对结果
+  local offlineDropTotals = {} -- 圣殿 5 阶 5 离线掉落材料聚合 { [itemId] = { itemId, count, name } }
+  local accPoolsForDrops = PetProgressionCalc.GetAccountPools(playerController)
   local slotCount = math.max(#petStruct, #archivedPets) -- 需要检查的槽位数量
   for slot = 1, slotCount do
     local structItem = petStruct[slot]
@@ -288,6 +293,18 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
         totalExpEarned = totalExpEarned + (plan.ExpEarned or 0)
         totalSettledCount = totalSettledCount + (plan.SettledCount or 0)
         remainingSettlementHours = math.max(remainingSettlementHours - (plan.UsedHours or 0), 0)
+        if accPoolsForDrops and accPoolsForDrops.offlineDropUnlocked == true and (plan.SettledCount or 0) > 0 then
+          local workLevel = math.max(1, math.min(10, math.floor(GetNumberAttr(petActor, "WorkingLevel", 1))))
+          local petDrops = PetTempleService.RollOfflineDrops(workLevel, plan.SettledCount, accPoolsForDrops.dropRateAdd)
+          for _, d in ipairs(petDrops) do
+            local entry = offlineDropTotals[d.itemId]
+            if entry then
+              entry.count = entry.count + d.count
+            else
+              offlineDropTotals[d.itemId] = { itemId = d.itemId, count = d.count, name = d.name }
+            end
+          end
+        end
         petPlans[#petPlans + 1] = plan
       end
     end
@@ -324,6 +341,13 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
     archivedPet.Reducing = plan.Reducing
     archivedPet.CharmValue = plan.CharmValue
   end
+  local offlineDropsList = {}
+  for _, d in pairs(offlineDropTotals) do
+    if d.count > 0 then
+      offlineDropsList[#offlineDropsList + 1] = d
+    end
+  end
+  table.sort(offlineDropsList, function(a, b) return a.itemId < b.itemId end)
   local applyPlan = {
     Gold = payload.PlayerAttributes.Gold,
     ExitTime = 0,
@@ -335,8 +359,54 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
     TotalSettledCount = totalSettledCount,
     HasWorkingPet = hasWorkingPet,
     PetCount = #archivedPets,
+    OfflineDrops = offlineDropsList,
   }
   return payload, applyPlan, nil
+end
+
+--- 离线结算确认提交后发放圣殿 5（5 阶）离线掉落材料（背包满则入 PendingRewardItems 队列并写盘）
+local function FlushOfflineTempleDrops(playerController, playerPawn, drops)
+  if type(drops) ~= "table" or #drops == 0 or not playerController or not playerPawn then
+    return 0, 0
+  end
+  local state = Phase2ArchiveHelper.GetControllerState(playerController)
+  local grantedTotal = 0
+  local queuedTotal = 0
+  local nameParts = {}
+  for _, d in ipairs(drops) do
+    local id = tonumber(d.itemId) or 0
+    local qty = math.max(0, math.floor(tonumber(d.count) or 0))
+    if id > 0 and qty > 0 then
+      local ok, actualGranted = BackpackCapacityHelper.TryAddItem(playerPawn, id, qty, "OfflineTempleDrop")
+      local granted = tonumber(actualGranted) or 0
+      if ok and granted == 0 then
+        granted = qty
+      end
+      granted = math.max(0, math.min(qty, math.floor(granted)))
+      local left = qty - granted
+      grantedTotal = grantedTotal + granted
+      if left > 0 then
+        Phase2ArchiveHelper.EnqueuePendingReward(state, id, left, "OfflineTempleDrop")
+        queuedTotal = queuedTotal + left
+      end
+      nameParts[#nameParts + 1] = string.format("%s×%d", tostring(d.name or id), qty)
+    end
+  end
+  if queuedTotal > 0 then
+    local ControllerExitGame = require("Script.gamemode.ControllerExitGame")
+    ControllerExitGame.UpdatePlayerArchive(playerController, "OfflineTempleDropQueue", function(latestData)
+      Phase2ArchiveHelper.MergeIntoArchive(latestData, playerController)
+      return true
+    end, true)
+  end
+  local summary = table.concat(nameParts, "、")
+  local tip = queuedTotal > 0
+    and string.format("离线倍增仪5阶掉落：%s（%d件已进背包，%d件因满包存入待补发）", summary, grantedTotal, queuedTotal)
+    or string.format("离线倍增仪5阶掉落：%s（已发放至背包）", summary)
+  pcall(function()
+    UnrealNetwork.CallUnrealRPC(playerController, playerController, OFFLINE_WORK_GOLD_TIPS_RPC, "ClientShowTiShi", tip)
+  end)
+  return grantedTotal, queuedTotal
 end
 
 --- 按冻结绝对结果投影运行时金币、宠物等级/经验/次数/派生属性；重复调用幂等，不叠加增量。
@@ -440,6 +510,7 @@ local function RunOfflineOperation(playerController, playerPawn, preciseExitTime
       return false, "mark_failed:" .. tostring(markReason)
     end
     playerController._LoadedArchiveExitTime = nil
+    FlushOfflineTempleDrops(playerController, playerPawn, existing.ApplyPlan.OfflineDrops)
     NotifyOfflineWorkGoldTips(playerController, existing.ApplyPlan.TotalGold, existing.ApplyPlan.TotalExp, existing.ApplyPlan.TotalSettledCount, existing.ApplyPlan.OfflineIncomeTime, existing.ApplyPlan.PetCount, existing.ApplyPlan.HasWorkingPet, false)
     return true, "applied"
   end
@@ -463,6 +534,7 @@ local function RunOfflineOperation(playerController, playerPawn, preciseExitTime
     if not applyOk then
       return false, "apply_failed:" .. tostring(applyReason)
     end
+    FlushOfflineTempleDrops(playerController, playerPawn, applyPlan.OfflineDrops)
     NotifyOfflineWorkGoldTips(playerController, applyPlan.TotalGold, applyPlan.TotalExp, applyPlan.TotalSettledCount, applyPlan.OfflineIncomeTime, applyPlan.PetCount, applyPlan.HasWorkingPet, false)
     return true, "manual_applied"
   end
@@ -487,6 +559,7 @@ local function RunOfflineOperation(playerController, playerPawn, preciseExitTime
     return false, "mark_failed:" .. tostring(markReason)
   end
   playerController._LoadedArchiveExitTime = nil
+  FlushOfflineTempleDrops(playerController, playerPawn, record.ApplyPlan.OfflineDrops)
   NotifyOfflineWorkGoldTips(playerController, record.ApplyPlan.TotalGold, record.ApplyPlan.TotalExp, record.ApplyPlan.TotalSettledCount, record.ApplyPlan.OfflineIncomeTime, record.ApplyPlan.PetCount, record.ApplyPlan.HasWorkingPet, false)
   return true, "applied"
 end

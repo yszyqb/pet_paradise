@@ -1241,6 +1241,79 @@ function Pet:RefreshSeasonCardWorkEffect(isWorking)
     return self:PlaySeasonCardWorkEffect()
 end
 
+-- ==================== 1~5 星魂突破专属星环粒子特效（与季卡脚底特效分离） ====================
+local STAR_AURA_PARTICLE_PRIMARY = "Asset/Particles/ss.ss"
+local STAR_AURA_PARTICLE_FALLBACK = "Asset/Particles/zise.zise"
+
+function Pet:StopStarAuraEffect()
+    local comp = self._StarAuraEffectComponent
+    self._StarAuraEffectComponent = nil
+    self._StarAuraLevel = 0
+    if not comp then
+        return false
+    end
+    pcall(function()
+        comp:Deactivate()
+        comp:SetActive(false)
+    end)
+    return true
+end
+
+function Pet:RefreshStarAuraEffect(starLevel)
+    if self:HasAuthority() then
+        return false
+    end
+    local star = math.max(0, math.min(5, math.floor(tonumber(starLevel) or 0)))
+    self.StarLevel = star
+    if star < 1 then
+        return self:StopStarAuraEffect()
+    end
+    if self._StarAuraEffectComponent and self._StarAuraLevel == star then
+        return true
+    end
+    self:StopStarAuraEffect()
+
+    local particleSystem = nil
+    for _, assetPath in ipairs({ STAR_AURA_PARTICLE_PRIMARY, STAR_AURA_PARTICLE_FALLBACK }) do
+        local fullPath = nil
+        pcall(function() fullPath = UGCGameSystem.GetUGCResourcesFullPath(assetPath) end)
+        local okLoad, ps = pcall(function() return UGCObjectUtility.LoadObject(fullPath or assetPath) end)
+        if okLoad and ps then
+            particleSystem = ps
+            break
+        end
+    end
+    if not particleSystem then
+        return false
+    end
+
+    local rootComp = nil
+    pcall(function() rootComp = self:K2_GetRootComponent() end)
+    if not rootComp then
+        return false
+    end
+
+    local scaleVal = 0.95 + star * 0.10
+    local okSpawn, emitter = pcall(function()
+        return UGCGameSystem.SpawnEmitterAttached(
+            particleSystem,
+            rootComp,
+            "None",
+            { X = 0, Y = 0, Z = 25 },
+            { Pitch = 0, Yaw = 0, Roll = 0 },
+            { X = scaleVal, Y = scaleVal, Z = scaleVal },
+            EAttachLocation.KeepRelativeOffset,
+            false
+        )
+    end)
+    if not okSpawn or not emitter then
+        return false
+    end
+    self._StarAuraEffectComponent = emitter
+    self._StarAuraLevel = star
+    return true
+end
+
 -- 护理开始时按明确的护理类型切换粒子，避免客户端收到延迟 Behavior 事件后播放错误特效。
 function Pet:SetCareParticleEffect(careType)
     if self:HasAuthority() then
@@ -2450,13 +2523,16 @@ function Pet:BindBehaviorFollowListener()
         return self.BehaviorChangedDelegate
     end
 
-    self.BehaviorChangedDelegate = AttributeHelper.onChange(self, "Behavior", function()
+    self.BehaviorChangedDelegate = AttributeHelper.onChange(self, "Behavior", function(_, _, newBehaviorValue)
         local owner = GetOwnerPawn(self)
-        local ownerController = owner and UGCGameSystem.GetPlayerControllerByPlayerPawn(owner) or nil
+        local ownerController = self.PlayerController or (owner and UGCGameSystem.GetPlayerControllerByPlayerPawn(owner)) or nil
         if ownerController and ownerController.RefreshOwnedPetsFollow then
             ownerController:RefreshOwnedPetsFollow()
         else
             self:ApplyBehaviorFollowState(nil, true)
+        end
+        if ownerController and ownerController.OnPetBehaviorChanged then
+            ownerController:OnPetBehaviorChanged(self, newBehaviorValue)
         end
     end)
 
@@ -2577,6 +2653,9 @@ function Pet:StartWork(workArea, count)
         ugcprint("[Pet+StartWork] 错误: workArea为nil")
         return
     end
+    self._AutoCareLastWorkArea = workArea
+    self._AutoCareLastWorkCount = math.max(1, math.floor(tonumber(count) or 10))
+    self._ManualRecalledFromWork = false
     --[[ output log disabled ]]
 
     self.PlayerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(self:GetOwner())
@@ -2619,6 +2698,9 @@ function Pet:StartWork(workArea, count)
         --[[ output log disabled ]]
         if setAttrOk then
             --[[ output log disabled ]]
+            if self.PlayerController and self.PlayerController.OnPetBehaviorChanged then
+                self.PlayerController:OnPetBehaviorChanged(self, 3)
+            end
         else
             ugcprint("【Pet+StartWork】错误: " .. tostring(setAttrErr))
         end
@@ -3384,8 +3466,11 @@ function Pet:CalculateWorkRates()
     otherExpRate = otherExpRate + levelExpBonus
     -- ugcprint("[Pet+CalculateWorkRates] 等级加成: levelBonus=" .. levelBonus .. ", otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     
-    -- B2. 完美打工
-    local isPerfect = hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90
+    -- B2. 完美打工（圣殿 6 永恒保姆契约强制视为完美打工）
+    local ownerCtrlForWork = self.PlayerController or (player and UGCGameSystem and UGCGameSystem.GetPlayerControllerByPlayerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(player)) or nil
+    local accPoolsForWork = PetProgressionCalc.GetAccountPools(ownerCtrlForWork)
+    local isPerfect = (accPoolsForWork and accPoolsForWork.autoCarePermanent == true)
+        or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
     -- ugcprint("isPerfect=")
     if isPerfect then
         -- ugcprint("petcalculate perfect work")
@@ -3571,11 +3656,27 @@ function Pet:Timer()
         end
         --[[ output log disabled ]]
         if (workCountAfter <= 0 or not statusAllowsContinue) and self.IsWorking == true then
-            --[[ output log disabled ]]
-            if not statusAllowsContinue then
-                self._StopWorkReason = "StatusCritical"
+            local autoCarePools = timerOwnerController and PetProgressionCalc.GetAccountPools(timerOwnerController) or nil
+            if autoCarePools and autoCarePools.autoCarePermanent == true and self._ManualRecalledFromWork ~= true then
+                -- 永恒保姆契约：若某项状态偶发波动则补满并按最新上限原地续派，不中断打工、不瞬移、不刷屏
+                local statusMaxMap = PetProgressionCalc.GetPetStatusMax(timerOwnerController, self)
+                for _, attr in ipairs({ "HP", "Hunger", "Cleanliness", "Mood" }) do
+                    local maxStatus = math.max(100, tonumber(type(statusMaxMap) == "table" and statusMaxMap[attr] or statusMaxMap) or 100)
+                    local curAttr = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, attr)) or 0
+                    if curAttr < maxStatus - 0.01 then
+                        UGCAttributeSystem.SetGameAttributeValue(self, attr, maxStatus)
+                    end
+                end
+                UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 1)
+                local renewCount = math.max(1, math.floor(tonumber(self._AutoCareLastWorkCount) or 10) + (autoCarePools.workMaxCountAdd or 0))
+                UGCAttributeSystem.SetGameAttributeValue(self, "WorkCount", renewCount)
+            else
+                --[[ output log disabled ]]
+                if not statusAllowsContinue then
+                    self._StopWorkReason = "StatusCritical"
+                end
+                self:EndWork()
             end
-            self:EndWork()
         else
             --[[ output log disabled ]]
         end
@@ -3614,6 +3715,11 @@ function Pet:EndWork()
         UGCAttributeSystem.SetGameAttributeValue(self, "WorkYou", 0) -- 标记宠物不在打工
         UGCAttributeSystem.SetGameAttributeValue(self, "Behavior", 2)
         UGCAttributeSystem.SetGameAttributeValue(self, "WorkingPercent", 0)
+        local endWorkOwner = UGCActorComponentUtility.GetOwner(self)
+        local endWorkController = self.PlayerController or (endWorkOwner and UGCGameSystem.GetPlayerControllerByPlayerPawn(endWorkOwner)) or nil
+        if endWorkController and endWorkController.OnPetBehaviorChanged then
+            endWorkController:OnPetBehaviorChanged(self, 2)
+        end
         --[[ output log disabled ]]
 
         -- 传送宠物回出生点（与仓库手动终止保持一致）
@@ -4093,6 +4199,8 @@ function Pet:ReceiveEndPlay()
     self:StopBehaviorParticleEffect()
     -- 宠物销毁时一并清理季卡打工专属持续特效，避免残留粒子组件
     self:StopSeasonCardWorkEffect()
+    -- 清理 1~5 星魂突破专属星环特效
+    self:StopStarAuraEffect()
 
     -- 清理Size属性变化代理
     if self.SizeChangedDelegate then

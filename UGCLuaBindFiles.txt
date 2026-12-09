@@ -214,7 +214,11 @@ Script/Blueprint/Prefabs/Items/WorkItems/TagItems/AllHealthCard.lua
 Script/Blueprint/Prefabs/Items/WorkItems/TagItems/Pet_First_Aid_Kit.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/NameCard.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/OasisPetVoucher.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/PetSelectBoxSSR.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/PetSelectBoxUR.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/SDK.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WheelTicketSingle.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WheelTicketTen.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WorkMult.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WorkPerfectCard.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkRewardItem/HelpLienCard.lua
@@ -364,11 +368,16 @@ Script/Blueprint/WorkingArea/YLQY_TiaoLouJi.lua
 Script/Common/Attribute/AttributeHelper.lua
 Script/Common/BatchUseItemConfig.lua
 Script/Common/MonthCardBenefitConfig.lua
+Script/Common/PetMasterConfig.lua
+Script/Common/PetStarService.lua
+Script/Common/PetTempleService.lua
+Script/Common/PetWheelService.lua
 Script/Common/PlayerCompensationCatalog.lua
 Script/Common/PlayerCompensationConfig.lua
 Script/Common/Ride/RideOccupancyManager.lua
 Script/Common/Ride/RidePetSelector.lua
 Script/Common/SeasonCardBenefitConfig.lua
+Script/Common/Service/PetDexService.lua
 Script/Common/ue_enum_custom.lua
 Script/Common/ue_struct_custom.lua
 Script/Common/UI/TipsPopupHelper.lua
@@ -390,7 +399,9 @@ Script/Common/Utils/OwnedPetHelper.lua
 Script/Common/Utils/PetCharmConfig.lua
 Script/Common/Utils/PetHatchQueue.lua
 Script/Common/Utils/PetHeadDisplay.lua
+Script/Common/Utils/PetProgressionCalc.lua
 Script/Common/Utils/PetSkillTargetHelper.lua
+Script/Common/Utils/Phase2ArchiveHelper.lua
 Script/Common/Utils/PowerCharmManager.lua
 Script/Common/Utils/RankExclusiveTitle.lua
 Script/Common/Utils/RankPrivacyHelper.lua
@@ -464,6 +475,7 @@ Script/UI/CreateUI/AdoptUI.lua
 Script/UI/CreateUI/PetName.lua
 Script/UI/CreateUI/TestButton5.lua
 Script/UI/dengjibuzou.lua
+Script/UI/Dex/WBP_PetDex.lua
 Script/UI/ditu.lua
 Script/UI/EquipmentCooling.lua
 Script/UI/ItemPadAgain.lua
@@ -483,7 +495,10 @@ Script/UI/PlayUI/TiaoloujiCloseUI.lua
 Script/UI/PlayUI/TiaoloujiPlayUI.lua
 Script/UI/PowerCharm/PawnFlower.lua
 Script/UI/PowerCharm/PawnPower.lua
+Script/UI/Temple/WBP_PetTempleMain.lua
 Script/UI/text1.lua
+Script/UI/Wheel/WBP_PetSelectBox.lua
+Script/UI/Wheel/WBP_PetWheel.lua
 Script/UI/WorkingUI/PetChoice.lua
 Script/UI/WorkingUI/RevenueBtn.lua
 Script/UI/WorkingUI/RevenueUI.lua

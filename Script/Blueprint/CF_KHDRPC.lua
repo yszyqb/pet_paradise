@@ -1756,6 +1756,11 @@ function CF_KHDRPC.Server_SendLoad(self)
         else
             ugcprint("【CF_KHDRPC+Server_SendLoad】分支: UID仍未就绪，未创建0键；后续保存失败日志将暴露该问题")
         end
+        pcall(function()
+            local PetWheelService = require("Script.Common.PetWheelService")
+            local payload = PetWheelService.BuildClientSyncPayload(self)
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+        end)
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
@@ -2775,12 +2780,20 @@ function CF_KHDRPC.Warehouse(self, behavior, actor)
         if not actor then
             ugcprint("【CF_KHDRPC+Warehouse】错误: actor为空，无法处理仓库行为")
         elseif behavior == 1 then
-            --[[ output log disabled ]]
+            actor._ManualRecalledFromWork = true
+            actor._AutoCareLastWorkArea = nil
+            local okMeta, Phase2ArchiveHelper = pcall(require, "Script.Common.Utils.Phase2ArchiveHelper")
+            if okMeta and Phase2ArchiveHelper and Phase2ArchiveHelper.UpdatePetRuntimeBehavior then
+                Phase2ArchiveHelper.UpdatePetRuntimeBehavior(self, actor, 2)
+            end
             UGCAttributeSystem.SetGameAttributeValue(actor, "Behavior", 2)
             local TeleportLocation = { X = 22058.283203, Y = 34191.171875, Z = -812.594116 }
             actor:K2_SetActorLocation(TeleportLocation, false, false, false)
         elseif behavior == 2 then
-            --[[ output log disabled ]]
+            local okMeta, Phase2ArchiveHelper = pcall(require, "Script.Common.Utils.Phase2ArchiveHelper")
+            if okMeta and Phase2ArchiveHelper and Phase2ArchiveHelper.UpdatePetRuntimeBehavior then
+                Phase2ArchiveHelper.UpdatePetRuntimeBehavior(self, actor, 1)
+            end
             UGCAttributeSystem.SetGameAttributeValue(actor, "Behavior", 1)
             local PlayerCharacter = UGCPlayerControllerSystem.GetPlayerCharacter(self)
             local TeleportLocation = nil
@@ -2855,6 +2868,10 @@ function CF_KHDRPC.Warehouse(self, behavior, actor)
             --[[ output log disabled ]]
         else
             --[[ output log disabled ]]
+        end
+        if actor and self.OnPetBehaviorChanged then
+            local currentActorBehavior = UGCAttributeSystem.GetGameAttributeValue(actor, "Behavior")
+            self:OnPetBehaviorChanged(actor, currentActorBehavior)
         end
     else
         --[[ output log disabled ]]
@@ -3993,6 +4010,118 @@ function CF_KHDRPC.ServerRPC_SetRankPrivacyState(self, state)
     end
     RankPrivacyHelper.SyncToAllClients(self) -- 把控权后的状态同步给所有榜单查看客户端
     ugcprint("【CF_KHDRPC+ServerRPC_SetRankPrivacyState】出口: State=" .. tostring(state) .. ", EngineWriteOk=" .. tostring(writeOk) .. ", EngineReadBack=" .. tostring(readBack) .. ", Broadcast=true")
+end
+
+----------------------------------------------------------------------
+-- （2）期宠物抽奖轮盘 / 星砂商店 / 自选箱与状态同步 RPC
+----------------------------------------------------------------------
+
+--- 服务端RPC：同步（2）期轮盘保底、虚拟账本、图鉴与仓库槽位 PetKey 元数据到客户端。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+function CF_KHDRPC.ServerRPC_RequestPhase2Sync(self)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    local payload = PetWheelService.BuildClientSyncPayload(self)
+    pcall(function()
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+    end)
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.RefreshChaosSupremeAura(self)
+    PetDexService.SyncToClient(self)
+    pcall(function()
+        local PetStarService = require("Script.Common.PetStarService")
+        PetStarService.SyncAllPetStarAurasToClient(self)
+    end)
+end
+
+--- 服务端RPC：领取 6 大图鉴羁绊首集齐一次性奖励。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param bondIndex number 1..6
+function CF_KHDRPC.ServerRPC_ClaimDexBondReward(self, bondIndex)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.ClaimBondReward(self, bondIndex)
+end
+
+--- 服务端RPC：领取 1~15 级图鉴总积分里程碑奖励。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param milestoneLevel number 1..15
+function CF_KHDRPC.ServerRPC_ClaimDexMilestone(self, milestoneLevel)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.ClaimMilestoneReward(self, milestoneLevel)
+end
+
+--- 服务端RPC：宠物抽奖轮盘抽取（1 抽 / 10 抽）。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param drawCount number 1 | 10
+function CF_KHDRPC.ServerRPC_SpinPetWheel(self, drawCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleSpinRequest(self, drawCount)
+end
+
+--- 服务端RPC：幸运星砂商店兑换。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param shopItemId string 商品ID
+--- @param buyCount number|nil 购买份数（默认1）
+function CF_KHDRPC.ServerRPC_BuySandShopItem(self, shopItemId, buyCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleBuySandShopItem(self, shopItemId, buyCount)
+end
+
+--- 服务端RPC：打开 SSR / UR 自选箱确认选择。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param boxItemId number 8320031 | 8320032
+--- @param targetPetKey string 目标宠物 PetKey
+function CF_KHDRPC.ServerRPC_OpenPetSelectBox(self, boxItemId, targetPetKey)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleOpenPetSelectBox(self, boxItemId, targetPetKey)
+end
+
+----------------------------------------------------------------------
+-- （2）期神宠圣殿直购预检 & 单宠星魂突破 / UR 2.5:1 兑换 RPC
+----------------------------------------------------------------------
+
+--- 服务端RPC：神宠圣殿逐阶直购预检（防跳买校验通过后通知客户端发起直购）
+function CF_KHDRPC.ServerRPC_RequestTempleBuyCheck(self, templeId, targetTier)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetTempleService = require("Script.Common.PetTempleService")
+    PetTempleService.HandleRequestBuyCheck(self, templeId, targetTier)
+end
+
+--- 服务端RPC：单宠星魂突破（1~5 星）
+function CF_KHDRPC.ServerRPC_PetStarUp(self, petSlotIndex, useUniversal)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetStarService = require("Script.Common.PetStarService")
+    PetStarService.HandlePetStarUp(self, petSlotIndex, useUniversal)
+end
+
+--- 服务端RPC：万能碎片 2.5:1 兑换已拥有 UR 专属碎片（5 万能 → 2 专属）
+function CF_KHDRPC.ServerRPC_ConvertUniversalToURShard(self, urPetKey, groupCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetStarService = require("Script.Common.PetStarService")
+    PetStarService.HandleConvertUniversalToURShard(self, urPetKey, groupCount)
 end
 
 setmetatable(CF_KHDRPC, {

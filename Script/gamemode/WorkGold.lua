@@ -298,7 +298,9 @@ function WorkGold:Execute(...)
     ugcprint("【WorkGold+Execute】关键数据: self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", BaseWorkGold=" .. tostring(baseGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", GoldRate=" .. tostring(goldRate) .. ", ExpRate=" .. tostring(expRate))
 
     -- 完美打工次数仍由结算脚本记录，不再参与倍率计算。
-    local isPerfect = (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
+    local accPoolsForPerfect = PetProgressionCalc.GetAccountPools(playerController)
+    local isPerfect = (accPoolsForPerfect and accPoolsForPerfect.autoCarePermanent == true)
+        or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
     if isPerfect then
         local dayWorkCount = UGCAttributeSystem.GetGameAttributeValue(player, "DaylityPerfectWorkCount") or 0
         UGCAttributeSystem.SetGameAttributeValue(player, "DaylityPerfectWorkCount", dayWorkCount + 1)
@@ -347,9 +349,12 @@ function WorkGold:Execute(...)
                 end
             end
         end
-        --[[ output log disabled ]]
-        ugcprint("【WorkGold+Execute】出口: 准备发送收益弹窗RPC, PlayerController=" .. tostring(playerController) .. ", PetName=" .. tostring(petName) .. ", FinalGold=" .. tostring(finalGold) .. ", FinalExp=" .. tostring(finalExp))
-        UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientNotifyWorkReward", petName, finalGold, finalExp)
+        local displayPetName = petName
+        if rewardDetail and rewardDetail.isCrit == true then
+            displayPetName = (petName ~= "" and (petName .. "【时空暴击×2】") or "【时空暴击×2】")
+        end
+        ugcprint("【WorkGold+Execute】出口: 准备发送收益弹窗RPC, PlayerController=" .. tostring(playerController) .. ", PetName=" .. tostring(displayPetName) .. ", FinalGold=" .. tostring(finalGold) .. ", FinalExp=" .. tostring(finalExp))
+        UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientNotifyWorkReward", displayPetName, finalGold, finalExp)
     else
         ugcprint("【WorkGold+Execute】错误: PlayerController无效，无法发送收益弹窗RPC, self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority))
     end
