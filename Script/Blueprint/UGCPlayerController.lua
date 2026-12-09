@@ -36,6 +36,7 @@ local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager")
 local CleanPetSlotManager = require("Script.Common.Utils.CleanPetSlotManager") -- 清洗区四角站位占用管理
 local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
 local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
+local ShopUseTipSuppressor = require("Script.Common.Utils.ShopUseTipSuppressor") -- 商城虚拟物品自动转背包时屏蔽误导性「使用道具成功」弹窗
 --- 获取排行榜管理全局 Actor。
 --- @return AActor|nil GlobalActor 排行榜管理全局 Actor，未加载时返回 nil。
 local GetGlobalActor = GamePartAccessor.GetRankingListGlobalActor -- 保留原调用名，统一走公共实现
@@ -583,6 +584,8 @@ function UGCPlayerController:ReceiveBeginPlay()
             CF_FWDRPC.RefreshTitleWidgets(self)
         end)
         KismetSystemLibrary.K2_SetTimerDelegateForLua(refreshDelegate, self, 10.0, true)
+        -- 商城购买虚拟物品自动转背包时抑制底层 UseUGCCommodity 误弹的「使用道具成功」提示框
+        ShopUseTipSuppressor.Bind(self)
         --[[ output log disabled ]]
     end
 
@@ -700,6 +703,7 @@ function UGCPlayerController:ReceiveEndPlay()
     local hasAuthority = self:HasAuthority() -- 当前控制器是否具有服务端权限
     if not hasAuthority then
         self:StopLocalBackgroundMusic()
+        ShopUseTipSuppressor.Unbind(self)
         -- 购买回执弹窗：客户端退出立即置关闭标记并移除独立实例，禁止退出后再弹。
         self._ShopReceiptClientClosed = true
         local shopReceiptPopup = self._ShopReceiptPopup
