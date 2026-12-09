@@ -1,4 +1,34 @@
 ---@class WBP_PetTempleMain_C:UUserWidget
+---@field Btn_Close UButton
+---@field Btn_TempleBuy_1 UButton
+---@field Btn_TempleBuy_2 UButton
+---@field Btn_TempleBuy_3 UButton
+---@field Btn_TempleBuy_4 UButton
+---@field Btn_TempleBuy_5 UButton
+---@field Btn_TempleBuy_6 UButton
+---@field Img_Bg UImage
+---@field Img_CardBg_1 UImage
+---@field Img_CardBg_2 UImage
+---@field Img_CardBg_3 UImage
+---@field Img_CardBg_4 UImage
+---@field Img_CardBg_5 UImage
+---@field Img_CardBg_6 UImage
+---@field Img_HeaderBar UImage
+---@field Img_MaxBadge_1 UImage
+---@field Img_MaxBadge_2 UImage
+---@field Img_MaxBadge_3 UImage
+---@field Img_MaxBadge_4 UImage
+---@field Img_MaxBadge_5 UImage
+---@field Img_MaxBadge_6 UImage
+---@field Img_SummaryBg UImage
+---@field Img_TempleIcon_1 UImage
+---@field Img_TempleIcon_2 UImage
+---@field Img_TempleIcon_3 UImage
+---@field Img_TempleIcon_4 UImage
+---@field Img_TempleIcon_5 UImage
+---@field Img_TempleIcon_6 UImage
+--Edit Below--
+---@class WBP_PetTempleMain_C:UUserWidget
 --- 神宠圣殿独立 UI：展示 6 座账号级永久圣殿阶梯、汇总永久加成，并支持逐阶永久限购直购（严格不可跳买）
 local WBP_PetTempleMain = { bInitDoOnce = false }
 
@@ -17,6 +47,12 @@ end
 local function SafeSetVisibility(widget, vis)
     if widget and widget.SetVisibility then
         pcall(function() widget:SetVisibility(vis) end)
+    end
+end
+
+local function SafeSetOpacity(widget, opacity)
+    if widget and widget.SetRenderOpacity then
+        pcall(function() widget:SetRenderOpacity(opacity) end)
     end
 end
 
@@ -144,9 +180,9 @@ function WBP_PetTempleMain:RefreshAll()
     SafeSetText(self.Text_Sum_Gold, string.format("1. 聚宝圣像：打工金币 +%d%%", summary.goldBonusPct))
     SafeSetText(self.Text_Sum_Exp, string.format("2. 启智圣像：打工经验 +%d%%", summary.expBonusPct))
     SafeSetText(self.Text_Sum_Speed, string.format("3. 时空沙漏：耗时下限 %.1fs%s", summary.workMinLimit, summary.critChancePct > 0 and " (+10%双倍暴击)" or ""))
-    SafeSetText(self.Text_Sum_Combat, string.format("4. 战神图腾：全宠魅力&礼盒伤 +%d%%", summary.combatBonusPct))
+    SafeSetText(self.Text_Sum_Combat, string.format("4. 战神图腾：魅力&礼盒伤 +%d%%", summary.combatBonusPct))
     SafeSetText(self.Text_Sum_Offline, string.format("5. 离线倍增：离线收益 %d%%%s", summary.offlineMulPct, summary.offlineDropUnlocked and " (+离线掉材料)" or ""))
-    SafeSetText(self.Text_Sum_Nanny, summary.autoCarePermanent and "6. 永恒保姆：已永久激活\n   (在线锁满四维+完美+自动续派)" or "6. 永恒保姆：未激活 (300绿洲币永久买断)")
+    SafeSetText(self.Text_Sum_Nanny, summary.autoCarePermanent and "6. 永恒保姆：已永久激活\n   (在线锁满四维+完美+自动续派)" or "6. 永恒保姆：未激活\n   (300绿洲币永久买断)")
 
     for _, def in ipairs(PetTempleService.TEMPLE_DEFINITIONS) do
         local idx = def.id
@@ -175,8 +211,11 @@ function WBP_PetTempleMain:RefreshAll()
         if isMax then
             SafeSetText(self["Text_TempleNext_" .. sIdx], "已全部解锁最高阶永久特权！")
             SafeSetVisibility(nextBtn, ESlateVisibility.Collapsed)
+            SafeSetOpacity(nextBtn, 0.0)
             SafeSetVisibility(maxBadge, ESlateVisibility.HitTestInvisible)
+            SafeSetOpacity(maxBadge, 1.0)
             SafeSetVisibility(maxBadgeText, ESlateVisibility.HitTestInvisible)
+            SafeSetOpacity(maxBadgeText, 1.0)
             SafeSetText(maxBadgeText, "★ 已满阶 ★")
         else
             local nextCfg = def.tiers[curLv + 1]
@@ -188,8 +227,11 @@ function WBP_PetTempleMain:RefreshAll()
                 SafeSetText(nextBtnText, string.format("%d 绿洲币 进阶%d阶", nextCfg.price, nextCfg.tier))
             end
             SafeSetVisibility(nextBtn, ESlateVisibility.Visible)
+            SafeSetOpacity(nextBtn, 1.0)
             SafeSetVisibility(maxBadge, ESlateVisibility.Collapsed)
+            SafeSetOpacity(maxBadge, 0.0)
             SafeSetVisibility(maxBadgeText, ESlateVisibility.Collapsed)
+            SafeSetOpacity(maxBadgeText, 0.0)
         end
     end
 end

@@ -1629,6 +1629,12 @@ local function SafeSetStarVis(widget, vis)
     end
 end
 
+local function SafeSetStarOpacity(widget, opacity)
+    if widget and widget.SetRenderOpacity then
+        pcall(function() widget:SetRenderOpacity(opacity) end)
+    end
+end
+
 function text1:InitStarUpPanel()
     if self._starUpBound then
         return
@@ -1666,7 +1672,9 @@ function text1:InitStarUpPanel()
     end
 
     SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(self.Panel_StarUpOverlay, 0.0)
     SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(self.Panel_URExchangePopup, 0.0)
     self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
 end
 
@@ -1739,6 +1747,7 @@ end
 
 function text1:OpenStarUpPanel()
     self:RefreshStarUpPanel()
+    SafeSetStarOpacity(self.Panel_StarUpOverlay, 1.0)
     SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Visible)
 end
 
@@ -1746,6 +1755,7 @@ function text1:CloseStarUpPanel()
     self._starUpBusy = false
     self:CloseURExchangePopup()
     SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(self.Panel_StarUpOverlay, 0.0)
 end
 
 function text1:RefreshStarUpPanel()
@@ -1836,11 +1846,13 @@ function text1:OpenURExchangePopup()
     end
     self._urExGroups = 1
     self:RefreshURExchangePopup()
+    SafeSetStarOpacity(self.Panel_URExchangePopup, 1.0)
     SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Visible)
 end
 
 function text1:CloseURExchangePopup()
     SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(self.Panel_URExchangePopup, 0.0)
 end
 
 function text1:StepURExchangeGroups(delta)

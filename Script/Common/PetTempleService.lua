@@ -6,24 +6,28 @@ local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper")
 local WorkRewardConfig = require("Script.Common.Utils.WorkRewardConfig")
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
 
--- 统一收口 UI 与商品复用贴图（当前对齐原版商店风格贴图，后续可一键替换为网页版 Gemini 定制贴图）
+-- 统一收口网页版 Gemini 生成的神宠圣殿与星魂突破专属 UI 贴图（零商店旧图残留）
 PetTempleService.UI_TEXTURES = {
-    TempleBg = "/pet_paradise/TuPian/ShanDian/SD7.SD7",
-    CardBg = "/pet_paradise/TuPian/ShanDian/SD18.SD18",
-    BtnGold = "/pet_paradise/TuPian/ShanDian/SD12.SD12",
-    BtnPanel = "/pet_paradise/TuPian/ShanDian/SD6.SD6",
-    EntryIcon = "/pet_paradise/TuPian/TianFu/TF2.TF2",
+    TempleBg = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_Bg.T_Temple_Bg",
+    CardBg = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_CardBg.T_Temple_CardBg",
+    SummaryBoard = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_SummaryBoard.T_Temple_SummaryBoard",
+    HeaderCoinBg = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_HeaderCoinBg.T_Temple_HeaderCoinBg",
+    BtnGold = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_BtnGold.T_Temple_BtnGold",
+    BtnSecondary = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_BtnSecondary.T_Temple_BtnSecondary",
+    BtnPanel = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_BtnSecondary.T_Temple_BtnSecondary",
+    StarUpPanelBg = "/pet_paradise/Asset/UI/Temple/Textures/T_StarUp_PanelBg.T_StarUp_PanelBg",
+    EntryIcon = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_EntryIcon.T_Temple_EntryIcon",
     RedDot = "/pet_paradise/TuPian/RenWu/RenWu_RedDot.RenWu_RedDot",
-    CloseBtn = "/pet_paradise/TuPian/HelpImg/CloseBtn.CloseBtn",
-    UniversalShard = "/pet_paradise/TuPian/ShanDian/DaoJu/DJ18.DJ18",
-    MaxBadge = "/pet_paradise/TuPian/ShanDian/SD17.SD17",
+    CloseBtn = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_CloseBtn.T_Temple_CloseBtn",
+    UniversalShard = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_UniversalShard.T_Temple_UniversalShard",
+    MaxBadge = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_MaxBadge.T_Temple_MaxBadge",
     TempleIcons = {
-        [1] = "/pet_paradise/TuPian/COIN/COINP.COINP",
-        [2] = "/pet_paradise/TuPian/ShanDian/DaoJu/DJ12.DJ12",
-        [3] = "/pet_paradise/TuPian/ShanDian/DaoJu/DJ13.DJ13",
-        [4] = "/pet_paradise/TuPian/ShanDian/DaoJu/DJ14.DJ14",
-        [5] = "/pet_paradise/TuPian/ShanDian/DaoJu/DJ15.DJ15",
-        [6] = "/pet_paradise/TuPian/ShanDian/DaoJu/DJ8.DJ8",
+        [1] = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_Icon_1.T_Temple_Icon_1",
+        [2] = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_Icon_2.T_Temple_Icon_2",
+        [3] = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_Icon_3.T_Temple_Icon_3",
+        [4] = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_Icon_4.T_Temple_Icon_4",
+        [5] = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_Icon_5.T_Temple_Icon_5",
+        [6] = "/pet_paradise/Asset/UI/Temple/Textures/T_Temple_Icon_6.T_Temple_Icon_6",
     },
 }
 
