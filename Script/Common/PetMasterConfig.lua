@@ -760,4 +760,74 @@ function PetMasterConfig.GetTotalPetCount()
     return #PetMasterConfig.Pets
 end
 
+--- 生成宠物专属被动中文描述（无被动返回 "无"）
+--- @param cfg table|nil PetMasterConfig 条目
+--- @return string
+function PetMasterConfig.FormatPassiveDescription(cfg)
+    local p = cfg and cfg.Passive
+    if type(p) ~= "table" or type(p.Type) ~= "string" or p.Type == "" then
+        return "无"
+    end
+    local val = tonumber(p.Value) or 0
+    local pct = math.floor(val * 100 + 0.5)
+    if p.Type == "SingleWorkGoldAdd" then
+        return string.format("本宠打工金币 +%d%%", pct)
+    elseif p.Type == "SingleWorkExpAdd" then
+        return string.format("本宠打工经验 +%d%%", pct)
+    elseif p.Type == "StatusDecayReduce" or p.Type == "SingleStatusDecayReduce" then
+        return string.format("本宠四维衰减速度 -%d%%", pct)
+    elseif p.Type == "SingleOfflineIncomeAdd" or p.Type == "SingleOfflineRewardAdd" then
+        return string.format("本宠离线收益 +%d%%", pct)
+    elseif p.Type == "AccountBoxDamageAdd" then
+        return string.format("在场时玩家礼盒伤害 +%d%%", pct)
+    elseif p.Type == "AccountWorkGoldAdd" then
+        return string.format("在场光环：全宠打工金币 +%d%%", pct)
+    elseif p.Type == "AccountWorkExpAndBoxDamage" then
+        local boxPct = math.floor((tonumber(p.BoxDamageValue) or 0) * 100 + 0.5)
+        return string.format("在场光环：全宠打工经验 +%d%%，玩家礼盒伤害 +%d%%", pct, boxPct)
+    end
+    return tostring(p.Type)
+end
+
+--- 获取仓库格子与详情区统一展示信息（档次、品质色、星级角标、固有打工与专属被动文案）
+--- @param petPath string|nil
+--- @param petKey string|number|nil
+--- @param modelName string|nil
+--- @param level number|nil
+--- @param starLevel number|nil
+--- @return table
+function PetMasterConfig.GetWarehouseDisplayInfo(petPath, petKey, modelName, level, starLevel)
+    local cfg = PetMasterConfig.ResolvePetConfig(petPath, petKey, modelName)
+    local tier = PetMasterConfig.GetTierConfig(cfg and cfg.TierId or "Tier_1")
+    local lv = math.max(1, math.floor(tonumber(level) or 1))
+    local star = math.max(0, math.min(5, math.floor(tonumber(starLevel) or 0)))
+
+    local badgeText = star > 0
+        and string.format("【%s】 ★%d", tier.DisplayName, star)
+        or string.format("【%s】", tier.DisplayName)
+
+    local inherentText
+    if (tier.WorkGoldBase or 0) <= 0 and (tier.WorkBonusPer10Lv or 0) <= 0 then
+        inherentText = "固有：基础打工（四维上限 100）"
+    else
+        local goldPct = ((tier.WorkGoldBase or 0) + math.floor(lv / 10) * (tier.WorkBonusPer10Lv or 0)) * 100
+        inherentText = string.format("固有：打工金/经 +%.1f%%（每10级+%.2f%%）", goldPct, (tier.WorkBonusPer10Lv or 0) * 100)
+    end
+
+    local passiveText = PetMasterConfig.FormatPassiveDescription(cfg)
+    local detailText = inherentText .. "\n被动：" .. passiveText
+
+    return {
+        TierId = tier.TierId,
+        TierName = tier.DisplayName,
+        ColorRGBA = tier.ColorRGBA,
+        ColorHex = tier.ColorHex,
+        StarLevel = star,
+        BadgeText = badgeText,
+        InherentText = inherentText,
+        PassiveText = passiveText,
+        DetailText = detailText,
+    }
+end
+
 return PetMasterConfig

@@ -169,13 +169,16 @@ local function ExtractSlotTypeKey(slot)
         return simpleName
     end
     local clean = string.gsub(slotDesc, "%s*@0x[%da-fA-F]+%s*%]*$", "")
+    if string.find(clean, "OverlaySlot", 1, true) then
+        return "OverlaySlot"
+    end
     if string.find(clean, "ButtonSlot", 1, true) then
         return "ButtonSlot"
     end
     return string.match(clean, "([%a_][%w_]*)_%d+$") or clean
 end
 
---- 尝试给格子 Slot 设置尺寸；对不支持 SetSize 的 Slot（如 ButtonSlot）直接跳过并按类型键缓存，避免每次打开抛异常。
+--- 尝试给格子 Slot 设置尺寸；对不支持 SetSize 的 Slot（如 ButtonSlot/OverlaySlot）直接跳过并按类型键缓存，避免每次打开抛异常。
 --- @param slot userdata 目标 Slot
 --- @param size table 期望尺寸 { X = number, Y = number }
 --- @return boolean 是否真正设置成功
@@ -183,10 +186,10 @@ local function TryApplySlotSize(slot, size)
     if not slot then
         return false
     end
-    -- ButtonSlot 在引擎 Lua 绑定中既不导出 GetClass 也不导出 SetSize；
-    -- 用 ExtractSlotTypeKey 剥离路径与 @0x... 地址提取类型键，避免每次构造连抛 54 次 LuaException 卡死主线程。
+    -- ButtonSlot / OverlaySlot 在引擎 Lua 绑定中不导出 SetSize；
+    -- 用 ExtractSlotTypeKey 剥离路径与 @0x... 地址提取类型键，避免每次构造连抛 LuaException 卡死主线程。
     local typeKey = ExtractSlotTypeKey(slot)
-    if typeKey == "ButtonSlot" or slotSizeSupportByClass[typeKey] == false then
+    if typeKey == "ButtonSlot" or typeKey == "OverlaySlot" or slotSizeSupportByClass[typeKey] == false then
         slotSizeSupportByClass[typeKey] = false
         return false
     end
@@ -197,8 +200,9 @@ local function TryApplySlotSize(slot, size)
     return applied and true or false
 end
 
--- 空槽占位纹理：只加载一次，供 27 个格子和每秒刷新复用，避免逐格/逐秒重复 LoadObject。
+-- 空槽占位纹理：只加载一次，供 36 个格子和每秒刷新复用，避免逐格/逐秒重复 LoadObject。
 local EmptySlotTexture = nil
+local DEFAULT_SLOT_BG_COLOR = { R = 0.957, G = 1.0, B = 0.99, A = 1.0 } -- 空槽默认按钮背景色
 
 --- 获取空槽占位纹理（WH2）；加载失败返回 nil，并允许下次调用重试。
 ---@return userdata|nil 占位纹理
@@ -238,18 +242,71 @@ local function ResolveWarehouseTexture(Texture)
     return Texture
 end
 
---- 生成格子的绘制签名；用于比较数据是否变化，避免每秒重复加载纹理。
+--- 安全提取仓库条目的档次/星级/被动展示信息
+---@param Entry table|nil 仓库条目
+---@return table|nil displayInfo
+local function ResolveWarehouseEntryMeta(Entry)
+    if not Entry then
+        return nil
+    end
+    local petActor = Entry.PetActor
+    local petPath = nil
+    local petKey = Entry.PetKey
+    local modelName = Entry.UI3D
+    local level = 1
+    local starLevel = tonumber(Entry.StarLevel) or 0
+
+    if petActor then
+        local valid = false
+        local okValid, isV = pcall(function()
+            return UGCObjectUtility.IsObjectValid(petActor)
+        end)
+        valid = okValid and isV == true
+        if valid or type(petActor) == "table" then
+            pcall(function()
+                if type(petActor.PetPath) == "string" and petActor.PetPath ~= "" then
+                    petPath = petActor.PetPath
+                end
+                if type(petActor.PetKey) == "string" and petActor.PetKey ~= "" then
+                    petKey = petActor.PetKey
+                end
+                local rawStar = petActor.StarLevel
+                if rawStar == nil and UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
+                    rawStar = UGCAttributeSystem.GetGameAttributeValue(petActor, "StarLevel")
+                end
+                if rawStar ~= nil then
+                    starLevel = tonumber(rawStar) or starLevel
+                end
+                if UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
+                    local lv = UGCAttributeSystem.GetGameAttributeValue(petActor, "Level")
+                    if lv ~= nil then
+                        level = tonumber(lv) or level
+                    end
+                elseif petActor.Level ~= nil then
+                    level = tonumber(petActor.Level) or level
+                end
+            end)
+        end
+    end
+
+    return PetMasterConfig.GetWarehouseDisplayInfo(petPath, petKey, modelName, level, starLevel)
+end
+
+--- 生成格子的绘制签名；用于比较数据是否变化，避免每秒重复加载纹理与重绘档次角标。
 ---@param Entry table|nil 仓库条目
 ---@return table 绘制签名
 local function BuildWarehouseSlotSignature(Entry)
     if not Entry then
         return { Empty = true }
     end
+    local info = ResolveWarehouseEntryMeta(Entry)
     return {
         Empty = false,
         PetActor = Entry.PetActor,
         Name = Entry.Name,
         TexturePath = Entry.TexturePath,
+        TierId = info and info.TierId or nil,
+        StarLevel = info and info.StarLevel or 0,
     }
 end
 
@@ -267,6 +324,8 @@ local function IsWarehouseSlotSignatureEqual(Left, Right)
     return Left.PetActor == Right.PetActor
         and Left.Name == Right.Name
         and Left.TexturePath == Right.TexturePath
+        and Left.TierId == Right.TierId
+        and Left.StarLevel == Right.StarLevel
 end
 
 local function GetPlayerControllerAndPetState()
@@ -337,7 +396,9 @@ function text1:Construct()
         PlayerControllers.PetStateUI.Name = firstData.Name or ""
         PlayerControllers.PetStateUI.PetActor = firstData.PetActor
         self._warehouseSelectedSignature = BuildWarehouseSlotSignature(firstData)
+        self:RefreshSelectedPetTierAndPassive(firstData)
     else
+        self:RefreshSelectedPetTierAndPassive(nil)
         ugcprint("[text1+Construct] 警告: WarehouseData为空或没有数据，索引=1")
     end
     if PlayerControllers then
@@ -420,11 +481,66 @@ function text1:GetWarehouseEntry(Index)
     return WarehouseData[Index]
 end
 
---- 绘制单个仓库格；条目纹理不可用时回退空槽占位图。
+--- 刷新详情区的档次色标徽章与固有/专属被动文本展示
+---@param Entry table|nil 当前选中仓库条目；nil 时隐藏
+function text1:RefreshSelectedPetTierAndPassive(Entry)
+    local info = ResolveWarehouseEntryMeta(Entry)
+    if self.TierBadgeText then
+        pcall(function()
+            if info then
+                self.TierBadgeText:SetText(info.BadgeText or "")
+                if self.TierBadgeText.SetColorAndOpacity then
+                    self.TierBadgeText:SetColorAndOpacity({
+                        SpecifiedColor = info.ColorRGBA,
+                        ColorUseRule = 0,
+                    })
+                end
+                self.TierBadgeText:SetVisibility(ESlateVisibility.HitTestInvisible)
+            else
+                self.TierBadgeText:SetText("")
+                self.TierBadgeText:SetVisibility(ESlateVisibility.Collapsed)
+            end
+        end)
+    end
+    if self.PassiveDescText then
+        pcall(function()
+            if info then
+                self.PassiveDescText:SetText(info.DetailText or "")
+                self.PassiveDescText:SetVisibility(ESlateVisibility.HitTestInvisible)
+            else
+                self.PassiveDescText:SetText("")
+                self.PassiveDescText:SetVisibility(ESlateVisibility.Collapsed)
+            end
+        end)
+    end
+end
+
+--- 绘制单个仓库格（含 5 档品质边框色与星级角标）；条目纹理不可用时回退空槽占位图。
 ---@param Index number 1 起始的格子索引
 ---@param Entry table|nil 仓库条目；nil 表示空槽
 ---@return boolean 是否成功设置纹理
 function text1:DrawWarehouseSlot(Index, Entry)
+    local info = ResolveWarehouseEntryMeta(Entry)
+    local button = self["Button_" .. tostring(Index)]
+    if button and button.SetBackgroundColor then
+        local targetColor = (info and info.ColorRGBA) or DEFAULT_SLOT_BG_COLOR
+        pcall(function()
+            button:SetBackgroundColor(targetColor)
+        end)
+    end
+    local starBadge = self["StarBadge_" .. tostring(Index)]
+    if starBadge then
+        pcall(function()
+            if info and (info.StarLevel or 0) > 0 then
+                starBadge:SetText("★" .. tostring(info.StarLevel))
+                starBadge:SetVisibility(ESlateVisibility.HitTestInvisible)
+            else
+                starBadge:SetText("")
+                starBadge:SetVisibility(ESlateVisibility.Collapsed)
+            end
+        end)
+    end
+
     local itemagenuber = Index + 945
     local itemage = self["Image_" .. tostring(itemagenuber)]
     if not itemage then
@@ -439,7 +555,7 @@ function text1:DrawWarehouseSlot(Index, Entry)
         return false
     end
     itemage:SetBrushFromTexture(Texture, false)
-    -- 尺寸设置：ButtonSlot 不导出 SetSize，由 TryApplySlotSize 按 Slot 类型只探测一次，避免刷日志。
+    -- 尺寸设置：ButtonSlot/OverlaySlot 不导出 SetSize，由 TryApplySlotSize 按 Slot 类型只探测一次，避免刷日志。
     TryApplySlotSize(itemage.Slot, PET_ICON_SIZE)
     return true
 end
@@ -480,6 +596,7 @@ function text1:RefreshWarehouseSelection(Count, WarehouseData)
             self._selectedWarehouseIndex = 1
             self._warehouseSelectedSignature = BuildWarehouseSlotSignature(WarehouseData[1])
             self:SyncPetStateUI(WarehouseData[1])
+            self:RefreshSelectedPetTierAndPassive(WarehouseData[1])
             local Controller = GetPlayerControllerAndPetState()
             if Controller then
                 UnrealNetwork.CallUnrealRPC(Controller, Controller, "KHDRPC_Call", "OnItemSelected", 1)
@@ -492,6 +609,7 @@ function text1:RefreshWarehouseSelection(Count, WarehouseData)
             self._selectedWarehouseIndex = nil
             self._warehouseSelectedSignature = nil
             self:SyncPetStateUI(nil)
+            self:RefreshSelectedPetTierAndPassive(nil)
             if self.RefreshBuffStatus then
                 self:RefreshBuffStatus()
             end
@@ -501,9 +619,10 @@ function text1:RefreshWarehouseSelection(Count, WarehouseData)
     end
     local Signature = BuildWarehouseSlotSignature(SelectedEntry)
     if not IsWarehouseSlotSignatureEqual(self._warehouseSelectedSignature, Signature) then
-        -- 选中格数据被替换（改名/换模型等）：只同步本地展示与Buff，不重复发选择RPC。
+        -- 选中格数据被替换（改名/换模型/升星等）：同步本地展示、档次被动与Buff，不重复发选择RPC。
         self._warehouseSelectedSignature = Signature
         self:SyncPetStateUI(SelectedEntry)
+        self:RefreshSelectedPetTierAndPassive(SelectedEntry)
         if self.RefreshBuffStatus then
             self:RefreshBuffStatus()
         end
@@ -556,7 +675,9 @@ function text1:OnItemSelected(Index)
         -- 记录当前选中索引与签名，供每秒刷新判断该格是否被移除/替换
         self._selectedWarehouseIndex = Index
         self._warehouseSelectedSignature = BuildWarehouseSlotSignature(selectedData)
+        self:RefreshSelectedPetTierAndPassive(selectedData)
     else
+        self:RefreshSelectedPetTierAndPassive(nil)
         ugcprint("[text1+OnItemSelected] 警告: WarehouseData[" .. tostring(Index) .. "]不存在")
     end
     -- 2. 调用RPC同步到服务端

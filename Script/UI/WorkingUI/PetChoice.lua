@@ -108,6 +108,8 @@
 --Edit Below--
 local PetChoice = { bInitDoOnce = false } 
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local MaxPetSlotCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 36 槽上限
 LastSelected = 1
 function PetChoice:Construct()
 	self:InitMotion()
@@ -121,7 +123,8 @@ function PetChoice:Construct()
     local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/PetState/xuanzhon.xuanzhon')
     local Texture2 = UGCObjectUtility.LoadObject(IconPath2)
     self["ButtonImage_" .. 1]:SetBrushFromTexture(Texture2, true)
-  for i = 1, #PlayerControllers.WarehouseData do
+  local displayCount = math.min(#PlayerControllers.WarehouseData, MaxPetSlotCount)
+  for i = 1, displayCount do
         local button = self["Button_" .. i]
         local itemage = self["Image_" .. i]
         -- 获取纹理路径
@@ -158,12 +161,14 @@ function PetChoice:Construct()
         
         
         -- 绑定点击事件
-        button.OnClicked:Add(function()
-            self:OnItemSelected(i)
-        end)
+        if button and button.OnClicked then
+            button.OnClicked:Add(function()
+                self:OnItemSelected(i)
+            end)
+        end
     end
-    local i = #PlayerControllers.WarehouseData + 1
-    for i = i, 28 do
+    local i = displayCount + 1
+    for i = i, MaxPetSlotCount do
         local itemage = self["Image_" .. i]
         -- 获取纹理路径
         local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/Warehouse/13.13')
@@ -574,7 +579,7 @@ end
 function PetChoice:InitMotion()
 	UIMotionKit.PlayPanelOpen(self, self)
 	-- 宠物选择卡片数量较多，用循环绑定，避免重复代码
-	for Index = 1, 28 do
+	for Index = 1, MaxPetSlotCount do
 		local PetButton = self["Button_" .. tostring(Index)]
 		if PetButton then
 			UIMotionKit.BindButton(self, PetButton,
