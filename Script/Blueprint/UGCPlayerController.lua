@@ -849,21 +849,26 @@ function UGCPlayerController:OnBuyPet(bSucceeded, PlayerKey, CommodityID, Count,
     if not UGCGameSystem.IsServer() then
         return
     end
-    if selfPlayerKey ~= PlayerKey then
+    local selfPlayerKey = UGCGameSystem.GetPlayerKeyByPlayerController(self)
+    if tonumber(selfPlayerKey) ~= tonumber(PlayerKey) then
         return
     end
     local wheelOk, wheelHandled = pcall(function()
         local PetWheelService = require("Script.Common.PetWheelService")
         return PetWheelService.HandleVoucherPurchaseCallback(self, ProductID, Count)
     end)
-    if wheelOk and wheelHandled == true then
+    if not wheelOk then
+        ugcprint("【UGCPlayerController+OnBuyPet】错误: PetWheelService.HandleVoucherPurchaseCallback 异常, ProductID=" .. tostring(ProductID) .. ", Err=" .. tostring(wheelHandled))
+    elseif wheelHandled == true then
         return
     end
     local templeOk, templeHandled = pcall(function()
         local PetTempleService = require("Script.Common.PetTempleService")
         return PetTempleService.HandleTemplePurchaseCallback(self, ProductID, CommodityID, Count, UID)
     end)
-    if templeOk and templeHandled == true then
+    if not templeOk then
+        ugcprint("【UGCPlayerController+OnBuyPet】错误: PetTempleService.HandleTemplePurchaseCallback 异常, ProductID=" .. tostring(ProductID) .. ", Err=" .. tostring(templeHandled))
+    elseif templeHandled == true then
         return
     end
     if self._ArchiveExitStarted == true then

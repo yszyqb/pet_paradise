@@ -259,6 +259,7 @@ end
 --- 初始化 OpenShop 界面，并在头像平台数据未就绪时执行有上限的延迟重试。
 --- @return nil 无返回值
 function OpenShop:Construct()
+	_G._OpenShopWidget = self
 	self:InitMotion()
 	--[[ output log disabled ]]
 	self._AvatarInitAttempt = 1 -- 当前头像初始化尝试次数，从首次立即尝试开始计数。
@@ -342,6 +343,9 @@ function OpenShop:UniformEntryButtonSizes()
 end
 --- 销毁 OpenShop 界面，并清理头像重试定时器及恢复区按钮。
 function OpenShop:Destruct()
+	if _G._OpenShopWidget == self then
+		_G._OpenShopWidget = nil
+	end
 	--[[ output log disabled ]]
 	--[[ output log disabled ]]
 	if self._AvatarInitRetryTimer then
@@ -1304,6 +1308,7 @@ function OpenShop:OnPetWheelClicked()
 	end
 	UIUtils.LoadedUIWidgets["WBP_PetWheel"] = WheelUI
 	WheelUI:AddToViewport(1000)
+	ugcprint("【OpenShop+OnPetWheelClicked】已创建并展示 WBP_PetWheel")
 	return nil
 end
 

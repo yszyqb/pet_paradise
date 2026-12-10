@@ -11,9 +11,9 @@ PetWheelService.PRODUCT_SINGLE = 9000232       -- 轮盘单抽券（30 绿洲币
 PetWheelService.PRODUCT_TEN = 9000233          -- 轮盘十连券（270 绿洲币）
 
 PetWheelService.VOUCHER_PRODUCTS = {
-    [9000231] = { productId = 9000231, itemId = 8320013, count = 1, price = 10,  isDailyDiscount = true,  name = "每日特惠单抽券", icon = "/pet_paradise/Asset/TuPian/ShanDian/DaoJu/OasisPetVoucher.OasisPetVoucher", desc = "每日特惠10绿洲币购轮盘单抽券×1（每日限1）" },
-    [9000232] = { productId = 9000232, itemId = 8320013, count = 1, price = 30,  isDailyDiscount = false, name = "轮盘单抽券",     icon = "/pet_paradise/Asset/TuPian/ShanDian/DaoJu/OasisPetVoucher.OasisPetVoucher", desc = "购买轮盘单抽券×1" },
-    [9000233] = { productId = 9000233, itemId = 8320014, count = 1, price = 270, isDailyDiscount = false, name = "轮盘十连券",     icon = "/pet_paradise/Asset/TuPian/ShanDian/DaoJu/OasisPetVoucher.OasisPetVoucher", desc = "购买轮盘十连券×1（9折优惠）" },
+    [9000231] = { productId = 9000231, itemId = 8320013, count = 1, price = 10,  isDailyDiscount = true,  name = "每日特惠单抽券", icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "每日特惠10绿洲币购轮盘单抽券×1（每日限1）" },
+    [9000232] = { productId = 9000232, itemId = 8320013, count = 1, price = 30,  isDailyDiscount = false, name = "轮盘单抽券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "购买轮盘单抽券×1" },
+    [9000233] = { productId = 9000233, itemId = 8320014, count = 1, price = 270, isDailyDiscount = false, name = "轮盘十连券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Ten.T_Wheel_Ticket_Ten",    desc = "购买轮盘十连券×1（9折优惠）" },
 }
 
 PetWheelService.ITEM_TICKET_SINGLE = 8320013
@@ -159,19 +159,31 @@ function PetWheelService.CollectOwnedPetKeys(controller)
         return owned
     end
 
-    local function MarkFromRecord(rec)
+    local function MarkFromRecord(rec, isLuaTable)
         if not rec then
             return
         end
-        local petPath, petKey, modelName = nil, nil, nil
-        pcall(function()
+        local petPath, petKey, modelName, runtimeActor = nil, nil, nil, nil
+        if isLuaTable then
             petPath = rec.Path or rec.PetPath
             petKey = rec.PetKey
             modelName = rec.UI3D or rec.ModelName
-            if not petKey and rec.PetActor and type(rec.PetActor.PetKey) == "string" and rec.PetActor.PetKey ~= "" then
-                petKey = rec.PetActor.PetKey
+            runtimeActor = rec.PetActor
+        else
+            -- 真实引擎 PetDataStrct 元素为 UStruct userdata，仅访问已定义字段 Path / UI3D / PetActor，
+            -- 严禁读取不存在的 PetKey / StarLevel / RebirthLevel，避免引擎打印 LuaExtend_GetProp 错误。
+            pcall(function()
+                petPath = rec.Path
+                modelName = rec.UI3D
+                runtimeActor = rec.PetActor
+            end)
+        end
+        if (not petKey or petKey == "") and runtimeActor then
+            local runtimeMeta = Phase2ArchiveHelper.GetPetRuntimeMeta and Phase2ArchiveHelper.GetPetRuntimeMeta(controller, runtimeActor) or nil
+            if type(runtimeMeta) == "table" and type(runtimeMeta.PetKey) == "string" and runtimeMeta.PetKey ~= "" then
+                petKey = runtimeMeta.PetKey
             end
-        end)
+        end
         local cfg = nil
         if type(petKey) == "string" and petKey ~= "" then
             cfg = PetMasterConfig.GetByPetKey(petKey)
@@ -192,7 +204,8 @@ function PetWheelService.CollectOwnedPetKeys(controller)
         local count = 0
         pcall(function() count = #structList end)
         for i = 1, count do
-            MarkFromRecord(structList[i])
+            local rec = structList[i]
+            MarkFromRecord(rec, type(rec) == "table")
         end
     end
 
@@ -203,11 +216,19 @@ function PetWheelService.CollectOwnedPetKeys(controller)
         for i = 1, count do
             local actor = actorArr[i]
             if actor then
-                MarkFromRecord({
-                    PetPath = actor.PetPath,
-                    PetKey = actor.PetKey,
-                    PetActor = actor,
-                })
+                if type(actor) == "table" then
+                    MarkFromRecord(actor, true)
+                else
+                    local runtimeMeta = Phase2ArchiveHelper.GetPetRuntimeMeta and Phase2ArchiveHelper.GetPetRuntimeMeta(controller, actor) or nil
+                    if type(runtimeMeta) == "table" then
+                        MarkFromRecord({
+                            PetKey = runtimeMeta.PetKey,
+                            PetPath = runtimeMeta.PetPath,
+                            ModelName = runtimeMeta.ModelName,
+                            PetActor = actor,
+                        }, true)
+                    end
+                end
             end
         end
     end
@@ -267,11 +288,24 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
         for i = 1, count do
             local item = structList[i]
             if item then
-                local petPath = item.Path or item.PetPath
-                local petKey = item.PetKey
-                local starLevel = tonumber(item.StarLevel)
-                local rebirthLevel = tonumber(item.RebirthLevel)
-                local runtimeMeta = item.PetActor and Phase2ArchiveHelper.GetPetRuntimeMeta and Phase2ArchiveHelper.GetPetRuntimeMeta(controller, item.PetActor) or nil
+                local petPath, ui3d, petActor = nil, nil, nil
+                local petKey, starLevel, rebirthLevel = nil, nil, nil
+                if type(item) == "table" then
+                    petPath = item.Path or item.PetPath
+                    ui3d = item.UI3D or item.ModelName
+                    petActor = item.PetActor
+                    petKey = item.PetKey
+                    starLevel = tonumber(item.StarLevel)
+                    rebirthLevel = tonumber(item.RebirthLevel)
+                else
+                    -- 真实 PetDataStrct UStruct 仅读已存在属性 Path / UI3D / PetActor，禁止访问不存在字段刷屏报错。
+                    pcall(function()
+                        petPath = item.Path
+                        ui3d = item.UI3D
+                        petActor = item.PetActor
+                    end)
+                end
+                local runtimeMeta = petActor and Phase2ArchiveHelper.GetPetRuntimeMeta and Phase2ArchiveHelper.GetPetRuntimeMeta(controller, petActor) or nil
                 if type(runtimeMeta) == "table" then
                     if (not petKey or petKey == "") and type(runtimeMeta.PetKey) == "string" and runtimeMeta.PetKey ~= "" then
                         petKey = runtimeMeta.PetKey
@@ -283,17 +317,7 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
                         rebirthLevel = tonumber(runtimeMeta.RebirthLevel)
                     end
                 end
-                if (not petKey or petKey == "") and item.PetActor then
-                    pcall(function()
-                        if type(item.PetActor.PetKey) == "string" and item.PetActor.PetKey ~= "" then
-                            petKey = item.PetActor.PetKey
-                        end
-                        if (starLevel == nil or starLevel == 0) and item.PetActor.StarLevel ~= nil then
-                            starLevel = tonumber(item.PetActor.StarLevel)
-                        end
-                    end)
-                end
-                local cfg = PetMasterConfig.ResolvePetConfig(petPath, petKey, item.UI3D)
+                local cfg = PetMasterConfig.ResolvePetConfig(petPath, petKey, ui3d)
                 petMetaBySlot[i] = {
                     petKey = (cfg and cfg.PetKey) or petKey or "",
                     starLevel = math.max(0, math.min(5, math.floor(tonumber(starLevel) or 0))),
@@ -611,15 +635,32 @@ end
 --- @param controller userdata
 --- @param productId number
 --- @param count number|nil
+--- @param opts table|nil 可选 `{ clockSec = number, skipDedup = boolean }`（测试用）
 --- @return boolean handled
-function PetWheelService.HandleVoucherPurchaseCallback(controller, productId, count)
-    local spec = PetWheelService.VOUCHER_PRODUCTS[tonumber(productId) or 0]
+function PetWheelService.HandleVoucherPurchaseCallback(controller, productId, count, opts)
+    local pid = tonumber(productId) or 0
+    local spec = PetWheelService.VOUCHER_PRODUCTS[pid]
     if not spec then
         return false
     end
     if not controller or not controller:HasAuthority() then
         return true
     end
+    -- PIE 下 BuyUGCCommodityResultDelegate 可能在 1ms 内连续触发两次同一订单，做 0.25s 短窗幂等防重。
+    local skipDedup = type(opts) == "table" and opts.skipDedup == true
+    local nowClock = (type(opts) == "table" and tonumber(opts.clockSec))
+        or (os and os.clock and os.clock())
+        or 0
+    if not skipDedup and controller._wheelLastBuyProductId == pid then
+        local prevClock = tonumber(controller._wheelLastBuyClock) or -999
+        local delta = nowClock - prevClock
+        if delta >= 0 and delta < 0.25 then
+            ugcprint("【PetWheelService+HandleVoucherPurchaseCallback】拦截同订单短窗重复回调, ProductID=" .. tostring(pid) .. ", dt=" .. tostring(delta))
+            return true
+        end
+    end
+    controller._wheelLastBuyProductId = pid
+    controller._wheelLastBuyClock = nowClock
     local units = math.max(1, math.floor(tonumber(count) or 1)) * (spec.count or 1)
     if controller._ArchiveExitStarted == true then
         local ok, ControllerExitGame = pcall(require, "Script.gamemode.ControllerExitGame")
@@ -666,6 +707,7 @@ function PetWheelService.HandleSpinRequest(controller, drawCount)
         return
     end
     local count = math.floor(tonumber(drawCount) or 0)
+    ugcprint("【PetWheelService+HandleSpinRequest】入口: drawCount=" .. tostring(count))
     if count ~= 1 and count ~= 10 then
         SendTip(controller, "无效的抽奖次数")
         return

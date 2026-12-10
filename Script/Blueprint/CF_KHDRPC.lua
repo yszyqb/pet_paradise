@@ -1725,7 +1725,10 @@ function CF_KHDRPC.Server_SendLoad(self)
         --[[ output log disabled ]]
         UGCGameSystem.SendModeCustomEvent("PlayerMSEvent", selfPlayerKey)
         UGCGameSystem.SendModeCustomEvent("PlayerComeBack", selfPlayerKey)
-        UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyPet, self)
+        if not self._OnBuyPetDelegateBound then
+            UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyPet, self)
+            self._OnBuyPetDelegateBound = true
+        end
         -- 购买到账回执：每个控制器只绑定一次官方虚拟物品结果委托，重复 Server_SendLoad 不重绑。
         if not self._ShopReceiptDelegateBound then
             local virtualItemManager = UGCGamePartSystem.GetGamePartGlobalActor("VirtualItemManager") -- 官方虚拟物品全局管理器
