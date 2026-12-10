@@ -1423,6 +1423,9 @@ function OpenShop:OnPetDexClicked(MyGeometry, MouseEvent)
 	end
 	local existing = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetDex"] or nil
 	if existing and UIUtils:IsWidgetValid(existing) then
+		if existing.EnsureHudHidden then
+			pcall(function() existing:EnsureHudHidden() end)
+		end
 		pcall(function() existing:SetVisibility(ESlateVisibility.Visible) end)
 		if existing.RefreshAll then
 			pcall(function() existing:RefreshAll() end)
