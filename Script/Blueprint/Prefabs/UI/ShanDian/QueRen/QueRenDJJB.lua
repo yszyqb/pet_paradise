@@ -15,6 +15,7 @@
 --Edit Below--
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local CommodityIconHelper = require("Script.Common.Utils.CommodityIconHelper") -- 绿洲币商品图标路径解析（官方二级确认弹窗用）
+local BuyMax = require("Script.Blueprint.Prefabs.UI.ShanDian.QueRen.QueRen").BuyMax -- G8 最大数量统一工具（与 QueRen.lua 共用同一份实现）
 local QueRenDJJB = { bInitDoOnce = false } 
 function QueRenDJJB:Construct()
     --[[ output log disabled ]]
@@ -24,6 +25,7 @@ function QueRenDJJB:Construct()
 	self.Button_75.OnReleased:Add(self.Button_75_OnReleased, self);
 	self.Button_165.OnReleased:Add(self.Button_165_OnReleased, self);
 	self.Image_211.OnMouseButtonDownEvent:Bind(self.Image_211_OnMouseButtonDownEvent, self);
+	BuyMax.BindMaxButton(self); -- G8：蓝图存在 Button_Max 时才绑定「最大」按钮
 end
 
 
@@ -47,6 +49,8 @@ function QueRenDJJB:LuaInit()
 	self._productItemID = 0
 	self._productRowName = ""
 	self._productCount = 1  -- 购买数量，初始为1
+	self._currencyKind = BuyMax.CURRENCY_GOLD -- G8：本弹窗走金币（玩家属性 Gold），最大数量按金币余额算
+	self._productPurchaseLimit = 0 -- G8：CoinShop 表 DailyPurchaseLimit（<=0 视为不限购）
 	
 	-- [Editor Generated Lua] BindingProperty Begin:
 	self.Image_130:BindingProperty("Brush", self.Image_130_Brush, self);
@@ -93,6 +97,7 @@ function QueRenDJJB:LoadProductData(RowName)
 	self._productPrice = rowData.Price or 0
 	self._productIntroduction = rowData.Introduction or ""
 	self._productCount = 1  -- 重置购买数量
+	self._productPurchaseLimit = tonumber(rowData.DailyPurchaseLimit) or 0 -- G8：金币商城日限购列（<=0 视为不限购）
 	--[[ output log disabled ]]
 	
 	-- 设置纹理（rowData.Texture是UObject，通过Brush绑定显示）
@@ -129,34 +134,23 @@ function QueRenDJJB:Image_130_Brush(ReturnValue)
 	return { ResourceObject = self._productTexture };
 end
 
---- Button_263释放事件：增加购买数量，点一下加1
+--- Button_263释放事件：增加购买数量，点一下加1（上限 = 限购剩余 / 货币可买 / 背包可容 的最小值）
 function QueRenDJJB:Button_263_OnReleased()
-	--[[ output log disabled ]]
-	self._productCount = (self._productCount or 1) + 1
-	-- 直接更新数量和总额文字
-	self.TextBlock_251:SetText(tostring(self._productCount))
-	self.TextBlock_183:SetText(tostring((self._productPrice or 0) * self._productCount))
-	--[[ output log disabled ]]
-	--[[ output log disabled ]]
-	return nil;
+	return BuyMax.StepCount(self, 1);
 end
 
 --- Button_300释放事件：减少购买数量，点一下减1（不能小于1）
 function QueRenDJJB:Button_300_OnReleased()
-	--[[ output log disabled ]]
 	local newCount = (self._productCount or 1) - 1
-	if newCount < 1 then
-		--[[ output log disabled ]]
-		--[[ output log disabled ]]
+	if newCount < BuyMax.MIN_COUNT then
 		return nil
 	end
-	self._productCount = newCount
-	-- 直接更新数量和总额文字
-	self.TextBlock_251:SetText(tostring(self._productCount))
-	self.TextBlock_183:SetText(tostring((self._productPrice or 0) * self._productCount))
-	--[[ output log disabled ]]
-	--[[ output log disabled ]]
-	return nil;
+	return BuyMax.StepCount(self, -1);
+end
+
+--- G8「最大」入口：数量直接拉到当前可买上限（由蓝图 Button_Max 或外部脚本调用）
+function QueRenDJJB:MaxProductCount()
+	return BuyMax.ApplyMaxCount(self);
 end
 
 local function CloseSelf(self)

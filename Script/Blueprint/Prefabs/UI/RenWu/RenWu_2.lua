@@ -11,6 +11,22 @@ local RenWu_1 = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 
+--- 获得道具提示卡配置（与网页稿 1:1：420x232 @(1350,403)，2.6s 自动收起，点卡片立即收起）。
+--- 控件名与 RenWu_2 蓝图内控件一致；任一缺失只跳过提示卡，不影响领奖主流程。
+local ITEM_GET_WIDGET_NAMES = {
+	Wrapper = "CanvasPanel_ItemGet",         -- 全屏空容器，只负责整块显隐
+	Card = "CanvasPanel_ItemGetCard",        -- 卡片本体，动效作用在这一层
+	Item1 = "CanvasPanel_ItemGetItem1",      -- 左侧道具块（翻倍卡）
+	Item2 = "CanvasPanel_ItemGetItem2",      -- 右侧道具块（金币）
+	ClickTarget = "Image_ItemGetCard",       -- 卡片底图，点击立即收起
+}
+local ITEM_GET_HOLD_SECONDS = 2.6 -- 停留时长，与网页 GET_HOLD_MS 一致
+local ITEM_GET_ITEM_DELAYS = { 0.24, 0.36 } -- 两件道具的飘落起始延迟，与网页 .gitem animation-delay 一致
+local ITEM_GET_CARD_FROM_SCALE = 0.86 -- 卡片入场起始缩放（网页 scale(.96) + 透视翻牌，UMG 无 3D 旋转，用放大替代）
+local ITEM_GET_CARD_OFFSET_Y = -14 -- 卡片入场起始纵向偏移（像素）
+local ITEM_GET_ITEM_FROM_SCALE = 0.88 -- 道具飘落起始缩放
+local ITEM_GET_ITEM_OFFSET_Y = -90 -- 道具飘落起始纵向偏移（像素）
+
 function RenWu_1:Construct()
 	self:InitMotion()
 	-- 切换到商店主界面布局
@@ -19,6 +35,7 @@ function RenWu_1:Construct()
 	self.Button_54.OnClicked:Add(self.Button_54_OnClicked, self);
 	self.Button_98.OnClicked:Add(self.Button_98_OnClicked, self);
 	self:LuaInit();
+	self:BindItemGetCardClick();
 end
 
 --- 注册每日完美打工计数变化回调，并在客户端属性同步后立即刷新界面。
@@ -78,6 +95,8 @@ end
 --- @return nil
 function RenWu_1:Destruct()
 	UIMotionKit.Release(self)
+	-- 作废尚未触发的提示卡定时器回调（飘落延迟 / 2.6s 收起），避免界面销毁后再操作控件。
+	self.ItemGetSerial = (self.ItemGetSerial or 0) + 1
 	ugcprint("【RenWu_2+Destruct】入口: self=" .. tostring(self))
 	local unregisterOk = self:UnregisterPerfectWorkCountChangedDelegate() -- 销毁事件触发时的委托解绑结果。
 	ugcprint("【RenWu_2+Destruct】出口: unregisterOk=" .. tostring(unregisterOk))
@@ -121,7 +140,7 @@ end
 
 --- 设置Image控件纹理的工具函数
 ---@param ImageWidget UImage 图片控件
----@param RelativePath string 图片资源相对路径（如 'TuPian/RenWu/RW6.RW6'）
+---@param RelativePath string 图片资源相对路径（如 'Asset/UI/TaskList/TaskListBtnClaim.TaskListBtnClaim'）
 function RenWu_1:SetImageTexture(ImageWidget, RelativePath)
 	if not ImageWidget or not RelativePath then
 		return
@@ -162,7 +181,7 @@ function RenWu_1:RefreshPerfectWorkState()
 	DaylityPerfectWorkCount = math.floor(DaylityPerfectWorkCount)
 	if DaylityPerfectWorkCount >= 9999999 then
 		--[[ output log disabled ]]
-		self:SetImageTexture(self.Image_386, 'TuPian/RenWu/RW7.RW7')
+		self:SetImageTexture(self.Image_386, 'Asset/UI/TaskList/TaskListBtnDone.TaskListBtnDone')
 		self.Button_98:SetIsEnabled(false)
 		--[[ output log disabled ]]
 		return
@@ -170,10 +189,11 @@ function RenWu_1:RefreshPerfectWorkState()
 	--[[ output log disabled ]]
 	if DaylityPerfectWorkCount >= 5 then
 		--[[ output log disabled ]]
-		self:SetImageTexture(self.Image_386, 'TuPian/RenWu/RW6.RW6')
+		self:SetImageTexture(self.Image_386, 'Asset/UI/TaskList/TaskListBtnClaim.TaskListBtnClaim')
 		self.Button_98:SetIsEnabled(true)
 	else
 		--[[ output log disabled ]]
+		self:SetImageTexture(self.Image_386, 'Asset/UI/TaskList/TaskListBtnProgress.TaskListBtnProgress')
 		self.Button_98:SetIsEnabled(false)
 	end
 	--[[ output log disabled ]]
@@ -209,8 +229,10 @@ function RenWu_1:Button_98_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "KHDRPC_Call", "ServerRPC_ClaimPerfectWorkReward")
 	--[[ output log disabled ]]
 	-- 乐观更新：客户端先切换图片和按钮状态
-	self:SetImageTexture(self.Image_386, 'TuPian/RenWu/RW7.RW7')
+	self:SetImageTexture(self.Image_386, 'Asset/UI/TaskList/TaskListBtnDone.TaskListBtnDone')
 	self.Button_98:SetIsEnabled(false)
+	-- 获得道具提示（与网页稿一致：卡片翻出 + 两件道具依次飘落，2.6s 自动收起）
+	self:PlayItemGetCard()
 	--[[ output log disabled ]]
 	return nil
 end
@@ -262,6 +284,133 @@ function RenWu_1:InitMotion()
 	end
 	if self.Button_98 then
 		UIMotionKit.BindButton(self, self.Button_98, { ExtraKey = "button_98" })
+	end
+end
+
+--- 取控件：优先用 UMG 变量字段，取不到时回退到按控件名查找，并缓存到字段。
+--- 提示卡控件不是蓝图变量，必须依赖这条回退路径。
+--- @param WidgetName string 控件名
+--- @return UWidget|nil 控件
+function RenWu_1:ResolveWidget(WidgetName)
+	local Widget = self[WidgetName]
+	if Widget then
+		return Widget
+	end
+	if self.GetWidgetFromName then
+		local queryOk, FoundWidget = pcall(function()
+			return self:GetWidgetFromName(WidgetName)
+		end)
+		if queryOk and FoundWidget then
+			self[WidgetName] = FoundWidget
+			return FoundWidget
+		end
+	end
+	return nil
+end
+
+--- 收集提示卡控件（首次调用后缓存；缺关键控件返回 nil，调用方直接跳过）。
+--- @return table|nil 控件表
+function RenWu_1:GetItemGetWidgets()
+	if self.ItemGetWidgets then
+		return self.ItemGetWidgets
+	end
+	local Widgets = {}
+	for Key, WidgetName in pairs(ITEM_GET_WIDGET_NAMES) do
+		Widgets[Key] = self:ResolveWidget(WidgetName)
+	end
+	if not (Widgets.Wrapper and Widgets.Card) then
+		ugcprint("【RenWu_2+GetItemGetWidgets】错误: 提示卡关键控件缺失，Wrapper=" .. tostring(Widgets.Wrapper) .. ", Card=" .. tostring(Widgets.Card))
+		return nil
+	end
+	self.ItemGetWidgets = Widgets
+	return Widgets
+end
+
+--- 播放「获得道具」提示卡。
+--- 卡片：淡入 + 从右上枢轴放大 + 上移 14px 落位；两件道具：按网页延迟依次自上方飘落。
+--- 重复调用（理论上按钮已禁用）会先作废旧序号，再用新序号重播，不会叠加。
+--- @return nil
+function RenWu_1:PlayItemGetCard()
+	local Widgets = self:GetItemGetWidgets()
+	if not Widgets then
+		return
+	end
+	self:BindItemGetCardClick() -- Construct 时机控件若未就绪，这里补一次
+	self.ItemGetSerial = (self.ItemGetSerial or 0) + 1
+	local Serial = self.ItemGetSerial
+	Widgets.Wrapper:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+	UIMotionKit.PlayFade(self, Widgets.Card, 0, 1, "Slow")
+	UIMotionKit.PlayScale(self, Widgets.Card, 1.0, "Slow", "itemget_card", nil, ITEM_GET_CARD_FROM_SCALE)
+	UIMotionKit.PlaySlide(self, Widgets.Card, 0, ITEM_GET_CARD_OFFSET_Y, 0, 0, "Slow")
+	local Items = { Widgets.Item1, Widgets.Item2 }
+	for Index = 1, #Items do
+		local ItemWidget = Items[Index]
+		local Delay = ITEM_GET_ITEM_DELAYS[Index] or 0
+		if ItemWidget then
+			UGCGameSystem.SetTimer(self, function()
+				if self.ItemGetSerial ~= Serial then
+					return
+				end
+				UIMotionKit.PlayFade(self, ItemWidget, 0, 1, "Slow")
+				UIMotionKit.PlayScale(self, ItemWidget, 1.0, "Slow", "itemget_item" .. Index, nil, ITEM_GET_ITEM_FROM_SCALE)
+				UIMotionKit.PlaySlide(self, ItemWidget, 0, ITEM_GET_ITEM_OFFSET_Y, 0, 0, "Slow")
+			end, Delay, false)
+		end
+	end
+	UGCGameSystem.SetTimer(self, function()
+		if self.ItemGetSerial ~= Serial then
+			return
+		end
+		self:HideItemGetCard()
+	end, ITEM_GET_HOLD_SECONDS, false)
+end
+
+--- 收起提示卡：2.6s 到时与点击卡片共用。
+--- @return nil
+function RenWu_1:HideItemGetCard()
+	local Widgets = self.ItemGetWidgets
+	if not Widgets then
+		return
+	end
+	self.ItemGetSerial = (self.ItemGetSerial or 0) + 1
+	UIMotionKit.PlayFade(self, Widgets.Card, nil, 0, "Fast", function()
+		Widgets.Wrapper:SetVisibility(ESlateVisibility.Collapsed)
+		UIMotionKit.ResetWidgetRender(Widgets.Card)
+	end)
+end
+
+--- 绑定「点卡片立即收起」；控件或其事件缺失时静默跳过（不挡领奖）。
+--- 只绑一次：Construct 时机若控件还没就绪，首次播放提示卡时会再试一次。
+--- @return nil
+function RenWu_1:BindItemGetCardClick()
+	if self.ItemGetClickBound then
+		return
+	end
+	local ClickTarget = self:ResolveWidget(ITEM_GET_WIDGET_NAMES.ClickTarget)
+	if not ClickTarget then
+		return
+	end
+	local MouseDownEvent = ClickTarget.OnMouseButtonDownEvent
+	if MouseDownEvent and MouseDownEvent.Bind then
+		MouseDownEvent:Bind(self.Image_ItemGetCard_OnMouseButtonDown, self)
+		self.ItemGetClickBound = true
+	end
+end
+
+--- 点提示卡片 → 立即收起。
+function RenWu_1:Image_ItemGetCard_OnMouseButtonDown(MyGeometry, MouseEvent, ReturnValue)
+	self:HideItemGetCard()
+	return nil
+end
+
+--- 取消本页面的入场动效：页签切换时由 RenWuLan 在 AddToViewport 后立刻调用。
+--- 整屏淡入 + 缩放 + 列表错峰在切换页签时会被当成"闪一下"，直接落定即可。
+--- @return nil
+function RenWu_1:CancelEnterMotion()
+	UIMotionKit.StopAll(self)
+	UIMotionKit.ResetWidgetRender(self)
+	if self.RenWuLan and self.RenWuLan.CancelEnterMotion then
+		self.RenWuLan:CancelEnterMotion()
 	end
 end
 

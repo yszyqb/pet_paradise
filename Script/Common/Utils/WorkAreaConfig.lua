@@ -1,0 +1,316 @@
+-- WorkAreaConfig.lua - 【C 组·打工区 11~20】静态配置（v5 策划 14 页）
+-- 10 个区：WorkingArea_11..20，含 名称/转生门槛/等级门槛/基础金币/基础经验/两档掉落
+-- 基础金币 35000→1000000，基础经验 7000→200000
+-- 掉落道具：8320041 / 8320042 / 8320043 / 8320045 / 8320007 / 8320020 / 8320008
+-- 说明：
+--   1. 本文件只放静态数值，禁止在业务代码里再写一份；蓝图实例的 BaseWorkGold/BaseWorkExp 必须与本表一致。
+--   2. 概率单位是「百分比」（15 表示 15%），由 WorkAreaSystem.RollDrops 统一转成 [0,1]。
+--   3. 老 10 区沿用原值（策划原文 A5：老 10 区基础 25,600 金币 / 5,120 经验），
+--      只为 GetMaxUnlocked 在 0 转时能回落到 "WorkingArea_10"、以及 D 组算动态金币时有基准。
+--   4. WorkingLevelReq = floor(等级门槛 / 10) + 1：旧 UGCPlayerController:SetWorkArea 会把蓝图字段
+--      Level 当作「打工等级」和 floor(宠物等级/10)+1 比对（只影响客户端软提示），
+--      v5 的权威判定是 WorkAreaSystem.CanEnter（转生 + 原始等级）。两者必须换算一致，否则会出现
+--      「CanEnter 允许、客户端却提示等级不足」。老 10 区按资产实测值填 10。
+
+local WorkAreaConfig = {}
+
+-- 0 转时能到的最高区（老区），GetMaxUnlocked 的兜底返回值
+WorkAreaConfig.LEGACY_MAX_AREA_ID = "WorkingArea_10"
+
+-- 掉落道具名（仅用于日志 / 界面展示，ItemID 才是权威）
+WorkAreaConfig.ITEM_NAMES = {
+    [8320041] = "定魂锁碎片",
+    [8320042] = "神话洗练碎片",
+    [8320043] = "星魂微粒",
+    [8320045] = "转生晶石",
+    [8320007] = "定魂锁成品",
+    [8320020] = "幸运星砂",
+    [8320008] = "神话洗练石成品",
+}
+
+--- 构造一条掉落配置
+--- @param itemId number 道具 ItemID
+--- @param count number 数量
+--- @param chancePercent number 概率（百分比，15 = 15%）
+--- @return table
+local function Drop(itemId, count, chancePercent)
+    return {
+        ItemID = itemId,
+        ItemName = WorkAreaConfig.ITEM_NAMES[itemId],
+        Count = count,
+        ChancePercent = chancePercent,
+    }
+end
+
+-- 区解锁顺序（由低到高），GetMaxUnlocked 倒序扫描用
+WorkAreaConfig.ORDER = {
+    "WorkingArea_11",
+    "WorkingArea_12",
+    "WorkingArea_13",
+    "WorkingArea_14",
+    "WorkingArea_15",
+    "WorkingArea_16",
+    "WorkingArea_17",
+    "WorkingArea_18",
+    "WorkingArea_19",
+    "WorkingArea_20",
+}
+
+-- 区域配置表：键 = 蓝图名
+WorkAreaConfig.AREAS = {
+    -- 老 10 区：无转生门槛，等级门槛交给原有 WorkingLevel 体系；这里只提供基准收益
+    WorkingArea_10 = {
+        AreaId = "WorkingArea_10",
+        Index = 10,
+        Name = "老10区",
+        DisplayName = "10区",
+        RebornReq = 0,
+        LevelReq = 1,
+        WorkingLevelReq = 10,
+        BaseGold = 25600,
+        BaseExp = 5120,
+        IsSupremeArea = false,
+        IsLegacy = true,
+        Drops = {},
+        Remark = "老区基准值（策划原文 A5），仅用于回落与动态金币基准",
+    },
+
+    WorkingArea_11 = {
+        AreaId = "WorkingArea_11",
+        Index = 11,
+        Name = "星辰矿场",
+        DisplayName = "11区·星辰矿场",
+        RebornReq = 1,
+        LevelReq = 10,
+        WorkingLevelReq = 2,
+        BaseGold = 35000,
+        BaseExp = 7000,
+        IsSupremeArea = false,
+        Drops = {
+            Drop(8320041, 1, 15),
+            Drop(8320045, 1, 10),
+        },
+        Remark = "1转首站，承接老10区(25600)",
+    },
+
+    WorkingArea_12 = {
+        AreaId = "WorkingArea_12",
+        Index = 12,
+        Name = "晶核工坊",
+        DisplayName = "12区·晶核工坊",
+        RebornReq = 2,
+        LevelReq = 30,
+        WorkingLevelReq = 4,
+        BaseGold = 52000,
+        BaseExp = 10500,
+        IsSupremeArea = false,
+        Drops = {
+            Drop(8320041, 1, 18),
+            Drop(8320045, 1, 14),
+        },
+        Remark = "2转核心产出区",
+    },
+
+    WorkingArea_13 = {
+        AreaId = "WorkingArea_13",
+        Index = 13,
+        Name = "浮空茶室",
+        DisplayName = "13区·浮空茶室",
+        RebornReq = 3,
+        LevelReq = 50,
+        WorkingLevelReq = 6,
+        BaseGold = 78000,
+        BaseExp = 15600,
+        IsSupremeArea = false,
+        Drops = {
+            Drop(8320042, 1, 10),
+            Drop(8320045, 2, 12),
+        },
+        Remark = "开始产出神话洗练碎片",
+    },
+
+    WorkingArea_14 = {
+        AreaId = "WorkingArea_14",
+        Index = 14,
+        Name = "云端牧场",
+        DisplayName = "14区·云端牧场",
+        RebornReq = 4,
+        LevelReq = 80,
+        WorkingLevelReq = 9,
+        BaseGold = 115000,
+        BaseExp = 23000,
+        IsSupremeArea = false,
+        Drops = {
+            Drop(8320042, 1, 13),
+            Drop(8320043, 1, 10),
+        },
+        Remark = "4转开启3号词条槽配套区",
+    },
+
+    WorkingArea_15 = {
+        AreaId = "WorkingArea_15",
+        Index = 15,
+        Name = "日冕圣坛",
+        DisplayName = "15区·日冕圣坛",
+        RebornReq = 5,
+        LevelReq = 120,
+        WorkingLevelReq = 13,
+        BaseGold = 170000,
+        BaseExp = 34000,
+        IsSupremeArea = false,
+        Drops = {
+            Drop(8320042, 1, 16),
+            Drop(8320043, 1, 14),
+        },
+        Remark = "5转里程碑核心区",
+    },
+
+    WorkingArea_16 = {
+        AreaId = "WorkingArea_16",
+        Index = 16,
+        Name = "极光书院",
+        DisplayName = "16区·极光书院",
+        RebornReq = 6,
+        LevelReq = 200,
+        WorkingLevelReq = 21,
+        BaseGold = 250000,
+        BaseExp = 50000,
+        IsSupremeArea = false,
+        Drops = {
+            Drop(8320007, 1, 4),
+            Drop(8320043, 2, 12),
+        },
+        Remark = "首次直接掉落定魂锁成品",
+    },
+
+    WorkingArea_17 = {
+        AreaId = "WorkingArea_17",
+        Index = 17,
+        Name = "星海港湾",
+        DisplayName = "17区·星海港湾",
+        RebornReq = 8,
+        LevelReq = 350,
+        WorkingLevelReq = 36,
+        BaseGold = 360000,
+        BaseExp = 72000,
+        IsSupremeArea = false,
+        Drops = {
+            Drop(8320007, 1, 6),
+            Drop(8320042, 2, 14),
+        },
+        Remark = "8转开启4号词条槽配套区",
+    },
+
+    WorkingArea_18 = {
+        AreaId = "WorkingArea_18",
+        Index = 18,
+        Name = "苍穹神殿",
+        DisplayName = "18区·苍穹神殿",
+        RebornReq = 10,
+        LevelReq = 600,
+        WorkingLevelReq = 61,
+        BaseGold = 520000,
+        BaseExp = 104000,
+        IsSupremeArea = false,
+        Drops = {
+            Drop(8320042, 2, 18),
+            Drop(8320043, 3, 15),
+        },
+        Remark = "10转金焰里程碑核心区",
+    },
+
+    WorkingArea_19 = {
+        AreaId = "WorkingArea_19",
+        Index = 19,
+        Name = "太虚秘境",
+        DisplayName = "19区·太虚秘境",
+        RebornReq = 12,
+        LevelReq = 1000,
+        WorkingLevelReq = 101,
+        BaseGold = 740000,
+        BaseExp = 148000,
+        IsSupremeArea = false,
+        Drops = {
+            Drop(8320042, 3, 18),
+            Drop(8320020, 2, 12),
+        },
+        Remark = "支持免费挂机产出轮盘星砂",
+    },
+
+    WorkingArea_20 = {
+        AreaId = "WorkingArea_20",
+        Index = 20,
+        Name = "混沌至尊界",
+        DisplayName = "20区·混沌至尊界",
+        RebornReq = 15,
+        LevelReq = 2000,
+        WorkingLevelReq = 201,
+        BaseGold = 1000000,
+        BaseExp = 200000,
+        IsSupremeArea = true,
+        Drops = {
+            Drop(8320008, 1, 3),
+            Drop(8320020, 4, 15),
+        },
+        Remark = "IsSupremeArea=True，648礼包生效",
+    },
+}
+
+--- 归一化区域 ID：支持 11 / "11" / "WorkArea_11" / "WorkingArea_11"
+--- @param areaId any 区域标识
+--- @return string|nil 规范 ID（找不到对应配置时为 nil）
+local function NormalizeAreaId(areaId)
+    if areaId == nil then
+        return nil
+    end
+    if type(areaId) == "number" then
+        local candidate = "WorkingArea_" .. tostring(math.floor(areaId))
+        if WorkAreaConfig.AREAS[candidate] ~= nil then
+            return candidate
+        end
+        return nil
+    end
+    local text = tostring(areaId)
+    if WorkAreaConfig.AREAS[text] ~= nil then
+        return text
+    end
+    local digits = string.match(text, "(%d+)$")
+    if digits ~= nil then
+        local candidate = "WorkingArea_" .. digits
+        if WorkAreaConfig.AREAS[candidate] ~= nil then
+            return candidate
+        end
+    end
+    return nil
+end
+
+--- 取区域配置
+--- @param areaId any 区域标识（数字或字符串）
+--- @return table|nil cfg 区域配置
+--- @return string|nil id 规范区域 ID
+function WorkAreaConfig.Get(areaId)
+    local id = NormalizeAreaId(areaId)
+    if id == nil then
+        return nil, nil
+    end
+    return WorkAreaConfig.AREAS[id], id
+end
+
+--- 取全部可解锁区域（11~20，按解锁顺序）
+--- @return table 区域配置数组
+function WorkAreaConfig.GetAll()
+    local list = {}
+    for _, id in ipairs(WorkAreaConfig.ORDER) do
+        list[#list + 1] = WorkAreaConfig.AREAS[id]
+    end
+    return list
+end
+
+--- 取道具名（仅展示用）
+--- @param itemId number 道具 ID
+--- @return string 道具名（未知 ID 返回 tostring）
+function WorkAreaConfig.GetItemName(itemId)
+    return WorkAreaConfig.ITEM_NAMES[itemId] or tostring(itemId)
+end
+
+return WorkAreaConfig

@@ -283,6 +283,7 @@ function OpenShop:Construct()
 		--[[ output log disabled ]]
 	end
 	self:LuaInit();
+	self:BindCollapseToggle(); -- 收起/展开按钮绑定（默认展开）
 	self:UniformEntryButtonSizes();
 	self:PlayEntryEntrance();
 	-- 登记为主界面「当前任务」提示宿主：新手引导未完成时，文字常驻在 NowMisson 上；
@@ -312,10 +313,9 @@ end
 --- 只改 RenderTransform.Scale，等比 fit，不改变任何业务逻辑。
 ---@return number 成功统一尺寸的按钮数
 function OpenShop:UniformEntryButtonSizes()
-	local Entries = {
-		self.RenWu, self.QianDao, self.ChanKu, self.BeiBao, self.DiTu,
-		self.PaiHangBan, self.Shangcheng, self.Image_36, self.HelpBtn, self.ChenHao,
-	}
+	-- 11 个入口按钮（含成就 ChenHao）已由蓝图槽位统一为 128×128，
+	-- 这里不能再做 RenderScale 收敛，否则会被压回 METRICS.EntryUniformSize=100。
+	local Entries = {}
 	local Count = UIMotionKit.UniformizeRenderScale(self, Entries)
 	ugcprint("【OpenShop+UniformEntryButtonSizes】数据: 统一尺寸项数=" .. tostring(Count))
 	return Count
@@ -370,6 +370,89 @@ function OpenShop:Destruct()
 	UIMotionKit.Release(self) -- 释放本界面动效句柄，避免控件销毁后回调悬挂
 	--[[ output log disabled ]]
 end
+--- 按名称兜底解析控件：新建控件不是蓝图变量，只能走 GetWidgetFromName / WidgetTree.FindWidget。
+---@param Owner userdata 宿主界面
+---@param WidgetName string 控件名
+---@return userdata|nil widget 控件
+local function ResolveOpenShopWidget(Owner, WidgetName)
+	if not Owner then
+		return nil
+	end
+	local OkField, FieldWidget = pcall(function() return Owner[WidgetName] end)
+	if OkField and FieldWidget then
+		return FieldWidget
+	end
+	if Owner.GetWidgetFromName then
+		local OkName, NamedWidget = pcall(function() return Owner:GetWidgetFromName(WidgetName) end)
+		if OkName and NamedWidget then
+			return NamedWidget
+		end
+	end
+	if Owner.WidgetTree and Owner.WidgetTree.FindWidget then
+		local OkTree, TreeWidget = pcall(function() return Owner.WidgetTree:FindWidget(WidgetName) end)
+		if OkTree then
+			return TreeWidget
+		end
+	end
+	return nil
+end
+
+--- 主界面右侧面板收起/展开：控制第 2、3 排入口与滚动框背景的可见性。
+--- 任务红点是独立控件（视觉上跟随 RenWu 右下角）：收起时一并隐藏，展开时恢复它原本的可见性。
+---@param bExpanded boolean 是否展开
+function OpenShop:SetMenuExpanded(bExpanded)
+	self.bMenuExpanded = bExpanded and true or false
+	local Visibility = self.bMenuExpanded and ESlateVisibility.Visible or ESlateVisibility.Collapsed
+	local WidgetNames = { "Image_69", "DiTu", "ChenHao", "RenWu", "PaiHangBan", "GKBG" }
+	for _, WidgetName in ipairs(WidgetNames) do
+		local Widget = ResolveOpenShopWidget(self, WidgetName)
+		if Widget then
+			local OkSet = pcall(function() Widget:SetVisibility(Visibility) end)
+			if not OkSet then
+				ugcprint("【OpenShop+SetMenuExpanded】设置可见性失败: " .. WidgetName)
+			end
+		end
+	end
+	local RedDot = ResolveOpenShopWidget(self, "Image_RenWuRedDot")
+	if RedDot then
+		if self.bMenuExpanded then
+			local SavedVisibility = self._RenWuRedDotVisibility or ESlateVisibility.Collapsed
+			pcall(function() RedDot:SetVisibility(SavedVisibility) end)
+		else
+			local OkGet, CurrentVisibility = pcall(function() return RedDot:GetVisibility() end)
+			if OkGet and CurrentVisibility ~= nil then
+				self._RenWuRedDotVisibility = CurrentVisibility
+			end
+			pcall(function() RedDot:SetVisibility(ESlateVisibility.Collapsed) end)
+		end
+	end
+end
+
+--- 收起/展开按钮点击：切换第 2、3 排的显示。
+function OpenShop:ShouQiZhanKai_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	if self._CollapseToggle then
+		pcall(function() UIMotionKit.PlayButtonTap(self, self._CollapseToggle, "toggle-main-menu") end)
+	end
+	self:SetMenuExpanded(not self.bMenuExpanded)
+end
+
+--- 绑定收起/展开按钮，默认展开。
+function OpenShop:BindCollapseToggle()
+	local Toggle = ResolveOpenShopWidget(self, "ShouQiZhanKai")
+	if not Toggle then
+		ugcprint("【OpenShop+BindCollapseToggle】未找到收起/展开按钮，跳过绑定")
+		return
+	end
+	self._CollapseToggle = Toggle
+	local OkBind = pcall(function()
+		Toggle.OnMouseButtonDownEvent:Bind(self.ShouQiZhanKai_OnMouseButtonDownEvent, self)
+	end)
+	if not OkBind then
+		ugcprint("【OpenShop+BindCollapseToggle】绑定失败")
+	end
+	self:SetMenuExpanded(true)
+end
+
 -- [Editor Generated Lua] function define Begin:
 function OpenShop:LuaInit()
 	if self.bInitDoOnce then

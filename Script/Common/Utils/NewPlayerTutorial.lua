@@ -1,6 +1,7 @@
 local TipsPopupHelper = require("Script.Common.UI.TipsPopupHelper") -- 新手引导降级提示工具
 local TutorialMissionTracker = require("Script.Common.Utils.TutorialMissionTracker") -- 主界面「当前任务」常驻提示（OpenShop.NowMisson）
 local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
+local TutorialSceneGuide = require("Script.Common.Utils.TutorialSceneGuide") -- 场景指引（头顶标记 + 屏幕边缘导航箭头）
 
 local NewPlayerTutorial = {} -- 新手引导状态机模块
 local CARE_TYPE_ORDER = { "Feed", "Clean", "Play" } -- 首轮引导要求完成的护理类型顺序
@@ -27,6 +28,17 @@ local TUTORIAL_MISSION_TEXT = { -- 各步骤在主界面常驻显示的目标文
     [7] = "收益已到账，点击【继续】",
 }
 local TUTORIAL_MISSION_FALLBACK = "继续完成新手引导任务" -- 步骤未配置时的兜底提示
+local TUTORIAL_SCENE_AREA = { -- 各步骤对应的场景指引区域（头顶标记 + 屏幕边缘箭头指向的实际目标）
+    [1] = "Feed",
+    [2] = "Clean",
+    [3] = "Play",
+    [4] = "Work",
+    [5] = "Work",
+    [6] = "SurpriseBox",
+    [7] = "SurpriseBox",
+}
+local WORK_AREA_ARRIVE_POSITION = { X = -34971.035156, Y = -6508.415039 } -- 初级打工区传送点（与 CF_KHDRPC 保持一致）
+local WORK_AREA_ARRIVE_RADIUS = 1200 -- 打工区到达判定半径（厘米）
 local TUTORIAL_UI_CLASS_PATH = "Asset/Blueprint/Prefabs/UI/NewPlayerTutorialPanelMCP.NewPlayerTutorialPanelMCP_C" -- 新手引导UI类路径
 local TUTORIAL_UI_ZORDER = 1100 -- 新手引导UI视口层级
 local MAIN_HELP_UI_CLASS_PATH = "Asset/Blueprint/Prefabs/UI/HelpUI/MainHelpUI.MainHelpUI_C" -- 游戏百科UI类路径
@@ -67,6 +79,28 @@ local function IsClientController(controller, functionName)
 
     --[[ output log disabled ]]
     return true
+end
+
+--- 判断玩家是否已经到达初级打工区附近。
+--- 强引导第 4 步要求玩家真的走到打工区，避免传送还没完成时点继续就直接跳到第 5 步。
+--- @param controller UGCPlayerController_C 玩家控制器
+--- @return boolean arrived 是否到达
+local function IsPlayerNearWorkArea(controller)
+    local ok, pawn = pcall(function()
+        return UGCGameSystem.GetPlayerPawnByPlayerController(controller)
+    end)
+    if not ok or not pawn then
+        return false
+    end
+    local locOk, loc = pcall(function()
+        return pawn:K2_GetActorLocation()
+    end)
+    if not locOk or not loc then
+        return false
+    end
+    local dx = (tonumber(loc.X) or 0) - WORK_AREA_ARRIVE_POSITION.X -- 玩家与打工区传送点的 X 偏差
+    local dy = (tonumber(loc.Y) or 0) - WORK_AREA_ARRIVE_POSITION.Y -- 玩家与打工区传送点的 Y 偏差
+    return (dx * dx + dy * dy) <= WORK_AREA_ARRIVE_RADIUS * WORK_AREA_ARRIVE_RADIUS
 end
 
 --- 在客户端切换新手引导期间使用的和平主界面布局。
@@ -394,6 +428,9 @@ local function EnsureTutorialUI(controller)
             end,
             function() -- 跳过按钮回调
                 NewPlayerTutorial.Skip(controller)
+            end,
+            function() -- 强引导推进校验：当前步骤未完成时返回 false
+                return NewPlayerTutorial.CanProceedFromPanel(controller)
             end
         )
     end)
@@ -472,6 +509,19 @@ local function ShowMessage(controller, message, duration, title, stepText, curre
 
     -- 先同步主界面常驻任务提示：弹窗后续即使降级成Tips或创建失败，提示条也已经显示当前目标
     UpdateMissionHint(currentStep)
+
+    -- 场景指引：把当前步骤落到实际场景（目标头顶标记 + 屏幕边缘导航箭头）。
+    -- 放在布局切换与面板创建之前，保证即使面板降级/创建失败，场景里也有可见指引。
+    local sceneStep = math.max(math.floor(tonumber(currentStep) or 1), 1) -- 归一化后的步骤序号
+    local sceneAreaKey = TUTORIAL_SCENE_AREA[sceneStep] -- 当前步骤对应的场景区域
+    if sceneAreaKey then
+        local guideOk, guideError = pcall(function() -- 场景指引显示保护结果
+            TutorialSceneGuide.ShowStep(controller, sceneAreaKey)
+        end)
+        if not guideOk then
+            ugcprint("【NewPlayerTutorial+ShowMessage】错误: 场景指引显示失败, error=" .. tostring(guideError))
+        end
+    end
 
     if controller._NewPlayerTutorialHatchActive == true then
         controller._NewPlayerTutorialPendingShow = {
@@ -811,6 +861,31 @@ function NewPlayerTutorial.OnCareCompleted(controller, careType)
     return true
 end
 
+--- 强引导：校验当前步骤是否允许点「继续」推进。
+--- 由面板在点击继续时先调用；返回 false 时面板只弹提示、不隐藏、不推进。
+--- @param controller UGCPlayerController_C 玩家控制器
+--- @return boolean allow 是否允许推进
+function NewPlayerTutorial.CanProceedFromPanel(controller)
+    local state = GetTutorialState(controller) -- 当前玩家的本局引导状态
+    if state.skipped or not state.started then
+        return true
+    end
+    if state.stage == "work" then
+        -- 第 4 步：必须先走到初级打工区
+        if not IsPlayerNearWorkArea(controller) then
+            ShowTipsFallback(controller, "请先前往初级打工区，靠近打工台后再点继续", TUTORIAL_MESSAGE_DURATION)
+            return false
+        end
+        return true
+    end
+    if state.stage == "work_ready" then
+        -- 第 5 步：必须先点【开始打工】，由 OnWorkStarted 自动推进
+        ShowTipsFallback(controller, "请先点击【开始打工】，完成后再点继续", TUTORIAL_MESSAGE_DURATION)
+        return false
+    end
+    return true
+end
+
 --- 处理新手引导面板的继续按钮。
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @return boolean handled 是否完成处理
@@ -841,6 +916,12 @@ function NewPlayerTutorial.OnTutorialPanelNext(controller)
         --[[ output log disabled ]]
         return hidden
     elseif state.stage == "work" then
+        -- 强引导：第 4 步要求玩家真的走到初级打工区，未到达时只提示，不推进也不关面板
+        if not IsPlayerNearWorkArea(controller) then
+            ShowTipsFallback(controller, "请先前往初级打工区，靠近打工台后再点继续", TUTORIAL_MESSAGE_DURATION)
+            ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】分支: 玩家尚未到达初级打工区，保留第 4 步面板")
+            return false
+        end
         state.stage = "work_ready"
         local message = "挑选一只心仪的宠物，点击【开始打工】，赚取乐园收益吧！" -- 选择宠物阶段引导内容
         local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "选择宠物", BuildStepText(5), 5, TUTORIAL_TOTAL_STEPS) -- 选择宠物面板显示结果
@@ -858,6 +939,9 @@ function NewPlayerTutorial.OnTutorialPanelNext(controller)
         return shown
     elseif state.stage == "complete" then
         local hidden = HideTutorialUI(controller) -- 完成面板隐藏结果
+        pcall(function()
+            TutorialSceneGuide.Hide(controller) -- 引导收尾：清掉场景里的头顶标记与导航箭头
+        end)
         local helpShown = OpenMainHelpUI(controller, "complete") -- 完成教程后游戏百科显示结果
         -- 游戏百科 Construct 会把主界面切到 ShanDian 布局，这里在最后再收敛一次，
         -- 保证关闭引导/百科后回到正常常态的主界面布局。
@@ -865,6 +949,11 @@ function NewPlayerTutorial.OnTutorialPanelNext(controller)
         ScheduleLayoutRestore(controller, 0.3, "TutorialCompleteRecheck") -- 异步加载乱序兜底：稍后再收敛一次最终态
         ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】数据: hidden=" .. tostring(hidden) .. ", helpShown=" .. tostring(helpShown) .. ", layoutRestored=" .. tostring(layoutRestored) .. ", openReason=complete")
         return hidden and helpShown
+    elseif state.stage == "work_ready" then
+        -- 强引导：第 5 步要求玩家真的点了【开始打工】，未完成时只提示，不关闭面板
+        ShowTipsFallback(controller, "请先点击【开始打工】，完成后再点继续", TUTORIAL_MESSAGE_DURATION)
+        ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】分支: 第 5 步尚未开始打工，保留面板")
+        return false
     else
         local hidden = HideTutorialUI(controller) -- 当前提示隐藏结果
         --[[ output log disabled ]]
@@ -887,6 +976,9 @@ function NewPlayerTutorial.Skip(controller)
     state.stage = "skipped"
     controller._NewPlayerTutorialPendingShow = nil -- 跳过时清掉孵化期间延迟的旧引导，避免关蛋后又把面板弹回来
     TutorialMissionTracker.Finish() -- 跳过引导：本次对局不再显示常驻任务提示
+    pcall(function()
+        TutorialSceneGuide.Hide(controller) -- 跳过引导：清掉场景里的头顶标记与导航箭头
+    end)
     local rewardRequested = RequestTutorialReward(controller, "skip") -- 跳过教程后的金币奖励请求结果
     local hidden = HideTutorialUI(controller) -- 跳过后面板隐藏结果
     local helpShown = OpenMainHelpUI(controller, "skip") -- 跳过教程后游戏百科显示结果
@@ -972,6 +1064,44 @@ function NewPlayerTutorial.OnSurpriseBoxReward(controller, rewardGold)
     ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】数据: rewardGold=" .. tostring(goldValue) .. ", self=" .. tostring(controller) .. ", HasAuthority=false")
     ugcprint("【NewPlayerTutorial+OnSurpriseBoxReward】=== [处理惊喜礼盒收益]完毕：" .. (shown and "成功" or "失败") .. " ===")
     return shown
+end
+
+--- 引导阶段推进顺序，用于把当前 stage 折算成"第几步已完成"
+local MISSION_STAGE_ORDER = { idle = 0, intro = 1, care = 2, work = 3, work_ready = 4, surprise_box = 5, rewarded = 6, complete = 7, skipped = 7 } -- 阶段 → 进度序号
+
+--- 查询新手引导 7 个步骤的完成状态，供任务列表「新手任务」页签展示。
+--- 步骤口径与 TUTORIAL_MISSION_TEXT[1..7] 一一对应：前 3 步看 care 三项，
+--- 第 4~7 步按 stage 推进判定；引导被跳过时视为全部完成（本局不再需要做）。
+--- @param controller UGCPlayerController_C 玩家控制器
+--- @return boolean[] 7 个布尔值，未开始引导时全部为 false
+function NewPlayerTutorial.GetMissionProgress(controller)
+    local result = {} -- 7 步完成状态
+    for index = 1, 7 do
+        result[index] = false
+    end
+    local state = controller and controller._NewPlayerTutorialState or nil -- 当前玩家的本局引导状态
+    if not state then
+        return result
+    end
+    if state.skipped then
+        for index = 1, 7 do
+            result[index] = true
+        end
+        return result
+    end
+    local care = state.care or {} -- 三项目常护理完成标记
+    result[1] = care.Feed == true
+    result[2] = care.Clean == true
+    result[3] = care.Play == true
+    local stageIndex = MISSION_STAGE_ORDER[tostring(state.stage or "idle")] or 0 -- 当前阶段在推进链上的位置
+    -- 第 4 步「挑选宠物」在进入 work 阶段即算完成；第 5 步「开始打工」在 work_ready 算完成；
+    -- 第 6 步「惊喜礼盒」只有推进到 rewarded 才算完成（surprise_box 表示正在进行第 6 步）；
+    -- 第 7 步「领取收益」要等 complete 才算完成。
+    result[4] = stageIndex >= 3
+    result[5] = stageIndex >= 4
+    result[6] = stageIndex >= 6
+    result[7] = stageIndex >= 7
+    return result
 end
 
 return NewPlayerTutorial

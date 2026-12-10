@@ -91,6 +91,20 @@ function ExpLevelUp:Execute(...)
         pet:BroadcastPetParticleEffect("LevelUp")
     end
 
+    -- 【G0 钩子】升级通知：词条解锁（1/10/50/100 级）与转生进度都挂这里。
+    -- 模块不存在、无该函数或执行报错时一律跳过，绝不阻断升级主流程。
+    if Level > oldLevel then
+        for _, hookModuleName in ipairs({ "Script.Common.Utils.PetEntrySystem", "Script.Common.Utils.RebornSystem" }) do
+            local okRequire, hookModule = pcall(require, hookModuleName)
+            if okRequire and type(hookModule) == "table" and type(hookModule.OnLevelUp) == "function" then
+                local okCall, hookError = pcall(hookModule.OnLevelUp, pet, oldLevel, Level)
+                if not okCall then
+                    ugcprint("【ExpLevelUp+Execute】错误: 升级钩子执行失败, module=" .. tostring(hookModuleName) .. ", error=" .. tostring(hookError))
+                end
+            end
+        end
+    end
+
     local hunger = UGCAttributeSystem.GetGameAttributeValue(pet, "Hunger")
     --[[ output log disabled ]]
     local cleanliness = UGCAttributeSystem.GetGameAttributeValue(pet, "Cleanliness")
@@ -100,7 +114,18 @@ function ExpLevelUp:Execute(...)
     local mood = UGCAttributeSystem.GetGameAttributeValue(pet, "Mood")
     --[[ output log disabled ]]
 
-    local newSize = (math.floor((Level - 1) / 20) + 1) / 1.0
+    -- 【G0 修复】转生会扣等级；体型必须按"历史最高等级"计算，否则转生后宠物会直接缩水，
+    -- 与「转生后体型保留」的规则冲突。
+    local sizeBaseLevel = Level
+    local okPersist, PetPersist = pcall(require, "Script.Common.Utils.PetPersist")
+    if okPersist and type(PetPersist) == "table" then
+        local recordedMaxLevel = PetPersist.GetMaxLevel(pet)
+        if recordedMaxLevel > sizeBaseLevel then
+            sizeBaseLevel = recordedMaxLevel
+        end
+        PetPersist.SetMaxLevel(pet, Level)
+    end
+    local newSize = (math.floor((sizeBaseLevel - 1) / 20) + 1) / 1.0
     UGCAttributeSystem.SetGameAttributeValue(pet, "Size", newSize)
     --[[ output log disabled ]]
 

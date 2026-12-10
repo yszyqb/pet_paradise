@@ -3563,8 +3563,20 @@ function CF_KHDRPC.ServerRPC_BoostPet(self, PetActor)
         end
     end
     --[[ output log disabled ]]
-    -- 通知客户端标记已助力状态（刷新头顶显示）
-    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientMarkPetBoosted", PetActor)
+    -- 通知客户端标记已助力状态（刷新头顶显示）+ 即时 3D 飘字反馈（G6）
+    local boosterPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 助力方 Pawn，用于取昵称
+    local boosterName = "" -- 助力方昵称；取不到时传空串，飘字只显示加成不显示名字
+    if boosterPawn then
+        local okName, nameOrError = pcall(function()
+            return UGCPawnAttrSystem.GetPlayerName(boosterPawn)
+        end)
+        if okName and nameOrError ~= nil then
+            boosterName = tostring(nameOrError)
+        end
+    end
+    -- 叠加次数只存在服务端会话数据里，客户端读不到，必须随 RPC 下发
+    local boostStack = PowerCharmManager.GetBoostCount(PetActor) or 0
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientMarkPetBoosted", PetActor, boosterName, boostStack)
     -- 通知对应宠物更新头顶显示
     UGCGameSystem.SendModeCustomEvent("RefreshPetPowerUI", PetActor)
 end

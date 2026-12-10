@@ -49,6 +49,10 @@
 - `OpenShop.uasset` 有**两棵 WidgetTree**（本体 + CDO 模板）；JSON 里 `Slot/Content/OuterIndex` 是 **1-based 包索引**（= export 下标 +1）。
 - 非蓝图变量控件（如 `NowMisson`、`Image_RenWuRedDot`）→ Lua 走 `GetWidgetFromName(name)`，退化 `WidgetTree.FindWidget`。
 - `TextBlock.ColorAndOpacity` 上色：`ca = w.ColorAndOpacity; ca.SpecifiedColor = ue.FLinearColor(...)`（活视图整体赋值）。
+- 🔴 **整页/整块「半透明」先查那张背景 Image 的 `ColorAndOpacity` alpha**（2026-12-07 `ditu` 实测：
+  `Image_0` 遗留 `a=0.7` → 全屏 70% 不透明盖住一切；`RenderOpacity` 却是 1.0，两者是独立乘数）。
+  `ue_py` 修：`w.set_property("ColorAndOpacity", ue.FLinearColor(1,1,1,1))`（FLinearColor 没有 `set_field`）→
+  `compile_blueprint` → `save_package` → 重新 load 回读；等于默认值后该属性会从 .uasset 里整条消失，属正常。
 - 红点口径 `Script/Common/Utils/DailyTaskRedDot.lua`：`DaylityWorkCount>=10` 或 `DaylityPerfectWorkCount>=5` 且 `<9999999`；
   主界面 `Image_RenWuRedDot` 与任务页 `RenWuLan` 原有条目红点**共存**，共用判定。
   属性委托是**多播**，各模块 `RemoveGameAttributeChangedDelegate` 只解自己的句柄。
@@ -114,3 +118,22 @@
   **只有进商城**不显示罗盘（商城走 `NewUGCWidgetLayoutBlueprint`，用 `NAVIGATOR_UI_ENABLED=false` + `SetNavigatorVisible(false)` + 每秒巡检）。
   `Script/Blueprint/MainWidget.lua` 不在 `UGCLuaBindFiles.txt`，不能被回调。
 - 🔴 不要再用「全局枚举布局实例 + 每帧压可见性 + 屏幕提示」探针（用户 2026-11-18 明确要求删除）；`NativeHudHider.lua` 只留 `FindChild`/`Collapse`。
+
+## 十一、UI 生图 → 网页稿（2026-12-09）
+
+- 🔴🔴🔴 **禁止把生图整张当 `background` 再叠文字**：底图占位字会和网页真字永久重叠，怎么调坐标都对不齐。
+  正确流程 = **图标抠成透明 PNG + 文字真字体 + 卡片/面板/按钮用 CSS 按实测几何重画**。
+- 本项目 v5 三张成稿在 `C:\Users\Administrator\Desktop\999image\pet_paradise_art2\`（entry / reborn / title，1672×941，奶油纸感单色线稿）。
+- 🔴 **v5 网页稿的正确落点 = `C:\Users\Administrator\Desktop\999image\pet_paradise_v5\`**（entry / reborn / title 三页共用
+  `assets/shell.css` 皮肤 + `assets/*_data.js` 数据 + `assets/icons` 图标）。**不要另建目录**。
+  - 称号页：`title.html` + `assets/title_clean.png`（按 OCR bbox 擦掉稿上文字后的底板）+ `assets/title_ocr.json`。
+  - ⚠️ 旧目录 `pet_paradise_title\` 是我早期自建的错误版本，**已废弃，别再引用**。
+- 几何必须逐元素实测：本图卡框第 1~2 行 **151×135**、第 3~4 行 **137×107**，按同一尺寸套会让下半屏整体偏 28px。
+- 🔴 **定稿图上很可能已经画了真文字**：先用 rapidocr 读出来（title.png 读出 26 块：「称号 / 10 20 / 收集 / 佩戴 /
+  打工皇帝 / 商业化 / 永久 / +5% +5% -0.1s / 总加成 +42% +29% +5% -3% +2次 / 当前佩戴」），
+  再按这些 bbox 擦字、按同样坐标写真字。**别假设它是空壳**（这次就栽在这）。
+- 🔴 **做完必须跑像素校对**（见用户级 MEMORY.md 同名规则）：
+  `D:\知识库\和平精英绿洲起源\备份\pet_paradise\tools\shot_compare.py "<URL>" "<定稿图>" "<输出目录>" "--text-json=<ocr.json>"`
+  → `shot.png / diff_heat.png / side_by_side.png / report.json`；
+  `text_masked_avg_diff < 8` 且 `text_masked_pct_gt30 < 3%` 才算 PASS，不达标继续改。
+- 称号页实测（2026-12-10）：`masked_avg 1.75 / masked>30 0.45%` → PASS；对比图在 `pet_paradise_v5\compare_title\`。

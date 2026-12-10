@@ -1541,7 +1541,7 @@ end
 --- 客户端：标记指定宠物已助力（本地缓存，刷新头顶显示用）
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 已助力的宠物Actor
-function CF_FWDRPC.ClientMarkPetBoosted(self, PetActor)
+function CF_FWDRPC.ClientMarkPetBoosted(self, PetActor, boosterName, boostStack)
     if self:HasAuthority() then
         return
     end
@@ -1550,6 +1550,16 @@ function CF_FWDRPC.ClientMarkPetBoosted(self, PetActor)
     end
     _G._LocalBoostedPets = _G._LocalBoostedPets or {}
     _G._LocalBoostedPets[tostring(PetActor)] = true
+
+    -- 【G6】即时助力反馈：宠物头顶飘字「助力 +5%（N/10）」
+    -- 飘字资源缺失时 BoostFeedback 内部自动降级为屏幕提示，不阻断助力主流程。
+    local okRequire, BoostFeedback = pcall(require, "Script.Common.UI.BoostFeedback")
+    if okRequire and type(BoostFeedback) == "table" and type(BoostFeedback.Play) == "function" then
+        local okPlay, playError = pcall(BoostFeedback.Play, PetActor, boosterName, boostStack)
+        if not okPlay then
+            ugcprint("【CF_FWDRPC+ClientMarkPetBoosted】错误: 助力飘字播放失败, error=" .. tostring(playError))
+        end
+    end
 end
 
 --- 客户端：清空本地助力标记数据

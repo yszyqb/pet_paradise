@@ -5,38 +5,42 @@
 ---@field Image_125 UImage
 ---@field Image_126 UImage
 ---@field Image_144 UImage
+---@field Image_145 UImage
 ---@field Image_DayWorkRedDot UImage
 ---@field Image_PerfectWorkRedDot UImage
 --Edit Below--
-local RenWuLan = { bInitDoOnce = false } 
+local RenWuLan = { bInitDoOnce = false }
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 
---- 任务红点配置。
---- WidgetField 为 UMG 控件名，AttributeName / TargetCount 必须与 RenWu_1（每日打工）、RenWu_2（每日完美打工）的领取条件保持一致，
---- 否则会出现"任务页可领取但列表没红点"的不一致。
-local RED_DOT_TASKS = {
-	{ Key = "DayWork", WidgetField = "Image_DayWorkRedDot", AttributeName = "DaylityWorkCount", TargetCount = 10 },
-	{ Key = "PerfectWork", WidgetField = "Image_PerfectWorkRedDot", AttributeName = "DaylityPerfectWorkCount", TargetCount = 5 },
+--- 任务列表容器：只负责「把父页面给的 7 行数据画出来」，不再自己切页面。
+--- 页签切换与任务数据全部由父页面 RenWu_1 驱动，本文件不持有任何任务规则。
+
+--- 7 行底图控件名，顺序即列表顺序（行距 104，行高 91）。
+local ROW_IMAGE_NAMES = {
+	"Image_122", "Image_123", "Image_124", "Image_125", "Image_126", "Image_144", "Image_145",
 }
+--- 7 行标题控件名，与 ROW_IMAGE_NAMES 一一对应。
+local ROW_TEXT_NAMES = {
+	"TextBlock_108", "TextBlock_0", "TextBlock_Row3", "TextBlock_Row4", "TextBlock_Row5", "TextBlock_Row6", "TextBlock_Row7",
+}
+--- 行内红点控件名（第 1 行每日打工、第 2 行每日完美打工），其余行没有红点。
+local ROW_RED_DOT_NAMES = { "Image_DayWorkRedDot", "Image_PerfectWorkRedDot" }
+local ROW_COUNT = 7 -- 列表最多展示 7 行（与设计稿一致，第 8 行起需要改 ScrollBox）
 
-local CLAIMED_ATTRIBUTE_FLAG = 9999999 -- 服务端领取奖励后写入的哨兵值，与 RenWu_1 / RenWu_2 的已领取判定一致。
-local RED_DOT_SHOW_AFTER_CLAIMED = false -- true：领取后红点也保留；false：只在"已达成但未领取"时提示（当前语义）。
+--- 已领取置灰素材与字色（与网页稿 .row.is-done 一致：条去色并压暗到 0.75、文字 #35434A）。
+--- 底图不靠运行时算色，直接换成预先生成好的灰版贴图，保证真去色（UMG 没有 CSS filter）。
+local NORMAL_BAR_TEXTURE = 'Asset/UI/TaskList/TaskListItem.TaskListItem'
+local CLAIMED_BAR_TEXTURE = 'Asset/UI/TaskList/TaskListItemGray.TaskListItemGray'
+local NORMAL_TEXT_HEX = "4A5C5E" -- 未领取标题色，与蓝图静态值一致。
+local CLAIMED_TEXT_HEX = "35434A" -- 已领取标题色。
 
+local BAR_TEXTURE_CACHE = {} -- 贴图路径 → UObject，避免每次刷新都 LoadObject。
 
 function RenWuLan:Construct()
-	self:InitMotion()
 	self:LuaInit();
-	self:InitRedDots();
+	self:InitMotion()
+	self:BindRowClicks()
 end
-
-
--- function RenWuLan:Tick(MyGeometry, InDeltaTime)
-
--- end
-
--- function RenWuLan:Destruct()
-
--- end
 
 -- [Editor Generated Lua] function define Begin:
 function RenWuLan:LuaInit()
@@ -45,206 +49,180 @@ function RenWuLan:LuaInit()
 	end
 	self.bInitDoOnce = true;
 	-- [Editor Generated Lua] BindingProperty Begin:
-	self.Image_122.OnMouseButtonDownEvent:Bind(self.Image_122_OnMouseButtonDownEvent, self);
-	self.Image_123.OnMouseButtonDownEvent:Bind(self.Image_123_OnMouseButtonDownEvent, self);
 	-- [Editor Generated Lua] BindingProperty End;
 	
 	-- [Editor Generated Lua] BindingEvent Begin:
 	-- [Editor Generated Lua] BindingEvent End;
 end
-
---- 点击跳转到任务页面1 RenWu_1
-function RenWuLan:Image_122_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	--[[ output log disabled ]]
-	-- 关闭父UI（引用由RenWu_1/RenWu_2在LuaInit时注入）
-	if self.ParentWidget then
-		--[[ output log disabled ]]
-		local unregisterOk, unregisterResult = pcall(function() -- 页签切换前当前任务页的委托解绑结果。
-			if self.ParentWidget.UnregisterDayWorkCountChangedDelegate then
-				return self.ParentWidget:UnregisterDayWorkCountChangedDelegate()
-		elseif self.ParentWidget.UnregisterPerfectWorkCountChangedDelegate then
-				return self.ParentWidget:UnregisterPerfectWorkCountChangedDelegate()
-		end
-			return true
-		end)
-		ugcprint("【RenWuLan+Image_122_OnMouseButtonDownEvent】关键数据: unregisterOk=" .. tostring(unregisterOk) .. ", unregisterResult=" .. tostring(unregisterResult))
-		UGCWidgetManagerSystem.HideWidget(self.ParentWidget)
-		UGCWidgetManagerSystem.DestroyWidget(self.ParentWidget)
-		self.ParentWidget = nil
-	end
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if not PlayerController then
-		ugcprint("【RenWuLan+Image_122_OnMouseButtonDownEvent】错误: PlayerController为空")
-		return nil
-	end
-	local RWClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/RenWu/RenWu_1.RenWu_1_C'))
-	if not RWClass then
-		ugcprint("【RenWuLan+Image_122_OnMouseButtonDownEvent】错误: 无法加载RenWu_1类")
-		return nil
-	end
-	local RWUI = UserWidget.NewWidgetObjectBP(PlayerController, RWClass)
-	if not RWUI then
-		ugcprint("【RenWuLan+Image_122_OnMouseButtonDownEvent】错误: 无法创建RenWu_1实例")
-		return nil
-	end
-	RWUI:AddToViewport(500)
-	--[[ output log disabled ]]
-	return nil
-end
-
---- 点击跳转到任务页面2 RenWu_2
-function RenWuLan:Image_123_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	--[[ output log disabled ]]
-	-- 关闭父UI（引用由RenWu_1/RenWu_2在LuaInit时注入）
-	if self.ParentWidget then
-		--[[ output log disabled ]]
-		local unregisterOk, unregisterResult = pcall(function() -- 页签切换前当前任务页的委托解绑结果。
-			if self.ParentWidget.UnregisterDayWorkCountChangedDelegate then
-				return self.ParentWidget:UnregisterDayWorkCountChangedDelegate()
-			elseif self.ParentWidget.UnregisterPerfectWorkCountChangedDelegate then
-				return self.ParentWidget:UnregisterPerfectWorkCountChangedDelegate()
-			end
-			return true
-		end)
-		ugcprint("【RenWuLan+Image_123_OnMouseButtonDownEvent】关键数据: unregisterOk=" .. tostring(unregisterOk) .. ", unregisterResult=" .. tostring(unregisterResult))
-		UGCWidgetManagerSystem.HideWidget(self.ParentWidget)
-		UGCWidgetManagerSystem.DestroyWidget(self.ParentWidget)
-		self.ParentWidget = nil
-	end
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if not PlayerController then
-		ugcprint("【RenWuLan+Image_123_OnMouseButtonDownEvent】错误: PlayerController为空")
-		return nil
-	end
-	local RWClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/RenWu/RenWu_2.RenWu_2_C'))
-	if not RWClass then
-		ugcprint("【RenWuLan+Image_123_OnMouseButtonDownEvent】错误: 无法加载RenWu_2类")
-		return nil
-	end
-	local RWUI = UserWidget.NewWidgetObjectBP(PlayerController, RWClass)
-	if not RWUI then
-		ugcprint("【RenWuLan+Image_123_OnMouseButtonDownEvent】错误: 无法创建RenWu_2实例")
-		return nil
-	end
-	RWUI:AddToViewport(500)
-	--[[ output log disabled ]]
-	return nil
-end
-
 -- [Editor Generated Lua] function define End;
 
---- 动效初始化：面板入场缓动 + 交互反馈绑定。
---- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
---- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+--- 动效初始化：面板入场缓动 + 任务条目错峰入场。
 function RenWuLan:InitMotion()
 	UIMotionKit.PlayPanelOpen(self, self)
-	-- 任务条目错峰入场（淡入 + 上移）
 	UIMotionKit.PlayListStagger(self, { self.Image_122, self.Image_123, self.Image_124, self.Image_125, self.Image_126 })
 end
 
---- 取红点控件：优先用 UMG 变量字段，取不到时回退到按控件名查找。
---- 回退是为了避免"变量绑定还没生成 / 字段名与控件名不一致"时整块红点静默失效。
---- @param TaskConfig table 单条红点配置
---- @return UImage|nil 红点控件
-function RenWuLan:ResolveRedDotWidget(TaskConfig)
-	local Widget = self[TaskConfig.WidgetField] -- UMG 变量字段直接命中。
+--- 绑定 7 行的点击事件：点击只通知父页面选中该行，不再销毁重建整页。
+--- @return nil
+function RenWuLan:BindRowClicks()
+	if self.bRowClickBound then
+		return
+	end
+	self.bRowClickBound = true
+	for Index = 1, ROW_COUNT do
+		local RowWidget = self:ResolveWidget(ROW_IMAGE_NAMES[Index]) -- 该行底图控件。
+		local MouseDownEvent = RowWidget and RowWidget.OnMouseButtonDownEvent or nil
+		if MouseDownEvent and MouseDownEvent.Bind then
+			MouseDownEvent:Bind(function(Self, MyGeometry, MouseEvent, ReturnValue)
+				Self:HandleRowClicked(Index)
+				return nil
+			end, self)
+		else
+			ugcprint("【RenWuLan+BindRowClicks】错误: 行控件缺失或事件不可用, Index=" .. tostring(Index) .. ", Widget=" .. tostring(RowWidget))
+		end
+	end
+end
+
+--- 行点击：只有可点击的行才转发给父页面。
+--- @param Index number 行号（1 起）
+--- @return nil
+function RenWuLan:HandleRowClicked(Index)
+	local Row = self.RowStates and self.RowStates[Index] or nil -- 该行的显示数据。
+	if not Row then
+		return
+	end
+	local Parent = self.ParentWidget -- 父页面 RenWu_1，由父页面在 LuaInit 时注入。
+	if Parent and Parent.OnTaskRowClicked then
+		Parent:OnTaskRowClicked(Index)
+	end
+end
+
+--- 取消列表入场动效：父页面切换页签/重绘后立刻调用，把面板与所有行直接落到最终态。
+--- 只复位渲染属性（缩放/位移/透明度），不碰任何业务数据。
+--- @return nil
+function RenWuLan:CancelEnterMotion()
+	UIMotionKit.StopAll(self)
+	UIMotionKit.ResetWidgetRender(self)
+	for _, WidgetName in ipairs(ROW_IMAGE_NAMES) do
+		local RowWidget = self:ResolveWidget(WidgetName)
+		if RowWidget then
+			UIMotionKit.ResetWidgetRender(RowWidget)
+		end
+	end
+	for _, WidgetName in ipairs(ROW_TEXT_NAMES) do
+		local TextWidget = self:ResolveWidget(WidgetName)
+		if TextWidget then
+			UIMotionKit.ResetWidgetRender(TextWidget)
+		end
+	end
+end
+
+--- 取控件：优先用 UMG 变量字段，取不到时回退到按控件名查找，并缓存到字段。
+--- 新增的行标题控件不是蓝图变量，必须依赖这条回退路径。
+--- @param WidgetName string 控件名
+--- @return UWidget|nil 控件
+function RenWuLan:ResolveWidget(WidgetName)
+	local Widget = self[WidgetName] -- UMG 变量字段直接命中。
 	if Widget then
 		return Widget
 	end
 	if self.GetWidgetFromName then
 		local queryOk, FoundWidget = pcall(function() -- 按控件名查找的结果，避免接口缺失直接抛错。
-			return self:GetWidgetFromName(TaskConfig.WidgetField)
+			return self:GetWidgetFromName(WidgetName)
 		end)
 		if queryOk and FoundWidget then
-			self[TaskConfig.WidgetField] = FoundWidget -- 缓存到字段，后续刷新不再重复查找。
+			self[WidgetName] = FoundWidget -- 缓存到字段，后续刷新不再重复查找。
 			return FoundWidget
 		end
 	end
 	return nil
 end
 
---- 刷新任务列表条目右下角红点。
---- 覆盖两个时机：① 进入任务界面时识别到任务已完成 → 立刻亮红点；② 停留界面期间属性同步（打工计数变化 / 领取回写）→ 实时刷新。
---- 判定语义：计数达到任务阈值且尚未领取（领取后服务端写入 9999999 哨兵值）时显示红点。
+--- 切换条目底图贴图（未领取 / 已领取灰版），带路径缓存。
+--- @param BarWidget UImage 条目底图控件
+--- @param RelativePath string 贴图资源相对路径
 --- @return nil
-function RenWuLan:RefreshRedDots()
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self) -- 当前本地玩家控制器。
-	if not PlayerController then
+function RenWuLan:SetItemBarTexture(BarWidget, RelativePath)
+	if not BarWidget or not RelativePath then
 		return
 	end
-	local PlayerPawn = PlayerController:K2_GetPawn() -- 任务计数属性所在的角色。
-	if not PlayerPawn then
+	local Texture = BAR_TEXTURE_CACHE[RelativePath] -- 缓存命中直接复用。
+	if not Texture then
+		local FullPath = UGCGameSystem.GetUGCResourcesFullPath(RelativePath)
+		Texture = UGCObjectUtility.LoadObject(FullPath)
+		BAR_TEXTURE_CACHE[RelativePath] = Texture
+	end
+	if Texture then
+		BarWidget:SetBrushFromTexture(Texture, false)
+	end
+end
+
+--- 取单个行对应的控件组（越界返回 nil）。
+--- @param Index number 行号（1 起）
+--- @return UImage|nil RowWidget, UTextBlock|nil TextWidget, UImage|nil RedDotWidget
+function RenWuLan:GetRowWidgets(Index)
+	if Index < 1 or Index > ROW_COUNT then
+		return nil, nil, nil
+	end
+	local RedDotName = ROW_RED_DOT_NAMES[Index] -- 只有前两行有红点控件。
+	return self:ResolveWidget(ROW_IMAGE_NAMES[Index]),
+		self:ResolveWidget(ROW_TEXT_NAMES[Index]),
+		RedDotName and self:ResolveWidget(RedDotName) or nil
+end
+
+--- 应用「已领取」外观：底图换灰版 + 标题压暗；未领取时还原。
+--- 只在状态变化时真正写一遍，避免每次属性同步都重复加载贴图。
+--- @param Index number 行号（1 起）
+--- @param bClaimed boolean 是否已领取（新手页签里表示"已完成"）
+--- @return nil
+function RenWuLan:ApplyRowStyle(Index, bClaimed)
+	if not self.RowStyleState then
+		self.RowStyleState = {}
+	end
+	if self.RowStyleState[Index] == bClaimed then
 		return
 	end
-	for _, TaskConfig in ipairs(RED_DOT_TASKS) do
-		local Count = math.floor(tonumber(UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, TaskConfig.AttributeName)) or 0) -- 当前任务计数。
-		local bReached = Count >= TaskConfig.TargetCount -- 是否已达成任务条件。
-		local bClaimed = Count >= CLAIMED_ATTRIBUTE_FLAG -- 是否已领取（服务端哨兵值）。
-		local bVisible = bReached and (RED_DOT_SHOW_AFTER_CLAIMED or not bClaimed) -- 红点最终显隐。
-		local RedDotWidget = self:ResolveRedDotWidget(TaskConfig) -- 该条目对应的红点控件。
+	self.RowStyleState[Index] = bClaimed
+
+	local RowWidget, TextWidget = self:GetRowWidgets(Index) -- 该行的底图与标题。
+	if RowWidget then
+		self:SetItemBarTexture(RowWidget, bClaimed and CLAIMED_BAR_TEXTURE or NORMAL_BAR_TEXTURE)
+	end
+	if TextWidget and TextWidget.SetColorRGBStr then
+		TextWidget:SetColorRGBStr(bClaimed and CLAIMED_TEXT_HEX or NORMAL_TEXT_HEX)
+	end
+end
+
+--- 用父页面给的行数据重画整个列表。
+--- @param Rows table 行数据数组，元素字段：Name 标题、Claimable 是否可领取（亮红点）、Claimed 是否已完成（置灰）
+--- @return nil
+function RenWuLan:ApplyRows(Rows)
+	self.RowStates = Rows or {}
+	for Index = 1, ROW_COUNT do
+		local Row = self.RowStates[Index] -- 该行的显示数据，nil 表示这一行不显示。
+		local RowWidget, TextWidget, RedDotWidget = self:GetRowWidgets(Index)
+		local bVisible = Row ~= nil
+
+		if RowWidget then
+			RowWidget:SetVisibility(bVisible and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+		end
+		if TextWidget then
+			TextWidget:SetText(bVisible and tostring(Row.Name or "") or "")
+			-- 标题不参与点击命中，点击要落到下面的行底图上。
+			TextWidget:SetVisibility(bVisible and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+		end
 		if RedDotWidget then
+			local bRedDot = bVisible and Row.Claimable == true -- 只有"已达成且未领取"才亮红点。
 			-- 红点不参与点击命中，避免挡住条目本身的点击事件。
-			RedDotWidget:SetVisibility(bVisible and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+			RedDotWidget:SetVisibility(bRedDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
 		end
+		self:ApplyRowStyle(Index, bVisible and Row.Claimed == true)
 	end
 end
 
---- 注册任务计数属性变化回调，让红点在界面停留期间跟随任务状态自动刷新。
---- @return boolean 是否注册成功（无角色或全部注册失败返回 false）
-function RenWuLan:RegisterRedDotDelegates()
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self) -- 当前本地玩家控制器。
-	local PlayerPawn = PlayerController and PlayerController:K2_GetPawn() or nil -- 属性宿主。
-	if not PlayerPawn then
-		return false
-	end
-	self.RedDotDelegateOwner = PlayerPawn -- 委托所属角色，销毁时用于解绑。
-	self.RedDotDelegates = {} -- 属性名 → 代理句柄。
-	local registeredCount = 0 -- 成功注册的委托数量。
-	for _, TaskConfig in ipairs(RED_DOT_TASKS) do
-		local registerOk, changedDelegate = pcall(function() -- 单条属性委托的注册结果。
-			return UGCAttributeSystem.AddGameAttributeChangedDelegate(PlayerPawn, TaskConfig.AttributeName, function()
-				self:RefreshRedDots()
-			end)
-		end)
-		if registerOk and changedDelegate then
-			self.RedDotDelegates[TaskConfig.AttributeName] = changedDelegate
-			registeredCount = registeredCount + 1
-		else
-			ugcprint("【RenWuLan+RegisterRedDotDelegates】错误: 注册失败, Attribute=" .. tostring(TaskConfig.AttributeName) .. ", Error=" .. tostring(changedDelegate))
-		end
-	end
-	return registeredCount > 0
-end
-
---- 移除任务计数属性变化回调，供销毁路径复用。
---- @return nil
-function RenWuLan:UnregisterRedDotDelegates()
-	if not (self.RedDotDelegateOwner and self.RedDotDelegates) then
-		return
-	end
-	for AttributeName, Delegate in pairs(self.RedDotDelegates) do
-		local removeOk, removeError = pcall(function() -- 单条委托移除结果与错误信息。
-			UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self.RedDotDelegateOwner, AttributeName, Delegate)
-		end)
-		if not removeOk then
-			ugcprint("【RenWuLan+UnregisterRedDotDelegates】错误: 移除委托失败, Attribute=" .. tostring(AttributeName) .. ", Error=" .. tostring(removeError))
-		end
-	end
-	self.RedDotDelegateOwner = nil
-	self.RedDotDelegates = nil
-end
-
---- 红点初始化：进入界面先判定一次（识别已完成的任务），再挂上属性回调保持实时。
---- @return nil
-function RenWuLan:InitRedDots()
-	self:RefreshRedDots()
-	self:RegisterRedDotDelegates()
-end
-
---- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂；同时解绑红点属性回调。
+--- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function RenWuLan:Destruct()
 	UIMotionKit.Release(self)
-	self:UnregisterRedDotDelegates()
 end
 
 return RenWuLan

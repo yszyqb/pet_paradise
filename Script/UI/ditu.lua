@@ -5,7 +5,10 @@
 ---@field Button_353 UButton
 ---@field Button_413 UButton
 ---@field Image_0 UImage
----@field Image_264 UImage
+---@field Img_Carousel UImage
+---@field Img_DropTower UImage
+---@field Img_Ferris UImage
+---@field Img_Island UImage
 --Edit Below--
 local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 local ditu = { bInitDoOnce = false } 
@@ -41,40 +44,40 @@ end
 function ditu:Button_93_OnClicked()
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
 	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
-    UGCWidgetManagerSystem.HideWidget(self)
-    UGCWidgetManagerSystem.DestroyWidget(self)
+	UGCWidgetManagerSystem.HideWidget(self)
+	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
 end
 function ditu:Button_162_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 1);
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
 	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
-	UGCWidgetManagerSystem.HideWidget(self) 
-    UGCWidgetManagerSystem.DestroyWidget(self) 
+	UGCWidgetManagerSystem.HideWidget(self)
+	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
 end
 function ditu:Button_260_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 2);
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
 	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
-	UGCWidgetManagerSystem.HideWidget(self) 
-    UGCWidgetManagerSystem.DestroyWidget(self) 
+	UGCWidgetManagerSystem.HideWidget(self)
+	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
 end
 function ditu:Button_353_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 3);
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
 	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
-	UGCWidgetManagerSystem.HideWidget(self) 
-    UGCWidgetManagerSystem.DestroyWidget(self) 
+	UGCWidgetManagerSystem.HideWidget(self)
+	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
 end
 function ditu:Button_413_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 4);
 	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
 	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
-	UGCWidgetManagerSystem.HideWidget(self) 
-    UGCWidgetManagerSystem.DestroyWidget(self) 
+	UGCWidgetManagerSystem.HideWidget(self)
+	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
 end
 -- [Editor Generated Lua] function define End;
@@ -98,9 +101,60 @@ function ditu:InitMotion()
 	if self.Button_413 then
 		UIMotionKit.BindButton(self, self.Button_413, { ExtraKey = "button_413" })
 	end
-	-- 地图节点解锁反馈（节点控件存在时才播）
-	if self.Image_264 then
-		UIMotionKit.PlayNodeUnlock(self, self.Image_264)
+	self:BindPlayAreaDecor()
+end
+
+--- 游玩区（Button_413）悬停 / 按下时，让摩天轮与木马的装饰图整体等比放大，松开复原。
+--- 比例取自 UIMotionKit 的量值表，与其余区域按钮的悬停放大保持同一档；
+--- 只改渲染缩放，不动布局坐标、不碰传送逻辑（点击仍走 Button_413_OnClicked）。
+function ditu:BindPlayAreaDecor()
+	local Button = self.Button_413
+	if not Button then
+		return
+	end
+
+	local Decorations = {}
+	if self.Img_Ferris then
+		Decorations[#Decorations + 1] = self.Img_Ferris
+	end
+	if self.Img_Carousel then
+		Decorations[#Decorations + 1] = self.Img_Carousel
+	end
+	if #Decorations == 0 then
+		return
+	end
+
+	local Snapshot = UIMotionKit.GetSnapshot()
+	local HoverScale = (Snapshot and Snapshot.Metrics and Snapshot.Metrics.HoverScale) or 1.06
+
+	local function ApplyScale(Scale, TokenName)
+		for Index, Widget in ipairs(Decorations) do
+			UIMotionKit.PlayScale(self, Widget, Scale, TokenName, "playarea_decor_" .. Index)
+		end
+	end
+
+	local Hovered = false
+	if Button.OnHovered and Button.OnHovered.Add then
+		Button.OnHovered:Add(function()
+			Hovered = true
+			ApplyScale(HoverScale, "Fast")
+		end, self)
+	end
+	if Button.OnUnhovered and Button.OnUnhovered.Add then
+		Button.OnUnhovered:Add(function()
+			Hovered = false
+			ApplyScale(1.0, "Fast")
+		end, self)
+	end
+	if Button.OnPressed and Button.OnPressed.Add then
+		Button.OnPressed:Add(function()
+			ApplyScale(HoverScale, "Instant")
+		end, self)
+	end
+	if Button.OnReleased and Button.OnReleased.Add then
+		Button.OnReleased:Add(function()
+			ApplyScale(Hovered and HoverScale or 1.0, "Fast")
+		end, self)
 	end
 end
 

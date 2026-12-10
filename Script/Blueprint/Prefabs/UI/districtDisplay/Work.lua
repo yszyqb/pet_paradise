@@ -1,17 +1,163 @@
 ---@class Work_C:ObjectPositionWidget
----@field TextBlock_101 UTextBlock
----@field TextBlock_227 UTextBlock
----@field TextBlock_228 UTextBlock
----@field TextBlock_DropRate UTextBlock
----@field UTRichTextBlock_34 UUTRichTextBlock
+---@field Txt_Rich UUTRichTextBlock
 --Edit Below--
 local Work_C = { bInitDoOnce = false, TargetWorkArea = nil }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
-local WorkRewardConfig = require("Script.Common.Utils.WorkRewardConfig") -- 打工区碎片掉落配置
 
 --- 打工区 3DUI 最大显示距离（厘米）
 --- 必须写到 ParamInfo.MaxShowDistance，这是 ObjectPositionWidget 真正的显示距离字段
 local WORK_UI_MAX_SHOW_DISTANCE = 3000
+
+--- 打工区等级 → 显示名 / 符号 / 主色 / 浅色(符号) / 阴影色
+--- 数据取自工程旧资源 Works/Work_2 ~ Work_12 的富文本原稿，符号与配色都是原稿里的，不是自拟
+local WORK_AREA_TIERS = {
+	[1] = { name = "初级打工区", symbol = "◇", color = "66FFD1", light = "A8FFE0", shadow = "1B6B5A" },
+	[2] = { name = "入门打工区", symbol = "☆", color = "47E6FF", light = "B8F7FF", shadow = "145B70" },
+	[3] = { name = "进阶打工区", symbol = "✦", color = "5BA8FF", light = "B8D8FF", shadow = "1F3F7A" },
+	[4] = { name = "精英工作区", symbol = "✧", color = "A978FF", light = "D7C2FF", shadow = "43247A" },
+	[5] = { name = "高级打工区", symbol = "❀", color = "FF72C8", light = "FFC2E6", shadow = "7A275E" },
+	[6] = { name = "资深打工区", symbol = "◆", color = "FF6F8F", light = "FFB8C8", shadow = "7A263D" },
+	[7] = { name = "专家打工区", symbol = "✺", color = "FF9A45", light = "FFCF9A", shadow = "7A3A16" },
+	[8] = { name = "大师打工区", symbol = "★", color = "FF8B45", light = "FFC28A", shadow = "7A3315" },
+	[9] = { name = "宗师打工区", symbol = "✹", color = "D66AFF", light = "EDB8FF", shadow = "5B1F7A" },
+	[10] = { name = "王者打工区", symbol = "◆", color = "FF4FB8", light = "FFA8DD", shadow = "7A1755" },
+	[11] = { name = "至尊打工区", symbol = "★", color = "FF5A36", light = "FFB39E", shadow = "8A1E0D" },
+	[12] = { name = "至尊打工区", symbol = "★", color = "FF5A36", light = "FFB39E", shadow = "8A1E0D" },
+}
+--- 等级取不到时的兜底显示
+local WORK_AREA_DEFAULT = { name = "打工区", symbol = "◇", color = "E8E8E8", light = "FFFFFF", shadow = "333333" }
+
+--- 富文本字体资源：与宠物名/称号 3DUI 用的是同一个（Roboto，CJK 与符号由 DroidSansFallback 回退）
+local RICH_FONT_SRC = "/Engine/EngineFonts/Roboto.Roboto"
+--- 信息行三色：标签词暖白 / 数值金 / 分隔符暗（只有标题变色，信息行固定这套）
+local INFO_LABEL_COLOR = "EFE7D6"
+local INFO_VALUE_COLOR = "FFD75E"
+local INFO_SEP_COLOR = "8B8171"
+--- 信息行阴影色（深棕，1px 偏移）
+local INFO_SHADOW = "2B1400"
+
+--- 读取非蓝图变量控件（数值控件由 UMG 侧新增，未声明为蓝图变量）
+--- @param self Work_C
+--- @param widgetName string 控件名
+--- @return UWidget|nil
+local function GetChildWidget(self, widgetName)
+	local widget = nil
+	local ok, result = pcall(function()
+		return self:GetWidgetFromName(widgetName)
+	end)
+	if ok then
+		widget = result
+	end
+	if not widget then
+		local okFind, found = pcall(function()
+			return self.WidgetTree:FindWidget(widgetName)
+		end)
+		if okFind then
+			widget = found
+		end
+	end
+	return widget
+end
+
+--- 数字格式化：整数去掉小数点，非整数保留一位小数（金币 250.0 → 250）
+--- @param value number|string|nil
+--- @return string
+local function FormatNumber(value)
+	local num = tonumber(value) or 0
+	if num == math.floor(num) then
+		return string.format("%d", num)
+	end
+	return string.format("%.1f", num)
+end
+
+--- 生成一行富文本（统一字体、阴影；shadow 传 6 位 RGB，自动补 FF 透明度）
+--- @param text string 文本
+--- @param size number 字号
+--- @param color string 前景色 RRGGBB
+--- @param shadow string 阴影色 RRGGBB
+--- @param shadowOffset string 阴影偏移 "X;Y"
+--- @return string
+local function BuildFontTag(text, size, color, shadow, shadowOffset)
+	return string.format(
+		'<font src="%s" size="%d" color="%s" use_shadow="1" shadow_color="%sFF" shadow_offset="%s">%s</>',
+		RICH_FONT_SRC,
+		size,
+		color,
+		shadow,
+		shadowOffset,
+		text
+	)
+end
+
+--- 组装打工区 3DUI 富文本：上行「符号 + 区名 + 符号」（按等级配色），
+--- 中间一个 4px 空行做呼吸，下行「等级需求 · 金币 · 经验」（三段上色）
+--- @param targetActor AActor|nil 绑定的打工区 Actor
+--- @return string 带富文本标签的文本
+local function BuildWorkRichText(targetActor)
+	local level = 0 -- 打工区等级
+	local exp = 0 -- 基础打工经验
+	local gold = 0 -- 基础打工金币
+	if targetActor then
+		level = tonumber(targetActor.Level) or 0
+		exp = targetActor.BaseWorkExp or 0
+		gold = targetActor.BaseWorkGold or 0
+	end
+
+	local tier = WORK_AREA_TIERS[level] or WORK_AREA_DEFAULT -- 当前等级对应的名称/符号/配色
+	-- 宠物打工等级需求：Pet:StartWork 用 floor(宠物Level / 10) + 1 与 workArea.Level 比较
+	local requiredPetLevel = 0
+	if level > 0 then
+		requiredPetLevel = (level - 1) * 10
+	end
+
+	-- 标题行：符号用同档浅色，名字用主色，左右对称（照旧资源 Work_2~12 的排法）
+	local titleLine = BuildFontTag(tier.symbol .. " ", 24, tier.light, tier.shadow, "2;2")
+		.. BuildFontTag(tier.name .. " ", 24, tier.color, tier.shadow, "2;2")
+		.. BuildFontTag(tier.symbol, 24, tier.light, tier.shadow, "2;2")
+
+	-- 4px 空行：两行之间留出呼吸，避免贴死（生图实测行距 ≈ 标题字高的 0.216，24 号下约 5px）
+	local gapLine = BuildFontTag(" ", 5, INFO_LABEL_COLOR, INFO_SHADOW, "1;1")
+
+	-- 信息行：标签暖白 / 数值金 / 分隔符暗，三段上色（字号比按生图实测 0.694，24×0.694≈17）
+	local infoLine = BuildFontTag("等级需求 ", 17, INFO_LABEL_COLOR, INFO_SHADOW, "1;1")
+		.. BuildFontTag(FormatNumber(requiredPetLevel), 17, INFO_VALUE_COLOR, INFO_SHADOW, "1;1")
+		.. BuildFontTag(" · ", 17, INFO_SEP_COLOR, INFO_SHADOW, "1;1")
+		.. BuildFontTag("金币 ", 17, INFO_LABEL_COLOR, INFO_SHADOW, "1;1")
+		.. BuildFontTag(FormatNumber(gold), 17, INFO_VALUE_COLOR, INFO_SHADOW, "1;1")
+		.. BuildFontTag(" · ", 17, INFO_SEP_COLOR, INFO_SHADOW, "1;1")
+		.. BuildFontTag("经验 ", 17, INFO_LABEL_COLOR, INFO_SHADOW, "1;1")
+		.. BuildFontTag(FormatNumber(exp), 17, INFO_VALUE_COLOR, INFO_SHADOW, "1;1")
+
+	return titleLine .. "\n" .. gapLine .. "\n" .. infoLine
+end
+
+--- 把富文本写入 Txt_Rich
+--- @param self Work_C
+--- @param richText string 富文本内容
+--- @return boolean 是否写入成功
+local function SetWorkRichText(self, richText)
+	local widget = self.Txt_Rich
+	if not widget then
+		widget = GetChildWidget(self, "Txt_Rich")
+	end
+	if not widget then
+		ugcprint("【Work+SetWorkRichText】错误: Txt_Rich 控件不存在")
+		return false
+	end
+	-- 内容没变就不重设，避免每秒一次的富文本重排
+	if self._LastWorkRichText == richText then
+		return true
+	end
+	local ok, err = pcall(function()
+		widget:SetText(richText)
+	end)
+	if not ok then
+		ugcprint("【Work+SetWorkRichText】错误: 设置富文本失败, err=" .. tostring(err))
+		return false
+	end
+	self._LastWorkRichText = richText
+	return true
+end
 
 --- 安全设置引擎侧显示距离参数
 --- @param self Work_C
@@ -52,10 +198,9 @@ local function ApplyShowDistanceParams(self)
 	return true
 end
 
---- 从目标打工区读取并刷新三个文本控件
+--- 从目标打工区读取并刷新 3DUI 富文本（区名 + 等级需求/金币/经验）
 --- @param self Work_C
 local function RefreshWorkTexts(self)
-	-- ugcprint("【Work+RefreshWorkTexts】=== 开始[刷新打工区文本] ===")
 	local targetActor = self.TargetWorkArea
 	if not targetActor then
 		local okGet, got = pcall(function()
@@ -67,180 +212,25 @@ local function RefreshWorkTexts(self)
 		end
 	end
 
-	local dist = self.DistanceToPlayer
-	local maxDist = self.ParamInfo and self.ParamInfo.MaxShowDistance or WORK_UI_MAX_SHOW_DISTANCE
-	-- ugcprint("【Work+RefreshWorkTexts】数据: targetActor=" .. tostring(targetActor)
-	-- 	.. ", DistanceToPlayer=" .. tostring(dist)
-	-- 	.. ", MaxShowDistance=" .. tostring(maxDist)
-	-- 	.. ", WidgetVisible=" .. tostring(self.WidgetVisible))
-
-	-- 诊断：已挂载但超距时，引擎会隐藏 UI（不是挂载失败）
-	if dist ~= nil and maxDist ~= nil and dist > maxDist then
-		-- ugcprint("【Work+RefreshWorkTexts】分支: 超出显示距离，UI被引擎隐藏"
-		-- 	.. " DistanceToPlayer=" .. tostring(dist)
-		-- 	.. " > MaxShowDistance=" .. tostring(maxDist)
-		-- 	.. "（走近该打工区即可显示）")
-	end
-
 	if not targetActor then
-		-- ugcprint("【Work+RefreshWorkTexts】分支: targetActor 为空，写入默认文本")
-		if self.TextBlock_228 then
-			self.TextBlock_228:SetText("基础打工经验：0")
-		end
-		if self.TextBlock_227 then
-			self.TextBlock_227:SetText("基础打工金币：0")
-		end
-		if self.TextBlock_101 then
-			self.TextBlock_101:SetText("宠物打工等级需求：0")
-		end
-		-- ugcprint("【Work+RefreshWorkTexts】=== [刷新打工区文本]完毕：target为空 ===")
+		-- 绑定还没完成时先显示占位文本，避免 3DUI 空白
+		SetWorkRichText(self, BuildWorkRichText(nil))
 		return
 	end
 
-	local exp = targetActor.BaseWorkExp or 0
-	local gold = targetActor.BaseWorkGold or 0
-	-- 宠物打工等级需求使用 Pet:StartWork 中实际校验的 workArea.Level
-	local level = targetActor.Level
-	--ugcprint("【Work+RefreshWorkTexts】数据: 字段 Level=" .. tostring(level))
-
-	-- 字段为空/0 时再尝试 GameAttribute（网络同步兜底），但 0 也可能是合法等级前的未初始化
-	if level == nil then
+	-- Level 字段为空时用 GameAttribute 兜底，并回写字段供后续 Tick 直接使用
+	if targetActor.Level == nil then
 		local okLevel, levelResult = pcall(function()
 			return UGCAttributeSystem.GetGameAttributeValue(targetActor, "Level")
 		end)
 		if okLevel and levelResult ~= nil then
-			level = levelResult
-			-- 回写到字段，后续 Tick 直接用变量
-			targetActor.Level = level
-			-- ugcprint("【Work+RefreshWorkTexts】分支: 字段为空，使用属性 Level=" .. tostring(level) .. " 并回写字段")
+			targetActor.Level = levelResult
 		else
-			level = 0
-			-- ugcprint("【Work+RefreshWorkTexts】分支: 字段与属性均不可用，level=0, err=" .. tostring(levelResult))
-		end
-	else
-		-- ugcprint("【Work+RefreshWorkTexts】分支: 使用 Actor.Level 字段=" .. tostring(level))
-	end
-
-	-- 宠物打工等级限制：Pet:StartWork 用 floor(宠物Level / 10) + 1 与 workArea.Level 比较
-	local requiredPetLevel = 0 -- 当前区域要求的宠物最低等级
-	local normalizedLevel = tonumber(level) or 0 -- 归一化后的 workArea.Level
-	if normalizedLevel > 0 then
-		requiredPetLevel = (normalizedLevel - 1) * 10
-	end
-	--ugcprint("【Work+RefreshWorkTexts】数据: BaseWorkExp=" .. tostring(exp).. ", BaseWorkGold=" .. tostring(gold).. ", Level=" .. tostring(level) .. ", RequiredPetLevel=" .. tostring(requiredPetLevel))
-
-	if self.TextBlock_228 then
-		self.TextBlock_228:SetText("基础打工经验：" .. tostring(exp))
-		--ugcprint("【Work+RefreshWorkTexts】分支: 已设置经验文本")
-	else
-		-- ugcprint("【Work+RefreshWorkTexts】分支: TextBlock_228 为空")
-	end
-
-	if self.TextBlock_227 then
-		self.TextBlock_227:SetText("基础打工金币：" .. tostring(gold))
-		--ugcprint("【Work+RefreshWorkTexts】分支: 已设置金币文本")
-	else
-		-- ugcprint("【Work+RefreshWorkTexts】分支: TextBlock_227 为空")
-	end
-
-	if self.TextBlock_101 then
-		self.TextBlock_101:SetText("宠物打工等级需求：" .. tostring(requiredPetLevel))
-		--ugcprint("【Work+RefreshWorkTexts】分支: 已设置等级文本")
-	else
-		-- ugcprint("【Work+RefreshWorkTexts】分支: TextBlock_101 为空")
-	end
-
-	--ugcprint("【Work+RefreshWorkTexts】=== [刷新打工区文本]完毕：成功 ===")
-end
-
---- 根据打工区等级生成完整碎片掉落说明。
---- @param self Work_C 当前 3DUI 实例。
---- @param level number|string 打工区等级。
---- @return string 掉落物、数量和概率展示文本。
-local function BuildDropRateText(self, level)
-	local normalizedLevel = tonumber(level) or 0 -- 归一化后的打工区等级
-	local rewards = WorkRewardConfig[normalizedLevel] -- 当前等级的掉落配置
-	local dropParts = {} -- 完整掉落文本片段列表
-
-	--[[ output log disabled ]]
-
-
-
-	if not rewards then
-		--[[ output log disabled ]]
-		return "掉落：--"
-	end
-
-	-- 遍历当前等级的每个掉落项，使用同一份奖励配置展示物品、数量和概率。
-	for rewardIndex, reward in ipairs(rewards) do
-		local itemId = tonumber(reward[1]) -- 当前掉落项的碎片物品 ID
-		local minCount = tonumber(reward[2]) -- 当前掉落项的最小数量
-		local maxCount = tonumber(reward[3]) -- 当前掉落项的最大数量
-		local rate = tonumber(reward[4]) -- 当前掉落项的概率百分比
-		local itemName = itemId and WorkRewardConfig.ItemNames[itemId] or nil -- 当前掉落项的碎片名称
-		if itemName and minCount and maxCount and rate then
-			local countText = "" -- 当前掉落项的数量展示文本
-			if minCount == maxCount then
-				countText = tostring(minCount) .. "个"
-			else
-				countText = tostring(minCount) .. "-" .. tostring(maxCount) .. "个"
-			end
-
-			local prefix = rewardIndex == 1 and "掉落：" or "" -- 首行掉落说明前缀
-			dropParts[#dropParts + 1] = prefix .. itemName .. " " .. countText .. "，概率" .. tostring(rate) .. "%"
-		else
-			ugcprint("【Work+BuildDropRateText】错误: 掉落项展示数据无效，rewardIndex="
-				.. tostring(rewardIndex)
-				.. ", itemId=" .. tostring(itemId)
-				.. ", minCount=" .. tostring(minCount)
-				.. ", maxCount=" .. tostring(maxCount)
-				.. ", rate=" .. tostring(rate)
-				.. ", itemName=" .. tostring(itemName))
+			targetActor.Level = 0
 		end
 	end
 
-	if #dropParts == 0 then
-		--[[ output log disabled ]]
-		return "掉落：--"
-	end
-
-	local result = table.concat(dropParts, "\n") -- 多掉落项使用换行，保持 3DUI 右侧文本不拥挤
-	--[[ output log disabled ]]
-	return result
-end
-
---- 刷新打工区 3DUI 中经验下方的完整碎片掉落说明。
---- @param self Work_C 当前 3DUI 实例。
---- @return boolean 是否刷新成功。
-local function RefreshDropRateText(self)
-	--[[ output log disabled ]]
-
-
-	if not self then
-		ugcprint("【Work+RefreshDropRateText】错误: self 为空，停止刷新")
-		return false
-	end
-	if not self.TextBlock_DropRate then
-		ugcprint("【Work+RefreshDropRateText】错误: TextBlock_DropRate 为空，停止刷新")
-		return false
-	end
-
-	local targetActor = self.TargetWorkArea -- 当前绑定的打工区 Actor
-	local level = targetActor and targetActor.Level or 0 -- 当前打工区等级（掉率配置按区域等级索引）
-	local dropRateText = BuildDropRateText(self, level) -- 根据等级生成的完整掉落说明文本
-	local ok, err = pcall(function()
-		self.TextBlock_DropRate:SetText(dropRateText)
-	end)
-	if not ok then
-		ugcprint("【Work+RefreshDropRateText】错误: 设置掉落说明文本失败，err=" .. tostring(err)
-			.. ", level=" .. tostring(level)
-			.. ", dropRateText=" .. tostring(dropRateText))
-		return false
-	end
-
-	--[[ output log disabled ]]
-
-	return true
+	SetWorkRichText(self, BuildWorkRichText(targetActor))
 end
 
 function Work_C:Construct()
@@ -277,7 +267,6 @@ function Work_C:Event_InitParamEnd()
 		-- 	.. ", MaxShowDistance=" .. tostring(self.ParamInfo and self.ParamInfo.MaxShowDistance)
 		-- 	.. ", DistanceToPlayer=" .. tostring(self.DistanceToPlayer))
 		RefreshWorkTexts(self)
-		RefreshDropRateText(self)
 	end)
 
 	if not ok then
@@ -307,7 +296,6 @@ function Work_C:Tick(MyGeometry, InDeltaTime)
 		end
 		if self.TargetWorkArea then
 			RefreshWorkTexts(self)
-			RefreshDropRateText(self)
 		else
 			-- ugcprint("【Work+Tick】分支: TargetWorkArea 仍为空，等待下次")
 		end

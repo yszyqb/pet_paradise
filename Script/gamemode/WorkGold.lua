@@ -81,7 +81,15 @@ function WorkGold:Execute(...)
     end
 
     --ugcprint("[WorkGold] 开始生成道具")
-    self:RandomGenerate(1)
+    -- 【G0 修复】原实现写死 RandomGenerate(1)，所有等级宠物都只掉 1 级道具；
+    -- 改为按宠物实际打工等级掉落，并夹到配置表 1~10 档范围内。
+    local dropLevel = tonumber(workingLevel) or 1
+    if dropLevel < 1 then
+        dropLevel = 1
+    elseif dropLevel > 10 then
+        dropLevel = 10
+    end
+    self:RandomGenerate(dropLevel)
     --ugcprint("[WorkGold] 道具生成完成")
 
     -- 玩家属性（所有局部变量）
@@ -290,8 +298,27 @@ function WorkGold:Execute(...)
     end
 
     -- ==================== 计算最终倍率与收益 ====================
-    local finalGold = math.floor(baseGold * goldRate)
-    local finalExp = math.floor(baseExp * expRate)
+    -- 【v5 口径】最终 = 基础 × 宠物自身倍率 × (1 + 账号加算池 + 单宠加算池) × 转生独立乘区
+    -- 加算池由 BonusPool 统一承载；模块缺失或报错时退化为原算法，绝不阻断打工主流程。
+    local rawGold = baseGold * goldRate
+    local rawExp = baseExp * expRate
+    local finalGold = math.floor(rawGold)
+    local finalExp = math.floor(rawExp)
+    local okPool, BonusPool = pcall(require, "Script.Common.Utils.BonusPool")
+    if okPool and type(BonusPool) == "table" then
+        local okGold, pooledGold = pcall(BonusPool.ApplyGold, self.Pet, rawGold)
+        if okGold and tonumber(pooledGold) ~= nil then
+            finalGold = math.floor(tonumber(pooledGold))
+        end
+        local okExp, pooledExp = pcall(BonusPool.ApplyExp, self.Pet, rawExp)
+        if okExp and tonumber(pooledExp) ~= nil then
+            finalExp = math.floor(tonumber(pooledExp))
+        end
+        ugcprint("【WorkGold+Execute】加算池结算: 账号Gold=" .. tostring(BonusPool.AccountGet("Gold"))
+            .. ", 单宠Gold=" .. tostring(BonusPool.PetGet(self.Pet, "Gold"))
+            .. ", 转生Gold乘区=" .. tostring(BonusPool.GetRebornMultiplier(self.Pet, "Gold"))
+            .. ", FinalGold=" .. tostring(finalGold) .. ", FinalExp=" .. tostring(finalExp))
+    end
     ugcprint("【WorkGold+Execute】结算结果: BaseWorkGold=" .. tostring(baseGold) .. ", GoldRate=" .. tostring(goldRate) .. ", FinalGold=" .. tostring(finalGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", ExpRate=" .. tostring(expRate) .. ", FinalExp=" .. tostring(finalExp))
 
     -- 助力倍率：商业化测试用例「助力对方获得5%收益加成 / 单场打工最高叠加10次助力」

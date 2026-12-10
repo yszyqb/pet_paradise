@@ -87,15 +87,17 @@ local text1 = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local UIUtils = require("Script.Common.UI.UIUtils")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
+local PetHeadDisplay = require("Script.Common.Utils.PetHeadDisplay") -- 头像尺寸统一推导入口（G12）
+local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter") -- 金币/数字缩写（G12）
 local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 local PlayerControllers = nil -- 当前客户端控制器，必须在属性绑定前初始化
-local PET_ICON_SIZE = { X = 139, Y = 136 } -- 宠物格子图标的期望尺寸（与蓝图格子排布配套）
--- Slot 尺寸能力缓存：宠物图标 Image_946.. 的父 Slot 是 ButtonSlot，不导出 SetSize。
--- 旧写法每个格子都直接 `slot:SetSize(...)`，属性访问本身就会抛 Lua_GetPropertyValue 异常并被 pcall 吞掉：
--- 一次 Construct 连抛 27 条（等于宠物格数），iPad 一次开仓库刷 200+ 条日志、首帧明显被拖慢，且尺寸其实从未生效。
--- 这里按 Slot 类名只探测一次，之后同类型的格子直接跳过，避免重复抛异常。
-local slotSizeSupportByClass = {} -- Slot 类名 -> 是否支持 SetSize
+-- 仓库数字展示模式（G12）：头像尺寸已改为「由容器高度推导」，本文件不再写死像素。
+-- 数字展示两档：Full = 完整数字（服务端原值，不丢精度）；Abbrev = 走 CurrencyFormatter 的万/亿缩写。
+local NUMBER_MODE_FULL = "Full"
+local NUMBER_MODE_ABBREV = "Abbrev"
+local NUMBER_ABBREV_THRESHOLD = 10000 -- 达到该值才缩写，小数值保持原有格式（含两位小数）
+local CurrentNumberDisplayMode = NUMBER_MODE_FULL -- 当前展示模式；切换后下一次属性绑定求值即生效
 
 local ActiveInstance = nil -- 当前生效的仓库UI实例，用于单实例守卫的快速判断
 local WAREHOUSE_UI_CLASS_PATH = 'Asset/UI/text1.text1_C' -- 仓库UI蓝图类路径，用于枚举全部存活实例
@@ -152,31 +154,16 @@ local function RetireOtherWarehouseInstances(self)
     end
 end
 
---- 尝试给格子 Slot 设置尺寸；对不导出 SetSize 的 Slot（如 ButtonSlot）只探测一次并记住结果。
---- @param slot userdata 目标 Slot
---- @param size table 期望尺寸 { X = number, Y = number }
---- @return boolean 是否真正设置成功
-local function TryApplySlotSize(slot, size)
-    if not slot then
-        return false
+--- 从容器高度统一推导头像尺寸（G12）：不再写死像素，也不再让贴图尺寸决定控件尺寸。
+--- 容器 = 该格子对应的按钮；Construct 期布局未就绪时由 PetHeadDisplay 内部安排一次 0.05s 延迟重试（非 Tick）。
+--- @param owner userdata UI 实例（作为重试定时器宿主）
+--- @param iconWidget userdata 头像 Image 控件（Image_946..Image_972）
+--- @param containerWidget userdata 格子容器（Button_1..Button_27）
+local function ApplyPetHeadIconSize(owner, iconWidget, containerWidget)
+    if not iconWidget then
+        return
     end
-    local className = nil -- Slot 类名，作为能力缓存键；取不到类名时不做缓存
-    pcall(function()
-        local slotClass = slot:GetClass()
-        if slotClass then
-            className = tostring(slotClass:GetName())
-        end
-    end)
-    if className and slotSizeSupportByClass[className] == false then
-        return false
-    end
-    local applied = pcall(function()
-        slot:SetSize(size)
-    end)
-    if className then
-        slotSizeSupportByClass[className] = applied and true or false
-    end
-    return applied and true or false
+    PetHeadDisplay.ScheduleApplyHeadIconSize(owner, iconWidget, containerWidget, { HeightRatio = 1.0 })
 end
 
 local function GetPlayerControllerAndPetState()
@@ -184,6 +171,30 @@ local function GetPlayerControllerAndPetState()
         PlayerControllers = UGCGameSystem.GetLocalPlayerController()
     end
     return PlayerControllers, PlayerControllers and PlayerControllers.PetStateUI or nil
+end
+
+--- 客户端直接刷新宠物3D预览。
+--- 背景：KHDRPC.OnItemSelected 是服务端 RPC，DS 上控制器的 PetStateUI 为空会提前返回，
+--- 因此不能只依赖服务端回调；仓库页打开与点击切宠时都在客户端本地刷新一次，保证默认展示第一只宠物。
+---@param self userdata 仓库UI实例
+---@param ui3dName string 宠物3D模型名
+local function RefreshPreview(self, ui3dName)
+    if not self or not self.UI3D or not self.UI3D.SetModelName then
+        return
+    end
+    if not ui3dName or ui3dName == "" then
+        return
+    end
+    local ok, err = pcall(function()
+        local pc = UGCGameSystem.GetLocalPlayerController()
+        if pc then
+            CF_FWDRPC.ClientDestroyPreviewModel(pc)
+        end
+        self.UI3D:SetModelName(ui3dName)
+    end)
+    if not ok then
+        ugcprint("[text1+RefreshPreview] 警告: 3D预览刷新失败, Error=" .. tostring(err))
+    end
 end
 
 function text1:Construct()
@@ -232,6 +243,16 @@ function text1:Construct()
     else
         ugcprint("[text1+Construct] 警告: Close控件或OnClicked事件不存在")
     end
+    -- 数字展示切换开关（G12）：蓝图里加一个名为 NumberSwitchBtn 的按钮即可启用；
+    -- 控件不存在时静默跳过，不影响仓库其它逻辑（切换也可由外部直接调 text1:ToggleNumberDisplayMode）
+    if self.NumberSwitchBtn and self.NumberSwitchBtn.OnClicked then
+        local switchBound, switchError = pcall(function()
+            self.NumberSwitchBtn.OnClicked:Add(self.ToggleNumberDisplayMode, self)
+        end)
+        if not switchBound then
+            ugcprint("[text1+Construct] 错误: 数字展示切换按钮绑定失败, Error=" .. tostring(switchError))
+        end
+    end
     if self.Name then
         self.Name:BindingProperty("Text", self.Name_Text, self);
     end
@@ -245,6 +266,10 @@ function text1:Construct()
         PlayerControllers.PetStateUI.PetActor = firstData.PetActor
     else
         ugcprint("[text1+Construct] 警告: WarehouseData为空或没有数据，索引=1")
+    end
+    -- 页面打开默认展示第一只宠物：客户端直接刷新3D预览，不依赖服务端 RPC（DS 上 PetStateUI 为空会提前返回）
+    if PlayerControllers and PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[1] then
+        RefreshPreview(self, PlayerControllers.WarehouseData[1].UI3D)
     end
     if PlayerControllers then
         UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
@@ -286,8 +311,8 @@ function text1:Construct()
         -- 设置纹理到UI组件（Texture为nil时跳过）
         if itemage and Texture then
             itemage:SetBrushFromTexture(Texture, false)
-            -- 尺寸设置：ButtonSlot 不导出 SetSize，由 TryApplySlotSize 按 Slot 类型只探测一次，避免刷日志。
-            TryApplySlotSize(itemage.Slot, PET_ICON_SIZE)
+            -- 尺寸：不再写死像素，统一由「容器（格子按钮）高度」推导（G12）
+            ApplyPetHeadIconSize(self, itemage, button)
         elseif not itemage then
             ugcprint("[text1] 错误: itemage为nil")
         end
@@ -304,6 +329,7 @@ function text1:Construct()
     for i = i, 28 do
         local itemagenuber = i + 945
         local itemage = self["Image_" .. itemagenuber]
+        local button = self["Button_" .. i] -- 该空槽位对应的格子容器，头像尺寸按它推导
         -- 获取纹理路径
         local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH2.WH2')
         if not TexturePath then
@@ -318,8 +344,8 @@ function text1:Construct()
         -- 设置纹理到UI组件s
         if itemage then
             itemage:SetBrushFromTexture(Texture, false)
-            -- 同上：按 Slot 类型做能力缓存，ButtonSlot 不再反复抛属性异常。
-            TryApplySlotSize(itemage.Slot, PET_ICON_SIZE)
+            -- 同上：尺寸统一由容器推导，不再写死像素
+            ApplyPetHeadIconSize(self, itemage, button)
         else
             ugcprint("[text1] 错误: itemage为nil")
         end
@@ -344,6 +370,8 @@ function text1:OnItemSelected(Index)
         PetState.TexturePath = selectedData.TexturePath or ""
         PetState.Name = selectedData.Name or ""
         PetState.PetActor = selectedData.PetActor
+        -- 点击切宠时客户端直接刷新3D预览，与默认展示同一口径
+        RefreshPreview(self, selectedData.UI3D)
     else
         ugcprint("[text1+OnItemSelected] 警告: WarehouseData[" .. tostring(Index) .. "]不存在")
     end
@@ -520,7 +548,60 @@ function text1:Size_Text(ReturnValue)
         return "完全期"
     end
 end
--- 获取当前宠物Actor的属性上限值
+-- ============================================================
+-- 仓库数字展示（G12）：完整 / 缩写 两档切换
+-- 缩写能力复用 Common/Utils/CurrencyFormatter（万/亿/兆…）；完整档输出服务端原值，不丢精度。
+-- ============================================================
+
+--- 设置数字展示模式。
+--- @param mode string "Full"（完整）或 "Abbrev"（缩写）
+--- @return string 实际生效的模式
+function text1:SetNumberDisplayMode(mode)
+    local nextMode = tostring(mode or "")
+    if nextMode ~= NUMBER_MODE_FULL and nextMode ~= NUMBER_MODE_ABBREV then
+        ugcprint("【text1+SetNumberDisplayMode】警告: 非法模式 " .. nextMode .. "，保持当前模式 " .. tostring(CurrentNumberDisplayMode))
+        return CurrentNumberDisplayMode
+    end
+    CurrentNumberDisplayMode = nextMode
+    ugcprint("【text1+SetNumberDisplayMode】分支: 仓库数字展示模式 = " .. tostring(CurrentNumberDisplayMode))
+    return CurrentNumberDisplayMode
+end
+
+--- 读取当前数字展示模式。
+--- @return string 当前模式（Full / Abbrev）
+function text1:GetNumberDisplayMode()
+    return CurrentNumberDisplayMode
+end
+
+--- 切换数字展示模式（完整 ↔ 缩写），返回切换后的模式。
+--- @return string 切换后的模式
+function text1:ToggleNumberDisplayMode()
+    local nextMode = NUMBER_MODE_FULL
+    if CurrentNumberDisplayMode == NUMBER_MODE_FULL then
+        nextMode = NUMBER_MODE_ABBREV
+    end
+    return self:SetNumberDisplayMode(nextMode)
+end
+
+--- 按当前模式格式化一个数字。
+--- 小数位：小数值沿用各文本原有精度（传 decimals）；缩写档只用于 ≥1 万的量级，且只输出整数缩写，不做四舍五入放大。
+--- @param value number|string 原始数值
+--- @param decimals number|nil 完整档保留的小数位（0 = 整数）
+--- @return string 格式化文本
+function text1:FormatNumberDisplay(value, decimals)
+    local numberValue = tonumber(value) or 0
+    local digits = tonumber(decimals) or 0
+    if CurrentNumberDisplayMode == NUMBER_MODE_ABBREV and numberValue >= NUMBER_ABBREV_THRESHOLD then
+        -- 缩写档：向下取整后再缩写，避免 9999.6 → 1万 这类「显示值超过实际值」
+        return CurrencyFormatter.FormatGold(math.floor(numberValue))
+    end
+    if digits <= 0 then
+        return tostring(math.floor(numberValue))
+    end
+    return string.format("%." .. tostring(digits) .. "f", numberValue)
+end
+
+--- 获取当前宠物Actor的属性上限值
 ---@param attrName string 宠物上限属性名称
 ---@return number 宠物上限值（默认0）
 function text1:GetPlayerMaxAdd(attrName)
@@ -543,7 +624,7 @@ function text1:HP_Text(ReturnValue)
     local hp = self:GetPetAttribute("HP", 0)
     local maxAdd = self:GetPlayerMaxAdd("PetHealthMaxAdd")
     local maxValue = maxAdd
-    return string.format("%.2f", hp) .. "/" .. tostring(math.floor(maxValue))
+    return self:FormatNumberDisplay(hp, 2) .. "/" .. self:FormatNumberDisplay(maxValue, 0)
 end
 -- HP进度条
 function text1:HPTi_Percent(ReturnValue)
@@ -558,7 +639,7 @@ function text1:Mood_Text(ReturnValue)
     local mood = self:GetPetAttribute("Mood", 0)
     local maxAdd = self:GetPlayerMaxAdd("PetMoodMaxAdd")
     local maxValue = maxAdd
-    return string.format("%.2f", mood) .. "/" .. tostring(math.floor(maxValue))
+    return self:FormatNumberDisplay(mood, 2) .. "/" .. self:FormatNumberDisplay(maxValue, 0)
 end
 -- 心情进度条
 function text1:MoodTi_Percent(ReturnValue)
@@ -573,7 +654,7 @@ function text1:Hunger_Text(ReturnValue)
     local hunger = self:GetPetAttribute("Hunger", 0)
     local maxAdd = self:GetPlayerMaxAdd("PetHungerMaxAdd")
     local maxValue = maxAdd
-    return string.format("%.2f", hunger) .. "/" .. tostring(math.floor(maxValue))
+    return self:FormatNumberDisplay(hunger, 2) .. "/" .. self:FormatNumberDisplay(maxValue, 0)
 end
 -- 饱食度进度条
 function text1:HungerTi_Percent(ReturnValue)
@@ -588,7 +669,7 @@ function text1:Clean_Text(ReturnValue)
     local clean = self:GetPetAttribute("Cleanliness", 0)
     local maxAdd = self:GetPlayerMaxAdd("PetCleanMaxAdd")
     local maxValue = maxAdd
-    return string.format("%.2f", clean) .. "/" .. tostring(math.floor(maxValue))
+    return self:FormatNumberDisplay(clean, 2) .. "/" .. self:FormatNumberDisplay(maxValue, 0)
 end
 -- 清洁度进度条
 function text1:CleanTi_Percent(ReturnValue)
@@ -617,7 +698,7 @@ end
 function text1:Exc_Text(ReturnValue)
     local exp = self:GetPetAttribute("Experience", 0)
     local expMax = self:GetPetAttribute("ExpMax", 0)
-    return string.format("%.2f", exp) .. "/" .. string.format("%.2f", expMax)
+    return self:FormatNumberDisplay(exp, 2) .. "/" .. self:FormatNumberDisplay(expMax, 2)
 end
 -- 经验进度条：实时读取PetActor的Experience和ExpMax属性
 function text1:ExcTiao_Percent(ReturnValue)
@@ -638,18 +719,18 @@ function text1:GoldRateBlock_Text(ReturnValue)
     local PetActor = PetState and PetState.PetActor
     local rate = PetActor and UGCAttributeSystem.GetGameAttributeValue(PetActor, "GoldRate") or 1
     if rate then
-        return "金币倍率x" .. string.format("%.2f", rate)
+        return "x" .. string.format("%.2f", rate)
     end
-    return "金币倍率x1.0"
+    return "x1.00"
 end
 function text1:ExpRateBlock_Text(ReturnValue)
     local _, PetState = GetPlayerControllerAndPetState()
     local PetActor = PetState and PetState.PetActor
     local rate = PetActor and UGCAttributeSystem.GetGameAttributeValue(PetActor, "ExpRate") or 1
     if rate then
-        return "经验倍率x" .. string.format("%.2f", rate)
+        return "x" .. string.format("%.2f", rate)
     end
-    return "经验倍率x1.0"
+    return "x1.00"
 end
 -- function text1:Image_283_Brush(ReturnValue)
 --     -- 默认占位纹理路径（空槽位图片）
@@ -898,7 +979,7 @@ function text1:TextBlock_91_Text(ReturnValue)
 		return "";
 	end
 	local charmValue = UGCAttributeSystem.GetGameAttributeValue(PetActor, "CharmValue") or 0
-	return tostring(charmValue);
+	return self:FormatNumberDisplay(charmValue, 0);
 end
 
 --- UI3D可视性绑定：有选中宠物时可见，无宠物时隐藏

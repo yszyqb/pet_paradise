@@ -19,7 +19,7 @@ local PlayerPawn = nil
 local WORK_AREA_ID = "WorkingArea_10"
 local WORK_GROUP_ID = 2
 -- 与其它打工区统一高度
-local WORK_UI_OFFSET = { X = 0, Y = 0, Z = 1000 }
+local WORK_UI_OFFSET = { X = 0, Y = 0, Z = 300 }
 
 --- 确保 Actor 本体可见（ObjectPositionUI 依赖目标 Actor 不整体 Hidden）
 --- @param self WorkingArea_10_C

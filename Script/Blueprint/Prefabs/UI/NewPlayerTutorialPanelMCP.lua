@@ -15,6 +15,7 @@ local NewPlayerTutorialPanelMCP = { -- 新手引导面板脚本实例
     TotalSteps = 8, -- 引导总步骤数
     NextCallback = nil, -- 继续按钮业务回调
     SkipCallback = nil, -- 跳过按钮业务回调
+    CanProceedCallback = nil, -- 强引导推进校验回调：返回 false 时点继续只提示、不推进
 }
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 
@@ -137,8 +138,9 @@ end
 --- 设置继续和跳过按钮的业务回调。
 --- @param nextCallback function|nil 继续按钮回调
 --- @param skipCallback function|nil 跳过按钮回调
+--- @param canProceedCallback function|nil 强引导推进校验回调，返回 false 表示当前步骤未完成
 --- @return boolean bound 是否完成设置
-function NewPlayerTutorialPanelMCP:SetCallbacks(nextCallback, skipCallback)
+function NewPlayerTutorialPanelMCP:SetCallbacks(nextCallback, skipCallback, canProceedCallback)
     local funcName = "SetCallbacks" -- 当前函数名
     --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
@@ -147,6 +149,7 @@ function NewPlayerTutorialPanelMCP:SetCallbacks(nextCallback, skipCallback)
     end
     self.NextCallback = nextCallback -- 保存继续按钮回调
     self.SkipCallback = skipCallback -- 保存跳过按钮回调
+    self.CanProceedCallback = canProceedCallback -- 保存强引导推进校验回调
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     return true
@@ -240,6 +243,8 @@ function NewPlayerTutorialPanelMCP:HideTutorial()
 end
 
 --- 处理继续按钮点击并调用业务回调。
+--- 强引导：先询问 CanProceedCallback 当前步骤是否允许推进；返回 false 时只弹提示、不隐藏面板。
+--- 顺序保持「校验 → 隐藏 → 执行回调」，避免业务回调里显示的新面板又被隐藏掉。
 --- @return boolean handled 是否完成处理
 function NewPlayerTutorialPanelMCP:NextButton_OnClicked()
     local funcName = "NextButton_OnClicked" -- 当前函数名
@@ -248,6 +253,26 @@ function NewPlayerTutorialPanelMCP:NextButton_OnClicked()
         ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未处理按钮")
         return false
     end
+
+    -- 1) 强引导校验：未完成当前步骤时不允许推进
+    local allowProceed = true -- 是否允许推进
+    if self.CanProceedCallback then
+        local checkOk, checkResult = pcall(function() -- 推进校验保护结果及返回值
+            return self.CanProceedCallback(self)
+        end)
+        if not checkOk then
+            ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 推进校验异常, error=" .. tostring(checkResult))
+            allowProceed = false
+        elseif checkResult == false then
+            allowProceed = false
+        end
+    end
+    if not allowProceed then
+        ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】分支: 当前步骤未完成，保留引导面板")
+        return true
+    end
+
+    -- 2) 隐藏旧面板并执行推进
     local hideOk = self:HideTutorial() -- 当前提示隐藏结果
     local callback = self.NextCallback -- 继续按钮回调
     if callback then

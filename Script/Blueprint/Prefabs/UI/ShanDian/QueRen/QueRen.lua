@@ -19,6 +19,305 @@ local CommodityIconHelper = require("Script.Common.Utils.CommodityIconHelper") -
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC") -- 复用工程内客户端提示通道 ClientShowTiShi
 
+-- ============================================================================
+-- G8 商城「最大数量」统一工具（QueRen 系列弹窗共用，实现只此一份，禁止各文件复制）
+-- 引用方式：local BuyMax = require("Script.Blueprint.Prefabs.UI.ShanDian.QueRen.QueRen").BuyMax
+--   ① LuaInit 里指定 self._currencyKind（Ticket=绿洲币 / Gold=金币）
+--   ② Construct 里调 BuyMax.BindMaxButton(self)（蓝图存在候选控件才真正绑定）
+--   ③ +1 / -1 按钮改调 BuyMax.StepCount(self, ±1)，并定义 self:MaxProductCount()
+-- 最大值公式：min(限购剩余, floor(货币余额 / 实际单价), 背包可容纳份数)
+-- ============================================================================
+local BuyMax = {}
+
+BuyMax.MIN_COUNT = 1 -- 购买数量下限（沿用既有规则：不能小于 1）
+BuyMax.CURRENCY_TICKET = "Ticket" -- 绿洲币（UGCCommoditySystem.GetTicket）
+BuyMax.CURRENCY_GOLD = "Gold" -- 金币（玩家属性 Gold）
+BuyMax.MAX_BUTTON_NAMES = { "Button_Max", "Button_MaxCount", "Button_MaxBuy", "Button_MaxPurchase" } -- 「最大」按钮候选控件名，蓝图里有哪个就绑哪个
+
+--- 安全读取控件实例（控件不存在时返回 nil，不抛错）
+local function SafeGetWidget(self, name)
+	if not self or type(name) ~= "string" or name == "" then
+		return nil
+	end
+	local ok, widget = pcall(function()
+		return self[name]
+	end)
+	if ok then
+		return widget
+	end
+	return nil
+end
+
+--- 取本地玩家控制器与 Pawn（取不到返回 nil，不抛错）
+function BuyMax.GetLocalPlayer(self)
+	local controller = nil
+	local ok, value = pcall(function()
+		return UGCGameSystem.GetLocalPlayerController()
+	end)
+	if ok and value then
+		controller = value
+	else
+		ok, value = pcall(function()
+			return STExtraGameplayStatics.GetFirstPlayerController(self)
+		end)
+		if ok then
+			controller = value
+		end
+	end
+	local pawn = nil
+	if controller then
+		ok, value = pcall(function()
+			return UGCGameSystem.GetPlayerPawnByPlayerController(controller)
+		end)
+		if ok then
+			pawn = value
+		end
+	end
+	return controller, pawn
+end
+
+--- 当前弹窗使用的货币类型（默认金币；弹窗在 LuaInit 里显式指定）
+function BuyMax.GetCurrencyKind(self)
+	return self._currencyKind or BuyMax.CURRENCY_GOLD
+end
+
+--- 读取货币余额；失败返回 0 并带上原因（不弹任何提示）
+function BuyMax.GetCurrencyBalance(self)
+	local kind = BuyMax.GetCurrencyKind(self)
+	local controller, pawn = BuyMax.GetLocalPlayer(self)
+	if kind == BuyMax.CURRENCY_TICKET then
+		local playerKey = nil
+		if controller then
+			local ok, key = pcall(function()
+				return controller.PlayerKey
+			end)
+			if ok then
+				playerKey = key
+			end
+		end
+		if not playerKey then
+			return 0, "ticket_no_playerkey"
+		end
+		local ok, ticket = pcall(function()
+			return UGCCommoditySystem.GetTicket(playerKey)
+		end)
+		if not ok then
+			return 0, "ticket_api_error"
+		end
+		return tonumber(ticket) or 0, nil
+	end
+	if not pawn then
+		return 0, "gold_no_pawn"
+	end
+	local ok, gold = pcall(function()
+		return UGCAttributeSystem.GetGameAttributeValue(pawn, "Gold")
+	end)
+	if not ok then
+		return 0, "gold_api_error"
+	end
+	return tonumber(gold) or 0, nil
+end
+
+--- 实际单价：只用于算最大份数；界面上的单价/总价仍按表价显示（不改既有文案口径）
+function BuyMax.GetPayableUnitPrice(self)
+	local tablePrice = tonumber(self._productPrice) or 0
+	if BuyMax.GetCurrencyKind(self) ~= BuyMax.CURRENCY_TICKET then
+		return tablePrice
+	end
+	local productID = tonumber(self._productItemID)
+	if not productID or productID <= 0 then
+		return tablePrice
+	end
+	-- 官方口径：绿洲币售价要用 GetSellingPriceAfterDiscount（可能带折扣）；取不到就回落表价
+	local ok, price = pcall(function()
+		return UGCCommoditySystem.GetSellingPriceAfterDiscount(productID)
+	end)
+	if ok and tonumber(price) and tonumber(price) > 0 then
+		return tonumber(price)
+	end
+	return tablePrice
+end
+
+--- 背包还能放多少「份」该商品；无法判定时返回 nil（表示该项不参与限制）
+function BuyMax.GetBackpackRoomUnits(self)
+	local itemID = tonumber(self._productItemID)
+	if not itemID or itemID <= 0 then
+		return nil
+	end
+	local _, pawn = BuyMax.GetLocalPlayer(self)
+	if not pawn then
+		return nil
+	end
+	local okCapacity, capacity = pcall(function()
+		return UGCBackpackSystemV2.GetCellCapacity(pawn)
+	end)
+	local okUsed, used = pcall(function()
+		return UGCBackpackSystemV2.GetCellItemCount(pawn)
+	end)
+	capacity = okCapacity and tonumber(capacity) or nil
+	used = okUsed and tonumber(used) or nil
+	if not capacity or not used then
+		return nil
+	end
+	local freeCells = math.max(math.floor(capacity) - math.floor(used), 0) -- 空格子数
+	-- 最大堆叠数查不到时返回 nil（该商品 ID 可能不是背包物品 ID，例如绿洲币用商品 ID 9000xxx）：
+	-- 宁可让「背包容量」这项不参与限制，也不要按「每格 1 个」硬算而把最大数量算小。
+	local okStack, maxStack = pcall(function()
+		return UGCItemSystemV2.GetItemMaxNumberOfStacksV2(itemID)
+	end)
+	if not okStack or not tonumber(maxStack) or tonumber(maxStack) < 1 then
+		return nil
+	end
+	local stack = math.floor(tonumber(maxStack))
+	local current = 0
+	local okCount, count = pcall(function()
+		return UGCBackpackSystemV2.GetItemCountV2(pawn, itemID)
+	end)
+	if okCount and tonumber(count) and tonumber(count) > 0 then
+		current = math.floor(tonumber(count))
+	end
+	local partialRoom = 0 -- 已有未满堆叠里还能塞的数量
+	local remainder = current % stack
+	if remainder ~= 0 then
+		partialRoom = stack - remainder
+	end
+	return freeCells * stack + partialRoom
+end
+
+--- 绿洲币商品限购剩余次数：GetUGCProductList()[ProductID].BuyProductLimitCount
+function BuyMax.GetTicketLimitRemain(self)
+	local productID = tonumber(self._productItemID)
+	if not productID or productID <= 0 then
+		return nil
+	end
+	local ok, list = pcall(function()
+		return UGCCommoditySystem.GetUGCProductList()
+	end)
+	if not ok or type(list) ~= "table" then
+		return nil
+	end
+	local entry = list[productID]
+	if type(entry) ~= "table" then
+		return nil -- 不在限购列表内 → 视为不限购
+	end
+	local remain = tonumber(entry.BuyProductLimitCount)
+	if remain == nil then
+		return nil
+	end
+	return math.max(math.floor(remain), 0)
+end
+
+--- 限购剩余：绿洲币走官方接口；金币商城走表里 DailyPurchaseLimit（<=0 视为不限购）
+function BuyMax.GetLimitRemain(self)
+	if BuyMax.GetCurrencyKind(self) == BuyMax.CURRENCY_TICKET then
+		return BuyMax.GetTicketLimitRemain(self)
+	end
+	local configured = tonumber(self._productPurchaseLimit)
+	if configured and configured > 0 then
+		return math.floor(configured)
+	end
+	return nil
+end
+
+--- 计算当前可买的最大份数，返回 (数量, 明细)；没有上限的项不参与比较
+function BuyMax.ComputeMaxCount(self)
+	local detail = { Currency = 0, UnitPrice = 0, Afford = nil, Backpack = nil, Limit = nil, Reason = "" }
+	local unitPrice = BuyMax.GetPayableUnitPrice(self)
+	detail.UnitPrice = unitPrice
+	local currency, currencyError = BuyMax.GetCurrencyBalance(self)
+	detail.Currency = currency
+
+	local maxCount = nil
+	if unitPrice > 0 then
+		local afford = math.floor(currency / unitPrice)
+		detail.Afford = afford
+		maxCount = afford
+	else
+		detail.Reason = currencyError or "unit_price_invalid"
+	end
+
+	local backpackRoom = BuyMax.GetBackpackRoomUnits(self)
+	detail.Backpack = backpackRoom
+	if backpackRoom ~= nil and (maxCount == nil or backpackRoom < maxCount) then
+		maxCount = backpackRoom
+	end
+
+	local limitRemain = BuyMax.GetLimitRemain(self)
+	detail.Limit = limitRemain
+	if limitRemain ~= nil and (maxCount == nil or limitRemain < maxCount) then
+		maxCount = limitRemain
+	end
+
+	if maxCount == nil then
+		if detail.Reason == "" then
+			detail.Reason = "no_upper_bound"
+		end
+		return BuyMax.MIN_COUNT, detail
+	end
+	maxCount = math.floor(maxCount)
+	if maxCount < BuyMax.MIN_COUNT then
+		-- 货币不足 / 背包满：数量保持下限 1，不弹失败提示，交给原有购买流程兜底
+		if detail.Reason == "" then
+			detail.Reason = "cannot_afford_or_full"
+		end
+		return BuyMax.MIN_COUNT, detail
+	end
+	return maxCount, detail
+end
+
+--- 统一刷新数量与总价文本（总价沿用「表价 × 数量」，与改动前显示口径一致）
+function BuyMax.RefreshCountDisplay(self, count)
+	count = math.floor(tonumber(count) or BuyMax.MIN_COUNT)
+	if count < BuyMax.MIN_COUNT then
+		count = BuyMax.MIN_COUNT
+	end
+	self._productCount = count
+	if self.TextBlock_251 then
+		self.TextBlock_251:SetText(tostring(count))
+	end
+	if self.TextBlock_183 then
+		self.TextBlock_183:SetText(tostring((tonumber(self._productPrice) or 0) * count))
+	end
+	return count
+end
+
+--- +1 / -1 统一入口：结果夹在 [下限, 最大可买]
+function BuyMax.StepCount(self, delta)
+	local maxCount = BuyMax.ComputeMaxCount(self)
+	local nextCount = (tonumber(self._productCount) or BuyMax.MIN_COUNT) + (tonumber(delta) or 0)
+	if nextCount > maxCount then
+		nextCount = maxCount
+	end
+	if nextCount < BuyMax.MIN_COUNT then
+		nextCount = BuyMax.MIN_COUNT
+	end
+	return BuyMax.RefreshCountDisplay(self, nextCount)
+end
+
+--- 「最大」统一入口：数量直接拉到当前可买上限
+function BuyMax.ApplyMaxCount(self)
+	local maxCount, detail = BuyMax.ComputeMaxCount(self)
+	ugcprint("【BuyMax+ApplyMaxCount】数据: Row=" .. tostring(self._productRowName) .. ", CurrencyKind=" .. tostring(BuyMax.GetCurrencyKind(self)) .. ", 余额=" .. tostring(detail.Currency) .. ", 单价=" .. tostring(detail.UnitPrice) .. ", 可买=" .. tostring(detail.Afford) .. ", 背包=" .. tostring(detail.Backpack) .. ", 限购=" .. tostring(detail.Limit) .. ", Max=" .. tostring(maxCount) .. ", Reason=" .. tostring(detail.Reason))
+	return BuyMax.RefreshCountDisplay(self, maxCount)
+end
+
+--- 绑定「最大」按钮：蓝图存在候选控件名才绑，不存在不影响既有逻辑
+function BuyMax.BindMaxButton(self)
+	for _, name in ipairs(BuyMax.MAX_BUTTON_NAMES) do
+		local widget = SafeGetWidget(self, name)
+		if widget then
+			local ok, err = pcall(function()
+				widget.OnReleased:Add(self.MaxProductCount, self)
+			end)
+			if ok then
+				ugcprint("【BuyMax+BindMaxButton】出口: 已绑定最大按钮 " .. tostring(name))
+			else
+				ugcprint("【BuyMax+BindMaxButton】错误: 最大按钮绑定失败 " .. tostring(name) .. ", Error=" .. tostring(err))
+			end
+		end
+	end
+end
+
 function QueRen:Construct()
 	self:InitMotion()
     --[[ output log disabled ]]
@@ -28,6 +327,7 @@ function QueRen:Construct()
 	self.Button_75.OnReleased:Add(self.Button_75_OnReleased, self);
 	self.Button_165.OnReleased:Add(self.Button_165_OnReleased, self);
 	self.Image_211.OnMouseButtonDownEvent:Bind(self.Image_211_OnMouseButtonDownEvent, self);
+	BuyMax.BindMaxButton(self); -- G8：蓝图存在 Button_Max 时才绑定「最大」按钮
 end
 
 
@@ -51,6 +351,8 @@ function QueRen:LuaInit()
 	self._productItemID = 0
 	self._productRowName = ""
 	self._productCount = 1  -- 购买数量，初始为1
+	self._currencyKind = BuyMax.CURRENCY_TICKET -- G8：本弹窗走绿洲币（UGCCommoditySystem），最大数量按绿洲币余额算
+	self._productPurchaseLimit = 0 -- G8：Shop 表无限购列，绿洲币限购改走官方 GetUGCProductList
 	
 	-- [Editor Generated Lua] BindingProperty Begin:
 	self.Image_130:BindingProperty("Brush", self.Image_130_Brush, self);
@@ -134,34 +436,23 @@ function QueRen:Image_130_Brush(ReturnValue)
 	return { ResourceObject = self._productTexture };
 end
 
---- Button_263释放事件：增加购买数量，点一下加1
+--- Button_263释放事件：增加购买数量，点一下加1（上限 = 限购剩余 / 货币可买 / 背包可容 的最小值）
 function QueRen:Button_263_OnReleased()
-	--[[ output log disabled ]]
-	self._productCount = (self._productCount or 1) + 1
-	-- 直接更新数量和总额文字
-	self.TextBlock_251:SetText(tostring(self._productCount))
-	self.TextBlock_183:SetText(tostring((self._productPrice or 0) * self._productCount))
-	--[[ output log disabled ]]
-	--[[ output log disabled ]]
-	return nil;
+	return BuyMax.StepCount(self, 1);
 end
 
 --- Button_300释放事件：减少购买数量，点一下减1（不能小于1）
 function QueRen:Button_300_OnReleased()
-	--[[ output log disabled ]]
 	local newCount = (self._productCount or 1) - 1
-	if newCount < 1 then
-		--[[ output log disabled ]]
-		--[[ output log disabled ]]
+	if newCount < BuyMax.MIN_COUNT then
 		return nil
 	end
-	self._productCount = newCount
-	-- 直接更新数量和总额文字
-	self.TextBlock_251:SetText(tostring(self._productCount))
-	self.TextBlock_183:SetText(tostring((self._productPrice or 0) * self._productCount))
-	--[[ output log disabled ]]
-	--[[ output log disabled ]]
-	return nil;
+	return BuyMax.StepCount(self, -1);
+end
+
+--- G8「最大」入口：数量直接拉到当前可买上限（由蓝图 Button_Max 或外部脚本调用）
+function QueRen:MaxProductCount()
+	return BuyMax.ApplyMaxCount(self);
 end
 
 local function CloseSelf(self)
@@ -259,5 +550,8 @@ end
 function QueRen:Destruct()
 	UIMotionKit.Release(self)
 end
+
+--- 导出 G8 最大数量工具：QueRen 系列其它弹窗 require 本文件后取 .BuyMax，共用同一套实现
+QueRen.BuyMax = BuyMax
 
 return QueRen

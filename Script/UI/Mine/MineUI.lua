@@ -1,0 +1,3 @@
+-- MineUI.lua - 【S5 矿区面板】界面逻辑
+-- 数据：MineSystem.CanMine / GetRemainCount / GetCooldownRemain / ServerMine
+-- 约定：冷却遮罩由 GetCooldownRemain 驱动，不要在客户端自行计时判定。

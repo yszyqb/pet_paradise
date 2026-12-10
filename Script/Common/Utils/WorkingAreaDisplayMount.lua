@@ -6,7 +6,7 @@ local WorkingAreaDisplayMount = {}
 --- 统一打工区 3DUI 资源路径（挂载到所有 WorkingArea）
 local DEFAULT_UI_PATH = "Asset/Blueprint/Prefabs/UI/districtDisplay/Work.Work_C"
 --- 默认头顶偏移（常驻显示高度）
-local DEFAULT_OFFSET = { X = 0, Y = 0, Z = 1000 }
+local DEFAULT_OFFSET = { X = 0, Y = 0, Z = 300 }
 --- 打工区 UI 是否常驻显示（不受 WorkTrigger 隐藏）
 local ALWAYS_VISIBLE = true
 --- 注册表命名空间前缀，避免与宠物等其它系统共用数字 workId 冲突

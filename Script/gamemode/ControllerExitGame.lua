@@ -357,6 +357,8 @@ local function MergeControllerData(PlayerData, Controller)
                     WorkPerfectTime = srcItem.WorkPerfectTime or 0,
                     CharmValue = archivedPetItem.CharmValue or 0,
                     UI3D = ui3dValue,
+                    -- 【G0】宠物扩展数据（词条 / 转生等）：先继承旧存档，Actor 有效时下面再覆盖
+                    PetExtra = archivedPetItem.PetExtra,
                 }
                 if PetActorRef then
                     --[[ output log disabled ]]
@@ -382,6 +384,14 @@ local function MergeControllerData(PlayerData, Controller)
                     PetItem.GoldRate = ControllerExitGame.GetAttrSafe(PetActorRef, "GoldRate", PetItem.GoldRate)
                     PetItem.ExpRate = ControllerExitGame.GetAttrSafe(PetActorRef, "ExpRate", PetItem.ExpRate)
                     PetItem.NameCount = ControllerExitGame.GetAttrSafe(PetActorRef, "NameCount", PetItem.NameCount)
+                    -- 【G0】导出宠物扩展数据（词条 / 转生 / 图鉴等），随宠物存档一起持久化
+                    local okPersist, PetPersist = pcall(require, "Script.Common.Utils.PetPersist")
+                    if okPersist and type(PetPersist) == "table" and type(PetPersist.Export) == "function" then
+                        local exportedExtra = PetPersist.Export(PetActorRef)
+                        if type(exportedExtra) == "table" then
+                            PetItem.PetExtra = exportedExtra
+                        end
+                    end
                 else
                     --[[ output log disabled ]]
                 end

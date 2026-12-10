@@ -598,8 +598,18 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                 ExpRate = Pet.ExpRate or 1.0,
                 NameCount = Pet.NameCount or 0,
                 UI3D = ui3dName,
+                PetExtra = Pet.PetExtra, -- 【G0】存档中的宠物扩展数据，创建 Actor 后绑定回内存
             }
             Controller.PetDataStrct:Add(PetItem)
+
+            -- 【G0】把存档里的扩展数据（词条 / 转生 / 图鉴等）绑定到刚恢复的宠物 Actor
+            local okPersist, PetPersist = pcall(require, "Script.Common.Utils.PetPersist")
+            if okPersist and type(PetPersist) == "table" and type(PetPersist.BindFromArchiveRow) == "function" then
+                local bound = PetPersist.BindFromArchiveRow(PetItem, Actor)
+                if bound then
+                    ugcprint("【PetActorDic+LoadPlayerArchive】宠物扩展数据已绑定: Name=" .. tostring(Pet.Name) .. ", Actor=" .. tostring(Actor))
+                end
+            end
             --[[ output log disabled ]]
 
 
