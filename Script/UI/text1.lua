@@ -86,6 +86,7 @@ local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local text1 = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local UIUtils = require("Script.Common.UI.UIUtils")
+local UIMotionKit = require("Script.Common.UI.UIMotionKit")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 统一服务器时间，仅用于Buff剩余时间倒计时显示
 local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
@@ -249,22 +250,33 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
     if not Entry then
         return nil
     end
+    local isTable = (type(Entry) == "table")
     local petActor = Entry.PetActor
-    local petPath = nil
-    local petKey = Entry.PetKey
-    local modelName = Entry.UI3D
+    local petPath = isTable and (Entry.PetPath or Entry.Path) or Entry.Path
+    local petKey = isTable and Entry.PetKey or nil
+    local modelName = isTable and Entry.UI3D or nil
     local level = 1
-    local starLevel = tonumber(Entry.StarLevel) or 0
-    local rebirthLevel = tonumber(Entry.RebirthLevel) or 0
+    local starLevel = isTable and (tonumber(Entry.StarLevel) or 0) or 0
+    local rebirthLevel = isTable and (tonumber(Entry.RebirthLevel) or 0) or 0
+    local hasClientStar = false
 
-    if SlotIndex and PlayerControllers and type(PlayerControllers._ClientPetMetaBySlot) == "table" then
-        local slotMeta = PlayerControllers._ClientPetMetaBySlot[SlotIndex]
+    local pc = PlayerControllers
+    if not pc and UGCGameSystem and UGCGameSystem.GetLocalPlayerController then
+        local okPc, localPc = pcall(UGCGameSystem.GetLocalPlayerController)
+        if okPc and localPc then
+            pc = localPc
+            PlayerControllers = localPc
+        end
+    end
+    if SlotIndex and pc and type(pc._ClientPetMetaBySlot) == "table" then
+        local slotMeta = pc._ClientPetMetaBySlot[SlotIndex]
         if type(slotMeta) == "table" then
             if (not petKey or petKey == "") and type(slotMeta.petKey) == "string" and slotMeta.petKey ~= "" then
                 petKey = slotMeta.petKey
             end
             if tonumber(slotMeta.starLevel) then
                 starLevel = math.max(starLevel, math.floor(tonumber(slotMeta.starLevel) or 0))
+                hasClientStar = true
             end
             if tonumber(slotMeta.rebirthLevel) then
                 rebirthLevel = math.max(rebirthLevel, math.floor(tonumber(slotMeta.rebirthLevel) or 0))
@@ -280,18 +292,20 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
         valid = okValid and isV == true
         if valid or type(petActor) == "table" then
             pcall(function()
-                if type(petActor.PetPath) == "string" and petActor.PetPath ~= "" then
+                if (type(petActor) == "table" or not petPath or petPath == "") and type(petActor.PetPath) == "string" and petActor.PetPath ~= "" then
                     petPath = petActor.PetPath
                 end
-                if type(petActor.PetKey) == "string" and petActor.PetKey ~= "" then
+                if (type(petActor) == "table" or not petKey or petKey == "") and type(petActor.PetKey) == "string" and petActor.PetKey ~= "" then
                     petKey = petActor.PetKey
                 end
-                local rawStar = petActor.StarLevel
-                if rawStar == nil and UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
-                    rawStar = UGCAttributeSystem.GetGameAttributeValue(petActor, "StarLevel")
-                end
-                if rawStar ~= nil then
-                    starLevel = tonumber(rawStar) or starLevel
+                if not hasClientStar or type(petActor) == "table" then
+                    local rawStar = petActor.StarLevel
+                    if rawStar == nil and UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
+                        rawStar = UGCAttributeSystem.GetGameAttributeValue(petActor, "StarLevel")
+                    end
+                    if rawStar ~= nil then
+                        starLevel = tonumber(rawStar) or starLevel
+                    end
                 end
                 if UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
                     local lv = UGCAttributeSystem.GetGameAttributeValue(petActor, "Level")
@@ -307,6 +321,10 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
 
     local info = PetMasterConfig.GetWarehouseDisplayInfo(petPath, petKey, modelName, level, starLevel)
     if type(info) == "table" then
+        if (not info.PetKey or info.PetKey == "") and petKey and petKey ~= "" then
+            info.PetKey = tostring(petKey)
+        end
+        info.Level = info.Level or level
         info.RebirthLevel = rebirthLevel
     end
     return info
@@ -560,7 +578,8 @@ function text1:DrawWarehouseSlot(Index, Entry)
             button:SetBackgroundColor(targetColor)
         end)
     end
-    local starBadge = self["StarBadge_" .. tostring(Index)]
+    local starBadge = (self.ResolveStarWidget and self:ResolveStarWidget("StarBadge_" .. tostring(Index)))
+        or self["StarBadge_" .. tostring(Index)]
     if starBadge then
         pcall(function()
             if info and (info.StarLevel or 0) > 0 then
@@ -726,6 +745,7 @@ function text1:Destruct()
     --[[ output log disabled ]]
     -- 清理Buff状态面板的本地倒计时与详情，避免实例销毁后定时器残留
     self:CleanupBuffStatusPanel()
+    pcall(function() UIMotionKit.Release(self) end)
     -- 销毁3D展示预览模型
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
     if PlayerController then
@@ -1184,6 +1204,7 @@ function text1:Close_OnClicked()
         -- 销毁当前客户端本地预览模型
         CF_FWDRPC.ClientDestroyPreviewModel(pc)
     end
+    pcall(function() UIMotionKit.Release(self) end)
     UGCGameSystem.SetMouseCursorShowState(false)
     -- 同时清理挂点与视口残留，避免 AddToViewport + AddToSlot 后仅摘挂点导致视口/同层残留
     local RemoveFromSlotOk, RemoveFromSlotErr = pcall(function()
@@ -1617,6 +1638,36 @@ end
 
 -- ==================== 单宠星魂突破与 UR 2.5:1 碎片兑换交互 ====================
 
+local STAR_UP_BUSY_TIMEOUT_SEC = 2.5
+
+local function StarNowSec()
+    if os and os.clock then
+        return os.clock()
+    end
+    return os.time()
+end
+
+function text1:ResolveStarWidget(name)
+    if not self or not name then
+        return nil
+    end
+    self._starWidgetCache = self._starWidgetCache or {}
+    if self._starWidgetCache[name] then
+        return self._starWidgetCache[name]
+    end
+    local w = self[name]
+    if not w and self.GetWidgetFromName then
+        local ok, found = pcall(function() return self:GetWidgetFromName(name) end)
+        if ok and found then
+            w = found
+        end
+    end
+    if w then
+        self._starWidgetCache[name] = w
+    end
+    return w
+end
+
 local function SafeSetStarText(widget, text)
     if widget and widget.SetText then
         pcall(function() widget:SetText(tostring(text or "")) end)
@@ -1635,46 +1686,58 @@ local function SafeSetStarOpacity(widget, opacity)
     end
 end
 
+function text1:ClearStarUpBusy()
+    self._starUpBusy = false
+    self._starUpBusyUntil = 0
+end
+
 function text1:InitStarUpPanel()
     if self._starUpBound then
         return
     end
     self._starUpBound = true
-    self._starUpBusy = false
+    self._starWidgetCache = self._starWidgetCache or {}
+    self:ClearStarUpBusy()
+    self._closingStarUp = false
+    self._closingURExchange = false
     self._urExGroups = 1
 
-    if self.Btn_OpenStarUp and self.Btn_OpenStarUp.OnClicked then
-        self.Btn_OpenStarUp.OnClicked:Add(self.OpenStarUpPanel, self)
-    end
-    if self.Btn_CloseStarUp and self.Btn_CloseStarUp.OnClicked then
-        self.Btn_CloseStarUp.OnClicked:Add(self.CloseStarUpPanel, self)
-    end
-    if self.Btn_ConfirmStarUp and self.Btn_ConfirmStarUp.OnClicked then
-        self.Btn_ConfirmStarUp.OnClicked:Add(self.OnConfirmStarUpClicked, self)
-    end
-    if self.Btn_OpenURExchange and self.Btn_OpenURExchange.OnClicked then
-        self.Btn_OpenURExchange.OnClicked:Add(self.OpenURExchangePopup, self)
-    end
-    if self.Btn_ExMinus and self.Btn_ExMinus.OnClicked then
-        self.Btn_ExMinus.OnClicked:Add(function() self:StepURExchangeGroups(-1) end)
-    end
-    if self.Btn_ExPlus and self.Btn_ExPlus.OnClicked then
-        self.Btn_ExPlus.OnClicked:Add(function() self:StepURExchangeGroups(1) end)
-    end
-    if self.Btn_ExMax and self.Btn_ExMax.OnClicked then
-        self.Btn_ExMax.OnClicked:Add(self.SetURExchangeMaxGroups, self)
-    end
-    if self.Btn_ExConfirm and self.Btn_ExConfirm.OnClicked then
-        self.Btn_ExConfirm.OnClicked:Add(self.OnConfirmURExchangeClicked, self)
-    end
-    if self.Btn_ExCancel and self.Btn_ExCancel.OnClicked then
-        self.Btn_ExCancel.OnClicked:Add(self.CloseURExchangePopup, self)
+    local function BindStarButton(widgetName, keySuffix, onClickedFn)
+        local btn = self:ResolveStarWidget(widgetName)
+        if not btn then
+            return nil
+        end
+        if UIMotionKit and UIMotionKit.BindButton then
+            pcall(function() UIMotionKit.BindButton(self, btn, { ExtraKey = "star_" .. tostring(keySuffix) }) end)
+        end
+        if btn.OnClicked and onClickedFn then
+            btn.OnClicked:Add(onClickedFn, self)
+        end
+        return btn
     end
 
-    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
-    SafeSetStarOpacity(self.Panel_StarUpOverlay, 0.0)
-    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
-    SafeSetStarOpacity(self.Panel_URExchangePopup, 0.0)
+    BindStarButton("Btn_OpenStarUp", "open", self.OpenStarUpPanel)
+    BindStarButton("Btn_CloseStarUp", "close", self.CloseStarUpPanel)
+    BindStarButton("Btn_ConfirmStarUp", "confirm", self.OnConfirmStarUpClicked)
+    BindStarButton("Btn_OpenURExchange", "open_ur", self.OpenURExchangePopup)
+    local btnExMinus = BindStarButton("Btn_ExMinus", "ex_minus", nil)
+    if btnExMinus and btnExMinus.OnClicked then
+        btnExMinus.OnClicked:Add(function() self:StepURExchangeGroups(-1) end)
+    end
+    local btnExPlus = BindStarButton("Btn_ExPlus", "ex_plus", nil)
+    if btnExPlus and btnExPlus.OnClicked then
+        btnExPlus.OnClicked:Add(function() self:StepURExchangeGroups(1) end)
+    end
+    BindStarButton("Btn_ExMax", "ex_max", self.SetURExchangeMaxGroups)
+    BindStarButton("Btn_ExConfirm", "ex_confirm", self.OnConfirmURExchangeClicked)
+    BindStarButton("Btn_ExCancel", "ex_cancel", self.CloseURExchangePopup)
+
+    local ov = self:ResolveStarWidget("Panel_StarUpOverlay")
+    local pop = self:ResolveStarWidget("Panel_URExchangePopup")
+    SafeSetStarVis(ov, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(ov, 0.0)
+    SafeSetStarVis(pop, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(pop, 0.0)
     self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
 end
 
@@ -1718,23 +1781,28 @@ end
 
 function text1:RefreshStarUpEntry(Entry)
     local entry = Entry or self:GetWarehouseEntry(self._selectedWarehouseIndex)
+    local btnOpen = self:ResolveStarWidget("Btn_OpenStarUp")
+    local txtOpen = self:ResolveStarWidget("Text_OpenStarUp")
+    local redDot = self:ResolveStarWidget("Img_StarUpRedDot")
     if not entry then
-        SafeSetStarVis(self.Btn_OpenStarUp, ESlateVisibility.Collapsed)
-        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        SafeSetStarVis(btnOpen, ESlateVisibility.Collapsed)
+        SafeSetStarVis(txtOpen, ESlateVisibility.Collapsed)
+        SafeSetStarVis(redDot, ESlateVisibility.Collapsed)
         return
     end
-    SafeSetStarVis(self.Btn_OpenStarUp, ESlateVisibility.Visible)
+    SafeSetStarVis(btnOpen, ESlateVisibility.Visible)
+    SafeSetStarVis(txtOpen, ESlateVisibility.HitTestInvisible)
     local ctx = self:GetSelectedStarUpContext()
     if not ctx then
-        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        SafeSetStarVis(redDot, ESlateVisibility.Collapsed)
         return
     end
     if ctx.curStar >= ctx.PetStarService.MAX_STAR then
-        SafeSetStarText(self.Text_OpenStarUp, "★5 星魂已满")
-        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        SafeSetStarText(txtOpen, "★5 星魂已满")
+        SafeSetStarVis(redDot, ESlateVisibility.Collapsed)
         return
     end
-    SafeSetStarText(self.Text_OpenStarUp, string.format("★ 星魂突破 (%d/5)", ctx.curStar))
+    SafeSetStarText(txtOpen, string.format("★ 星魂突破 (%d/5)", ctx.curStar))
     local nextStar = ctx.curStar + 1
     local gateOk = ctx.PetStarService.CheckStarGate({
         level = ctx.info.Level or 1,
@@ -1742,20 +1810,56 @@ function text1:RefreshStarUpEntry(Entry)
     }, nextStar)
     local plan = ctx.PetStarService.ComputeStarConsumePlan(ctx.cfg, ctx.curStar, ctx.haveExcl, ctx.haveUniv, true)
     local showDot = (gateOk == true and plan and plan.ok == true)
-    SafeSetStarVis(self.Img_StarUpRedDot, showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetStarVis(redDot, showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
 end
 
 function text1:OpenStarUpPanel()
+    ugcprint("【text1+OpenStarUpPanel】入口: slot=" .. tostring(self._selectedWarehouseIndex))
+    self._closingStarUp = false
     self:RefreshStarUpPanel()
-    SafeSetStarOpacity(self.Panel_StarUpOverlay, 1.0)
-    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Visible)
+    local ov = self:ResolveStarWidget("Panel_StarUpOverlay")
+    SafeSetStarOpacity(ov, 1.0)
+    SafeSetStarVis(ov, ESlateVisibility.Visible)
+    local card = self:ResolveStarWidget("Panel_StarCard")
+    local mask = self:ResolveStarWidget("Img_StarMask")
+    if card and UIMotionKit and UIMotionKit.PlayPanelOpen then
+        pcall(function()
+            UIMotionKit.PlayPanelOpen(self, card, { MaskWidget = mask, MaskOpacity = 0.72 })
+        end)
+    end
 end
 
 function text1:CloseStarUpPanel()
-    self._starUpBusy = false
-    self:CloseURExchangePopup()
-    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
-    SafeSetStarOpacity(self.Panel_StarUpOverlay, 0.0)
+    if self._closingStarUp then
+        return
+    end
+    self._closingStarUp = true
+    self:ClearStarUpBusy()
+    self:CloseURExchangePopup(true)
+    local ov = self:ResolveStarWidget("Panel_StarUpOverlay")
+    local card = self:ResolveStarWidget("Panel_StarCard")
+    local mask = self:ResolveStarWidget("Img_StarMask")
+
+    local finished = false
+    local function FinishHide()
+        if finished then
+            return
+        end
+        finished = true
+        self._closingStarUp = false
+        SafeSetStarVis(ov, ESlateVisibility.Collapsed)
+        SafeSetStarOpacity(ov, 0.0)
+    end
+
+    local closeOk, closeGroup = pcall(function()
+        if card and UIMotionKit and UIMotionKit.PlayPanelClose then
+            return UIMotionKit.PlayPanelClose(self, card, { MaskWidget = mask, OnFinished = FinishHide })
+        end
+        return nil
+    end)
+    if not closeOk or (closeGroup == nil and not finished) then
+        FinishHide()
+    end
 end
 
 function text1:RefreshStarUpPanel()
@@ -1766,13 +1870,18 @@ function text1:RefreshStarUpPanel()
     end
     local cfg = ctx.cfg or {}
     local isUR = (cfg.RarityGroup == "UR")
-    SafeSetStarText(self.Text_StarHeader, string.format("%s [%s]  当前星级：★%d / ★5", tostring(cfg.DisplayName or ctx.entry.Name or ctx.petKey), tostring(ctx.info.TierName or ""), ctx.curStar))
+    SafeSetStarText(self:ResolveStarWidget("Text_StarHeader"), string.format("%s [%s]  当前星级：★%d / ★5", tostring(cfg.DisplayName or ctx.entry.Name or ctx.petKey), tostring(ctx.info.TierName or ""), ctx.curStar))
 
     local curRule = ctx.PetProgressionCalc.STAR_CONFIG[ctx.curStar] or ctx.PetProgressionCalc.STAR_CONFIG[0]
+    local walletTxt = self:ResolveStarWidget("Text_ShardWallet")
+    local gateTxt = self:ResolveStarWidget("Text_StarGate")
+    local compareTxt = self:ResolveStarWidget("Text_StarCompare")
+    local confirmTxt = self:ResolveStarWidget("Text_ConfirmStarUp")
+
     if ctx.curStar >= ctx.PetStarService.MAX_STAR then
-        SafeSetStarText(self.Text_ShardWallet, string.format("专属星魂碎片：%d  |  万能星魂碎片：%d\n已达到最高 5 星满星状态", ctx.haveExcl, ctx.haveUniv))
-        SafeSetStarText(self.Text_StarGate, "等级/转生门槛：已全部达成")
-        SafeSetStarText(self.Text_StarCompare, string.format(
+        SafeSetStarText(walletTxt, string.format("专属星魂碎片：%d  |  万能星魂碎片：%d\n已达到最高 5 星满星状态", ctx.haveExcl, ctx.haveUniv))
+        SafeSetStarText(gateTxt, "等级/转生门槛：已全部达成")
+        SafeSetStarText(compareTxt, string.format(
             "当前满星总加成：金币+%d%%  经验+%d%%  魅力+%d%%  耗时-%.1fs  完美+%.1fx",
             math.floor((curRule.goldAdd or 0) * 100 + 0.5),
             math.floor((curRule.expAdd or 0) * 100 + 0.5),
@@ -1780,7 +1889,7 @@ function text1:RefreshStarUpPanel()
             curRule.timeReduce or 0,
             curRule.perfectMulAdd or 0
         ))
-        SafeSetStarText(self.Text_ConfirmStarUp, "已满 5 星")
+        SafeSetStarText(confirmTxt, "已满 5 星")
     else
         local nextStar = ctx.curStar + 1
         local nextRule = ctx.PetProgressionCalc.STAR_CONFIG[nextStar]
@@ -1792,18 +1901,18 @@ function text1:RefreshStarUpPanel()
         else
             consumeHint = string.format("本次消耗：总计 %d（优先扣专属 %d + 万能补足 %d）", cost, plan.needExcl or 0, plan.needUniv or 0)
         end
-        SafeSetStarText(self.Text_ShardWallet, string.format("专属碎片：%d  |  万能碎片：%d\n%s", ctx.haveExcl, ctx.haveUniv, consumeHint))
+        SafeSetStarText(walletTxt, string.format("专属碎片：%d  |  万能碎片：%d\n%s", ctx.haveExcl, ctx.haveUniv, consumeHint))
 
         local gateOk, gateDesc = ctx.PetStarService.CheckStarGate({
             level = ctx.info.Level or 1,
             rebirthLevel = ctx.info.RebirthLevel or 0,
         }, nextStar)
-        SafeSetStarText(self.Text_StarGate, (gateOk and "突破门槛：[已达标] " or "突破门槛：[未达标] ") .. tostring(gateDesc))
+        SafeSetStarText(gateTxt, (gateOk and "突破门槛：[已达标] " or "突破门槛：[未达标] ") .. tostring(gateDesc))
 
         local compat = PetMasterConfig.Phase2CompatConfig or {}
         local curTimeRed = (curRule.timeReduce or 0) + ((not compat.UseRebirthGateForStar) and (curRule.phase2TransitionTimeReduce or 0) or 0)
         local nextTimeRed = (nextRule.timeReduce or 0) + ((not compat.UseRebirthGateForStar) and (nextRule.phase2TransitionTimeReduce or 0) or 0)
-        SafeSetStarText(self.Text_StarCompare, string.format(
+        SafeSetStarText(compareTxt, string.format(
             "★%d -> ★%d 属性对比：\n金币 +%d%% -> +%d%% | 经验 +%d%% -> +%d%% | 魅力 +%d%% -> +%d%%\n耗时缩减 %.1fs -> %.1fs | 完美倍率 +%.1fx -> +%.1fx\n新解锁：%s",
             ctx.curStar, nextStar,
             math.floor((curRule.goldAdd or 0) * 100 + 0.5), math.floor((nextRule.goldAdd or 0) * 100 + 0.5),
@@ -1813,16 +1922,17 @@ function text1:RefreshStarUpPanel()
             curRule.perfectMulAdd or 0, nextRule.perfectMulAdd or 0,
             tostring(ctx.PetStarService.STAR_UNLOCK_DESCS[nextStar] or "")
         ))
-        SafeSetStarText(self.Text_ConfirmStarUp, string.format("突破至 ★%d (%d碎片)", nextStar, cost))
+        SafeSetStarText(confirmTxt, string.format("突破至 ★%d (%d碎片)", nextStar, cost))
     end
 
-    SafeSetStarText(self.Text_StarResonanceTip, "5星全队共鸣：解锁5星后其余出战宠共享该宠15%基础星魂加成（即+22.5%金/经，全队共鸣合计上限+90%）。")
-    SafeSetStarVis(self.Btn_OpenURExchange, isUR and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
-    SafeSetStarVis(self.Text_OpenURExchange, isUR and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetStarText(self:ResolveStarWidget("Text_StarResonanceTip"), "5星全队共鸣：解锁5星后其余出战宠共享该宠15%基础星魂加成（即+22.5%金/经，全队共鸣合计上限+90%）。")
+    SafeSetStarVis(self:ResolveStarWidget("Btn_OpenURExchange"), isUR and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+    SafeSetStarVis(self:ResolveStarWidget("Text_OpenURExchange"), isUR and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
 end
 
 function text1:OnConfirmStarUpClicked()
-    if self._starUpBusy then
+    local now = StarNowSec()
+    if self._starUpBusy and now < (tonumber(self._starUpBusyUntil) or 0) then
         return
     end
     local ctx = self:GetSelectedStarUpContext()
@@ -1833,7 +1943,9 @@ function text1:OnConfirmStarUpClicked()
     if not pc then
         return
     end
+    ugcprint("【text1+OnConfirmStarUpClicked】发起升星: slot=" .. tostring(ctx.slotIdx) .. ", petKey=" .. tostring(ctx.petKey))
     self._starUpBusy = true
+    self._starUpBusyUntil = now + STAR_UP_BUSY_TIMEOUT_SEC
     pcall(function()
         UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_PetStarUp", ctx.slotIdx, true)
     end)
@@ -1844,15 +1956,49 @@ function text1:OpenURExchangePopup()
     if not ctx or not ctx.cfg or ctx.cfg.RarityGroup ~= "UR" then
         return
     end
+    ugcprint("【text1+OpenURExchangePopup】打开兑换弹窗: petKey=" .. tostring(ctx.petKey))
+    self._closingURExchange = false
     self._urExGroups = 1
     self:RefreshURExchangePopup()
-    SafeSetStarOpacity(self.Panel_URExchangePopup, 1.0)
-    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Visible)
+    local pop = self:ResolveStarWidget("Panel_URExchangePopup")
+    SafeSetStarOpacity(pop, 1.0)
+    SafeSetStarVis(pop, ESlateVisibility.Visible)
+    if pop and UIMotionKit and UIMotionKit.PlayPanelOpen then
+        pcall(function() UIMotionKit.PlayPanelOpen(self, pop) end)
+    end
 end
 
-function text1:CloseURExchangePopup()
-    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
-    SafeSetStarOpacity(self.Panel_URExchangePopup, 0.0)
+function text1:CloseURExchangePopup(immediate)
+    local pop = self:ResolveStarWidget("Panel_URExchangePopup")
+    if immediate == true then
+        self._closingURExchange = false
+        SafeSetStarVis(pop, ESlateVisibility.Collapsed)
+        SafeSetStarOpacity(pop, 0.0)
+        return
+    end
+    if self._closingURExchange then
+        return
+    end
+    self._closingURExchange = true
+    local finished = false
+    local function FinishHide()
+        if finished then
+            return
+        end
+        finished = true
+        self._closingURExchange = false
+        SafeSetStarVis(pop, ESlateVisibility.Collapsed)
+        SafeSetStarOpacity(pop, 0.0)
+    end
+    local closeOk, closeGroup = pcall(function()
+        if pop and UIMotionKit and UIMotionKit.PlayPanelClose then
+            return UIMotionKit.PlayPanelClose(self, pop, { OnFinished = FinishHide })
+        end
+        return nil
+    end)
+    if not closeOk or (closeGroup == nil and not finished) then
+        FinishHide()
+    end
 end
 
 function text1:StepURExchangeGroups(delta)
@@ -1879,13 +2025,13 @@ function text1:RefreshURExchangePopup()
     local groups = math.max(1, math.floor(tonumber(self._urExGroups) or 1))
     local costUniv = groups * 5
     local gainExcl = groups * 2
-    SafeSetStarText(self.Text_URExchangeTitle, "UR 专属碎片兑换 (2.5:1)")
-    SafeSetStarText(self.Text_URExchangeInfo, string.format(
+    SafeSetStarText(self:ResolveStarWidget("Text_URExchangeTitle"), "UR 专属碎片兑换 (2.5:1)")
+    SafeSetStarText(self:ResolveStarWidget("Text_URExchangeInfo"), string.format(
         "目标宠物：%s\n当前万能碎片：%d  |  当前专属碎片：%d\n本次将消耗 %d 万能碎片 -> 兑换 %d 专属碎片",
         tostring(ctx.cfg and ctx.cfg.DisplayName or ctx.petKey),
         ctx.haveUniv, ctx.haveExcl, costUniv, gainExcl
     ))
-    SafeSetStarText(self.Text_ExCount, string.format("兑换 %d 组 (%d→%d)", groups, costUniv, gainExcl))
+    SafeSetStarText(self:ResolveStarWidget("Text_ExCount"), string.format("兑换 %d 组 (%d→%d)", groups, costUniv, gainExcl))
 end
 
 function text1:OnConfirmURExchangeClicked()
@@ -1903,48 +2049,64 @@ function text1:OnConfirmURExchangeClicked()
     end)
 end
 
+local function IsPanelVisible(panel)
+    if not panel or not panel.GetVisibility then
+        return false
+    end
+    local okVis, v = pcall(function() return panel:GetVisibility() end)
+    return okVis and v == ESlateVisibility.Visible
+end
+
 function text1:OnPhase2SyncedForStarUp()
-    self._starUpBusy = false
+    self:ClearStarUpBusy()
     self:RefreshWarehouseGrid(true)
     self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
-    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
-        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
-        if okVis and v == ESlateVisibility.Visible then
-            self:RefreshStarUpPanel()
-        end
+    if IsPanelVisible(self:ResolveStarWidget("Panel_StarUpOverlay")) then
+        self:RefreshStarUpPanel()
     end
-    if self.Panel_URExchangePopup and self.Panel_URExchangePopup.GetVisibility then
-        local okVis2, v2 = pcall(function() return self.Panel_URExchangePopup:GetVisibility() end)
-        if okVis2 and v2 == ESlateVisibility.Visible then
-            self:RefreshURExchangePopup()
+    if IsPanelVisible(self:ResolveStarWidget("Panel_URExchangePopup")) then
+        self:RefreshURExchangePopup()
+    end
+end
+
+function text1:OnPetStarUpResult(ev)
+    self:ClearStarUpBusy()
+    self:RefreshWarehouseGrid(true)
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+    if IsPanelVisible(self:ResolveStarWidget("Panel_StarUpOverlay")) then
+        self:RefreshStarUpPanel()
+    end
+    if type(ev) == "table" and ev.ok == true and UIMotionKit and UIMotionKit.PlayNodeUnlock then
+        local hdr = self:ResolveStarWidget("Text_StarHeader")
+        if hdr then
+            pcall(function() UIMotionKit.PlayNodeUnlock(self, hdr, { Overshoot = 1.12 }) end)
+        end
+        local slotIdx = tonumber(ev.slotIndex) or self._selectedWarehouseIndex
+        if slotIdx then
+            local badge = self:ResolveStarWidget("StarBadge_" .. tostring(slotIdx))
+            if badge then
+                pcall(function() UIMotionKit.PlayNodeUnlock(self, badge, { Overshoot = 1.2 }) end)
+            end
         end
     end
 end
 
-function text1:OnPetStarUpResult()
-    self._starUpBusy = false
-    self:RefreshWarehouseGrid(true)
+function text1:OnURShardConverted(ev)
     self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
-    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
-        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
-        if okVis and v == ESlateVisibility.Visible then
-            self:RefreshStarUpPanel()
-        end
+    if IsPanelVisible(self:ResolveStarWidget("Panel_StarUpOverlay")) then
+        self:RefreshStarUpPanel()
     end
-end
-
-function text1:OnURShardConverted()
-    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
-    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
-        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
-        if okVis and v == ESlateVisibility.Visible then
-            self:RefreshStarUpPanel()
-        end
+    if IsPanelVisible(self:ResolveStarWidget("Panel_URExchangePopup")) then
+        self:RefreshURExchangePopup()
     end
-    if self.Panel_URExchangePopup and self.Panel_URExchangePopup.GetVisibility then
-        local okVis2, v2 = pcall(function() return self.Panel_URExchangePopup:GetVisibility() end)
-        if okVis2 and v2 == ESlateVisibility.Visible then
-            self:RefreshURExchangePopup()
+    if type(ev) == "table" and ev.ok == true and UIMotionKit and UIMotionKit.PlayScale then
+        local shardIcon = self:ResolveStarWidget("Img_UnivShardIcon") or self:ResolveStarWidget("Text_ShardWallet")
+        if shardIcon then
+            pcall(function()
+                UIMotionKit.PlayScale(self, shardIcon, 1.12, "Fast", "ur_shard_convert", function()
+                    pcall(function() UIMotionKit.PlayScale(self, shardIcon, 1.0, "Fast", "ur_shard_convert", nil, 1.12) end)
+                end, 1.0)
+            end)
         end
     end
 end
