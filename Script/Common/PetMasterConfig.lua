@@ -827,6 +827,8 @@ function PetMasterConfig.GetWarehouseDisplayInfo(petPath, petKey, modelName, lev
     local detailText = inherentText .. "\n被动：" .. passiveText
 
     return {
+        PetKey = cfg and cfg.PetKey or (petKey and tostring(petKey) or nil),
+        Level = lv,
         TierId = tier.TierId,
         TierName = tier.DisplayName,
         ColorRGBA = tier.ColorRGBA,

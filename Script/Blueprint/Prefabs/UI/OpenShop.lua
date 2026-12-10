@@ -23,6 +23,7 @@
 ---@field Image_PetWheelRedDot UImage
 ---@field Image_QianDaoRedDot UImage
 ---@field Image_RenWuRedDot UImage
+---@field Image_ShouQiRedDot UImage
 ---@field PaiHangBan UImage
 ---@field QianDao UImage
 ---@field RenWu UImage
@@ -468,12 +469,34 @@ function OpenShop:Destruct()
 	self._petWheelBound = false
 	self._petTempleBound = false
 	self._CollapseToggle = nil
+	self._renWuRedDotWantShow = nil
+	self._petTempleRedDotWantShow = nil
+	self._petDexRedDotWantShow = nil
+	self._petWheelRedDotWantShow = nil
+	self._RenWuRedDotVisibility = nil
 	UIMotionKit.Release(self) -- 释放本界面动效句柄，避免控件销毁后回调悬挂
 	--[[ output log disabled ]]
 end
 
+--- 刷新折叠开关按钮（ShouQiZhanKai）的汇总红点（Image_ShouQiRedDot）：
+--- 仅当菜单处于折叠态且折叠区内任一入口（每日任务/神殿/图鉴/抽奖）存在红点时亮起，展开或全部无红点时熄灭。
+function OpenShop:RefreshCollapseToggleRedDot()
+	local dot = ResolveOpenShopWidget(self, "Image_ShouQiRedDot")
+	if not dot or not IsMailDotObjectValid(dot) then
+		return
+	end
+	local hasAny = (self._renWuRedDotWantShow == true)
+		or (self._petTempleRedDotWantShow == true)
+		or (self._petDexRedDotWantShow == true)
+		or (self._petWheelRedDotWantShow == true)
+	local show = (self.bMenuExpanded == false) and hasAny
+	pcall(function()
+		dot:SetVisibility(show and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+	end)
+end
+
 --- 主界面右侧面板收起/展开：控制第 2、3 排入口（含神殿/图鉴/抽奖）与可折叠底框 GKBG 的可见性，
---- 同时联动隐藏或重刷对应独立红点，防止折叠期间红点悬空残留在屏幕上。
+--- 同时联动隐藏或重刷对应独立红点及折叠按钮汇总红点。
 ---@param bExpanded boolean 是否展开
 function OpenShop:SetMenuExpanded(bExpanded)
 	self.bMenuExpanded = bExpanded and true or false
@@ -495,31 +518,31 @@ function OpenShop:SetMenuExpanded(bExpanded)
 	local RedDot = ResolveOpenShopWidget(self, "Image_RenWuRedDot")
 	if RedDot then
 		if self.bMenuExpanded then
-			if self._RenWuRedDotVisibility ~= nil then
+			local refreshed = DailyTaskRedDot and DailyTaskRedDot.Refresh and DailyTaskRedDot.Refresh() or false
+			if not refreshed and self._RenWuRedDotVisibility ~= nil then
 				local SavedVisibility = self._RenWuRedDotVisibility
 				self._RenWuRedDotVisibility = nil
 				pcall(function() RedDot:SetVisibility(SavedVisibility) end)
+			else
+				self._RenWuRedDotVisibility = nil
 			end
 		else
 			local OkGet, CurrentVisibility = pcall(function() return RedDot:GetVisibility() end)
 			if OkGet and CurrentVisibility ~= nil then
 				self._RenWuRedDotVisibility = CurrentVisibility
+				if self._renWuRedDotWantShow == nil then
+					self._renWuRedDotWantShow = (CurrentVisibility == ESlateVisibility.Visible
+						or CurrentVisibility == ESlateVisibility.SelfHitTestInvisible
+						or CurrentVisibility == ESlateVisibility.HitTestInvisible)
+				end
 			end
 			pcall(function() RedDot:SetVisibility(ESlateVisibility.Collapsed) end)
 		end
 	end
-	if self.bMenuExpanded then
-		self:RefreshPetTempleRedDot()
-		self:RefreshPetDexRedDot()
-		self:RefreshPetWheelRedDot()
-	else
-		for _, DotName in ipairs({ "Image_PetTempleRedDot", "Image_PetDexRedDot", "Image_PetWheelRedDot" }) do
-			local Dot = ResolveOpenShopWidget(self, DotName)
-			if Dot and IsMailDotObjectValid(Dot) then
-				pcall(function() Dot:SetVisibility(ESlateVisibility.Collapsed) end)
-			end
-		end
-	end
+	self:RefreshPetTempleRedDot()
+	self:RefreshPetDexRedDot()
+	self:RefreshPetWheelRedDot()
+	self:RefreshCollapseToggleRedDot()
 end
 
 --- 收起/展开按钮点击：切换第 2、3 排的显示。
@@ -1447,16 +1470,9 @@ function OpenShop:OnPetWheelClicked()
 	return nil
 end
 
---- 刷新宠物轮盘红点：每日 1 元首抽可用、有抽奖券(8320013/8320014)或星砂可兑(>=25)时亮起（折叠时保持隐藏）。
+--- 刷新宠物轮盘红点：每日 1 元首抽可用、有抽奖券(8320013/8320014)或星砂可兑(>=25)时亮起（折叠时同步维护业务红点标记并联动折叠开关红点）。
 function OpenShop:RefreshPetWheelRedDot()
 	local dot = ResolveOpenShopWidget(self, "Image_PetWheelRedDot")
-	if not dot or not IsMailDotObjectValid(dot) then
-		return
-	end
-	if self.bMenuExpanded == false then
-		pcall(function() dot:SetVisibility(ESlateVisibility.Collapsed) end)
-		return
-	end
 	local pc = UGCGameSystem.GetLocalPlayerController()
 	local showDot = false
 	if pc then
@@ -1483,9 +1499,13 @@ function OpenShop:RefreshPetWheelRedDot()
 			end
 		end
 	end
-	pcall(function()
-		dot:SetVisibility((showDot and self.bMenuExpanded ~= false) and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
-	end)
+	self._petWheelRedDotWantShow = showDot
+	if dot and IsMailDotObjectValid(dot) then
+		pcall(function()
+			dot:SetVisibility((showDot and self.bMenuExpanded ~= false) and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+		end)
+	end
+	self:RefreshCollapseToggleRedDot()
 end
 
 function OpenShop:BindPetWheelRedDot()
@@ -1531,24 +1551,21 @@ function OpenShop:UnbindPetDexEntry()
 	self._petDexBound = false
 end
 
---- 刷新图鉴红点：任一羁绊或里程碑可领取即亮（折叠时保持隐藏）。
+--- 刷新图鉴红点：任一羁绊或里程碑可领取即亮（折叠时同步维护业务红点标记并联动折叠开关红点）。
 function OpenShop:RefreshPetDexRedDot()
 	local dot = ResolveOpenShopWidget(self, "Image_PetDexRedDot")
-	if not dot or not IsMailDotObjectValid(dot) then
-		return
-	end
-	if self.bMenuExpanded == false then
-		pcall(function() dot:SetVisibility(ESlateVisibility.Collapsed) end)
-		return
-	end
 	local state = PetDexService.GetClientState()
 	local show = false
 	if state then
 		show = PetDexService.HasClaimableReward(state) and true or false
 	end
-	pcall(function()
-		dot:SetVisibility((show and self.bMenuExpanded ~= false) and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
-	end)
+	self._petDexRedDotWantShow = show
+	if dot and IsMailDotObjectValid(dot) then
+		pcall(function()
+			dot:SetVisibility((show and self.bMenuExpanded ~= false) and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+		end)
+	end
+	self:RefreshCollapseToggleRedDot()
 end
 
 --- 打开宠物图鉴 UI（WBP_PetDex），复用/防重打开。
@@ -1597,6 +1614,9 @@ function OpenShop:OnPetTempleClicked()
 	end
 	local existing = UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetTemple"] or nil
 	if existing and UIUtils:IsWidgetValid(existing) then
+		if existing.EnsureHudHidden then
+			pcall(function() existing:EnsureHudHidden() end)
+		end
 		pcall(function() existing:SetVisibility(ESlateVisibility.Visible) end)
 		if existing.RefreshAll then
 			pcall(function() existing:RefreshAll() end)
@@ -1618,16 +1638,9 @@ function OpenShop:OnPetTempleClicked()
 	return nil
 end
 
---- 刷新神宠圣殿红点：存在未满阶圣殿且当前绿洲币余额 ≥ 下一阶价格时亮起（折叠时保持隐藏）。
+--- 刷新神宠圣殿红点：存在未满阶圣殿且当前绿洲币余额 ≥ 下一阶价格时亮起（折叠时同步维护业务红点标记并联动折叠开关红点）。
 function OpenShop:RefreshPetTempleRedDot()
 	local dot = ResolveOpenShopWidget(self, "Image_PetTempleRedDot")
-	if not dot or not IsMailDotObjectValid(dot) then
-		return
-	end
-	if self.bMenuExpanded == false then
-		pcall(function() dot:SetVisibility(ESlateVisibility.Collapsed) end)
-		return
-	end
 	local pc = UGCGameSystem.GetLocalPlayerController()
 	local showDot = false
 	if pc then
@@ -1653,9 +1666,13 @@ function OpenShop:RefreshPetTempleRedDot()
 			end
 		end
 	end
-	pcall(function()
-		dot:SetVisibility((showDot and self.bMenuExpanded ~= false) and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
-	end)
+	self._petTempleRedDotWantShow = showDot
+	if dot and IsMailDotObjectValid(dot) then
+		pcall(function()
+			dot:SetVisibility((showDot and self.bMenuExpanded ~= false) and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+		end)
+	end
+	self:RefreshCollapseToggleRedDot()
 end
 
 function OpenShop:BindPetTempleRedDot()

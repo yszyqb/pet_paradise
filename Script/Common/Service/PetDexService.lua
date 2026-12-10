@@ -401,9 +401,9 @@ function PetDexService.BackfillFromController(controller, playerPawn)
                     starLv = item.StarLevel or 0
                     rebirthLv = item.RebirthLevel or 0
                 else
+                    -- 真实 PetDataStrct UStruct 仅读已存在属性 Path / PetActor，禁止访问 UI3D 等不存在字段刷屏报错
                     pcall(function()
                         petPath = item.Path
-                        ui3d = item.UI3D
                         petActor = item.PetActor
                     end)
                 end
