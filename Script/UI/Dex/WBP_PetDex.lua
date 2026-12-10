@@ -341,6 +341,21 @@ local function SafeSetColor(widget, rgba)
     end
 end
 
+--- 安全调用 UIMotionKit 动效接口（无该方法或异常时静默跳过，绝不阻断业务）。
+local function SafeMotion(fnName, ...)
+    if not UIMotionKit or type(UIMotionKit[fnName]) ~= "function" then
+        return nil
+    end
+    local args = { ... }
+    local ok, res = pcall(function()
+        return UIMotionKit[fnName](table.unpack(args, 1, #args))
+    end)
+    if ok then
+        return res
+    end
+    return nil
+end
+
 local function GetLocalPC()
     if UGCGameSystem and UGCGameSystem.GetLocalPlayerController then
         local ok, pc = pcall(UGCGameSystem.GetLocalPlayerController)
@@ -381,12 +396,13 @@ function WBP_PetDex:LuaInit()
     local btnClose = ResolveWidget(self, "Btn_Close")
     if btnClose and btnClose.OnClicked then
         btnClose.OnClicked:Add(self.OnCloseClicked, self)
+        SafeMotion("BindButton", self, btnClose, { ExtraKey = "dex-close" })
     end
     for i = 1, 3 do
         local idx = i
         local hit = ResolveWidget(self, "TabHit_" .. idx)
         if hit and hit.OnMouseButtonDownEvent then
-            hit.OnMouseButtonDownEvent:Bind(function() self:SwitchTab(idx) end)
+            hit.OnMouseButtonDownEvent:Bind(function() self:SwitchTab(idx, true) end)
         end
     end
     for i = 1, PET_COUNT do
@@ -414,7 +430,7 @@ function WBP_PetDex:LuaInit()
         local idx = i
         local hit = ResolveWidget(self, "FilterHit_" .. idx)
         if hit and hit.OnMouseButtonDownEvent then
-            hit.OnMouseButtonDownEvent:Bind(function() self:SelectTierFilter(idx) end)
+            hit.OnMouseButtonDownEvent:Bind(function() self:SelectTierFilter(idx, true) end)
         end
     end
     local inputSearch = ResolveWidget(self, "Input_Search")
@@ -434,10 +450,33 @@ end
 
 --- 确保原生和平精英 HUD 与底层入口栏处于隐藏状态（供首次构造及复用实例重开共用）
 function WBP_PetDex:EnsureHudHidden()
+    self._isClosing = false
     FullScreenHudGuard.Enter(HUD_GUARD_TAG)
 end
 
+--- 播放图鉴面板入场动效（整体缩放淡入 + 左侧页签/黑板错峰上浮 + 主内容区轻推淡入）
+function WBP_PetDex:PlayEntranceMotion()
+    SafeMotion("PlayPanelOpen", self, self)
+    local sideWidgets = {}
+    for _, name in ipairs({ "Tab_1", "Tab_2", "Tab_3", "Img_Board" }) do
+        local w = ResolveWidget(self, name)
+        if w then
+            sideWidgets[#sideWidgets + 1] = w
+        end
+    end
+    if #sideWidgets > 0 then
+        SafeMotion("PlayListStagger", self, sideWidgets, { StaggerStep = 0.04, EnterOffset = 14 })
+    end
+    local panelPets = ResolveWidget(self, "Panel_Pets")
+    if panelPets then
+        SafeMotion("PlaySlide", self, panelPets, 0, 10, 0, 0, "Base")
+        SafeMotion("PlayFade", self, panelPets, 0, 1, "Fast")
+    end
+end
+
 function WBP_PetDex:Construct()
+    self._constructed = false
+    self._isClosing = false
     self._tab = 1
     self._selectedCard = nil
     self._tierFilter = "ALL"
@@ -445,13 +484,18 @@ function WBP_PetDex:Construct()
     self._filteredIndices = {}
     self._claimLocked = false
     self._claimTimer = nil
+    self._lastBoardScore = nil
+    self._lastClaimedMask = nil
+    self._lastBondDotOn = false
+    self._lastMileDotOn = false
     -- 规则：全屏 UI 必须隐藏全部和平精英原生 UI 及底层大厅悬浮入口
     self:EnsureHudHidden()
-    pcall(function() UIMotionKit.PlayPanelOpen(self, self) end)
     self:LuaInit()
     self:BuildStaticTexts()
-    self:SelectTierFilter(1)
-    self:SwitchTab(1)
+    self:SelectTierFilter(1, false)
+    self:SwitchTab(1, false)
+    self:PlayEntranceMotion()
+    self._constructed = true
 
     PetDexService.RegisterClientListener(LISTENER_KEY, function()
         self:RefreshAll()
@@ -467,7 +511,7 @@ function WBP_PetDex:Construct()
             end)
         end
     end
-    ugcprint("【WBP_PetDex+Construct】初始化完毕，已隐藏原生HUD")
+    ugcprint("【WBP_PetDex+Construct】初始化完毕，已隐藏原生HUD并播放入场动效")
 end
 
 --- 固定文案：羁绊名称、卡牌名称（来自 PetMasterConfig 30 宠总表）
@@ -500,7 +544,10 @@ function WBP_PetDex:BuildStaticTexts()
     end
 end
 
-function WBP_PetDex:SwitchTab(idx)
+local TAB_PANEL_NAMES = { "Panel_Pets", "Panel_Bonds", "Panel_Mile" }
+
+function WBP_PetDex:SwitchTab(idx, isUserClick)
+    local prevTab = self._tab
     self._tab = idx
     local pageSwitcher = ResolveWidget(self, "PageSwitcher")
     if pageSwitcher and pageSwitcher.SetActiveWidgetIndex then
@@ -519,6 +566,17 @@ function WBP_PetDex:SwitchTab(idx)
             SafeSetColor(tabBg, active and COLOR_TAB_ON or COLOR_TAB_OFF)
         end
         SafeSetColor(ResolveWidget(self, "TabText_" .. i), active and COLOR_TAB_TEXT_ON or COLOR_TAB_TEXT_OFF)
+    end
+    if self._constructed and isUserClick ~= false and prevTab ~= idx then
+        local activeTabBg = ResolveWidget(self, "Tab_" .. idx)
+        if activeTabBg then
+            SafeMotion("PlayButtonTap", self, activeTabBg, "dex-tab-" .. tostring(idx))
+        end
+        local targetPanel = ResolveWidget(self, TAB_PANEL_NAMES[idx])
+        if targetPanel then
+            SafeMotion("PlaySlide", self, targetPanel, 0, 12, 0, 0, "Base")
+            SafeMotion("PlayFade", self, targetPanel, 0, 1, "Fast")
+        end
     end
 end
 
@@ -556,9 +614,33 @@ function WBP_PetDex:RefreshAll()
     end
 
     local any, bondClaimable, mileClaimable = PetDexService.HasClaimableReward(state)
+    local tabDot2 = ResolveWidget(self, "TabDot_2")
+    local tabDot3 = ResolveWidget(self, "TabDot_3")
     SafeSetVisibility(ResolveWidget(self, "TabDot_1"), ESlateVisibility.Collapsed)
-    SafeSetVisibility(ResolveWidget(self, "TabDot_2"), bondClaimable and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
-    SafeSetVisibility(ResolveWidget(self, "TabDot_3"), mileClaimable and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetVisibility(tabDot2, bondClaimable and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetVisibility(tabDot3, mileClaimable and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+
+    -- 仅在红点新亮起时播放柔和脉冲提示，以及在积分/领奖数增加时反馈黑板
+    if bondClaimable == true and not self._lastBondDotOn and tabDot2 then
+        SafeMotion("PlayRedDotPulse", self, tabDot2, { PeakScale = 1.25, RepeatCount = 2 })
+    end
+    if mileClaimable == true and not self._lastMileDotOn and tabDot3 then
+        SafeMotion("PlayRedDotPulse", self, tabDot3, { PeakScale = 1.25, RepeatCount = 2 })
+    end
+    self._lastBondDotOn = (bondClaimable == true)
+    self._lastMileDotOn = (mileClaimable == true)
+
+    local claimedMask = (tonumber(dex.claimedBonds) or 0) + (tonumber(dex.claimedMilestones) or 0)
+    if (self._lastBoardScore ~= nil and bonuses.totalScore > self._lastBoardScore)
+        or (self._lastClaimedMask ~= nil and claimedMask > self._lastClaimedMask) then
+        local imgBoard = ResolveWidget(self, "Img_Board")
+        if imgBoard then
+            SafeMotion("PlayButtonTap", self, imgBoard, "dex-board-pop")
+        end
+    end
+    self._lastBoardScore = bonuses.totalScore
+    self._lastClaimedMask = claimedMask
+
     self._anyClaimable = any
     self._claimLocked = false
 end
@@ -647,8 +729,10 @@ local function GetBondDisplayNames(cfg)
     return bondNames
 end
 
-function WBP_PetDex:SelectTierFilter(filterIdx)
-    self._tierFilter = TIER_FILTERS[filterIdx] or "ALL"
+function WBP_PetDex:SelectTierFilter(filterIdx, isUserClick)
+    local prevFilter = self._tierFilter
+    local nextFilter = TIER_FILTERS[filterIdx] or "ALL"
+    self._tierFilter = nextFilter
     for i = 1, #TIER_FILTERS do
         local active = (i == filterIdx)
         local btn = ResolveWidget(self, "FilterBtn_" .. i)
@@ -662,6 +746,16 @@ function WBP_PetDex:SelectTierFilter(filterIdx)
     end
     local state = PetDexService.GetClientState()
     self:ApplyPetFilter(state and state.PetDexUnlocked or nil)
+    if self._constructed and isUserClick ~= false and prevFilter ~= nextFilter then
+        local btn = ResolveWidget(self, "FilterBtn_" .. tostring(filterIdx))
+        if btn then
+            SafeMotion("PlayButtonTap", self, btn, "dex-filter-" .. tostring(filterIdx))
+        end
+        local panelPets = ResolveWidget(self, "Panel_Pets")
+        if panelPets then
+            SafeMotion("PlayFade", self, panelPets, 0.55, 1.0, "Fast")
+        end
+    end
 end
 
 function WBP_PetDex:OnSearchTextChanged(text)
@@ -676,11 +770,15 @@ end
 
 function WBP_PetDex:OnClearSearchClicked()
     self._searchText = ""
+    local btnClear = ResolveWidget(self, "Btn_ClearSearch")
+    if btnClear then
+        SafeMotion("PlayButtonTap", self, btnClear, "dex-clear-search")
+    end
     local inputSearch = ResolveWidget(self, "Input_Search")
     if inputSearch and inputSearch.SetText then
         pcall(function() inputSearch:SetText("") end)
     end
-    self:SelectTierFilter(1)
+    self:SelectTierFilter(1, false)
 end
 
 --- 按当前品级与搜索关键词联合过滤，并将结果紧凑排布至前 1..N 个槽位
@@ -747,6 +845,24 @@ function WBP_PetDex:OnCardClicked(slotIdx)
     self._selectedCard = petIdx
     local state = PetDexService.GetClientState()
     self:ShowDetail(petIdx, state and state.PetDexUnlocked or nil)
+
+    local frame = ResolveWidget(self, "CardFrame_" .. tostring(slotIdx))
+    local icon = ResolveWidget(self, "CardIcon_" .. tostring(slotIdx))
+    if frame then
+        SafeMotion("PlayButtonTap", self, frame, "dex-card-frame-" .. tostring(slotIdx))
+    end
+    if icon then
+        SafeMotion("PlayButtonTap", self, icon, "dex-card-icon-" .. tostring(slotIdx))
+    end
+    local detailBg = ResolveWidget(self, "DetailBg")
+    if detailBg then
+        SafeMotion("PlayFade", self, detailBg, 0.55, 1.0, "Fast")
+    end
+    local detailText = ResolveWidget(self, "Text_Detail")
+    if detailText then
+        SafeMotion("PlaySlide", self, detailText, 0, 6, 0, 0, "Fast")
+        SafeMotion("PlayFade", self, detailText, 0.25, 1.0, "Fast")
+    end
 end
 
 function WBP_PetDex:ShowDetail(idx, dex)
@@ -796,6 +912,10 @@ function WBP_PetDex:OnBondClaimClicked(idx)
     end
     local pc = GetLocalPC()
     if pc and self:LockClaim() then
+        local btn = ResolveWidget(self, "BondBtn_" .. tostring(idx))
+        if btn then
+            SafeMotion("PlayButtonTap", self, btn, "dex-bond-claim-" .. tostring(idx))
+        end
         pcall(function()
             UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_ClaimDexBondReward", idx)
         end)
@@ -814,6 +934,10 @@ function WBP_PetDex:OnMilestoneClaimClicked(idx)
     end
     local pc = GetLocalPC()
     if pc and self:LockClaim() then
+        local btn = ResolveWidget(self, "MileBtn_" .. tostring(idx))
+        if btn then
+            SafeMotion("PlayButtonTap", self, btn, "dex-mile-claim-" .. tostring(idx))
+        end
         pcall(function()
             UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_ClaimDexMilestone", idx)
         end)
@@ -821,12 +945,28 @@ function WBP_PetDex:OnMilestoneClaimClicked(idx)
 end
 
 function WBP_PetDex:OnCloseClicked()
-    FullScreenHudGuard.Exit(HUD_GUARD_TAG)
-    UGCWidgetManagerSystem.HideWidget(self)
-    UGCWidgetManagerSystem.DestroyWidget(self)
+    if self._isClosing then
+        return
+    end
+    self._isClosing = true
+    local finished = false
+    local function finishClose()
+        if finished then
+            return
+        end
+        finished = true
+        FullScreenHudGuard.Exit(HUD_GUARD_TAG)
+        UGCWidgetManagerSystem.HideWidget(self)
+        UGCWidgetManagerSystem.DestroyWidget(self)
+    end
+    local group = SafeMotion("PlayPanelClose", self, self, { OnFinished = finishClose })
+    if not group and not finished then
+        finishClose()
+    end
 end
 
 function WBP_PetDex:Destruct()
+    self._isClosing = false
     FullScreenHudGuard.Exit(HUD_GUARD_TAG)
     PetDexService.UnregisterClientListener(LISTENER_KEY)
     if self._claimTimer then
@@ -836,7 +976,7 @@ function WBP_PetDex:Destruct()
     if UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetDex"] == self then
         UIUtils.LoadedUIWidgets["WBP_PetDex"] = nil
     end
-    pcall(function() UIMotionKit.Release(self) end)
+    SafeMotion("Release", self)
 end
 
 return WBP_PetDex
