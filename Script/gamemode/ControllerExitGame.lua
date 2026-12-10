@@ -1587,9 +1587,19 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
         local ui3dValue, warehouseName, warehouseTexturePath = FindWarehousePetData(Controller, PetActorRef)
         local petName = warehouseName ~= "" and warehouseName or ((srcItem and srcItem.Name) or fallback.Name or "")
         local petTexturePath = warehouseTexturePath ~= "" and warehouseTexturePath or ((srcItem and srcItem.TexturePath) or fallback.TexturePath or "")
+        local runtimeMeta = PetActorRef and Phase2ArchiveHelper.GetPetRuntimeMeta(Controller, PetActorRef) or nil
+        local isSrcLuaTable = type(srcItem) == "table"
+        local resolvedStarLevel = (runtimeMeta and runtimeMeta.StarLevel)
+            or (isSrcLuaTable and srcItem.StarLevel)
+            or fallback.StarLevel
+            or 0
+        local resolvedRebirthLevel = (runtimeMeta and runtimeMeta.RebirthLevel)
+            or (isSrcLuaTable and srcItem.RebirthLevel)
+            or fallback.RebirthLevel
+            or 0
         local PetItem = { -- 当前宠物的纯 Lua 存档数据
             Location = { X = locX, Y = locY, Z = locZ },
-            Path = (srcItem and srcItem.Path) or fallback.Path or "",
+            Path = (srcItem and srcItem.Path) or (runtimeMeta and runtimeMeta.Path) or fallback.Path or "",
             Name = petName,
             TexturePath = petTexturePath,
             Hunger = (srcItem and srcItem.Hunger) or fallback.Hunger or 100,
@@ -1614,10 +1624,10 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             WorkPerfectTime = (srcItem and srcItem.WorkPerfectTime) or fallback.WorkPerfectTime or 0,
             CharmValue = (srcItem and srcItem.CharmValue) or fallback.CharmValue or 0,
             UI3D = ui3dValue,
-            StarLevel = math.max(0, math.min(5, math.floor(tonumber((srcItem and srcItem.StarLevel) or fallback.StarLevel) or 0))),
-            RebirthLevel = math.max(0, math.floor(tonumber((srcItem and srcItem.RebirthLevel) or fallback.RebirthLevel) or 0)),
+            StarLevel = math.max(0, math.min(5, math.floor(tonumber(resolvedStarLevel) or 0))),
+            RebirthLevel = math.max(0, math.floor(tonumber(resolvedRebirthLevel) or 0)),
         }
-        local resolvedPetKey = (srcItem and srcItem.PetKey) or fallback.PetKey
+        local resolvedPetKey = (runtimeMeta and runtimeMeta.PetKey) or (isSrcLuaTable and srcItem.PetKey) or fallback.PetKey
         if not resolvedPetKey and PetActorRef then
             pcall(function()
                 resolvedPetKey = PetActorRef.PetKey
@@ -1812,6 +1822,16 @@ local function MergeControllerData(PlayerData, Controller)
         --[[ output log disabled ]]
         chenHaoData.YueKa = false
         chenHaoData.PaiHangBan = false
+    end
+    -- 同步写入图鉴/二期预留称号布尔键到纯 Lua 存档表（不写入 UE UScriptStruct，防止字段缺失报错）
+    local phase2State = Controller and Controller._Phase2State or nil
+    local dexTitles = phase2State and phase2State.PetDexUnlocked and phase2State.PetDexUnlocked.titles or nil
+    if type(dexTitles) == "table" then
+        for titleKey, unlocked in pairs(dexTitles) do
+            if unlocked == true and titleKey ~= "YueKa" and titleKey ~= "PaiHangBan" then
+                chenHaoData[tostring(titleKey)] = true
+            end
+        end
     end
     mergedData["ChenHaoShuJu"] = chenHaoData
 

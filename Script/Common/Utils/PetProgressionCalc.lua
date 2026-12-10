@@ -272,14 +272,16 @@ function PetProgressionCalc.ResolvePetInfo(pc, pet)
                         if not petPath or petPath == "" then
                             petPath = item.Path
                         end
-                        if (not petKey or petKey == "") and item.PetKey then
-                            petKey = item.PetKey
-                        end
-                        if starLevel == 0 and item.StarLevel ~= nil then
-                            starLevel = SafeNumber(item.StarLevel, starLevel)
-                        end
-                        if rebirthLevel == 0 and item.RebirthLevel ~= nil then
-                            rebirthLevel = SafeNumber(item.RebirthLevel, rebirthLevel)
+                        if type(item) == "table" then
+                            if (not petKey or petKey == "") and item.PetKey then
+                                petKey = item.PetKey
+                            end
+                            if starLevel == 0 and item.StarLevel ~= nil then
+                                starLevel = SafeNumber(item.StarLevel, starLevel)
+                            end
+                            if rebirthLevel == 0 and item.RebirthLevel ~= nil then
+                                rebirthLevel = SafeNumber(item.RebirthLevel, rebirthLevel)
+                            end
                         end
                         break
                     end

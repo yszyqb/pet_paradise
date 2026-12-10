@@ -473,7 +473,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 8320113,
         SynthShardCount = 50,
         Bonds = { "StarEra" },
-        Passive = { Type = "AccountBoxDamageAdd", Value = 0.25, Scope = "AccountOwned" },
+        Passive = { Type = "AccountBoxDamageAdd", Value = 0.25, Scope = "AccountActive" },
     },
     {
         PetKey = "SSR_04",
@@ -679,6 +679,15 @@ end
 function PetMasterConfig.GetPetTierConfig(petPath, petKey)
     local cfg = PetMasterConfig.ResolvePetConfig(petPath, petKey)
     return PetMasterConfig.GetTierConfig(cfg and cfg.TierId or "Tier_1")
+end
+
+--- 获取宠物档次预留转生额外成长倍率（1.00 ~ 1.25，供（1）期转生系统接通消费）
+--- @param petPath string|nil
+--- @param petKey string|number|nil
+--- @return number
+function PetMasterConfig.GetTierRebirthExtraMul(petPath, petKey)
+    local tier = PetMasterConfig.GetPetTierConfig(petPath, petKey)
+    return tonumber(tier and tier.RebirthExtraMul) or 1.0
 end
 
 --- 获取宠物有效召唤路径（研发期开关启用时为未就绪新宠返回 ProxyPetPath）

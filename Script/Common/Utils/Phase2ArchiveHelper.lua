@@ -70,6 +70,8 @@ function Phase2ArchiveHelper.CreateDefaultState()
             pets = {},
             claimedBonds = 0,
             claimedMilestones = 0,
+            titles = {},
+            avatarFrames = {},
             backfillDone = false,
         },
         PendingRewardItems = {},
@@ -155,6 +157,20 @@ function Phase2ArchiveHelper.NormalizeState(source)
         end
         state.PetDexUnlocked.claimedBonds = ToSafeNonNegativeInt(dex.claimedBonds, 0)
         state.PetDexUnlocked.claimedMilestones = ToSafeNonNegativeInt(dex.claimedMilestones, 0)
+        if type(dex.titles) == "table" then
+            for titleKey, unlocked in pairs(dex.titles) do
+                if unlocked == true then
+                    state.PetDexUnlocked.titles[tostring(titleKey)] = true
+                end
+            end
+        end
+        if type(dex.avatarFrames) == "table" then
+            for frameKey, unlocked in pairs(dex.avatarFrames) do
+                if unlocked == true then
+                    state.PetDexUnlocked.avatarFrames[tostring(frameKey)] = true
+                end
+            end
+        end
         state.PetDexUnlocked.backfillDone = dex.backfillDone == true
     end
 
@@ -430,6 +446,132 @@ function Phase2ArchiveHelper.FlushPendingRewards(playerPawn, controller)
     end
     state.PendingRewardItems = nextQueue
     return flushedCount, #nextQueue
+end
+
+-- ==================== 纯 Lua 运行时宠物元数据注册表 ====================
+-- 因 Controller.PetDataStrct 为 UE UStruct 数组（FPetDataStrct 仅含 17 基础字段），
+-- 运行态写入其表的 PetKey/StarLevel/RebirthLevel 等扩展字段可能被 UE 结构体裁剪丢失；
+-- 因此在 Controller._PetRuntimeMeta[petActor] 保留权威运行时元数据，供升级/档次/光环/存盘共用。
+
+--- 清空控制器持有的运行时宠物元数据注册表
+--- @param controller userdata|table|nil
+function Phase2ArchiveHelper.ClearPetRuntimeMeta(controller)
+    if not controller then
+        return
+    end
+    pcall(function()
+        controller._PetRuntimeMeta = {}
+    end)
+end
+
+--- 写入或合并单只宠物运行时元数据，并尽力同步到 PetActor.PetKey
+--- @param controller userdata|table|nil
+--- @param petActor any
+--- @param meta table|nil `{ PetKey, StarLevel, RebirthLevel, Path, Behavior }`
+--- @return table|nil
+function Phase2ArchiveHelper.SetPetRuntimeMeta(controller, petActor, meta)
+    if not controller or not petActor or type(meta) ~= "table" then
+        return nil
+    end
+    local store = nil
+    local okStore = pcall(function()
+        if type(controller._PetRuntimeMeta) ~= "table" then
+            controller._PetRuntimeMeta = {}
+        end
+        store = controller._PetRuntimeMeta
+    end)
+    if not okStore or type(store) ~= "table" then
+        return nil
+    end
+    local existing = type(store[petActor]) == "table" and store[petActor] or {}
+    local resolvedKey = meta.PetKey
+    if type(resolvedKey) ~= "string" or resolvedKey == "" then
+        resolvedKey = existing.PetKey
+    end
+    local star = meta.StarLevel ~= nil and math.min(5, ToSafeNonNegativeInt(meta.StarLevel, 0))
+        or math.min(5, ToSafeNonNegativeInt(existing.StarLevel, 0))
+    local rebirth = meta.RebirthLevel ~= nil and ToSafeNonNegativeInt(meta.RebirthLevel, 0)
+        or ToSafeNonNegativeInt(existing.RebirthLevel, 0)
+    local path = (type(meta.Path) == "string" and meta.Path ~= "") and meta.Path or (existing.Path or "")
+    local behavior = meta.Behavior ~= nil and math.floor(tonumber(meta.Behavior) or 1)
+        or (existing.Behavior ~= nil and math.floor(tonumber(existing.Behavior) or 1) or 1)
+
+    local merged = {
+        PetKey = (type(resolvedKey) == "string" and resolvedKey ~= "") and resolvedKey or nil,
+        StarLevel = star,
+        RebirthLevel = rebirth,
+        Path = path,
+        Behavior = behavior,
+    }
+    store[petActor] = merged
+    if merged.PetKey then
+        pcall(function()
+            petActor.PetKey = merged.PetKey
+        end)
+    end
+    return merged
+end
+
+--- 读取单只宠物运行时元数据
+--- @param controller userdata|table|nil
+--- @param petActor any
+--- @return table|nil
+function Phase2ArchiveHelper.GetPetRuntimeMeta(controller, petActor)
+    if not controller or not petActor then
+        return nil
+    end
+    local result = nil
+    pcall(function()
+        if type(controller._PetRuntimeMeta) == "table" then
+            local m = controller._PetRuntimeMeta[petActor]
+            if type(m) == "table" then
+                result = m
+            end
+        end
+    end)
+    return result
+end
+
+--- 更新单只宠物的运行时 Behavior 并尽力同步到 PetDataStrct 对应快照项
+--- @param controller userdata|table|nil
+--- @param petActor any
+--- @param behavior number
+function Phase2ArchiveHelper.UpdatePetRuntimeBehavior(controller, petActor, behavior)
+    if not controller or not petActor then
+        return
+    end
+    local b = math.floor(tonumber(behavior) or 1)
+    pcall(function()
+        if type(controller._PetRuntimeMeta) == "table" and type(controller._PetRuntimeMeta[petActor]) == "table" then
+            controller._PetRuntimeMeta[petActor].Behavior = b
+        end
+    end)
+    pcall(function()
+        local structList = controller.PetDataStrct
+        if structList then
+            for i = 1, #structList do
+                local item = structList[i]
+                if item and item.PetActor == petActor then
+                    item.Behavior = b
+                    break
+                end
+            end
+        end
+    end)
+end
+
+--- 从运行时元数据表注销指定宠物
+--- @param controller userdata|table|nil
+--- @param petActor any
+function Phase2ArchiveHelper.RemovePetRuntimeMeta(controller, petActor)
+    if not controller or not petActor then
+        return
+    end
+    pcall(function()
+        if type(controller._PetRuntimeMeta) == "table" then
+            controller._PetRuntimeMeta[petActor] = nil
+        end
+    end)
 end
 
 return Phase2ArchiveHelper

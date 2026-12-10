@@ -415,7 +415,7 @@ function text1:Construct()
         PlayerControllers.PetStateUI.TexturePath = firstData.TexturePath or ""
         PlayerControllers.PetStateUI.Name = firstData.Name or ""
         PlayerControllers.PetStateUI.PetActor = firstData.PetActor
-        self._warehouseSelectedSignature = BuildWarehouseSlotSignature(firstData)
+        self._warehouseSelectedSignature = BuildWarehouseSlotSignature(firstData, 1)
         self:RefreshSelectedPetTierAndPassive(firstData)
     else
         self:RefreshSelectedPetTierAndPassive(nil)

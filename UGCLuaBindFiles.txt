@@ -380,6 +380,7 @@ Script/Common/SeasonCardBenefitConfig.lua
 Script/Common/Service/PetDexService.lua
 Script/Common/ue_enum_custom.lua
 Script/Common/ue_struct_custom.lua
+Script/Common/UI/FullScreenHudGuard.lua
 Script/Common/UI/TipsPopupHelper.lua
 Script/Common/UI/UIAnimationManager.lua
 Script/Common/UI/UIMotionKit.lua

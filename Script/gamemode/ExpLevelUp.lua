@@ -370,6 +370,12 @@ local function ApplyLevelSideEffects(entry, oldLevel)
         if not scaleOk then
             ugcprint("[ExpLevelUp+ApplyLevelSideEffects] 错误: 统一宠物体型缩放失败, error=" .. tostring(scaleError))
         end
+        if level > oldLevel then
+            pcall(function()
+                local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc")
+                PetProgressionCalc.SyncPetStatusMaxAttributes(entry.Controller, actor)
+            end)
+        end
     elseif record then
         record.Reducing = 0
     end
@@ -643,9 +649,15 @@ function ExpLevelUp.PreviewExperience(controller, actor, amount, token)
     local oldLevel = entry.Level
     local newLevel, newExperience, newExpMax = ComputeSettlement(entry.Level, entry.Experience, entry.ExpMax, normalizedAmount)
     local petPath = actor.PetPath or (entry.Record and entry.Record.Path) or ""
+    local resolvedPetKey = nil
+    pcall(function()
+        local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper")
+        local meta = Phase2ArchiveHelper.GetPetRuntimeMeta(controller, actor)
+        resolvedPetKey = (meta and meta.PetKey) or actor.PetKey or (type(entry.Record) == "table" and entry.Record.PetKey or nil)
+    end)
     local currentCharm = tonumber(UGCAttributeSystem.GetGameAttributeValue(actor, "CharmValue")) or 0
     local PetCharmConfig = require("Script.Common.Utils.PetCharmConfig") -- 统一宠物魅力成长规则
-    local _, charmPerLevel = PetCharmConfig.GetCharmRule(petPath)
+    local _, charmPerLevel = PetCharmConfig.GetCharmRule(petPath, resolvedPetKey)
     local levelIncrease = math.max(0, newLevel - oldLevel)
     local newCharm = currentCharm + (tonumber(charmPerLevel) or 0) * levelIncrease
     local newWorkingLevel = (math.floor(newLevel / 10) + 1) / 1.0
@@ -798,7 +810,12 @@ function ExpLevelUp.ApplyExperiencePlan(controller, plan, token)
                 UGCAttributeSystem.SetGameAttributeValue(actor, "WorkCount", tonumber(plan.WorkCount) or 0)
             end
             if plan.Behavior ~= nil then
-                UGCAttributeSystem.SetGameAttributeValue(actor, "Behavior", tonumber(plan.Behavior) or 1)
+                local resolvedPlanBehavior = tonumber(plan.Behavior) or 1
+                UGCAttributeSystem.SetGameAttributeValue(actor, "Behavior", resolvedPlanBehavior)
+                pcall(function()
+                    local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper")
+                    Phase2ArchiveHelper.UpdatePetRuntimeBehavior(controller, actor, resolvedPlanBehavior)
+                end)
             end
             if plan.WorkYou ~= nil then
                 UGCAttributeSystem.SetGameAttributeValue(actor, "WorkYou", tonumber(plan.WorkYou) or 0)
@@ -807,6 +824,12 @@ function ExpLevelUp.ApplyExperiencePlan(controller, plan, token)
         if not setOk then
             ugcprint("[ExpLevelUp+ApplyExperiencePlan] 错误: 绝对投影派生属性失败, error=" .. tostring(setError))
             return false, "derived_apply_failed"
+        end
+        if targetLevel ~= oldLevel then
+            pcall(function()
+                local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc")
+                PetProgressionCalc.SyncPetStatusMaxAttributes(controller, actor)
+            end)
         end
     end
     if targetLevel ~= oldLevel then
@@ -842,6 +865,12 @@ function ExpLevelUp.SetAuthoritativeLevel(controller, actor, targetLevel, preser
         entry.Experience = 0
     end
     ProjectBasic(entry, preserveExperience ~= false)
+    if entry.Actor then
+        pcall(function()
+            local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc")
+            PetProgressionCalc.SyncPetStatusMaxAttributes(controller, entry.Actor)
+        end)
+    end
     return true, "level_set"
 end
 

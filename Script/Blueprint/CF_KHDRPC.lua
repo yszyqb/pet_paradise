@@ -3352,7 +3352,12 @@ local function RestoreAllPetCurrentAttributes(self, maxAttributeName, currentAtt
 						local oldCurrentValue = UGCAttributeSystem.GetGameAttributeValue(petActor, currentAttributeName) -- 宠物恢复前的当前状态值，仅用于日志
 						--[[ output log disabled ]]
 
-						UGCAttributeSystem.SetGameAttributeValue(petActor, maxAttributeName, newMaxValue)
+						-- 合并档次/跨10级/图鉴四维上限与玩家最新天赋上限，绝不把高档次宠物的上限倒扣回玩家基础天赋值
+						local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
+						local statusMaxMap = PetProgressionCalc and PetProgressionCalc.GetPetStatusMax and PetProgressionCalc.GetPetStatusMax(self, petActor, playerPawn) or nil
+						local tierMaxValue = statusMaxMap and tonumber(statusMaxMap[currentAttributeName]) or nil
+						local resolvedMaxValue = math.max(tonumber(oldMaxValue) or 100, tonumber(newMaxValue) or 100, tierMaxValue or 100)
+						UGCAttributeSystem.SetGameAttributeValue(petActor, maxAttributeName, resolvedMaxValue)
 						local timerOk, timerError = pcall(function() -- 等待上限生效后恢复当前属性的定时器创建结果与错误信息
 							UGCGameSystem.SetTimer(scheduledPetActor, function()
 								--[[ output log disabled ]]

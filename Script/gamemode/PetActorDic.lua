@@ -28,6 +28,7 @@ end
 local PET_POOL_TABLES = {
     "DJCWD", "ZJCWD", "GJCWD",
     "QLCWD", "BHCWD", "HLCWD", "CSCWD",
+    "NWCWD", "WLCWD", "XWCWD", "KFCWD", "SYCWD", "XHCWD",
 }
 
 -- 模块级缓存：PetPath → ModelName
@@ -636,7 +637,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             Actor.PetPath = Pet.Path or "" -- 宠物来源蓝图路径，供服务端等级成长时识别魅力规则
             local resolvedPetKey = (type(Pet.PetKey) == "string" and Pet.PetKey ~= "") and Pet.PetKey or nil
             if not resolvedPetKey then
-                local cfgByPath = PetMasterConfig.GetByPetPath(Pet.Path)
+                local cfgByPath = PetMasterConfig.ResolvePetConfig(Pet.Path, nil, Pet.UI3D)
                 if cfgByPath and type(cfgByPath.PetKey) == "string" and cfgByPath.PetKey ~= "" then
                     resolvedPetKey = cfgByPath.PetKey
                 end
@@ -644,6 +645,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             if resolvedPetKey then
                 Actor.PetKey = resolvedPetKey
             end
+            Actor.PlayerController = Controller
             local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
             local restoredStarLevel = math.max(0, math.min(5, math.floor(tonumber(Pet.StarLevel) or 0)))
             local restoredRebirthLevel = math.max(0, math.floor(tonumber(Pet.RebirthLevel) or 0))
@@ -721,7 +723,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 --[[ output log disabled ]]
             end
             local restoredExpMax = ResolveRestoredExpMax(restoredLevel, Pet.EXPMax) -- 100级及以上按新曲线重算阈值，等级与剩余经验保持原值
-            local savedCharm = Pet.CharmValue or 0 -- 存档中已有的宠物魅力值
+            local savedCharm = tonumber(Pet.CharmValue) or 0 -- 存档中已有的宠物魅力值
             local minimumCharm = PetCharmConfig.GetMinimumCharm(Pet.Path, restoredLevel, resolvedPetKey) -- 当前等级按新规则应达到的最低魅力
             local restoredCharm = math.max(savedCharm, minimumCharm) -- 保留额外魅力，并将旧宠物补足到新规则最低值
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Level", restoredLevel)
@@ -788,10 +790,16 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             else
                 --[[ output log disabled ]]
             end
-            -- 优先使用存档中保存的UI3D，旧存档无此字段时从宠物池表查找
+            -- 优先使用存档中保存的UI3D，旧存档无此字段时从宠物池表或 PetMasterConfig 查找
             local ui3dName = Pet.UI3D
             if not ui3dName or ui3dName == "" then
                 ui3dName = GetModelNameByPetPath(Pet.Path)
+                if not ui3dName or ui3dName == "" then
+                    local cfgForModel = PetMasterConfig.ResolvePetConfig(Pet.Path, resolvedPetKey)
+                    if cfgForModel then
+                        ui3dName = cfgForModel.ProxyModelName or cfgForModel.ModelName
+                    end
+                end
             end
             local warehouseEntry = { PetActor = Actor, Name = Pet.Name, UI3D = ui3dName }
             if texturePath then
@@ -1065,12 +1073,6 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             end)
         end
 
-        pcall(function()
-            local PetWheelService = require("Script.Common.PetWheelService")
-            local payload = PetWheelService.BuildClientSyncPayload(Controller)
-            UnrealNetwork.CallUnrealRPC(Controller, Controller, "FWDRPC_Call", "ClientSyncPhase2State", payload)
-        end)
-
         loadSuccess = true
         --[[ output log disabled ]]
     end)
@@ -1133,6 +1135,15 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 PetDexService.BackfillFromController(Controller, PlayerPawn)
                 PetDexService.RefreshChaosSupremeAura(Controller)
                 PetDexService.SyncToClient(Controller)
+                -- 若本次回填首次点亮了增加四维上限的羁绊（如牧场初遇 +10），同步刷新名下宠物四维上限
+                if Controller.PetDataArr then
+                    for idx = 1, #Controller.PetDataArr do
+                        local petActor = Controller.PetDataArr[idx]
+                        if petActor then
+                            PetProgressionCalc.SyncPetStatusMaxAttributes(Controller, petActor, PlayerPawn)
+                        end
+                    end
+                end
             end)
             if not dexOk then
                 ugcprint("【PetActorDic+LoadPlayerArchive】错误: 图鉴老档回填与同步异常, Error=" .. tostring(dexErr))
@@ -1145,6 +1156,12 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             if not templeLoadOk then
                 ugcprint("【PetActorDic+LoadPlayerArchive】错误: 圣殿/星魂读档初始化异常, Error=" .. tostring(templeLoadErr))
             end
+            -- 在老档图鉴回填、圣殿初始化全部完成后统一下发客户端（2）期快照，确保老玩家首包即同步最新状态
+            pcall(function()
+                local PetWheelService = require("Script.Common.PetWheelService")
+                local payload = PetWheelService.BuildClientSyncPayload(Controller)
+                UnrealNetwork.CallUnrealRPC(Controller, Controller, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+            end)
         end
         --[[ output log disabled ]]
         if loadSuccess and PlayerPawn then
