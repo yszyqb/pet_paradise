@@ -1604,6 +1604,12 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
             effectSuccess = activateOk == true
             if effectSuccess then
                 UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", WorkTimedCardHelper.PET_CLEAN_CARD_ACTIVE_TIP)
+                pcall(function()
+                    local PetWheelService = require("Script.Common.PetWheelService")
+                    if PetWheelService and PetWheelService.BuildClientSyncPayload then
+                        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", PetWheelService.BuildClientSyncPayload(self))
+                    end
+                end)
             else
                 UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", WorkTimedCardHelper.PET_CLEAN_CARD_FAIL_TIP)
             end

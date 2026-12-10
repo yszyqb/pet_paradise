@@ -298,10 +298,9 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
                     starLevel = tonumber(item.StarLevel)
                     rebirthLevel = tonumber(item.RebirthLevel)
                 else
-                    -- 真实 PetDataStrct UStruct 仅读已存在属性 Path / UI3D / PetActor，禁止访问不存在字段刷屏报错。
+                    -- 真实 PetDataStrct UStruct 仅读已存在属性 Path / PetActor，禁止访问 UI3D/StarLevel/RebirthLevel 刷屏报错。
                     pcall(function()
                         petPath = item.Path
-                        ui3d = item.UI3D
                         petActor = item.PetActor
                     end)
                 end
@@ -327,12 +326,24 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
         end
     end
 
+    local cleanCardEndTime = 0
+    pcall(function()
+        local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper")
+        if WorkTimedCardHelper and WorkTimedCardHelper.IsShitAutoCleanActive then
+            local cleanActive, endTime = WorkTimedCardHelper.IsShitAutoCleanActive(controller)
+            if cleanActive and tonumber(endTime) then
+                cleanCardEndTime = tonumber(endTime) or 0
+            end
+        end
+    end)
+
     local ownedMap = PetWheelService.CollectOwnedPetKeys(controller)
     return {
         serverTimeSec = sec,
         todayDate = PetWheelService.GetLocalDateString(sec),
         weekStartSec = PetWheelService.GetLocalWeekStartSec(sec),
         dailyDiscountAvailable = PetWheelService.IsDailyDiscountAvailable(state, sec),
+        ShitAutoCleanEndTime = cleanCardEndTime,
         TempleLevels = state.TempleLevels,
         WheelPity = state.WheelPity,
         SoulWallet = state.SoulWallet,

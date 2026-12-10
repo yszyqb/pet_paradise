@@ -86,6 +86,8 @@ local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local text1 = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local UIUtils = require("Script.Common.UI.UIUtils")
+local UIMotionKit = require("Script.Common.UI.UIMotionKit")
+local FullScreenHudGuard = require("Script.Common.UI.FullScreenHudGuard")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 统一服务器时间，仅用于Buff剩余时间倒计时显示
 local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
@@ -117,6 +119,7 @@ local function RetireOtherWarehouseInstances(self)
             Valid = UGCObjectUtility.IsObjectValid(ActiveInstance)
         end)
         if Valid then
+            ActiveInstance._retiredBySingleGuard = true
             pcall(function() UGCWidgetManagerSystem.HideWidget(ActiveInstance) end)
             pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(ActiveInstance) end)
             pcall(function() ActiveInstance:RemoveFromViewport() end)
@@ -136,6 +139,7 @@ local function RetireOtherWarehouseInstances(self)
         end
         for _, Widget in ipairs(AllWidgets) do
             if Widget and Widget ~= self and UIUtils:IsWidgetValid(Widget) then
+                Widget._retiredBySingleGuard = true
                 pcall(function() UGCWidgetManagerSystem.HideWidget(Widget) end)
                 pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(Widget) end)
                 pcall(function() Widget:RemoveFromViewport() end)
@@ -204,24 +208,28 @@ end
 local EmptySlotTexture = nil
 local DEFAULT_SLOT_BG_COLOR = { R = 0.957, G = 1.0, B = 0.99, A = 1.0 } -- 空槽默认按钮背景色
 
---- 获取空槽占位纹理（WH2）；加载失败返回 nil，并允许下次调用重试。
+--- 获取空槽占位纹理（欧式暖金猫爪空槽 T_Warehouse_EmptySlot）；加载失败再兜底旧 WH2。
 ---@return userdata|nil 占位纹理
 local function GetEmptySlotTexture()
     if EmptySlotTexture then
         return EmptySlotTexture
     end
-    local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH2.WH2')
-    if not TexturePath then
-        ugcprint("[text1] 警告: 空槽纹理路径不存在")
-        return nil
+    local candidates = {
+        'Asset/TuPian/Warehouse/T_Warehouse_EmptySlot.T_Warehouse_EmptySlot',
+        'Asset/PhotoUI/WareHouse2/WH2.WH2',
+    }
+    for _, rel in ipairs(candidates) do
+        local TexturePath = UGCGameSystem.GetUGCResourcesFullPath(rel)
+        if TexturePath then
+            local Texture = UGCObjectUtility.LoadObject(TexturePath)
+            if Texture then
+                EmptySlotTexture = Texture
+                return EmptySlotTexture
+            end
+        end
     end
-    local Texture = UGCObjectUtility.LoadObject(TexturePath)
-    if not Texture then
-        ugcprint("[text1] 错误: 无法加载空槽纹理: " .. tostring(TexturePath))
-        return nil
-    end
-    EmptySlotTexture = Texture
-    return EmptySlotTexture
+    ugcprint("[text1] 错误: 无法加载任何空槽占位纹理")
+    return nil
 end
 
 --- 解析仓库条目的纹理字段：字符串按资源路径加载，userdata 直接使用，其它类型视为无效。
@@ -249,22 +257,33 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
     if not Entry then
         return nil
     end
+    local isTable = (type(Entry) == "table")
     local petActor = Entry.PetActor
-    local petPath = nil
-    local petKey = Entry.PetKey
-    local modelName = Entry.UI3D
+    local petPath = isTable and (Entry.PetPath or Entry.Path) or Entry.Path
+    local petKey = isTable and Entry.PetKey or nil
+    local modelName = isTable and Entry.UI3D or nil
     local level = 1
-    local starLevel = tonumber(Entry.StarLevel) or 0
-    local rebirthLevel = tonumber(Entry.RebirthLevel) or 0
+    local starLevel = isTable and (tonumber(Entry.StarLevel) or 0) or 0
+    local rebirthLevel = isTable and (tonumber(Entry.RebirthLevel) or 0) or 0
+    local hasClientStar = false
 
-    if SlotIndex and PlayerControllers and type(PlayerControllers._ClientPetMetaBySlot) == "table" then
-        local slotMeta = PlayerControllers._ClientPetMetaBySlot[SlotIndex]
+    local pc = PlayerControllers
+    if not pc and UGCGameSystem and UGCGameSystem.GetLocalPlayerController then
+        local okPc, localPc = pcall(UGCGameSystem.GetLocalPlayerController)
+        if okPc and localPc then
+            pc = localPc
+            PlayerControllers = localPc
+        end
+    end
+    if SlotIndex and pc and type(pc._ClientPetMetaBySlot) == "table" then
+        local slotMeta = pc._ClientPetMetaBySlot[SlotIndex]
         if type(slotMeta) == "table" then
             if (not petKey or petKey == "") and type(slotMeta.petKey) == "string" and slotMeta.petKey ~= "" then
                 petKey = slotMeta.petKey
             end
             if tonumber(slotMeta.starLevel) then
                 starLevel = math.max(starLevel, math.floor(tonumber(slotMeta.starLevel) or 0))
+                hasClientStar = true
             end
             if tonumber(slotMeta.rebirthLevel) then
                 rebirthLevel = math.max(rebirthLevel, math.floor(tonumber(slotMeta.rebirthLevel) or 0))
@@ -280,18 +299,20 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
         valid = okValid and isV == true
         if valid or type(petActor) == "table" then
             pcall(function()
-                if type(petActor.PetPath) == "string" and petActor.PetPath ~= "" then
+                if (type(petActor) == "table" or not petPath or petPath == "") and type(petActor.PetPath) == "string" and petActor.PetPath ~= "" then
                     petPath = petActor.PetPath
                 end
-                if type(petActor.PetKey) == "string" and petActor.PetKey ~= "" then
+                if (type(petActor) == "table" or not petKey or petKey == "") and type(petActor.PetKey) == "string" and petActor.PetKey ~= "" then
                     petKey = petActor.PetKey
                 end
-                local rawStar = petActor.StarLevel
-                if rawStar == nil and UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
-                    rawStar = UGCAttributeSystem.GetGameAttributeValue(petActor, "StarLevel")
-                end
-                if rawStar ~= nil then
-                    starLevel = tonumber(rawStar) or starLevel
+                if not hasClientStar or type(petActor) == "table" then
+                    local rawStar = petActor.StarLevel
+                    if rawStar == nil and UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
+                        rawStar = UGCAttributeSystem.GetGameAttributeValue(petActor, "StarLevel")
+                    end
+                    if rawStar ~= nil then
+                        starLevel = tonumber(rawStar) or starLevel
+                    end
                 end
                 if UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
                     local lv = UGCAttributeSystem.GetGameAttributeValue(petActor, "Level")
@@ -307,6 +328,10 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
 
     local info = PetMasterConfig.GetWarehouseDisplayInfo(petPath, petKey, modelName, level, starLevel)
     if type(info) == "table" then
+        if (not info.PetKey or info.PetKey == "") and petKey and petKey ~= "" then
+            info.PetKey = tostring(petKey)
+        end
+        info.Level = info.Level or level
         info.RebirthLevel = rebirthLevel
     end
     return info
@@ -447,11 +472,27 @@ function text1:Construct()
     -- 仓库格：36 个按钮只绑定一次；首开强制绘制，之后由每秒回调按格子数据变化增量刷新。
     self:BindWarehouseSlots()
     self:RefreshWarehouseGrid(true)
+    -- 绑定 3 个主功能按钮轻柔缩放动效（幂等，绝不与 OnClicked 叠加 PlayButtonTap）
+    if not self._mainButtonsMotionBound and UIMotionKit and UIMotionKit.BindButton then
+        self._mainButtonsMotionBound = true
+        pcall(function() UIMotionKit.BindButton(self, self.Close, { ExtraKey = "wh_close" }) end)
+        pcall(function() UIMotionKit.BindButton(self, self.Button_100, { ExtraKey = "wh_use_item" }) end)
+        pcall(function() UIMotionKit.BindButton(self, self.Button_80, { ExtraKey = "wh_follow" }) end)
+    end
+    -- 全屏打开仓库：强制隐藏全部和平精英原生 HUD 与底层大厅入口，关闭时成对恢复
+    pcall(function()
+        if FullScreenHudGuard and FullScreenHudGuard.Enter then
+            FullScreenHudGuard.Enter("text1")
+        end
+    end)
     -- 设置显示层级为0（底层），确保UseItemForPet(层级1)在上面
     pcall(function()
         UGCWidgetManagerSystem.AddToSlot(self, "UI.UISlot.MainUISlot_Low", 0)
         --[[ output log disabled ]]
     end)
+    if self.RefreshFollowButtonText then
+        self:RefreshFollowButtonText()
+    end
 end
 --- 绑定 36 个仓库格按钮；只绑定一次，闭包固定当次索引，点击时再读取当前仓库数据。
 function text1:BindWarehouseSlots()
@@ -560,7 +601,8 @@ function text1:DrawWarehouseSlot(Index, Entry)
             button:SetBackgroundColor(targetColor)
         end)
     end
-    local starBadge = self["StarBadge_" .. tostring(Index)]
+    local starBadge = (self.ResolveStarWidget and self:ResolveStarWidget("StarBadge_" .. tostring(Index)))
+        or self["StarBadge_" .. tostring(Index)]
     if starBadge then
         pcall(function()
             if info and (info.StarLevel or 0) > 0 then
@@ -684,6 +726,9 @@ function text1:RefreshWarehouseGrid(Force)
         end
     end
     self:RefreshWarehouseSelection(Count, WarehouseData)
+    if self.RefreshFollowButtonText then
+        self:RefreshFollowButtonText()
+    end
     if Force or RedrawCount > 0 then
         ugcprint("[text1+Warehouse] 分支: 仓库格刷新完成, Count=" .. tostring(Count) .. ", Redraw=" .. tostring(RedrawCount) .. ", Force=" .. tostring(Force == true))
     end
@@ -715,7 +760,10 @@ function text1:OnItemSelected(Index)
     -- 2. 调用RPC同步到服务端
     --[[ output log disabled ]]
     UnrealNetwork.CallUnrealRPC(Controller, Controller, "KHDRPC_Call", "OnItemSelected", Index)
-    -- 3. 切换选中宠物后立即刷新Buff状态，并收起上一只宠物的详情说明
+    -- 3. 切换选中宠物后立即刷新Buff状态与跟随按钮文案，并收起上一只宠物的详情说明
+    if self.RefreshFollowButtonText then
+        self:RefreshFollowButtonText()
+    end
     self:RefreshBuffStatus()
     self:CollapseBuffDetail()
     --[[ output log disabled ]]
@@ -726,6 +774,7 @@ function text1:Destruct()
     --[[ output log disabled ]]
     -- 清理Buff状态面板的本地倒计时与详情，避免实例销毁后定时器残留
     self:CleanupBuffStatusPanel()
+    pcall(function() UIMotionKit.Release(self) end)
     -- 销毁3D展示预览模型
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
     if PlayerController then
@@ -739,6 +788,13 @@ function text1:Destruct()
     -- 单实例守卫：只有自己仍是当前实例时才注销，避免回收旧实例时把新实例的登记清掉
     if ActiveInstance == self then
         ActiveInstance = nil
+    end
+    if not self._retiredBySingleGuard then
+        pcall(function()
+            if FullScreenHudGuard and FullScreenHudGuard.Exit then
+                FullScreenHudGuard.Exit("text1")
+            end
+        end)
     end
     -- 清除UIUtils缓存（仅当缓存指向自己）
     if UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["text1"] == self then
@@ -785,21 +841,68 @@ function text1:LuaInit()
 end
 
 -- ==================== Buff状态面板（只读展示，不参与结算） ====================
--- 面板只展示当前仓库选中宠物的三项打工增益，但三项的数据归属不同：
---   1. 完美打工卡：宠物级——宠物Actor上的 WorkPerfectCard（到期时间戳，秒），
---      权威写点为 CF_KHDRPC.lua:1549 的 SetGameAttributeValue(Actor, "WorkPerfectCard", ...)（Actor 即目标宠物）；
---   2. 打工翻倍卡：玩家级——本地玩家Pawn上的 WorkDouble（剩余打工收益次数，所有宠物共享同一计数），
---      权威写点为 WorkMult.lua:57 的 AddGameAttributeValue(PlayerPawn, 'WorkDouble', 10)，
---      扣减点为 WorkGold.lua:288 的 SetGameAttributeValue(player, "WorkDouble", workDouble - 1)，
---      其中 player = UGCActorComponentUtility.GetOwner(Pet)，即宠物主人玩家Pawn；
---      同口径读点为 Pet.lua:3308 与 TimeItem.lua:93，均从玩家Pawn读取，宠物Actor上不存在该属性；
---   3. 完美打工状态：宠物级——宠物Actor上的 IsPerfect（0/1），由 Pet.lua:3358/3361 实时写入。
--- 展示前置：必须存在有效选宠，否则整栏隐藏；但 WorkDouble 的数值不属于该宠物，不随切宠改变。
+-- 全面展示仓库中生效的 7 项核心增益，并严格区分「宠物级」与「玩家全宠共享」数据源：
+--   1. PerfectCard   完美打工卡   （宠物级：PetActor.WorkPerfectCard 截止时间戳 → 倒计时）
+--   2. PerfectState  完美打工状态 （宠物级：PetActor.IsPerfect == 1 → 已激活）
+--   3. DoubleWork    打工翻倍卡   （玩家级：PlayerPawn.WorkDouble → 剩余次数）
+--   4. WorkIncome    打工收益卡   （玩家级：PlayerPawn.WorkIncomeTime 截止时间戳 → 倒计时）
+--   5. CleanCard     宠物清理卡   （玩家级：服务端存档 ShitAutoCleanCardEndTime 同步至 Controller._Phase2SyncSnapshot.ShitAutoCleanEndTime → 倒计时）
+--   6. TrustCard     离线自动托管 （玩家级：PlayerPawn.PermanentTrustPrivilege → 永久生效；否则 OfflineIncomeTime 小时数 → 剩余时长）
+--   7. PrivilegeCard 月卡/季卡特权（玩家级：PlayerPawn.MonthlyCard / SeasonalCard → 剩余天数）
 -- 本段只读取上述属性并驱动界面，不写收益、不扣次数、不修改卡效果、不调用RPC。
 local BUFF_STATUS_REFRESH_INTERVAL = 1 -- 本地倒计时刷新间隔（秒），只刷新显示，不修改任何源数据
-local BUFF_DETAIL_PERFECT_CARD = "PerfectCard" -- 详情面板当前展示：完美打工卡
-local BUFF_DETAIL_DOUBLE_WORK = "DoubleWork" -- 详情面板当前展示：打工翻倍卡
-local BUFF_DETAIL_PERFECT_STATE = "PerfectState" -- 详情面板当前展示：完美打工状态
+local BUFF_DETAIL_PERFECT_CARD   = "PerfectCard"
+local BUFF_DETAIL_DOUBLE_WORK    = "DoubleWork"
+local BUFF_DETAIL_PERFECT_STATE  = "PerfectState"
+local BUFF_DETAIL_WORK_INCOME    = "WorkIncome"
+local BUFF_DETAIL_CLEAN_CARD     = "CleanCard"
+local BUFF_DETAIL_TRUST_CARD     = "TrustCard"
+local BUFF_DETAIL_PRIVILEGE_CARD = "PrivilegeCard"
+
+local BUFF_ORDER = {
+    BUFF_DETAIL_PERFECT_CARD,
+    BUFF_DETAIL_PERFECT_STATE,
+    BUFF_DETAIL_DOUBLE_WORK,
+    BUFF_DETAIL_WORK_INCOME,
+    BUFF_DETAIL_CLEAN_CARD,
+    BUFF_DETAIL_TRUST_CARD,
+    BUFF_DETAIL_PRIVILEGE_CARD,
+}
+
+local BUFF_ICON_ASSETS = {
+    PerfectCard   = "Asset/TuPian/Warehouse/T_Buff_PerfectCard.T_Buff_PerfectCard",
+    PerfectState  = "Asset/TuPian/Warehouse/T_Buff_PerfectState.T_Buff_PerfectState",
+    DoubleWork    = "Asset/TuPian/Warehouse/T_Buff_DoubleWork.T_Buff_DoubleWork",
+    WorkIncome    = "Asset/TuPian/Warehouse/T_Buff_WorkIncome.T_Buff_WorkIncome",
+    CleanCard     = "Asset/TuPian/Warehouse/T_Buff_CleanCard.T_Buff_CleanCard",
+    TrustCard     = "Asset/TuPian/Warehouse/T_Buff_TrustCard.T_Buff_TrustCard",
+    PrivilegeCard = "Asset/TuPian/Warehouse/T_Buff_PerfectCard.T_Buff_PerfectCard",
+}
+
+local _warehouseTexCache = {}
+local function LoadWarehouseCachedTex(relPath)
+    if not relPath then
+        return nil
+    end
+    if _warehouseTexCache[relPath] then
+        return _warehouseTexCache[relPath]
+    end
+    if not UGCGameSystem or not UGCGameSystem.GetUGCResourcesFullPath or not UGCObjectUtility or not UGCObjectUtility.LoadObject then
+        return nil
+    end
+    local ok, tex = pcall(function()
+        local fullPath = UGCGameSystem.GetUGCResourcesFullPath(relPath)
+        if fullPath then
+            return UGCObjectUtility.LoadObject(fullPath)
+        end
+        return nil
+    end)
+    if ok and tex then
+        _warehouseTexCache[relPath] = tex
+        return tex
+    end
+    return nil
+end
 
 --- 安全读取属性值，读取失败返回 nil（区别于属性本身的 0）。
 ---@param Owner userdata 属性持有者
@@ -825,6 +928,9 @@ local function IsBuffSourceActorValid(Actor)
     if not Actor then
         return false
     end
+    if type(Actor) == "table" then
+        return Actor._invalid ~= true
+    end
     local ok, valid = pcall(function()
         return UGCObjectUtility.IsObjectValid(Actor)
     end)
@@ -839,11 +945,11 @@ local function FormatBuffRemaining(RemainingSeconds)
     if remaining <= 0 then
         return "0秒"
     end
-    local days = math.floor(remaining / 86400) -- 剩余天数
-    local hours = math.floor((remaining % 86400) / 3600) -- 剩余小时数
-    local minutes = math.floor((remaining % 3600) / 60) -- 剩余分钟数
-    local seconds = remaining % 60 -- 剩余秒数
-    local text = "" -- 组合后的剩余时长文本
+    local days = math.floor(remaining / 86400)
+    local hours = math.floor((remaining % 86400) / 3600)
+    local minutes = math.floor((remaining % 3600) / 60)
+    local seconds = remaining % 60
+    local text = ""
     if days > 0 then
         text = text .. tostring(days) .. "天"
     end
@@ -859,7 +965,36 @@ local function FormatBuffRemaining(RemainingSeconds)
     return text
 end
 
---- 读取当前选中宠物Actor；面板只针对当前选宠，无有效宠物时整栏隐藏。
+--- 将托管小时数格式化为 HH:MM:SS（与 PlayerAttributeDetailUI.FormatHoursDuration 同口径）
+local function FormatHoursDurationText(HoursVal)
+    local hNum = tonumber(HoursVal) or 0
+    if hNum <= 0 then
+        return "00:00:00"
+    end
+    local totalSeconds = math.max(0, math.floor(hNum * 3600 + 0.5))
+    local hours = math.floor(totalSeconds / 3600)
+    local minutes = math.floor((totalSeconds % 3600) / 60)
+    local seconds = totalSeconds % 60
+    return string.format("%02d:%02d:%02d", hours, minutes, seconds)
+end
+
+--- 判断永久托管是否激活（与 PlayerAttributeDetailUI 同口径）
+local function IsPermanentTrustActive(rawVal)
+    if rawVal == nil then
+        return false
+    end
+    if rawVal == true then
+        return true
+    end
+    local num = tonumber(rawVal)
+    if num and num > 0 then
+        return true
+    end
+    local low = string.lower(tostring(rawVal))
+    return low == "true" or low == "active" or low == "已激活"
+end
+
+--- 读取当前选中宠物Actor。
 ---@return userdata|nil 当前选中宠物Actor
 function text1:GetBuffStatusPetActor()
     local _, PetState = GetPlayerControllerAndPetState()
@@ -870,15 +1005,11 @@ function text1:GetBuffStatusPetActor()
     return nil
 end
 
---- 读取玩家级“打工翻倍卡剩余收益次数”（WorkDouble）。
---- 数据归属：本地玩家Pawn，不是宠物Actor；所有宠物共享同一计数，切宠不影响该值。
---- 权威写点：WorkMult.lua:57 每张+10；WorkGold.lua:288 每次打工结算-1（作用于宠物主人玩家Pawn）。
---- 读点先例：Pet.lua:3308、TimeItem.lua:93、PlayerAttributeDetailUI.lua:54 均从玩家Pawn读取。
---- 读数失败、非法值或非正数一律视为未生效，返回0；本函数只读，不写属性、不调用RPC。
----@return number 玩家剩余次数（未生效返回0）
-function text1:GetBuffDoubleWorkRemaining()
-    local Controller = GetPlayerControllerAndPetState() -- 本地玩家控制器，用于定位玩家Pawn
-    local PlayerPawn = nil -- 当前本地玩家Pawn，WorkDouble 的唯一权威持有者
+--- 解析本地玩家 Pawn，用于读取所有玩家共享类增益属性。
+---@return userdata|nil PlayerPawn
+function text1:ResolveBuffPlayerPawn()
+    local Controller = GetPlayerControllerAndPetState()
+    local PlayerPawn = nil
     if Controller then
         local pawnOk, pawnResult = pcall(function()
             return UGCGameSystem.GetPlayerPawnByPlayerController(Controller)
@@ -887,7 +1018,6 @@ function text1:GetBuffDoubleWorkRemaining()
             PlayerPawn = pawnResult
         end
     end
-    -- 控制器路径取不到时退回本地玩家Pawn（与 TimeItem.lua:47 同口径），属于真实读取路径，不是伪造数值兜底
     if not IsBuffSourceActorValid(PlayerPawn) then
         local pawnOk, pawnResult = pcall(function()
             return UGCGameSystem.GetLocalPlayerPawn()
@@ -897,7 +1027,16 @@ function text1:GetBuffDoubleWorkRemaining()
         end
     end
     if not IsBuffSourceActorValid(PlayerPawn) then
-        return 0 -- 玩家Pawn不可用时按未生效处理，避免把旧宠物字段或缓存值当作翻倍次数
+        return nil
+    end
+    return PlayerPawn
+end
+
+--- 读取玩家级“打工翻倍卡剩余收益次数”（WorkDouble）。
+function text1:GetBuffDoubleWorkRemaining()
+    local PlayerPawn = self:ResolveBuffPlayerPawn()
+    if not PlayerPawn then
+        return 0
     end
     local count = tonumber(ReadBuffAttribute(PlayerPawn, "WorkDouble")) or 0
     if count <= 0 then
@@ -906,52 +1045,107 @@ function text1:GetBuffDoubleWorkRemaining()
     return count
 end
 
---- 汇总当前选中宠物的Buff状态快照（只读）。
----@return table|nil 状态快照；无有效宠物时返回nil
+--- 汇总当前选中宠物与玩家共享的全部 7 项 Buff 状态快照（只读）。
+---@return table 状态快照（无选中宠物且无玩家共享 Buff 时各 Active 均为 false，ActiveCount=0）
 function text1:GetBuffStatusData()
+    local Controller = GetPlayerControllerAndPetState()
     local PetActor = self:GetBuffStatusPetActor()
-    if not PetActor then
-        return nil
-    end
-    local nowSeconds = 0 -- 当前服务器时间戳（秒）
+    local PlayerPawn = self:ResolveBuffPlayerPawn()
+
+    local nowSeconds = 0
     local nowOk, nowResult = pcall(function()
         return TimeUtils.GetCurrentTimeSec()
     end)
     if nowOk then
         nowSeconds = tonumber(nowResult) or 0
     end
-    local perfectExpire = tonumber(ReadBuffAttribute(PetActor, "WorkPerfectCard")) or 0 -- 完美打工卡到期时间戳
-    local perfectRemaining = 0 -- 完美打工卡剩余秒数
-    -- 时间戳读取失败（0）时不把任何卡判为激活，避免零时长或异常时间造成误显示
-    if nowSeconds > 0 and perfectExpire > nowSeconds then
-        perfectRemaining = math.floor(perfectExpire - nowSeconds + 0.5)
+
+    -- 1. 完美打工卡（当前宠物）
+    local perfectExpire = PetActor and (tonumber(ReadBuffAttribute(PetActor, "WorkPerfectCard")) or 0) or 0
+    local perfectRemaining = (nowSeconds > 0 and perfectExpire > nowSeconds) and math.floor(perfectExpire - nowSeconds + 0.5) or 0
+
+    -- 2. 完美打工状态（当前宠物）
+    local isPerfect = PetActor and (tonumber(ReadBuffAttribute(PetActor, "IsPerfect")) or 0) or 0
+    local perfectStateActive = (isPerfect == 1)
+
+    -- 3. 打工翻倍卡（玩家共享，次数）
+    local doubleRemaining = PlayerPawn and math.max(0, tonumber(ReadBuffAttribute(PlayerPawn, "WorkDouble")) or 0) or 0
+
+    -- 4. 打工收益卡（玩家共享，时间戳倒计时）
+    local workIncomeExpire = PlayerPawn and (tonumber(ReadBuffAttribute(PlayerPawn, "WorkIncomeTime")) or 0) or 0
+    local workIncomeRemaining = (nowSeconds > 0 and workIncomeExpire > nowSeconds) and math.floor(workIncomeExpire - nowSeconds + 0.5) or 0
+
+    -- 5. 宠物清理卡（玩家共享，由服务端同步快照 ShitAutoCleanEndTime，时间戳倒计时）
+    local snap = Controller and Controller._Phase2SyncSnapshot or nil
+    local cleanExpire = snap and (tonumber(snap.ShitAutoCleanEndTime) or 0) or 0
+    local cleanRemaining = (nowSeconds > 0 and cleanExpire > nowSeconds) and math.floor(cleanExpire - nowSeconds + 0.5) or 0
+
+    -- 6. 离线/自动托管（玩家共享：永久优先，其次小时时长）
+    local permTrust = PlayerPawn and IsPermanentTrustActive(ReadBuffAttribute(PlayerPawn, "PermanentTrustPrivilege")) or false
+    local offlineHours = PlayerPawn and math.max(0, tonumber(ReadBuffAttribute(PlayerPawn, "OfflineIncomeTime")) or 0) or 0
+    local trustActive = permTrust or (offlineHours > 0)
+
+    -- 7. 月卡/季卡特权（玩家共享，剩余天数）
+    local monthlyDays = PlayerPawn and math.max(0, math.floor(tonumber(ReadBuffAttribute(PlayerPawn, "MonthlyCard")) or 0)) or 0
+    local seasonalDays = PlayerPawn and math.max(0, math.floor(tonumber(ReadBuffAttribute(PlayerPawn, "SeasonalCard")) or 0)) or 0
+    local privilegeActive = (monthlyDays > 0 or seasonalDays > 0)
+
+    local activeCount = 0
+    local flags = {
+        perfectRemaining > 0,
+        perfectStateActive,
+        doubleRemaining > 0,
+        workIncomeRemaining > 0,
+        cleanRemaining > 0,
+        trustActive,
+        privilegeActive,
+    }
+    for _, b in ipairs(flags) do
+        if b then
+            activeCount = activeCount + 1
+        end
     end
-    local doubleRemaining = self:GetBuffDoubleWorkRemaining() -- 打工翻倍卡剩余次数（玩家级，所有宠物共享）
-    local isPerfect = tonumber(ReadBuffAttribute(PetActor, "IsPerfect")) or 0 -- 完美打工状态 0/1
+
     return {
+        HasSelectedPet = PetActor ~= nil,
+        ActiveCount = activeCount,
+
         PerfectCardActive = perfectRemaining > 0,
         PerfectCardRemaining = perfectRemaining,
+
+        PerfectStateActive = perfectStateActive,
+
         DoubleWorkActive = doubleRemaining > 0,
         DoubleWorkRemaining = doubleRemaining,
-        PerfectStateActive = isPerfect == 1,
+
+        WorkIncomeActive = workIncomeRemaining > 0,
+        WorkIncomeRemaining = workIncomeRemaining,
+
+        CleanCardActive = cleanRemaining > 0,
+        CleanCardRemaining = cleanRemaining,
+
+        TrustCardActive = trustActive,
+        TrustCardPermanent = permTrust,
+        TrustCardHours = offlineHours,
+
+        PrivilegeCardActive = privilegeActive,
+        PrivilegeMonthlyDays = monthlyDays,
+        PrivilegeSeasonalDays = seasonalDays,
     }
 end
 
---- 设置控件可见性，控件缺失（视觉未落地）时静默跳过。
----@param Widget userdata|nil 目标控件
----@param bVisible boolean 是否显示
-function text1:SetBuffWidgetVisible(Widget, bVisible)
+--- 设置控件可见性（支持 HitTestInvisible 等指定可见态），控件缺失时静默跳过。
+function text1:SetBuffWidgetVisible(Widget, bVisible, customVis)
     if not Widget or not Widget.SetVisibility then
         return
     end
+    local target = bVisible and (customVis or ESlateVisibility.Visible) or ESlateVisibility.Collapsed
     pcall(function()
-        Widget:SetVisibility(bVisible and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+        Widget:SetVisibility(target)
     end)
 end
 
 --- 设置文本控件内容，控件缺失时静默跳过。
----@param Widget userdata|nil 文本控件
----@param Text string 文本内容
 function text1:SetBuffText(Widget, Text)
     if not Widget or not Widget.SetText then
         return
@@ -961,110 +1155,226 @@ function text1:SetBuffText(Widget, Text)
     end)
 end
 
---- 刷新三项Buff的可见性与当前值；全部无效时隐藏整个状态栏。
+local function BuildBuffDisplayMeta(key, data)
+    if not data then
+        return nil
+    end
+    if key == BUFF_DETAIL_PERFECT_CARD and data.PerfectCardActive then
+        local rem = FormatBuffRemaining(data.PerfectCardRemaining)
+        return {
+            title = "完美打工卡",
+            scope = "归属：当前宠物生效",
+            value = "剩余 " .. rem,
+            body = "效果：生效期间当前宠物四大状态维持完美，每次打工按最高完美倍率结算收益。\n剩余时间：" .. rem,
+        }
+    elseif key == BUFF_DETAIL_PERFECT_STATE and data.PerfectStateActive then
+        return {
+            title = "完美打工状态",
+            scope = "归属：当前宠物生效",
+            value = "已激活（四维≥90）",
+            body = "效果：宠物健康、饱食、心情与清洁度均达到 90 以上，触发完美打工额外加成。\n当前状态：已激活",
+        }
+    elseif key == BUFF_DETAIL_DOUBLE_WORK and data.DoubleWorkActive then
+        local cnt = math.ceil(data.DoubleWorkRemaining)
+        return {
+            title = "打工翻倍卡",
+            scope = "归属：玩家全宠共享",
+            value = "剩余 " .. tostring(cnt) .. " 次",
+            body = "效果：玩家全宠共享的打工翻倍次数，每次宠物打工结算自动消耗 1 次，该次金币与经验直接翻倍。\n剩余次数：" .. tostring(cnt) .. " 次",
+        }
+    elseif key == BUFF_DETAIL_WORK_INCOME and data.WorkIncomeActive then
+        local rem = FormatBuffRemaining(data.WorkIncomeRemaining)
+        return {
+            title = "打工收益卡",
+            scope = "归属：玩家全宠共享",
+            value = "剩余 " .. rem,
+            body = "效果：持续期间玩家旗下所有宠物打工收益按收益卡加成倍率提升。\n剩余时间：" .. rem,
+        }
+    elseif key == BUFF_DETAIL_CLEAN_CARD and data.CleanCardActive then
+        local rem = FormatBuffRemaining(data.CleanCardRemaining)
+        return {
+            title = "宠物清理卡",
+            scope = "归属：玩家全宠共享",
+            value = "剩余 " .. rem,
+            body = "效果：生效期间所有宠物排泄自动清理，不扣金币、不降低清洁度（由服务端自动防护）。\n剩余时间：" .. rem,
+        }
+    elseif key == BUFF_DETAIL_TRUST_CARD and data.TrustCardActive then
+        local valStr = data.TrustCardPermanent and "永久生效" or ("剩余 " .. FormatHoursDurationText(data.TrustCardHours))
+        return {
+            title = "离线自动托管",
+            scope = "归属：玩家全宠共享",
+            value = valStr,
+            body = data.TrustCardPermanent
+                and "效果：已解锁永久自动托管特权，自动照料与托管收益持续生效。\n当前状态：永久生效"
+                or ("效果：托管生效期间享受自动照料与离线打工累计收益。\n剩余时长：" .. FormatHoursDurationText(data.TrustCardHours)),
+        }
+    elseif key == BUFF_DETAIL_PRIVILEGE_CARD and data.PrivilegeCardActive then
+        local parts = {}
+        if (data.PrivilegeSeasonalDays or 0) > 0 then
+            table.insert(parts, "季卡剩" .. tostring(data.PrivilegeSeasonalDays) .. "天")
+        end
+        if (data.PrivilegeMonthlyDays or 0) > 0 then
+            table.insert(parts, "月卡剩" .. tostring(data.PrivilegeMonthlyDays) .. "天")
+        end
+        local joined = table.concat(parts, " | ")
+        return {
+            title = "月卡 / 季卡特权",
+            scope = "归属：玩家全宠共享",
+            value = joined,
+            body = "效果：特权有效期内可享受每日特权福利与对应托管/养成加成。\n当前余期：" .. joined,
+        }
+    end
+    return nil
+end
+
+--- 刷新 7 项 Buff 卡片的可见性与数值；无任何 Buff 激活时展示优雅空态提示。
 function text1:RefreshBuffStatus()
     local data = self:GetBuffStatusData()
-    if not data then
-        self:SetBuffWidgetVisible(self.BuffStatusPanel, false)
-        self:CollapseBuffDetail()
-        return
+    local panel = (self.ResolveStarWidget and self:ResolveStarWidget("BuffStatusPanel")) or self.BuffStatusPanel
+    local emptyHint = (self.ResolveStarWidget and self:ResolveStarWidget("Text_BuffEmptyHint")) or self.Text_BuffEmptyHint
+
+    local activeCount = 0
+    for _, key in ipairs(BUFF_ORDER) do
+        local meta = BuildBuffDisplayMeta(key, data)
+        local entryW = (self.ResolveStarWidget and self:ResolveStarWidget("BuffEntry_" .. key)) or self["BuffEntry_" .. key]
+        local valW = (self.ResolveStarWidget and self:ResolveStarWidget("Text_BuffValue_" .. key)) or self["Text_BuffValue_" .. key]
+        if meta then
+            activeCount = activeCount + 1
+            self:SetBuffWidgetVisible(entryW, true)
+            self:SetBuffText(valW, meta.value)
+        else
+            self:SetBuffWidgetVisible(entryW, false)
+        end
     end
-    self:SetBuffWidgetVisible(self.BuffPerfectCardEntry, data.PerfectCardActive)
-    self:SetBuffWidgetVisible(self.BuffDoubleWorkEntry, data.DoubleWorkActive)
-    self:SetBuffWidgetVisible(self.BuffPerfectStateEntry, data.PerfectStateActive)
-    if data.PerfectCardActive then
-        self:SetBuffText(self.BuffPerfectCardValue, FormatBuffRemaining(data.PerfectCardRemaining))
+
+    -- 兼容旧版只保留旧名控件的情况
+    if activeCount > 0 then
+        if self.BuffPerfectCardEntry then self:SetBuffWidgetVisible(self.BuffPerfectCardEntry, data.PerfectCardActive) end
+        if self.BuffDoubleWorkEntry then self:SetBuffWidgetVisible(self.BuffDoubleWorkEntry, data.DoubleWorkActive) end
+        if self.BuffPerfectStateEntry then self:SetBuffWidgetVisible(self.BuffPerfectStateEntry, data.PerfectStateActive) end
     end
-    if data.DoubleWorkActive then
-        self:SetBuffText(self.BuffDoubleWorkValue, tostring(math.ceil(data.DoubleWorkRemaining)) .. "次")
-    end
-    if data.PerfectStateActive then
-        self:SetBuffText(self.BuffPerfectStateValue, "已激活")
-    end
-    local anyActive = data.PerfectCardActive or data.DoubleWorkActive or data.PerfectStateActive -- 三项是否至少一项生效
-    self:SetBuffWidgetVisible(self.BuffStatusPanel, anyActive)
+
+    self:SetBuffWidgetVisible(panel, true)
+    self:SetBuffWidgetVisible(emptyHint, activeCount == 0, ESlateVisibility.HitTestInvisible)
     self:RefreshBuffDetail(data)
 end
 
---- 点击图标后在详情面板展示名称、效果与当前剩余值。
----@param DetailKey string 详情类型（完美打工卡/打工翻倍卡/完美打工状态）
+--- 点击 Buff 卡片后弹出详情弹窗展示名称、归属、效果与实时剩余时间/次数。
 function text1:ShowBuffDetail(DetailKey)
     self._buffDetailKey = DetailKey
-    self:RefreshBuffDetail(self:GetBuffStatusData())
+    self._closingBuffDetail = false
+    local data = self:GetBuffStatusData()
+    self:RefreshBuffDetail(data)
+    local detailPanel = (self.ResolveStarWidget and self:ResolveStarWidget("BuffDetailPanel")) or self.BuffDetailPanel
+    local detailCard = (self.ResolveStarWidget and self:ResolveStarWidget("Panel_BuffDetailCard")) or self.Panel_BuffDetailCard
+    local mask = (self.ResolveStarWidget and self:ResolveStarWidget("Img_BuffDetailMask")) or self.Img_BuffDetailMask
+    if detailCard and detailPanel and detailPanel.GetVisibility and UIMotionKit and UIMotionKit.PlayPanelOpen then
+        local okVis, vis = pcall(function() return detailPanel:GetVisibility() end)
+        if okVis and vis == ESlateVisibility.Visible then
+            pcall(function()
+                UIMotionKit.PlayPanelOpen(self, detailCard, { MaskWidget = mask, MaskOpacity = 0.62 })
+            end)
+        end
+    end
 end
 
 --- 收起详情面板并清除当前详情类型；切宠与关闭时调用。
-function text1:CollapseBuffDetail()
+function text1:CollapseBuffDetail(immediate)
     self._buffDetailKey = nil
-    self:SetBuffWidgetVisible(self.BuffDetailPanel, false)
+    local detailPanel = (self.ResolveStarWidget and self:ResolveStarWidget("BuffDetailPanel")) or self.BuffDetailPanel
+    local detailCard = (self.ResolveStarWidget and self:ResolveStarWidget("Panel_BuffDetailCard")) or self.Panel_BuffDetailCard
+    local mask = (self.ResolveStarWidget and self:ResolveStarWidget("Img_BuffDetailMask")) or self.Img_BuffDetailMask
+    if immediate == true or not detailCard or not UIMotionKit or not UIMotionKit.PlayPanelClose then
+        self._closingBuffDetail = false
+        self:SetBuffWidgetVisible(detailPanel, false)
+        return
+    end
+    if self._closingBuffDetail then
+        return
+    end
+    if detailPanel and detailPanel.GetVisibility then
+        local okVis, vis = pcall(function() return detailPanel:GetVisibility() end)
+        if not okVis or vis == ESlateVisibility.Collapsed or vis == ESlateVisibility.Hidden then
+            return
+        end
+    end
+    self._closingBuffDetail = true
+    local finished = false
+    local function FinishHide()
+        if finished then return end
+        finished = true
+        self._closingBuffDetail = false
+        self:SetBuffWidgetVisible(detailPanel, false)
+    end
+    local okClose, grp = pcall(function()
+        return UIMotionKit.PlayPanelClose(self, detailCard, { MaskWidget = mask, OnFinished = FinishHide })
+    end)
+    if not okClose or (grp == nil and not finished) then
+        FinishHide()
+    end
 end
 
 --- 根据当前快照刷新详情面板；当前查看项已失效时自动收起。
----@param data table|nil Buff状态快照
 function text1:RefreshBuffDetail(data)
-    local detailKey = self._buffDetailKey -- 当前查看的详情类型
-    if not detailKey then
-        self:SetBuffWidgetVisible(self.BuffDetailPanel, false)
+    local detailKey = self._buffDetailKey
+    local detailPanel = (self.ResolveStarWidget and self:ResolveStarWidget("BuffDetailPanel")) or self.BuffDetailPanel
+    if not detailKey or not data then
+        self:SetBuffWidgetVisible(detailPanel, false)
         return
     end
-    if not data then
-        self:CollapseBuffDetail()
+    local meta = BuildBuffDisplayMeta(detailKey, data)
+    if not meta then
+        self:CollapseBuffDetail(true)
         return
     end
-    local title = nil -- 详情标题
-    local body = nil -- 详情正文
-    if detailKey == BUFF_DETAIL_PERFECT_CARD and data.PerfectCardActive then
-        title = "完美打工卡"
-        body = "效果：使用后24小时内宠物四大状态保持完美，打工按完美状态加成结算。\n剩余时间：" .. FormatBuffRemaining(data.PerfectCardRemaining)
-    elseif detailKey == BUFF_DETAIL_DOUBLE_WORK and data.DoubleWorkActive then
-        title = "打工翻倍卡"
-        body = "效果：每使用一张为玩家增加10次打工收益翻倍次数，该次数为玩家级、所有宠物共享；每次打工结算消耗玩家1次，该次打工的金币与经验翻倍。\n玩家剩余次数：" .. tostring(math.ceil(data.DoubleWorkRemaining)) .. "次"
-    elseif detailKey == BUFF_DETAIL_PERFECT_STATE and data.PerfectStateActive then
-        title = "完美打工状态"
-        body = "效果：宠物饱食度、清洁度、生命、心情均达到90，打工收益按完美状态结算。\n当前状态：已激活"
+    self:SetBuffWidgetVisible(detailPanel, true)
+    if detailPanel and detailPanel.SetRenderOpacity then
+        pcall(function() detailPanel:SetRenderOpacity(1.0) end)
     end
-    if not title then
-        self:CollapseBuffDetail()
-        return
+    self:SetBuffText((self.ResolveStarWidget and self:ResolveStarWidget("BuffDetailTitle")) or self.BuffDetailTitle, meta.title)
+    self:SetBuffText((self.ResolveStarWidget and self:ResolveStarWidget("Text_BuffDetailScope")) or self.Text_BuffDetailScope, meta.scope)
+    self:SetBuffText((self.ResolveStarWidget and self:ResolveStarWidget("BuffDetailBody")) or self.BuffDetailBody, meta.body)
+    local iconW = (self.ResolveStarWidget and self:ResolveStarWidget("Img_BuffDetailIcon")) or self.Img_BuffDetailIcon
+    local tex = LoadWarehouseCachedTex(BUFF_ICON_ASSETS[detailKey])
+    if iconW and tex and iconW.SetBrushFromTexture then
+        pcall(function() iconW:SetBrushFromTexture(tex, false) end)
     end
-    self:SetBuffWidgetVisible(self.BuffDetailPanel, true)
-    self:SetBuffText(self.BuffDetailTitle, title)
-    self:SetBuffText(self.BuffDetailBody, body)
 end
 
---- 绑定三个图标与详情关闭按钮；重复调用不会重复绑定。
+--- 绑定全部 7 个 Buff 卡片按钮与详情关闭按钮；幂等防重。
 function text1:BindBuffStatusButtons()
     if self._buffStatusButtonBound then
         return
     end
     self._buffStatusButtonBound = true
-    if self.BuffPerfectCardButton and self.BuffPerfectCardButton.OnClicked then
-        pcall(function()
-            self.BuffPerfectCardButton.OnClicked:Add(function()
-                self:ShowBuffDetail(BUFF_DETAIL_PERFECT_CARD)
-            end)
-        end)
+    for _, key in ipairs(BUFF_ORDER) do
+        local k = key
+        local btn = (self.ResolveStarWidget and self:ResolveStarWidget("BuffBtn_" .. k)) or self["BuffBtn_" .. k]
+        if btn then
+            if UIMotionKit and UIMotionKit.BindButton then
+                pcall(function() UIMotionKit.BindButton(self, btn, { ExtraKey = "buff_" .. k }) end)
+            end
+            if btn.OnClicked then
+                pcall(function()
+                    btn.OnClicked:Add(function()
+                        self:ShowBuffDetail(k)
+                    end)
+                end)
+            end
+        end
     end
-    if self.BuffDoubleWorkButton and self.BuffDoubleWorkButton.OnClicked then
-        pcall(function()
-            self.BuffDoubleWorkButton.OnClicked:Add(function()
-                self:ShowBuffDetail(BUFF_DETAIL_DOUBLE_WORK)
+    local closeBtn = (self.ResolveStarWidget and self:ResolveStarWidget("BuffDetailCloseButton")) or self.BuffDetailCloseButton
+    if closeBtn then
+        if UIMotionKit and UIMotionKit.BindButton then
+            pcall(function() UIMotionKit.BindButton(self, closeBtn, { ExtraKey = "buff_detail_close" }) end)
+        end
+        if closeBtn.OnClicked then
+            pcall(function()
+                closeBtn.OnClicked:Add(function()
+                    self:CollapseBuffDetail()
+                end)
             end)
-        end)
-    end
-    if self.BuffPerfectStateButton and self.BuffPerfectStateButton.OnClicked then
-        pcall(function()
-            self.BuffPerfectStateButton.OnClicked:Add(function()
-                self:ShowBuffDetail(BUFF_DETAIL_PERFECT_STATE)
-            end)
-        end)
-    end
-    if self.BuffDetailCloseButton and self.BuffDetailCloseButton.OnClicked then
-        pcall(function()
-            self.BuffDetailCloseButton.OnClicked:Add(function()
-                self:CollapseBuffDetail()
-            end)
-        end)
+        end
     end
 end
 
@@ -1184,6 +1494,12 @@ function text1:Close_OnClicked()
         -- 销毁当前客户端本地预览模型
         CF_FWDRPC.ClientDestroyPreviewModel(pc)
     end
+    pcall(function() UIMotionKit.Release(self) end)
+    pcall(function()
+        if FullScreenHudGuard and FullScreenHudGuard.Exit then
+            FullScreenHudGuard.Exit("text1")
+        end
+    end)
     UGCGameSystem.SetMouseCursorShowState(false)
     -- 同时清理挂点与视口残留，避免 AddToViewport + AddToSlot 后仅摘挂点导致视口/同层残留
     local RemoveFromSlotOk, RemoveFromSlotErr = pcall(function()
@@ -1405,63 +1721,44 @@ end
 --     end
 --     return result
 -- end
-function text1:Image_1018_Brush(ReturnValue)
-    -- 默认占位纹理路径
-    local DefaultPlaceholderPath = 'Asset/PhotoUI/WareHouse2/WH3.WH3'
-    local success, result = pcall(function()
-        local _, PetState = GetPlayerControllerAndPetState()
-        local PetData = PetState and PetState.Behavior or 0
-        LimitedLog.UpdateState(self, "Image_1018_Brush_Default", PetData)
-        LimitedLog.UpdateState(self, "Image_1018_Brush_InvalidBehavior", PetData)
-        LimitedLog.UpdateState(self, "Image_1018_Brush_PathFailed", PetData)
-        LimitedLog.UpdateState(self, "Image_1018_Brush_LoadFailed", PetData)
-        -- ugcprint("[text1+Image_1018_Brush] Behavior = " .. tostring(PetData))
-        local IconPath
-        if PetData == 1 then
-            -- 贴身陪伴：显示行走状态图标
-            IconPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH3.WH3')
-        elseif PetData == 2 then
-            -- 安心小憩：显示休息状态图标
-            IconPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH4.WH4')
-        elseif PetData == 3 then
-            -- 努力打工：使用默认占位图
-            --[[ output log disabled ]]
-            IconPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
-        else
-            -- 没有宠物或未知行为：使用默认占位图
-            --[[ output log disabled ]]
-            IconPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
-        end
-        if not IconPath then
-            LimitedLog.Print(self, "Image_1018_Brush_PathFailed", "[text1+Image_1018_Brush] 警告: 无法获取资源完整路径，使用默认占位图")
-            IconPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
-        end
-        local Texture = UGCObjectUtility.LoadObject(IconPath)
-        if not Texture then
-            LimitedLog.Print(self, "Image_1018_Brush_LoadFailed", "[text1+Image_1018_Brush] 错误: 无法加载纹理: " .. tostring(IconPath))
-            local FallbackPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
-            if FallbackPath then
-                Texture = UGCObjectUtility.LoadObject(FallbackPath)
-            end
-        end
-        return {
-            ResourceObject = Texture,
-            ImageSize = { X = 100, Y = 100 }
-        }
-    end)
-    if not success then
-        LimitedLog.Print(self, "Image_1018_Brush_Error", "[text1+Image_1018_Brush] 错误: " .. tostring(result))
-        local FallbackPath = UGCGameSystem.GetUGCResourcesFullPath(DefaultPlaceholderPath)
-        if FallbackPath then
-            local FallbackTexture = UGCObjectUtility.LoadObject(FallbackPath)
-            return {
-                ResourceObject = FallbackTexture,
-                ImageSize = { X = 100, Y = 100 }
-            }
-        end
-        return ReturnValue
+--- 按当前选中宠物的 Behavior 实时更新 Button_80 上的欧式按钮文案，避免依赖旧 WH3/WH4 图片文字。
+function text1:RefreshFollowButtonText()
+    local txtWidget = (self.ResolveStarWidget and self:ResolveStarWidget("Text_FollowBtn")) or self.Text_FollowBtn
+    if not txtWidget or not txtWidget.SetText then
+        return
     end
-    return result
+    local _, PetState = GetPlayerControllerAndPetState()
+    local behavior = tonumber(PetState and PetState.Behavior) or 0
+    if behavior == 0 and PetState and PetState.PetActor then
+        local ok, bVal = pcall(function()
+            return UGCAttributeSystem.GetGameAttributeValue(PetState.PetActor, "Behavior")
+        end)
+        if ok and tonumber(bVal) then
+            behavior = tonumber(bVal)
+        end
+    end
+    local label = "跟随出战"
+    if behavior == 1 then
+        label = "收回休息"
+    elseif behavior == 2 then
+        label = "跟随出战"
+    elseif behavior == 3 then
+        label = "努力打工中"
+    end
+    pcall(function()
+        txtWidget:SetText(label)
+    end)
+end
+
+function text1:Image_1018_Brush(ReturnValue)
+    -- 按钮改用欧式金色质感 Button_80 + 居中文本 Text_FollowBtn 展示，Image_1018 仅保持透明占位不加载旧 WH3/WH4
+    pcall(function()
+        self:RefreshFollowButtonText()
+    end)
+    return {
+        ResourceObject = nil,
+        ImageSize = { X = 1, Y = 1 }
+    }
 end
 function text1:Button_80_OnClicked()
     --[[ output log disabled ]]
@@ -1617,6 +1914,36 @@ end
 
 -- ==================== 单宠星魂突破与 UR 2.5:1 碎片兑换交互 ====================
 
+local STAR_UP_BUSY_TIMEOUT_SEC = 2.5
+
+local function StarNowSec()
+    if os and os.clock then
+        return os.clock()
+    end
+    return os.time()
+end
+
+function text1:ResolveStarWidget(name)
+    if not self or not name then
+        return nil
+    end
+    self._starWidgetCache = self._starWidgetCache or {}
+    if self._starWidgetCache[name] then
+        return self._starWidgetCache[name]
+    end
+    local w = self[name]
+    if not w and self.GetWidgetFromName then
+        local ok, found = pcall(function() return self:GetWidgetFromName(name) end)
+        if ok and found then
+            w = found
+        end
+    end
+    if w then
+        self._starWidgetCache[name] = w
+    end
+    return w
+end
+
 local function SafeSetStarText(widget, text)
     if widget and widget.SetText then
         pcall(function() widget:SetText(tostring(text or "")) end)
@@ -1635,46 +1962,58 @@ local function SafeSetStarOpacity(widget, opacity)
     end
 end
 
+function text1:ClearStarUpBusy()
+    self._starUpBusy = false
+    self._starUpBusyUntil = 0
+end
+
 function text1:InitStarUpPanel()
     if self._starUpBound then
         return
     end
     self._starUpBound = true
-    self._starUpBusy = false
+    self._starWidgetCache = self._starWidgetCache or {}
+    self:ClearStarUpBusy()
+    self._closingStarUp = false
+    self._closingURExchange = false
     self._urExGroups = 1
 
-    if self.Btn_OpenStarUp and self.Btn_OpenStarUp.OnClicked then
-        self.Btn_OpenStarUp.OnClicked:Add(self.OpenStarUpPanel, self)
-    end
-    if self.Btn_CloseStarUp and self.Btn_CloseStarUp.OnClicked then
-        self.Btn_CloseStarUp.OnClicked:Add(self.CloseStarUpPanel, self)
-    end
-    if self.Btn_ConfirmStarUp and self.Btn_ConfirmStarUp.OnClicked then
-        self.Btn_ConfirmStarUp.OnClicked:Add(self.OnConfirmStarUpClicked, self)
-    end
-    if self.Btn_OpenURExchange and self.Btn_OpenURExchange.OnClicked then
-        self.Btn_OpenURExchange.OnClicked:Add(self.OpenURExchangePopup, self)
-    end
-    if self.Btn_ExMinus and self.Btn_ExMinus.OnClicked then
-        self.Btn_ExMinus.OnClicked:Add(function() self:StepURExchangeGroups(-1) end)
-    end
-    if self.Btn_ExPlus and self.Btn_ExPlus.OnClicked then
-        self.Btn_ExPlus.OnClicked:Add(function() self:StepURExchangeGroups(1) end)
-    end
-    if self.Btn_ExMax and self.Btn_ExMax.OnClicked then
-        self.Btn_ExMax.OnClicked:Add(self.SetURExchangeMaxGroups, self)
-    end
-    if self.Btn_ExConfirm and self.Btn_ExConfirm.OnClicked then
-        self.Btn_ExConfirm.OnClicked:Add(self.OnConfirmURExchangeClicked, self)
-    end
-    if self.Btn_ExCancel and self.Btn_ExCancel.OnClicked then
-        self.Btn_ExCancel.OnClicked:Add(self.CloseURExchangePopup, self)
+    local function BindStarButton(widgetName, keySuffix, onClickedFn)
+        local btn = self:ResolveStarWidget(widgetName)
+        if not btn then
+            return nil
+        end
+        if UIMotionKit and UIMotionKit.BindButton then
+            pcall(function() UIMotionKit.BindButton(self, btn, { ExtraKey = "star_" .. tostring(keySuffix) }) end)
+        end
+        if btn.OnClicked and onClickedFn then
+            btn.OnClicked:Add(onClickedFn, self)
+        end
+        return btn
     end
 
-    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
-    SafeSetStarOpacity(self.Panel_StarUpOverlay, 0.0)
-    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
-    SafeSetStarOpacity(self.Panel_URExchangePopup, 0.0)
+    BindStarButton("Btn_OpenStarUp", "open", self.OpenStarUpPanel)
+    BindStarButton("Btn_CloseStarUp", "close", self.CloseStarUpPanel)
+    BindStarButton("Btn_ConfirmStarUp", "confirm", self.OnConfirmStarUpClicked)
+    BindStarButton("Btn_OpenURExchange", "open_ur", self.OpenURExchangePopup)
+    local btnExMinus = BindStarButton("Btn_ExMinus", "ex_minus", nil)
+    if btnExMinus and btnExMinus.OnClicked then
+        btnExMinus.OnClicked:Add(function() self:StepURExchangeGroups(-1) end)
+    end
+    local btnExPlus = BindStarButton("Btn_ExPlus", "ex_plus", nil)
+    if btnExPlus and btnExPlus.OnClicked then
+        btnExPlus.OnClicked:Add(function() self:StepURExchangeGroups(1) end)
+    end
+    BindStarButton("Btn_ExMax", "ex_max", self.SetURExchangeMaxGroups)
+    BindStarButton("Btn_ExConfirm", "ex_confirm", self.OnConfirmURExchangeClicked)
+    BindStarButton("Btn_ExCancel", "ex_cancel", self.CloseURExchangePopup)
+
+    local ov = self:ResolveStarWidget("Panel_StarUpOverlay")
+    local pop = self:ResolveStarWidget("Panel_URExchangePopup")
+    SafeSetStarVis(ov, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(ov, 0.0)
+    SafeSetStarVis(pop, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(pop, 0.0)
     self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
 end
 
@@ -1718,23 +2057,28 @@ end
 
 function text1:RefreshStarUpEntry(Entry)
     local entry = Entry or self:GetWarehouseEntry(self._selectedWarehouseIndex)
+    local btnOpen = self:ResolveStarWidget("Btn_OpenStarUp")
+    local txtOpen = self:ResolveStarWidget("Text_OpenStarUp")
+    local redDot = self:ResolveStarWidget("Img_StarUpRedDot")
     if not entry then
-        SafeSetStarVis(self.Btn_OpenStarUp, ESlateVisibility.Collapsed)
-        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        SafeSetStarVis(btnOpen, ESlateVisibility.Collapsed)
+        SafeSetStarVis(txtOpen, ESlateVisibility.Collapsed)
+        SafeSetStarVis(redDot, ESlateVisibility.Collapsed)
         return
     end
-    SafeSetStarVis(self.Btn_OpenStarUp, ESlateVisibility.Visible)
+    SafeSetStarVis(btnOpen, ESlateVisibility.Visible)
+    SafeSetStarVis(txtOpen, ESlateVisibility.HitTestInvisible)
     local ctx = self:GetSelectedStarUpContext()
     if not ctx then
-        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        SafeSetStarVis(redDot, ESlateVisibility.Collapsed)
         return
     end
     if ctx.curStar >= ctx.PetStarService.MAX_STAR then
-        SafeSetStarText(self.Text_OpenStarUp, "★5 星魂已满")
-        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        SafeSetStarText(txtOpen, "★5 星魂已满")
+        SafeSetStarVis(redDot, ESlateVisibility.Collapsed)
         return
     end
-    SafeSetStarText(self.Text_OpenStarUp, string.format("★ 星魂突破 (%d/5)", ctx.curStar))
+    SafeSetStarText(txtOpen, string.format("★ 星魂突破 (%d/5)", ctx.curStar))
     local nextStar = ctx.curStar + 1
     local gateOk = ctx.PetStarService.CheckStarGate({
         level = ctx.info.Level or 1,
@@ -1742,20 +2086,56 @@ function text1:RefreshStarUpEntry(Entry)
     }, nextStar)
     local plan = ctx.PetStarService.ComputeStarConsumePlan(ctx.cfg, ctx.curStar, ctx.haveExcl, ctx.haveUniv, true)
     local showDot = (gateOk == true and plan and plan.ok == true)
-    SafeSetStarVis(self.Img_StarUpRedDot, showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetStarVis(redDot, showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
 end
 
 function text1:OpenStarUpPanel()
+    ugcprint("【text1+OpenStarUpPanel】入口: slot=" .. tostring(self._selectedWarehouseIndex))
+    self._closingStarUp = false
     self:RefreshStarUpPanel()
-    SafeSetStarOpacity(self.Panel_StarUpOverlay, 1.0)
-    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Visible)
+    local ov = self:ResolveStarWidget("Panel_StarUpOverlay")
+    SafeSetStarOpacity(ov, 1.0)
+    SafeSetStarVis(ov, ESlateVisibility.Visible)
+    local card = self:ResolveStarWidget("Panel_StarCard")
+    local mask = self:ResolveStarWidget("Img_StarMask")
+    if card and UIMotionKit and UIMotionKit.PlayPanelOpen then
+        pcall(function()
+            UIMotionKit.PlayPanelOpen(self, card, { MaskWidget = mask, MaskOpacity = 0.72 })
+        end)
+    end
 end
 
 function text1:CloseStarUpPanel()
-    self._starUpBusy = false
-    self:CloseURExchangePopup()
-    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
-    SafeSetStarOpacity(self.Panel_StarUpOverlay, 0.0)
+    if self._closingStarUp then
+        return
+    end
+    self._closingStarUp = true
+    self:ClearStarUpBusy()
+    self:CloseURExchangePopup(true)
+    local ov = self:ResolveStarWidget("Panel_StarUpOverlay")
+    local card = self:ResolveStarWidget("Panel_StarCard")
+    local mask = self:ResolveStarWidget("Img_StarMask")
+
+    local finished = false
+    local function FinishHide()
+        if finished then
+            return
+        end
+        finished = true
+        self._closingStarUp = false
+        SafeSetStarVis(ov, ESlateVisibility.Collapsed)
+        SafeSetStarOpacity(ov, 0.0)
+    end
+
+    local closeOk, closeGroup = pcall(function()
+        if card and UIMotionKit and UIMotionKit.PlayPanelClose then
+            return UIMotionKit.PlayPanelClose(self, card, { MaskWidget = mask, OnFinished = FinishHide })
+        end
+        return nil
+    end)
+    if not closeOk or (closeGroup == nil and not finished) then
+        FinishHide()
+    end
 end
 
 function text1:RefreshStarUpPanel()
@@ -1766,63 +2146,102 @@ function text1:RefreshStarUpPanel()
     end
     local cfg = ctx.cfg or {}
     local isUR = (cfg.RarityGroup == "UR")
-    SafeSetStarText(self.Text_StarHeader, string.format("%s [%s]  当前星级：★%d / ★5", tostring(cfg.DisplayName or ctx.entry.Name or ctx.petKey), tostring(ctx.info.TierName or ""), ctx.curStar))
+    SafeSetStarText(self:ResolveStarWidget("Text_StarHeader"), string.format("%s [%s]  ★%d / ★5", tostring(cfg.DisplayName or ctx.entry.Name or ctx.petKey), tostring(ctx.info.TierName or ""), ctx.curStar))
+
+    -- 刷新 5 颗可视化星魂槽（亮金星 / 暗青铜星槽）
+    local starOnTex = LoadWarehouseCachedTex("Asset/TuPian/Warehouse/T_StarUp_StarOn.T_StarUp_StarOn")
+    local starOffTex = LoadWarehouseCachedTex("Asset/TuPian/Warehouse/T_StarUp_StarOff.T_StarUp_StarOff")
+    for sIdx = 1, ctx.PetStarService.MAX_STAR do
+        local slotImg = self:ResolveStarWidget("Img_StarSlot_" .. tostring(sIdx))
+        local tex = (sIdx <= ctx.curStar) and starOnTex or starOffTex
+        if slotImg and tex and slotImg.SetBrushFromTexture then
+            pcall(function() slotImg:SetBrushFromTexture(tex, false) end)
+        end
+    end
 
     local curRule = ctx.PetProgressionCalc.STAR_CONFIG[ctx.curStar] or ctx.PetProgressionCalc.STAR_CONFIG[0]
+    local walletTxt = self:ResolveStarWidget("Text_ShardWallet")
+    local gateBadge = self:ResolveStarWidget("Text_StarGateBadge")
+    local gateTxt = self:ResolveStarWidget("Text_StarGate")
+    local compareTxt = self:ResolveStarWidget("Text_StarCompare")
+    local confirmTxt = self:ResolveStarWidget("Text_ConfirmStarUp")
+    local levelBadge = self:ResolveStarWidget("Text_StarLevelBadge")
+
+    local compat = PetMasterConfig.Phase2CompatConfig or {}
+    local curTimeRed = (curRule.timeReduce or 0) + ((not compat.UseRebirthGateForStar) and (curRule.phase2TransitionTimeReduce or 0) or 0)
+    local curGoldPct = math.floor((curRule.goldAdd or 0) * 100 + 0.5)
+    local curExpPct = math.floor((curRule.expAdd or 0) * 100 + 0.5)
+    local curCharmPct = math.floor((curRule.charmAdd or 0) * 100 + 0.5)
+
+    local function SetBadgeColor(widget, r, g, b)
+        if widget and widget.SetColorAndOpacity then
+            pcall(function()
+                widget:SetColorAndOpacity({
+                    SpecifiedColor = { R = r, G = g, B = b, A = 1.0 },
+                    ColorUseRule = 0,
+                })
+            end)
+        end
+    end
+
     if ctx.curStar >= ctx.PetStarService.MAX_STAR then
-        SafeSetStarText(self.Text_ShardWallet, string.format("专属星魂碎片：%d  |  万能星魂碎片：%d\n已达到最高 5 星满星状态", ctx.haveExcl, ctx.haveUniv))
-        SafeSetStarText(self.Text_StarGate, "等级/转生门槛：已全部达成")
-        SafeSetStarText(self.Text_StarCompare, string.format(
-            "当前满星总加成：金币+%d%%  经验+%d%%  魅力+%d%%  耗时-%.1fs  完美+%.1fx",
-            math.floor((curRule.goldAdd or 0) * 100 + 0.5),
-            math.floor((curRule.expAdd or 0) * 100 + 0.5),
-            math.floor((curRule.charmAdd or 0) * 100 + 0.5),
-            curRule.timeReduce or 0,
-            curRule.perfectMulAdd or 0
-        ))
-        SafeSetStarText(self.Text_ConfirmStarUp, "已满 5 星")
+        SafeSetStarText(levelBadge, "★5 已满星")
+        SafeSetStarText(walletTxt, string.format("专属碎片：%d  |  万能碎片：%d\n已达到最高 5 星满星状态", ctx.haveExcl, ctx.haveUniv))
+        SafeSetStarText(gateBadge, "[已全部达成]")
+        SetBadgeColor(gateBadge, 0.12, 0.52, 0.22)
+        SafeSetStarText(gateTxt, "等级与转生突破条件已全部达成。")
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_1"), string.format("+%d%%（满星总计）", curGoldPct))
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_2"), string.format("+%d%%（满星总计）", curExpPct))
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_3"), string.format("+%d%%（满星总计）", curCharmPct))
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_4"), string.format("-%.1fs（满星总计）", curTimeRed))
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_5"), string.format("+%.1fx（满星总计）", curRule.perfectMulAdd or 0))
+        SafeSetStarText(compareTxt, "已解锁全部 5 阶单宠星魂特性与 5 星全队共鸣效果。")
+        SafeSetStarText(confirmTxt, "已满 5 星")
     else
         local nextStar = ctx.curStar + 1
         local nextRule = ctx.PetProgressionCalc.STAR_CONFIG[nextStar]
         local cost = ctx.PetStarService.STAR_SHARD_COSTS[nextStar] or 0
         local plan = ctx.PetStarService.ComputeStarConsumePlan(cfg, ctx.curStar, ctx.haveExcl, ctx.haveUniv, true)
+        SafeSetStarText(levelBadge, string.format("★%d  →  ★%d", ctx.curStar, nextStar))
+
         local consumeHint = ""
         if isUR then
-            consumeHint = string.format("本次消耗：%d 专属碎片（UR限专属，不可直接扣万能）", cost)
+            consumeHint = string.format("本次消耗：%d 专属碎片（UR限专属，可用右侧兑换）", cost)
         else
-            consumeHint = string.format("本次消耗：总计 %d（优先扣专属 %d + 万能补足 %d）", cost, plan.needExcl or 0, plan.needUniv or 0)
+            consumeHint = string.format("本次消耗：总计 %d（优先专属 %d + 万能 %d）", cost, plan.needExcl or 0, plan.needUniv or 0)
         end
-        SafeSetStarText(self.Text_ShardWallet, string.format("专属碎片：%d  |  万能碎片：%d\n%s", ctx.haveExcl, ctx.haveUniv, consumeHint))
+        SafeSetStarText(walletTxt, string.format("专属碎片：%d  |  万能碎片：%d\n%s", ctx.haveExcl, ctx.haveUniv, consumeHint))
 
         local gateOk, gateDesc = ctx.PetStarService.CheckStarGate({
             level = ctx.info.Level or 1,
             rebirthLevel = ctx.info.RebirthLevel or 0,
         }, nextStar)
-        SafeSetStarText(self.Text_StarGate, (gateOk and "突破门槛：[已达标] " or "突破门槛：[未达标] ") .. tostring(gateDesc))
+        SafeSetStarText(gateBadge, gateOk and "[已达标]" or "[未达标]")
+        if gateOk then
+            SetBadgeColor(gateBadge, 0.12, 0.52, 0.22)
+        else
+            SetBadgeColor(gateBadge, 0.78, 0.20, 0.14)
+        end
+        SafeSetStarText(gateTxt, tostring(gateDesc))
 
-        local compat = PetMasterConfig.Phase2CompatConfig or {}
-        local curTimeRed = (curRule.timeReduce or 0) + ((not compat.UseRebirthGateForStar) and (curRule.phase2TransitionTimeReduce or 0) or 0)
         local nextTimeRed = (nextRule.timeReduce or 0) + ((not compat.UseRebirthGateForStar) and (nextRule.phase2TransitionTimeReduce or 0) or 0)
-        SafeSetStarText(self.Text_StarCompare, string.format(
-            "★%d -> ★%d 属性对比：\n金币 +%d%% -> +%d%% | 经验 +%d%% -> +%d%% | 魅力 +%d%% -> +%d%%\n耗时缩减 %.1fs -> %.1fs | 完美倍率 +%.1fx -> +%.1fx\n新解锁：%s",
-            ctx.curStar, nextStar,
-            math.floor((curRule.goldAdd or 0) * 100 + 0.5), math.floor((nextRule.goldAdd or 0) * 100 + 0.5),
-            math.floor((curRule.expAdd or 0) * 100 + 0.5), math.floor((nextRule.expAdd or 0) * 100 + 0.5),
-            math.floor((curRule.charmAdd or 0) * 100 + 0.5), math.floor((nextRule.charmAdd or 0) * 100 + 0.5),
-            curTimeRed, nextTimeRed,
-            curRule.perfectMulAdd or 0, nextRule.perfectMulAdd or 0,
-            tostring(ctx.PetStarService.STAR_UNLOCK_DESCS[nextStar] or "")
-        ))
-        SafeSetStarText(self.Text_ConfirmStarUp, string.format("突破至 ★%d (%d碎片)", nextStar, cost))
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_1"), string.format("+%d%%   →   +%d%%", curGoldPct, math.floor((nextRule.goldAdd or 0) * 100 + 0.5)))
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_2"), string.format("+%d%%   →   +%d%%", curExpPct, math.floor((nextRule.expAdd or 0) * 100 + 0.5)))
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_3"), string.format("+%d%%   →   +%d%%", curCharmPct, math.floor((nextRule.charmAdd or 0) * 100 + 0.5)))
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_4"), string.format("-%.1fs   →   -%.1fs", curTimeRed, nextTimeRed))
+        SafeSetStarText(self:ResolveStarWidget("Text_StatVal_5"), string.format("+%.1fx   →   +%.1fx", curRule.perfectMulAdd or 0, nextRule.perfectMulAdd or 0))
+        SafeSetStarText(compareTxt, tostring(ctx.PetStarService.STAR_UNLOCK_DESCS[nextStar] or ""))
+        SafeSetStarText(confirmTxt, string.format("突破至 ★%d (%d碎片)", nextStar, cost))
     end
 
-    SafeSetStarText(self.Text_StarResonanceTip, "5星全队共鸣：解锁5星后其余出战宠共享该宠15%基础星魂加成（即+22.5%金/经，全队共鸣合计上限+90%）。")
-    SafeSetStarVis(self.Btn_OpenURExchange, isUR and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
-    SafeSetStarVis(self.Text_OpenURExchange, isUR and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetStarText(self:ResolveStarWidget("Text_StarResonanceTip"), "解锁 5 星后，其余在场出战宠共享该宠 15% 基础星魂加成（即 +22.5% 金币/经验，全队共鸣合计上限 +90%）。")
+    SafeSetStarVis(self:ResolveStarWidget("Btn_OpenURExchange"), isUR and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+    SafeSetStarVis(self:ResolveStarWidget("Text_OpenURExchange"), isUR and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
 end
 
 function text1:OnConfirmStarUpClicked()
-    if self._starUpBusy then
+    local now = StarNowSec()
+    if self._starUpBusy and now < (tonumber(self._starUpBusyUntil) or 0) then
         return
     end
     local ctx = self:GetSelectedStarUpContext()
@@ -1833,7 +2252,9 @@ function text1:OnConfirmStarUpClicked()
     if not pc then
         return
     end
+    ugcprint("【text1+OnConfirmStarUpClicked】发起升星: slot=" .. tostring(ctx.slotIdx) .. ", petKey=" .. tostring(ctx.petKey))
     self._starUpBusy = true
+    self._starUpBusyUntil = now + STAR_UP_BUSY_TIMEOUT_SEC
     pcall(function()
         UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_PetStarUp", ctx.slotIdx, true)
     end)
@@ -1844,15 +2265,49 @@ function text1:OpenURExchangePopup()
     if not ctx or not ctx.cfg or ctx.cfg.RarityGroup ~= "UR" then
         return
     end
+    ugcprint("【text1+OpenURExchangePopup】打开兑换弹窗: petKey=" .. tostring(ctx.petKey))
+    self._closingURExchange = false
     self._urExGroups = 1
     self:RefreshURExchangePopup()
-    SafeSetStarOpacity(self.Panel_URExchangePopup, 1.0)
-    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Visible)
+    local pop = self:ResolveStarWidget("Panel_URExchangePopup")
+    SafeSetStarOpacity(pop, 1.0)
+    SafeSetStarVis(pop, ESlateVisibility.Visible)
+    if pop and UIMotionKit and UIMotionKit.PlayPanelOpen then
+        pcall(function() UIMotionKit.PlayPanelOpen(self, pop) end)
+    end
 end
 
-function text1:CloseURExchangePopup()
-    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
-    SafeSetStarOpacity(self.Panel_URExchangePopup, 0.0)
+function text1:CloseURExchangePopup(immediate)
+    local pop = self:ResolveStarWidget("Panel_URExchangePopup")
+    if immediate == true then
+        self._closingURExchange = false
+        SafeSetStarVis(pop, ESlateVisibility.Collapsed)
+        SafeSetStarOpacity(pop, 0.0)
+        return
+    end
+    if self._closingURExchange then
+        return
+    end
+    self._closingURExchange = true
+    local finished = false
+    local function FinishHide()
+        if finished then
+            return
+        end
+        finished = true
+        self._closingURExchange = false
+        SafeSetStarVis(pop, ESlateVisibility.Collapsed)
+        SafeSetStarOpacity(pop, 0.0)
+    end
+    local closeOk, closeGroup = pcall(function()
+        if pop and UIMotionKit and UIMotionKit.PlayPanelClose then
+            return UIMotionKit.PlayPanelClose(self, pop, { OnFinished = FinishHide })
+        end
+        return nil
+    end)
+    if not closeOk or (closeGroup == nil and not finished) then
+        FinishHide()
+    end
 end
 
 function text1:StepURExchangeGroups(delta)
@@ -1879,13 +2334,13 @@ function text1:RefreshURExchangePopup()
     local groups = math.max(1, math.floor(tonumber(self._urExGroups) or 1))
     local costUniv = groups * 5
     local gainExcl = groups * 2
-    SafeSetStarText(self.Text_URExchangeTitle, "UR 专属碎片兑换 (2.5:1)")
-    SafeSetStarText(self.Text_URExchangeInfo, string.format(
+    SafeSetStarText(self:ResolveStarWidget("Text_URExchangeTitle"), "UR 专属碎片兑换 (2.5:1)")
+    SafeSetStarText(self:ResolveStarWidget("Text_URExchangeInfo"), string.format(
         "目标宠物：%s\n当前万能碎片：%d  |  当前专属碎片：%d\n本次将消耗 %d 万能碎片 -> 兑换 %d 专属碎片",
         tostring(ctx.cfg and ctx.cfg.DisplayName or ctx.petKey),
         ctx.haveUniv, ctx.haveExcl, costUniv, gainExcl
     ))
-    SafeSetStarText(self.Text_ExCount, string.format("兑换 %d 组 (%d→%d)", groups, costUniv, gainExcl))
+    SafeSetStarText(self:ResolveStarWidget("Text_ExCount"), string.format("兑换 %d 组 (%d→%d)", groups, costUniv, gainExcl))
 end
 
 function text1:OnConfirmURExchangeClicked()
@@ -1903,48 +2358,72 @@ function text1:OnConfirmURExchangeClicked()
     end)
 end
 
+local function IsPanelVisible(panel)
+    if not panel or not panel.GetVisibility then
+        return false
+    end
+    local okVis, v = pcall(function() return panel:GetVisibility() end)
+    return okVis and v == ESlateVisibility.Visible
+end
+
 function text1:OnPhase2SyncedForStarUp()
-    self._starUpBusy = false
+    self:ClearStarUpBusy()
+    self:RefreshWarehouseGrid(true)
+    if self.RefreshBuffStatus then
+        self:RefreshBuffStatus()
+    end
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+    if IsPanelVisible(self:ResolveStarWidget("Panel_StarUpOverlay")) then
+        self:RefreshStarUpPanel()
+    end
+    if IsPanelVisible(self:ResolveStarWidget("Panel_URExchangePopup")) then
+        self:RefreshURExchangePopup()
+    end
+end
+
+function text1:OnPetStarUpResult(ev)
+    self:ClearStarUpBusy()
     self:RefreshWarehouseGrid(true)
     self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
-    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
-        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
-        if okVis and v == ESlateVisibility.Visible then
-            self:RefreshStarUpPanel()
-        end
+    if IsPanelVisible(self:ResolveStarWidget("Panel_StarUpOverlay")) then
+        self:RefreshStarUpPanel()
     end
-    if self.Panel_URExchangePopup and self.Panel_URExchangePopup.GetVisibility then
-        local okVis2, v2 = pcall(function() return self.Panel_URExchangePopup:GetVisibility() end)
-        if okVis2 and v2 == ESlateVisibility.Visible then
-            self:RefreshURExchangePopup()
+    if type(ev) == "table" and ev.ok == true and UIMotionKit and UIMotionKit.PlayNodeUnlock then
+        local hdr = self:ResolveStarWidget("Text_StarHeader")
+        if hdr then
+            pcall(function() UIMotionKit.PlayNodeUnlock(self, hdr, { Overshoot = 1.12 }) end)
+        end
+        local newStar = math.max(1, math.min(5, math.floor(tonumber(ev.newStar or ev.starLevel) or 1)))
+        local starSlot = self:ResolveStarWidget("Img_StarSlot_" .. tostring(newStar))
+        if starSlot then
+            pcall(function() UIMotionKit.PlayNodeUnlock(self, starSlot, { Overshoot = 1.28 }) end)
+        end
+        local slotIdx = tonumber(ev.slotIndex) or self._selectedWarehouseIndex
+        if slotIdx then
+            local badge = self:ResolveStarWidget("StarBadge_" .. tostring(slotIdx))
+            if badge then
+                pcall(function() UIMotionKit.PlayNodeUnlock(self, badge, { Overshoot = 1.2 }) end)
+            end
         end
     end
 end
 
-function text1:OnPetStarUpResult()
-    self._starUpBusy = false
-    self:RefreshWarehouseGrid(true)
+function text1:OnURShardConverted(ev)
     self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
-    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
-        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
-        if okVis and v == ESlateVisibility.Visible then
-            self:RefreshStarUpPanel()
-        end
+    if IsPanelVisible(self:ResolveStarWidget("Panel_StarUpOverlay")) then
+        self:RefreshStarUpPanel()
     end
-end
-
-function text1:OnURShardConverted()
-    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
-    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
-        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
-        if okVis and v == ESlateVisibility.Visible then
-            self:RefreshStarUpPanel()
-        end
+    if IsPanelVisible(self:ResolveStarWidget("Panel_URExchangePopup")) then
+        self:RefreshURExchangePopup()
     end
-    if self.Panel_URExchangePopup and self.Panel_URExchangePopup.GetVisibility then
-        local okVis2, v2 = pcall(function() return self.Panel_URExchangePopup:GetVisibility() end)
-        if okVis2 and v2 == ESlateVisibility.Visible then
-            self:RefreshURExchangePopup()
+    if type(ev) == "table" and ev.ok == true and UIMotionKit and UIMotionKit.PlayScale then
+        local shardIcon = self:ResolveStarWidget("Img_UnivShardIcon") or self:ResolveStarWidget("Text_ShardWallet")
+        if shardIcon then
+            pcall(function()
+                UIMotionKit.PlayScale(self, shardIcon, 1.12, "Fast", "ur_shard_convert", function()
+                    pcall(function() UIMotionKit.PlayScale(self, shardIcon, 1.0, "Fast", "ur_shard_convert", nil, 1.12) end)
+                end, 1.0)
+            end)
         end
     end
 end
