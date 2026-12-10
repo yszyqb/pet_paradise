@@ -15,6 +15,7 @@
 ---@field Btn_TabPool UButton
 ---@field Btn_TabRules UButton
 ---@field Btn_TabSandShop UButton
+---@field Content_SandShop UCanvasPanel
 ---@field Image_DailyBadge UImage
 ---@field Image_GachaMachineAnim UImage
 ---@field Image_GachaMachineIdle UImage
@@ -78,6 +79,9 @@
 ---@field SandTitle_2 UTextBlock
 ---@field SandTitle_3 UTextBlock
 ---@field SandTitle_4 UTextBlock
+---@field ScrollBox_Rules UScrollBox
+---@field ScrollBox_SandShop UScrollBox
+---@field SizeBox_SandShopContent USizeBox
 ---@field SlotBg_1 UImage
 ---@field SlotBg_2 UImage
 ---@field SlotBg_3 UImage
@@ -382,7 +386,8 @@ function WBP_PetWheel:BuildStaticTexts()
             local resolved = PetWheelService.ResolveSlotRewardItems(slotCfg)
             local parts = {}
             for _, r in ipairs(resolved) do
-                parts[#parts + 1] = string.format("%s×%d", tostring(r.name), tonumber(r.count) or 1)
+                local shortName = string.gsub(tostring(r.name), "^等级", "")
+                parts[#parts + 1] = string.format("%s×%d", shortName, tonumber(r.count) or 1)
             end
             subText = "实发:" .. table.concat(parts, "+")
         end
@@ -475,8 +480,8 @@ function WBP_PetWheel:RefreshAll()
     local sand = math.max(0, math.floor(tonumber(sw.LuckyStarSand) or 0))
 
     SafeSetText(self:GetW("Text_SandBalance"), tostring(sand))
-    SafeSetText(self:GetW("Text_SsrPity"), string.format("SSR 小保底：%d/10（再抽 %d 次必出）", ssr, 10 - ssr))
-    SafeSetText(self:GetW("Text_UrPity"), string.format("UR 大保底：%d/50（再抽 %d 次必出）", ur, 50 - ur))
+    SafeSetText(self:GetW("Text_SsrPity"), string.format("SSR小保底：%d/10（差%d抽）", ssr, 10 - ssr))
+    SafeSetText(self:GetW("Text_UrPity"), string.format("UR大保底：%d/50（差%d抽）", ur, 50 - ur))
     SafeSetText(self:GetW("Text_CenterPity"), string.format("再抽 %d 必出SSR｜再抽 %d 必出UR", 10 - ssr, 50 - ur))
     local barSsr = self:GetW("Bar_SsrPity")
     if barSsr and barSsr.SetPercent then
