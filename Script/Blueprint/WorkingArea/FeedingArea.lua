@@ -7,40 +7,29 @@
 ---@field IsSupremeArea bool
 ---@field WorkingLevel int32
 --Edit Below--
+local CareZoneSkillHelper = require("Script.Common.Utils.CareZoneSkillHelper")
 local WorkingArea = {}
 local PlayerState = nil
-local WorkingBtn = nil;
-local TipUi = nil;
-local WorkingUITrue = true;
-local TipUITrue = true;
 local WorkingUIPath = "Asset/UI/PetChoice1.PetChoice1_C"
 local TipUIPath = "Asset/UI/WorkingUI/WorkingTip.WorkingTip_c"
-local PlayerController = nil
-local PlayerPawn = nil
 
 function WorkingArea:ReceiveBeginPlay()
-	self.Box.OnComponentBeginOverlap:Add(self.Box_OnComponentBeginOverlap, self);
-	self.Box.OnComponentEndOverlap:Add(self.Box_OnComponentEndOverlap, self);
 	PlayerState = UGCGameSystem.GetLocalPlayerState()
 	local DelayDelegate = ObjectExtend.CreateDelegate(self,
 		function()
 			UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", 1)
 			self:SetActorHiddenInGame(true)
 			UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", 1)
-			--   ugcprint("WorkingArea:ReceiveBeginPlay"..tostring(self))
-			--   ugcprint("WorkingArea:ReceiveBeginPlay WorkGold"..tostring(UGCAttributeSystem.GetGameAttributeValue(self, "BaseWorkGold")))
-			--   UGCGameSystem.SendModeCustomEvent( "WorkGold", self, self)
-			--   ugcprint("WorkGold")
-			if self:HasAuthority() == true then
-			else
-				PlayerController = UGCGameSystem.GetLocalPlayerController();
-				--[[ output log disabled ]]
-				PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController);
+			if self:HasAuthority() ~= true then
 				--[[ output log disabled ]]
 			end
 		end
 	)
 	KismetSystemLibrary.K2_SetTimerDelegateForLua(DelayDelegate, self, 5, false)
+
+	if self:HasAuthority() ~= true then
+		self:StartLocalZoneSampler()
+	end
 end
 
 --[[
@@ -49,11 +38,13 @@ function WorkingArea:ReceiveTick(DeltaTime)
 end
 --]]
 
---[[
+--- 停采样、清理本实例按钮（重复销毁幂等），再走原有父类结束流程。
 function WorkingArea:ReceiveEndPlay()
-    WorkingArea.SuperClass.ReceiveEndPlay(self)
+	self:CleanupLocalZone()
+	if WorkingArea.SuperClass and WorkingArea.SuperClass.ReceiveEndPlay then
+		WorkingArea.SuperClass.ReceiveEndPlay(self)
+	end
 end
---]]
 
 --[[
 function WorkingArea:GetReplicatedProperties()
@@ -69,58 +60,104 @@ end
 
 -- [Editor Generated Lua] function define Begin:
 
--- function WorkingArea:GetBaseWorkExp()
---     self.BaseWorkExp = exp
---     ugcprint("SetBaseWorkExp"..tostring(exp))
--- end
-
--- function WorkingArea:SetBaseWorkGold(gold)
---     self.BaseWorkGold = gold
---     ugcprint("SetBaseWorkGold"..tostring(gold))
--- end
-
--- function WorkingArea:SetWorkArea(workArea)
---     self.WorkArea = workArea
--- end
-
 -- 进入等级足够初始化展示ui，否则提示等级不足
-function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep,
-												 SweepResult)
-	if PlayerPawn == OtherActor then
-		--[[ output log disabled ]]
-	else
+--- 启动客户端持续区域采样。
+function WorkingArea:StartLocalZoneSampler()
+	if self.ZoneSampleTimer or self.ZoneShutdown then
 		return
 	end
-	if self:HasAuthority() == true then
-	else
-		local Path = UGCGameSystem.GetUGCResourcesFullPath(WorkingUIPath)
-		--[[ output log disabled ]]
-		local Class = UGCObjectUtility.LoadClass(Path)
-		if not Class then
-			ugcprint("[UGCPlayerState] 错误: 无法加载UI类: " .. tostring(Path))
-			return
+	self.ZoneSampleTimer = CareZoneSkillHelper.StartZoneSampler(self, function()
+		self:SampleLocalZone()
+	end)
+	self:SampleLocalZone()
+end
+
+--- 客户端每轮取当前本地 PC/Pawn，仅本机在盒内时打开按钮。
+function WorkingArea:SampleLocalZone()
+	if self.ZoneShutdown or self:HasAuthority() == true then
+		return
+	end
+
+	local playerController = UGCGameSystem.GetLocalPlayerController()
+	local playerPawn = nil
+	if playerController then
+		playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(playerController)
+	end
+	if not playerController or not playerPawn then
+		return
+	end
+
+	local actors = CareZoneSkillHelper.QueryPlayersInZone(self)
+	if not actors then
+		if not self.ZoneSampleWarned then
+			self.ZoneSampleWarned = true
+			ugcprint("【WorkingArea_11】区域采样暂不可用，等待下一轮重试")
 		end
-		WorkingBtn = UserWidget.NewWidgetObjectBP(PlayerController, Class)
-		--[[ output log disabled ]]
-		WorkingBtn:AddToViewport(50)
-		--[[ output log disabled ]]
-		PlayerController:SetWorkArea(self, false)
-		if not WorkingBtn then
-			ugcprint("[WorkingArea] 错误: 无法加载PetChoice类")
-			return nil;
+		return
+	end
+	self.ZoneSampleWarned = false
+
+	local inside = false
+	for index = 1, #actors do
+		if actors[index] == playerPawn then
+			inside = true
+			break
+		end
+	end
+
+	if inside then
+		if not self.WorkingBtn and not self.ZoneButtonBlocked then
+			self:ShowZoneButton(playerController)
+		end
+	else
+		self.ZoneButtonBlocked = false
+		if self.WorkingBtn then
+			self:HideZoneButton()
 		end
 	end
 end
 
-function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-	if self:HasAuthority() == true then
-	else
-		--[[ output log disabled ]]
-		if WorkingBtn then
-			UGCWidgetManagerSystem.HideWidget(WorkingBtn)
-			UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)
-		end
+--- 打开打工区按钮UI并写入区域上下文。
+---@param playerController UGCPlayerController_C 当前本地玩家控制器
+function WorkingArea:ShowZoneButton(playerController)
+	local Path = UGCGameSystem.GetUGCResourcesFullPath(WorkingUIPath)
+	local Class = UGCObjectUtility.LoadClass(Path)
+	if not Class then
+		self.ZoneButtonBlocked = true
+		ugcprint("[UGCPlayerState] 错误: 无法加载UI类: " .. tostring(Path))
+		return
 	end
+	local WorkingBtn = UserWidget.NewWidgetObjectBP(playerController, Class)
+	if not WorkingBtn then
+		self.ZoneButtonBlocked = true
+		ugcprint("[WorkingArea] 错误: 无法加载PetChoice类")
+		return
+	end
+	self.WorkingBtn = WorkingBtn
+	WorkingBtn:AddToViewport(50)
+	playerController:SetWorkArea(self, false)
+end
+
+--- 关闭本实例的打工区按钮UI。
+function WorkingArea:HideZoneButton()
+	if not self.WorkingBtn then
+		return
+	end
+	UGCWidgetManagerSystem.HideWidget(self.WorkingBtn)
+	UGCWidgetManagerSystem.DestroyWidget(self.WorkingBtn)
+	self.WorkingBtn = nil
+end
+
+--- 停采样并清理本实例按钮（重复销毁幂等）。
+function WorkingArea:CleanupLocalZone()
+	if self.ZoneShutdown then
+		return
+	end
+	self.ZoneShutdown = true
+
+	CareZoneSkillHelper.StopZoneSampler(self, self.ZoneSampleTimer)
+	self.ZoneSampleTimer = nil
+	self:HideZoneButton()
 end
 
 -- [Editor Generated Lua] function define End;

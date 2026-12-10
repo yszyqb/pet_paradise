@@ -108,6 +108,8 @@ local PlayerControllers = nil -- 本地玩家控制器缓存，用于读取宠�
 local DefaultAreaCareType = "Feed" -- 默认区域护理类型，未传入上下文时按喂食处理
 local DefaultAreaRideType = "" -- 默认游乐设施类型，非娱乐区为空
 local StopButtonUIPath = 'Asset/Blueprint/Prefabs/UI/AN_TZ.AN_TZ_C' -- 停止按钮UI资源路径，用于护理行为中显示停止按钮
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local MaxPetSlotCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 36 槽上限
 function PetChoiceDining:Construct()
 	self:InitMotion()
     --[[ output log disabled ]]
@@ -151,7 +153,8 @@ function PetChoiceDining:Construct()
     else
         ugcprint("【PetChoiceDining+Construct】错误: WarehouseData无效, WarehouseCount=0")
     end
-    for i = 1, WarehouseCount do
+    local visibleCount = math.min(WarehouseCount, MaxPetSlotCount)
+    for i = 1, visibleCount do
         local button = self["Button_" .. i]
         local itemage = self["Image_" .. i]
         --[[ output log disabled ]]
@@ -198,8 +201,8 @@ function PetChoiceDining:Construct()
             ugcprint("【PetChoiceDining+Construct】错误: button为空，无法绑定, Index=" .. tostring(i))
         end
     end
-    local i = WarehouseCount + 1
-    for i = i, 28 do
+    local i = visibleCount + 1
+    for i = i, MaxPetSlotCount do
         local itemage = self["Image_" .. i]
         --[[ output log disabled ]]
         local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/TouMingDi.TouMingDi')
@@ -607,7 +610,7 @@ end
 function PetChoiceDining:InitMotion()
 	UIMotionKit.PlayPanelOpen(self, self)
 	-- 宠物选择卡片数量较多，用循环绑定，避免重复代码
-	for Index = 1, 27 do
+	for Index = 1, MaxPetSlotCount do
 		local PetButton = self["Button_" .. tostring(Index)]
 		if PetButton then
 			UIMotionKit.BindButton(self, PetButton,

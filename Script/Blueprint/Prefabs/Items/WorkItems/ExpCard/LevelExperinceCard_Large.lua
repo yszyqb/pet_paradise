@@ -1,5 +1,6 @@
 ---@class LevelExperinceCard_Large_C:UGCBattleItemHandleBase
 --Edit Below--
+local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig")
 local LevelExperinceCard_Large = {}
 
 
@@ -47,21 +48,20 @@ function LevelExperinceCard_Large:CanUseV2()
 end
 
 --- func 当物品被使用回调，可重载并自定义(服务端生效)
-function LevelExperinceCard_Large:OnUseV2()
-    LevelExperinceCard_Large.SuperClass.OnUseV2(self);
-    if UGCGameSystem.IsServer() then
-        local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self)
-        local PlayerController = OwnBackpackComponent:GetOwner()
-        --[[ output log disabled ]]
-        UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientOpenUseItem", "经验卡大")
-        return
-    end
-end
+-- function LevelExperinceCard_Large:OnUseV2()
+--     LevelExperinceCard_Large.SuperClass.OnUseV2(self);
+-- end
 
 --- func 当物品被取消使用，与UseItem对应，用于清理状态，应当支持多次调用，不产生额外副作用，移除物品时自动调用，可重载并自定义(服务端生效)
 -- function LevelExperinceCard_Large:OnDisuseV2()
 --     LevelExperinceCard_Large.SuperClass.OnDisuseV2(self);
 -- end
+
+--- func 当物品开始使用时回调，可重载并自定义(服务端生效)
+function LevelExperinceCard_Large:UGC_OnStartUse()
+    LevelExperinceCard_Large.SuperClass.UGC_OnStartUse(self)
+    BatchUseItemConfig.OpenPetItemUseUI(self, "经验卡大", 8310006)
+end
 
 
 return LevelExperinceCard_Large

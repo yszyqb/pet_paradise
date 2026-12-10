@@ -7,162 +7,161 @@
 ---@field IsSupremeArea bool
 ---@field WorkingLevel int32
 --Edit Below--
--- 【C 组·打工区 11~20】11 区绑定脚本（v5 策划 14 页）
--- 数值只认 WorkAreaConfig：BeginPlay 把配置写进 Actor，服务端 Pet:StartWork 直接读这些字段结算。
--- 蓝图实例默认值只作占位；要改数值请改 WorkAreaConfig.lua，不要改本文件。
 local WorkingAreaDisplayMount = require("Script.Common.Utils.WorkingAreaDisplayMount")
-local WorkDistrictDisplayRegistry = require("Script.Common.Utils.WorkDistrictDisplayRegistry")
-local WorkAreaSystem = require("Script.Common.Utils.WorkAreaSystem")
+local CareZoneSkillHelper = require("Script.Common.Utils.CareZoneSkillHelper")
 local WorkingArea = {}
-local WorkingBtn = nil
-local WorkingUIPath = "Asset/Blueprint/Prefabs/UI/AN_DKDGQ.AN_DKDGQ_C"
-local PlayerController = nil
-local PlayerPawn = nil
-
--- 使用字符串 ID，避开历史数字 workId 冲突残留
-local WORK_AREA_ID = "WorkingArea_11"
-local WORK_GROUP_ID = 2
--- 与其它打工区统一高度
-local WORK_UI_OFFSET = { X = 0, Y = 0, Z = 300 }
-
---- 确保 Actor 本体可见（ObjectPositionUI 依赖目标 Actor 不整体 Hidden）
---- @param self WorkingArea_11_C
---- @return boolean
-local function EnsureActorVisibleForUI(self)
-	local ok = pcall(function()
-		self:SetActorHiddenInGame(false)
-		if self.Sphere and self.Sphere.SetHiddenInGame then
-			-- 只藏调试网格，不藏整个 Actor
-			self.Sphere:SetHiddenInGame(true, true)
-		end
-	end)
-	if not ok then
-		ugcprint("【" .. WORK_AREA_ID .. "+EnsureActorVisibleForUI】错误: 设置可见性失败")
-		return false
-	end
-	return true
-end
-
---- 把 v5 配置写进 Actor
---- Level / WorkingLevel 是旧系统的「打工等级」门槛（= floor(等级门槛/10)+1），
---- Pet:StartWork 与 UGCPlayerController:SetWorkArea 都按这个字段比对。
---- @param self WorkingArea_11_C
---- @return boolean
-local function ApplyAreaConfig(self)
-	local cfg = WorkAreaSystem.GetAreaConfig(WORK_AREA_ID)
-	if cfg == nil then
-		ugcprint("【" .. WORK_AREA_ID .. "+ApplyAreaConfig】错误: WorkAreaConfig 缺少该区配置")
-		return false
-	end
-	self.Level = cfg.WorkingLevelReq
-	self.WorkingLevel = cfg.WorkingLevelReq
-	self.BaseWorkGold = cfg.BaseGold
-	self.BaseWorkExp = cfg.BaseExp
-	self.IsSupremeArea = cfg.IsSupremeArea == true
-	pcall(function()
-		UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", cfg.WorkingLevelReq)
-	end)
-	return true
-end
-
---- 挂载 11 号 3DUI
---- @param self WorkingArea_11_C
---- @param force boolean|nil
---- @return boolean
-local function MountWorkUI(self, force)
-	EnsureActorVisibleForUI(self)
-	-- 清理历史数字 key 残留
-	pcall(function()
-		WorkDistrictDisplayRegistry.Unregister("WorkArea_11", self)
-		WorkDistrictDisplayRegistry.Unregister(11, self)
-	end)
-	return WorkingAreaDisplayMount.Register(self, WORK_AREA_ID, WORK_GROUP_ID, nil, WORK_UI_OFFSET, force == true)
-end
+local PlayerState = nil
+local WorkingUIPath = "Asset/Blueprint/Prefabs/UI/AN_DKDGQ.AN_DKDGQ_C" -- 进入打工区后弹出的DKDGQ提示UI资源路径
+local TipUIPath = "Asset/UI/WorkingUI/WorkingTip.WorkingTip_c"
 
 function WorkingArea:ReceiveBeginPlay()
-	ApplyAreaConfig(self)
-
-	if self.Box == nil then
-		ugcprint("【" .. WORK_AREA_ID .. "+ReceiveBeginPlay】错误: Box 组件缺失，无法绑定进入事件")
-		return
-	end
-
-	-- 立即挂载
-	MountWorkUI(self, false)
-
-	self.Box.OnComponentBeginOverlap:Add(self.Box_OnComponentBeginOverlap, self)
-	self.Box.OnComponentEndOverlap:Add(self.Box_OnComponentEndOverlap, self)
-
-	-- 仅延迟一次：补等级字段 + 客户端本地 PC 引用；不反复 forceRemount 抖动 UI
-	local DelayDelegate = ObjectExtend.CreateDelegate(self, function()
-		if self.WorkingLevel == nil then
-			self.WorkingLevel = WorkAreaSystem.GetWorkingLevelReq(WORK_AREA_ID)
-		end
-		pcall(function()
-			UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", self.WorkingLevel)
-		end)
-
-		EnsureActorVisibleForUI(self)
-
-		-- 仅当未挂载成功时才补挂，避免反复卸载/重挂
-		if not self.WorkDistrictUIMounted or self.WorkDistrictUIInstanceIndex == nil then
-			MountWorkUI(self, true)
-		end
-
-		if not self:HasAuthority() then
-			PlayerController = UGCGameSystem.GetLocalPlayerController()
-			if PlayerController then
-				PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
+	WorkingAreaDisplayMount.Register(self, 11, 2)
+	PlayerState = UGCGameSystem.GetLocalPlayerState()
+	local DelayDelegate = ObjectExtend.CreateDelegate(self,
+		function()
+			if self:HasAuthority() == true then
+				UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", 1)
+				self:SetActorHiddenInGame(true)
 			end
 		end
-	end)
-	KismetSystemLibrary.K2_SetTimerDelegateForLua(DelayDelegate, self, 1.0, false)
+	)
+	KismetSystemLibrary.K2_SetTimerDelegateForLua(DelayDelegate, self, 5, false)
+
+	if self:HasAuthority() ~= true then
+		self:StartLocalZoneSampler()
+	end
 end
 
+--[[
+function WorkingArea:ReceiveTick(DeltaTime)
+    WorkingArea.SuperClass.ReceiveTick(self, DeltaTime)
+end
+--]]
+
 function WorkingArea:ReceiveEndPlay()
-	ugcprint("【" .. WORK_AREA_ID .. "+ReceiveEndPlay】=== 开始[卸载打工区3DUI] ===")
-	WorkingAreaDisplayMount.Unregister(self, WORK_AREA_ID)
+	ugcprint("【WorkingArea+ReceiveEndPlay】=== 开始[卸载打工区3DUI] ===")
+	self:CleanupLocalZone()
+	WorkingAreaDisplayMount.Unregister(self, 11)
 	if WorkingArea.SuperClass and WorkingArea.SuperClass.ReceiveEndPlay then
 		WorkingArea.SuperClass.ReceiveEndPlay(self)
 	end
-	ugcprint("【" .. WORK_AREA_ID .. "+ReceiveEndPlay】=== [卸载打工区3DUI]完毕 ===")
+	ugcprint("【WorkingArea+ReceiveEndPlay】=== [卸载打工区3DUI]完毕 ===")
 end
 
-function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep,
-												 SweepResult)
-	if PlayerPawn == OtherActor then
-		-- 本地玩家进入，继续
-	else
+--[[
+function WorkingArea:GetReplicatedProperties()
+    return
+end
+--]]
+
+--[[
+function WorkingArea:GetAvailableServerRPCs()
+    return
+end
+--]]
+
+-- [Editor Generated Lua] function define Begin:
+
+-- 进入等级足够初始化展示ui，否则提示等级不足
+--- 启动客户端持续区域采样。
+function WorkingArea:StartLocalZoneSampler()
+	if self.ZoneSampleTimer or self.ZoneShutdown then
 		return
 	end
-	if self:HasAuthority() == true then
+	self.ZoneSampleTimer = CareZoneSkillHelper.StartZoneSampler(self, function()
+		self:SampleLocalZone()
+	end)
+	self:SampleLocalZone()
+end
+
+--- 客户端每轮取当前本地 PC/Pawn，仅本机在盒内时打开按钮。
+function WorkingArea:SampleLocalZone()
+	if self.ZoneShutdown or self:HasAuthority() == true then
 		return
 	end
 
+	local playerController = UGCGameSystem.GetLocalPlayerController()
+	local playerPawn = nil
+	if playerController then
+		playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(playerController)
+	end
+	if not playerController or not playerPawn then
+		return
+	end
+
+	local actors = CareZoneSkillHelper.QueryPlayersInZone(self)
+	if not actors then
+		if not self.ZoneSampleWarned then
+			self.ZoneSampleWarned = true
+			ugcprint("【WorkingArea_11】区域采样暂不可用，等待下一轮重试")
+		end
+		return
+	end
+	self.ZoneSampleWarned = false
+
+	local inside = false
+	for index = 1, #actors do
+		if actors[index] == playerPawn then
+			inside = true
+			break
+		end
+	end
+
+	if inside then
+		if not self.WorkingBtn and not self.ZoneButtonBlocked then
+			self:ShowZoneButton(playerController)
+		end
+	else
+		self.ZoneButtonBlocked = false
+		if self.WorkingBtn then
+			self:HideZoneButton()
+		end
+	end
+end
+
+--- 打开打工区按钮UI并写入区域上下文。
+---@param playerController UGCPlayerController_C 当前本地玩家控制器
+function WorkingArea:ShowZoneButton(playerController)
 	local Path = UGCGameSystem.GetUGCResourcesFullPath(WorkingUIPath)
 	local Class = UGCObjectUtility.LoadClass(Path)
 	if not Class then
-		ugcprint("【" .. WORK_AREA_ID .. "+Box_OnComponentBeginOverlap】错误: 无法加载UI类: " .. tostring(Path))
+		self.ZoneButtonBlocked = true
+		ugcprint("[UGCPlayerState] 错误: 无法加载UI类: " .. tostring(Path))
 		return
 	end
-	WorkingBtn = UserWidget.NewWidgetObjectBP(PlayerController, Class)
+	local WorkingBtn = UserWidget.NewWidgetObjectBP(playerController, Class)
 	if not WorkingBtn then
-		ugcprint("【" .. WORK_AREA_ID .. "+Box_OnComponentBeginOverlap】错误: 无法创建打工提示UI")
+		self.ZoneButtonBlocked = true
+		ugcprint("[WorkingArea] 错误: 无法加载PetChoice类")
 		return
 	end
+	self.WorkingBtn = WorkingBtn
 	WorkingBtn:AddToViewport(50)
-	PlayerController:SetWorkArea(self)
+	playerController:SetWorkArea(self)
 end
 
-function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-	if self:HasAuthority() == true then
+--- 关闭本实例的打工区按钮UI。
+function WorkingArea:HideZoneButton()
+	if not self.WorkingBtn then
 		return
 	end
-	if WorkingBtn then
-		UGCWidgetManagerSystem.HideWidget(WorkingBtn)
-		UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)
-		WorkingBtn = nil
-	end
+	UGCWidgetManagerSystem.HideWidget(self.WorkingBtn)
+	UGCWidgetManagerSystem.DestroyWidget(self.WorkingBtn)
+	self.WorkingBtn = nil
 end
+
+--- 停采样并清理本实例按钮（重复销毁幂等）。
+function WorkingArea:CleanupLocalZone()
+	if self.ZoneShutdown then
+		return
+	end
+	self.ZoneShutdown = true
+
+	CareZoneSkillHelper.StopZoneSampler(self, self.ZoneSampleTimer)
+	self.ZoneSampleTimer = nil
+	self:HideZoneButton()
+end
+
+-- [Editor Generated Lua] function define End;
 
 return WorkingArea

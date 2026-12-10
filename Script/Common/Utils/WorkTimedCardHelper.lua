@@ -94,17 +94,15 @@ end
 local function LoadArchive(playerController)
     local uid = GetUIDByController(playerController)
     if not uid then
-        return nil, nil
+        return nil, nil, "NoUID"
     end
 
-    local playerData = TryCall(function()
-        return UGCPlayerStateSystem.GetPlayerArchiveData(uid)
-    end, nil)
-    if type(playerData) ~= "table" then
-        playerData = {}
+    local playerData, readCode = ControllerExitGame.ReadTrustedPlayerArchive(playerController, "WorkTimedCard", { UID = uid })
+    if readCode == "TrustedArchive" and type(playerData) == "table" then
+        return uid, playerData, readCode
     end
-
-    return uid, playerData
+    -- 未知空引导、已知旧档坏读、异常与结构损坏都不得当空档清卡。
+    return uid, nil, readCode
 end
 
 function WorkTimedCardHelper.GetCurrentTimeSec()
@@ -126,8 +124,8 @@ function WorkTimedCardHelper.GetArchiveData(playerOwner)
         return ownerPawn, nil, nil, nil
     end
 
-    local uid, playerData = LoadArchive(playerController)
-    return ownerPawn, playerController, uid, playerData
+    local uid, playerData, readCode = LoadArchive(playerController)
+    return ownerPawn, playerController, uid, playerData, readCode
 end
 
 function WorkTimedCardHelper.ActivateTimedCard(playerOwner, archiveKey, attrName, durationSec)
@@ -161,9 +159,14 @@ function WorkTimedCardHelper.ActivateTimedCard(playerOwner, archiveKey, attrName
 end
 
 function WorkTimedCardHelper.RefreshTimedCardState(playerOwner, archiveKey, attrName)
-    local ownerPawn, playerController, uid, playerData = WorkTimedCardHelper.GetArchiveData(playerOwner) -- 当前限时卡玩家Pawn、控制器、UID与最新存档
+    local ownerPawn, playerController, uid, playerData, readCode = WorkTimedCardHelper.GetArchiveData(playerOwner) -- 当前限时卡玩家Pawn、控制器、UID与最新存档
     if not ownerPawn then
-        return false, 0
+        return false, 0, false
+    end
+    if readCode ~= "TrustedArchive" or type(playerData) ~= "table" then
+        -- 未知空引导、已知旧档坏读、异常与结构损坏一律不清卡、不写运行时属性。
+        ugcprint("【WorkTimedCardHelper+RefreshTimedCardState】分支: 存档读取不可信，跳过限时卡刷新, Key=" .. tostring(archiveKey) .. ", ReadCode=" .. tostring(readCode))
+        return false, 0, false
     end
 
     local nowSec = WorkTimedCardHelper.GetCurrentTimeSec()
@@ -197,32 +200,36 @@ function WorkTimedCardHelper.RefreshTimedCardState(playerOwner, archiveKey, attr
     if type(attrName) == "string" and attrName ~= "" then
         AttributeHelper.setValue(ownerPawn, attrName, isActive and 1 or 0)
     end
-    return isActive, endTime
+    return isActive, endTime, true
 end
 
 function WorkTimedCardHelper.RefreshAllWorkCardStates(playerOwner)
-    local workIncomeActive, workIncomeEndTime = WorkTimedCardHelper.RefreshTimedCardState(
+    local workIncomeActive, workIncomeEndTime, workIncomeReadOk = WorkTimedCardHelper.RefreshTimedCardState(
         playerOwner,
         WorkTimedCardHelper.WORK_INCOME_ARCHIVE_KEY,
         WorkTimedCardHelper.WORK_INCOME_ATTR
     )
 
-      -- 同步打工收益卡截止时间戳属性（过期时清0）
+      -- 同步打工收益卡截止时间戳属性（过期时清0）；读取不可信时不得清零。
     local ownerPawn = WorkTimedCardHelper.ResolveOwnerPawn(playerOwner)
-    if ownerPawn then
+    if ownerPawn and workIncomeReadOk then
         UGCAttributeSystem.SetGameAttributeValue(ownerPawn, 'WorkIncomeTime', workIncomeActive and workIncomeEndTime or 0)
         --[[ output log disabled ]]
+    elseif ownerPawn then
+        ugcprint("【WorkTimedCardHelper+RefreshAllWorkCardStates】分支: 打工收益卡读取不可信，跳过属性清零")
     end
 
     -- 宠物清理卡与打工收益卡一起在登录/重进时刷新，避免过期状态残留
-    local shitAutoCleanActive, shitAutoCleanEndTime = WorkTimedCardHelper.RefreshShitAutoCleanState(playerOwner)
-    ugcprint("【WorkTimedCardHelper+RefreshAllWorkCardStates】数据: shitAutoCleanActive=" .. tostring(shitAutoCleanActive) .. ", shitAutoCleanEndTime=" .. tostring(shitAutoCleanEndTime))
+    local shitAutoCleanActive, shitAutoCleanEndTime, shitAutoCleanReadOk = WorkTimedCardHelper.RefreshShitAutoCleanState(playerOwner)
+    ugcprint("【WorkTimedCardHelper+RefreshAllWorkCardStates】数据: shitAutoCleanActive=" .. tostring(shitAutoCleanActive) .. ", shitAutoCleanEndTime=" .. tostring(shitAutoCleanEndTime) .. ", shitAutoCleanReadOk=" .. tostring(shitAutoCleanReadOk))
 
     return {
         workIncomeActive = workIncomeActive,
         workIncomeEndTime = workIncomeEndTime,
+        workIncomeReadOk = workIncomeReadOk,
         shitAutoCleanActive = shitAutoCleanActive,
         shitAutoCleanEndTime = shitAutoCleanEndTime,
+        shitAutoCleanReadOk = shitAutoCleanReadOk,
     }
 end
 
@@ -266,12 +273,12 @@ end
 --- @return boolean isActive 当前是否处于有效期内
 --- @return number endTime 结束时间戳，未激活为 0
 function WorkTimedCardHelper.RefreshShitAutoCleanState(playerOwner)
-    local isActive, endTime = WorkTimedCardHelper.RefreshTimedCardState(
+    local isActive, endTime, readOk = WorkTimedCardHelper.RefreshTimedCardState(
         playerOwner,
         WorkTimedCardHelper.SHIT_AUTO_CLEAN_ARCHIVE_KEY,
         WorkTimedCardHelper.SHIT_AUTO_CLEAN_ATTR
     )
-    return isActive, endTime
+    return isActive, endTime, readOk
 end
 
 --- 查询玩家当前是否持有有效的宠物清理卡（只读存档，不做过期清理）。
@@ -280,8 +287,8 @@ end
 --- @return boolean isActive 有效期内返回 true
 --- @return number endTime 结束时间戳
 function WorkTimedCardHelper.IsShitAutoCleanActive(playerOwner)
-    local ownerPawn, playerController, uid, playerData = WorkTimedCardHelper.GetArchiveData(playerOwner) -- 当前玩家Pawn、控制器、UID与最新存档
-    if not ownerPawn or not uid or type(playerData) ~= "table" then
+    local ownerPawn, playerController, uid, playerData, readCode = WorkTimedCardHelper.GetArchiveData(playerOwner) -- 当前玩家Pawn、控制器、UID与最新存档
+    if not ownerPawn or not uid or readCode ~= "TrustedArchive" or type(playerData) ~= "table" then
         return false, 0
     end
     local endTime = tonumber(playerData[WorkTimedCardHelper.SHIT_AUTO_CLEAN_ARCHIVE_KEY]) or 0 -- 宠物清理卡结束时间戳

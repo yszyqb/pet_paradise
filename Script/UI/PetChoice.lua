@@ -106,7 +106,8 @@ local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC") -- 复用购买月卡和
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local PetChoice = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
-local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local PetScrollButtonCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_36
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 --- 读取仓库条目对应宠物的行为状态。
 --- WarehouseData 结构体只有 PetActor / Name / TexturePath / UI3D 四个字段，**不含 Behavior**，
@@ -239,7 +240,7 @@ function PetChoice:Construct()
     end
     local EmptyStartIndex = DisplayIndex
     --[[ output log disabled ]]
-    for i = EmptyStartIndex, 28 do
+    for i = EmptyStartIndex, PetScrollButtonCount do
         local itemage = self["Image_" .. i]
         --[[ output log disabled ]]
         local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/TouMingDi.TouMingDi')
@@ -564,7 +565,7 @@ end
 function PetChoice:InitMotion()
 	UIMotionKit.PlayPanelOpen(self, self)
 	-- 宠物选择卡片数量较多，用循环绑定，避免重复代码
-	for Index = 1, 27 do
+	for Index = 1, PetScrollButtonCount do
 		local PetButton = self["Button_" .. tostring(Index)]
 		if PetButton then
 			UIMotionKit.BindButton(self, PetButton,

@@ -71,7 +71,7 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
         -- 备用方案：通过DamageCauser获取Pawn
         local DamageCauserPawn = nil -- 通过伤害来源Actor恢复的玩家Pawn
         pcall(function()
-            local DamageCauserController = UGCGameSystem.GetPlayerControllerByPawn(DamageCauser) -- 伤害来源Actor对应的玩家控制器
+            local DamageCauserController = UGCGameSystem.GetPlayerControllerByPlayerPawn(DamageCauser) -- 伤害来源Actor对应的玩家控制器
             DamageCauserPawn = UGCGameSystem.GetPlayerPawnByPlayerController(DamageCauserController)
         end)
         if not DamageCauserPawn then
@@ -95,7 +95,7 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
             local AttackerController = EventInstigator -- 接收惊喜礼盒收益通知的玩家控制器
             if not AttackerController then
                 local controllerOk, controllerResult = pcall(function() -- 从攻击者Pawn恢复玩家控制器的结果
-                    return UGCGameSystem.GetPlayerControllerByPawn(AttackerPawn)
+                    return UGCGameSystem.GetPlayerControllerByPlayerPawn(AttackerPawn)
                 end)
                 if controllerOk then
                     AttackerController = controllerResult

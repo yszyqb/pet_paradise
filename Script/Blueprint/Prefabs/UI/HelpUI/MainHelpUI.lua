@@ -20,6 +20,7 @@ local MainHelpUI = { bInitDoOnce = false } -- 游戏百科UI的Lua模块表及�
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 local HELP_SHOP_LAYOUT_PATH = 'Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C' -- 游戏百科打开期间使用的主界面布局
+local MAIN_UI_WIDGET_LAYOUT_PATH = 'Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C' -- 教程打开百科关闭后恢复的游玩布局（与全工程 OBTimer / RestoreDefault 一致）
 -- [Editor Generated Lua] function define Begin:
 --
 
@@ -375,7 +376,7 @@ function MainHelpUI:Image_667_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Ret
 	if Img_667 then
 		UIMotionKit.PlayButtonTap(self, Img_667, "image_667-tap")
 	end
-	WidgetLayoutHelper.RestoreDefault("MainHelpUI:Close") -- 关闭百科：恢复项目默认主界面布局
+	self:_ReleaseLayoutOnce("MainHelpUI:Close") -- 关闭百科：按实例归属恢复布局，关闭与销毁合计只释放一次
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 end
@@ -435,12 +436,50 @@ function MainHelpUI:InitMotion()
 	UIMotionKit.PlayListStagger(self, { self.Image_55, self.Image_70, self.Image_419, self.Image_502, self.Image_605 })
 end
 
+--- 关闭/销毁共用的一次性布局释放：按实例归属决定恢复目标，并只清指向本实例的教程引用。
+--- @param reason string 调用来源，仅用于日志
+--- @return nil
+function MainHelpUI:_ReleaseLayoutOnce(reason)
+	if self._LayoutReleased then
+		ugcprint("【MainHelpUI+_ReleaseLayoutOnce】分支: 已释放，跳过, reason=" .. tostring(reason))
+		return
+	end
+	self._LayoutReleased = true
+
+	local owner = self._TutorialOwnerController -- 教程创建时注入的控制器
+	local tutorialOwned = self.TutorialOwned == true -- 本实例是否由教程打开
+	if owner then
+		local newer = owner._NewPlayerTutorialHelpUI -- 控制器当前记录的教程百科实例
+		if newer and newer ~= self and UGCObjectUtility.IsObjectValid(newer) then
+			local inViewportOk, inViewport = pcall(function()
+				return newer:IsInViewport()
+			end)
+			if inViewportOk and inViewport then
+				ugcprint("【MainHelpUI+_ReleaseLayoutOnce】分支: 新百科仍接管布局，跳过恢复, reason=" .. tostring(reason))
+				if owner._NewPlayerTutorialHelpUI == self then
+					owner._NewPlayerTutorialHelpUI = nil
+				end
+				return
+			end
+		end
+	end
+
+	if tutorialOwned then
+		WidgetLayoutHelper.SetLayout(MAIN_UI_WIDGET_LAYOUT_PATH, reason) -- 教程打开：恢复 MainUIClass 核定的游玩布局
+	else
+		WidgetLayoutHelper.RestoreDefault(reason) -- 普通百科入口：保持原有默认布局恢复
+	end
+	if owner and owner._NewPlayerTutorialHelpUI == self then
+		owner._NewPlayerTutorialHelpUI = nil -- 只清理指向本实例的引用，不覆盖新百科
+	end
+end
+
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function MainHelpUI:Destruct()
 	UIMotionKit.Release(self)
-	-- 兜底恢复默认主界面布局：无论玩家是点关闭、按返回键还是被强制销毁，
+	-- 兜底释放布局：无论玩家是点关闭、按返回键还是被强制销毁，
 	-- 都不能让主界面停留在百科打开期间的 ShanDian 布局（带攻击键的原生 HUD）。
-	WidgetLayoutHelper.RestoreDefault("MainHelpUI:Destruct")
+	self:_ReleaseLayoutOnce("MainHelpUI:Destruct")
 end
 
 return MainHelpUI

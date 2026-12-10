@@ -284,6 +284,38 @@ function SignInEventComponent:HourRefresh()
     end
 end
 
+-- 存档根表归一化：官方档在 PIE 下可能是三层嵌套 {uid={seq={业务键}}} 或两层 {seq={业务键}}，
+-- 直接往顶层写业务键会污染结构，导致业务侧读不到 PetData。
+-- 逐层下钻：只要「当前层恰好只有一个键、该键是纯数字、其值是 table」就继续下钻一层，最多 3 层。
+-- 注意：返回的是 rawPlayerData 内部的引用子表，原地修改后把 rawPlayerData 原样提交即可带上变更。
+-- @param rawPlayerData any 存档接口原样返回值
+-- @return table|nil 可读写的业务表；非 table 时为 nil
+local function ResolveArchiveRoot(rawPlayerData)
+    if type(rawPlayerData) ~= "table" then
+        return nil
+    end
+    local current = rawPlayerData -- 当前层
+    for depth = 1, 3 do
+        -- 已定位到业务根表（含 PetData）就不再下钻，避免把正常档继续往下钻坏
+        if current.PetData ~= nil then
+            break
+        end
+        local keyCount = 0 -- 当前层键数量
+        local onlyKey = nil -- 当前层唯一的键
+        local onlyValue = nil -- 唯一键对应的值
+        for key, value in pairs(current) do
+            keyCount = keyCount + 1
+            onlyKey = key
+            onlyValue = value
+        end
+        if keyCount ~= 1 or type(onlyValue) ~= "table" or not tostring(onlyKey):match("^%d+$") then
+            break
+        end
+        current = onlyValue
+    end
+    return current
+end
+
 function SignInEventComponent:ReadData()
     
     if self:GetOwner():HasAuthority() == false then
@@ -298,16 +330,22 @@ function SignInEventComponent:ReadData()
 
     ugcprint(string.format("SignInEventComponent: Begin read UID:%d PlayerData", UID));
 
-    local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
+    local rawPlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
 
+    -- 读档失败不再整表覆盖：原逻辑在 nil 时直接 Save {SignInEvent={}}，
+    -- 一旦读档接口抖动就会把整档覆盖成只剩签到键，PetData/PlayerAttributes 全部丢失。
+    if rawPlayerData == nil then
+        ugcprint(string.format("SignInEventComponent:UID:%d PlayerData is nil, skip overwrite, use in-memory default.", UID))
+        self.CachedEventData = {}
+        return self.CachedEventData
+    end
+
+    -- 兼容 PIE 下的嵌套档形态，下钻到真正的业务表再读写
+    local PlayerData = ResolveArchiveRoot(rawPlayerData)
     if PlayerData == nil then
-        ugcprint(string.format("SignInEventComponent:UID:%d PlayerData is empty, creating new one.", UID))
-
-        PlayerData = {
-            SignInEvent = {}
-        };
-
-        UGCPlayerStateSystem.SavePlayerArchiveData(UID, PlayerData);
+        ugcprint(string.format("SignInEventComponent:UID:%d PlayerData is not table, use in-memory default.", UID))
+        self.CachedEventData = {}
+        return self.CachedEventData
     end
 
     if PlayerData["SignInEvent"] == nil then
@@ -315,7 +353,9 @@ function SignInEventComponent:ReadData()
         
         PlayerData["SignInEvent"] = {};
 
-        UGCPlayerStateSystem.SavePlayerArchiveData(UID, PlayerData);
+        -- 提交 Get 的原样返回值：业务表是它的引用子表，修改已生效；
+        -- 原样提交可保证存档层级与平台读出的形态完全一致，不额外增删外壳层。
+        UGCPlayerStateSystem.SavePlayerArchiveData(UID, rawPlayerData);
     end
 
     ugcprint(string.format("SignInEventComponent:Read UID:%d PlayerData Success", UID));
@@ -329,12 +369,21 @@ end
 function SignInEventComponent:WriteData(Data)
     
     local UID = self:GetOwner():GetInt64UID();
-    local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
+    local rawPlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
+
+    -- 读档为 nil 或非表时不得直接索引，也不得以单键结构覆盖整档
+    local PlayerData = ResolveArchiveRoot(rawPlayerData)
+    if PlayerData == nil then
+        ugcprint(string.format("SignInEventComponent:UID:%d write skipped, archive unreadable.", UID))
+        return
+    end
+
     PlayerData["SignInEvent"] = Data;
 
     ugcprint(string.format("SignInEventComponent: Begin write UID:%d PlayerData", UID));
 
-    local bSuccess = UGCPlayerStateSystem.SavePlayerArchiveData(UID, PlayerData);
+    -- 提交 Get 的原样返回值：业务表是它的引用子表，修改已生效，层级形态保持不变
+    local bSuccess = UGCPlayerStateSystem.SavePlayerArchiveData(UID, rawPlayerData);
     if bSuccess == true then
         ugcprint(string.format("SignInEventComponent: Write UID:%d PlayerData Success", UID));
         self.CachedEventData = Data
@@ -564,6 +613,72 @@ function SignInEventComponent:Server_UseSupplement(EventID, LocalEventDatas)
     end
 end
 
+-- 月度签到奖励表：该表行名是“第一天…第三十天”，pairs 遍历顺序不保证按天，必须按显式天数映射。
+local MONTHLY_AWARD_SOFT_PATH = "/pet_paradise/Asset/Data/Table/MonthlyAward.MonthlyAward"
+
+local MONTHLY_DAY_NAMES = {
+    "第一天", "第二天", "第三天", "第四天", "第五天", "第六天",
+    "第七天", "第八天", "第九天", "第十天", "第十一天", "第十二天",
+    "第十三天", "第十四天", "第十五天", "第十六天", "第十七天", "第十八天",
+    "第十九天", "第二十天", "第二十一天", "第二十二天", "第二十三天", "第二十四天",
+    "第二十五天", "第二十六天", "第二十七天", "第二十八天", "第二十九天", "第三十天",
+}
+
+--- 判断奖励表软路径是否为项目月度签到表（仅该表按天序发布）。
+--- @param TablePath FSoftObjectPath|string|nil 奖励表软路径
+--- @return boolean 是否为月度签到表
+local function IsMonthlyAwardTablePath(TablePath)
+    if TablePath == nil then
+        return false
+    end
+    if type(TablePath) == "string" then
+        return TablePath == MONTHLY_AWARD_SOFT_PATH
+    end
+    local breakOk, brokenPath = pcall(function()
+        return KismetSystemLibrary.BreakSoftObjectPath(TablePath)
+    end)
+    if not breakOk or type(brokenPath) ~= "string" then
+        return false
+    end
+    return string.gsub(brokenPath, "%s+$", "") == MONTHLY_AWARD_SOFT_PATH
+end
+
+--- 按“第一天…第三十天”显式映射构建月度签到奖励；不完整、有重复或越界时拒绝发布。
+--- @param Table table|nil 奖励表数据
+--- @return table|nil Awards 按天序排列的奖励列表；校验失败返回 nil
+function SignInEventComponent:BuildMonthlyAwards(Table)
+    if Table == nil then
+        ugcprint("[SignInEventComponent:BuildMonthlyAwards] 错误: 月度奖励表为空，拒绝发布")
+        return nil
+    end
+
+    local rowCount = 0
+    for _ in pairs(Table) do
+        rowCount = rowCount + 1
+    end
+    if rowCount ~= #MONTHLY_DAY_NAMES then
+        ugcprint("[SignInEventComponent:BuildMonthlyAwards] 错误: 月度奖励行数不完整或越界, RowCount=" .. tostring(rowCount))
+        return nil
+    end
+
+    local Awards = {}
+    for day = 1, #MONTHLY_DAY_NAMES do
+        local DayName = MONTHLY_DAY_NAMES[day]
+        local Data = Table[DayName]
+        if Data == nil then
+            ugcprint("[SignInEventComponent:BuildMonthlyAwards] 错误: 缺少天名行, DayName=" .. DayName)
+            return nil
+        end
+        Awards[day] = {
+            DayName  = DayName,
+            DayIndex = day,
+            ItemID   = Data.ItemID,
+            ItemNum  = Data.ItemNum,
+        }
+    end
+    return Awards
+end
+
 function SignInEventComponent:ReadConfigTable()
     
     if self.ConfigTablePath == nil then
@@ -592,10 +707,12 @@ function SignInEventComponent:ReadConfigTable()
         ConfigData.SupplementItemNum = Data.SupplementItemNum;
         ConfigData.Highlight7thDay   = Data.HighLight7thDay;
 
-        Common.LoadObjectWithSoftPathAsync(Data.AwardTablePath, 
+        -- 每轮捕获本轮奖励表软路径：异步回调与同步读取使用同一个实际引用，不依赖循环变量。
+        local AwardTablePath = Data.AwardTablePath;
+        Common.LoadObjectWithSoftPathAsync(AwardTablePath,
             function (Asset)
                 if self ~= nil then
-                    ConfigData.Awards = self:ReadAwardTable(Data.AwardTablePath);
+                    ConfigData.Awards = self:ReadAwardTable(AwardTablePath);
                     Cnt = Cnt + 1;
                     if Cnt == EventCnt then
                         self.OnConfigDataLoaded();
@@ -618,6 +735,11 @@ function SignInEventComponent:ReadAwardTable(TablePath)
     end
 
     local Table = UGCGameSystem.GetTableData(Common.GetDataTablePath(TablePath));
+
+    -- 项目月度签到表行名是“第一天…第三十天”，pairs 顺序不可靠，必须按显式天序发布；其余表保持原逻辑。
+    if IsMonthlyAwardTablePath(TablePath) then
+        return self:BuildMonthlyAwards(Table);
+    end
 
     local AwardDatas = {};
     local Count = 1;

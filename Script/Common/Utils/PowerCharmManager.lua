@@ -205,11 +205,24 @@ function PowerCharmManager.BoostPet(petActor, playerController)
             --[[ output log disabled ]]
             if verifyNum ~= nextBoostNum then
                 ugcprint("【PowerCharmManager+BoostPet】错误: BoostNum写入校验失败, Expected=" .. tostring(nextBoostNum) .. ", Actual=" .. tostring(verifyNum))
+                pcall(function()
+                    UGCAttributeSystem.SetGameAttributeValue(playerPawn, "BoostNum", currentNum)
+                end)
+                _G._SessionBoostData[petKey][playerKey] = nil
                 return false
             end
             local persistOk = PersistBoostNum(playerController, verifyNum) -- 本次扣除后的服务端存档写入结果
             if not persistOk then
-                ugcprint("【PowerCharmManager+BoostPet】错误: BoostNum扣除后即时存档失败，终止本次助力结算")
+                ugcprint("【PowerCharmManager+BoostPet】错误: BoostNum扣除后即时存档失败，回滚本次助力扣除")
+                pcall(function()
+                    UGCAttributeSystem.SetGameAttributeValue(playerPawn, "BoostNum", currentNum)
+                end)
+                local playerUID = UGCGameSystem.GetUIDByPlayerController(playerController)
+                if playerUID then
+                    local PlayerExitGame = require("Script.gamemode.PlayerExitGame")
+                    PlayerExitGame.SetCachedPlayerAttribute(playerUID, "BoostNum", currentNum)
+                end
+                _G._SessionBoostData[petKey][playerKey] = nil
                 return false
             end
         end

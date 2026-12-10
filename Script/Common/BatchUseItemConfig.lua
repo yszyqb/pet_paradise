@@ -80,4 +80,51 @@ function BatchUseItemConfig.ClampUseCount(itemType, requestedCount, inventoryCou
     return actualCount
 end
 
+--- 从物品 Handle 服务端入口查询实时库存并通知客户端打开宠物道具使用界面。
+--- 统一三档经验卡（大/中/小）入口，避免客户端查询滞后导致批量选择器上限被钳为 1。
+---@param itemHandle userdata 物品 Handle 实例
+---@param itemType string 道具显示名称（需已配置在 BatchUseItemConfig 中）
+---@param fallbackItemID number|nil 物品配置缺失或 DefineID 未就绪时的兜底物品 ID
+---@return boolean 是否已发送打开界面 RPC
+function BatchUseItemConfig.OpenPetItemUseUI(itemHandle, itemType, fallbackItemID)
+    if not UGCGameSystem or not UGCGameSystem.IsServer or not UGCGameSystem.IsServer() then
+        return false
+    end
+    local ownBackpackComponent = itemHandle and UGCItemSystemV2 and UGCItemSystemV2.GetOwnBackpackComponent
+        and UGCItemSystemV2.GetOwnBackpackComponent(itemHandle) or nil
+    local playerController = ownBackpackComponent and ownBackpackComponent:GetOwner() or nil
+    if not playerController then
+        ugcprint("【BatchUseItemConfig+OpenPetItemUseUI】错误: PlayerController为空，无法打开道具使用界面, ItemType=" .. tostring(itemType))
+        return false
+    end
+    local config = BatchUseItemConfig.GetConfig(itemType)
+    local itemID = (itemHandle and itemHandle.DefineID and itemHandle.DefineID.TypeSpecificID)
+        or (config and config.ItemID)
+        or fallbackItemID
+    local serverInventoryCount = nil
+    if itemID and UGCBackpackSystemV2 and UGCBackpackSystemV2.GetItemCountV2 then
+        local countOk, countResult = pcall(function()
+            return UGCBackpackSystemV2.GetItemCountV2(playerController, itemID)
+        end)
+        if countOk and tonumber(countResult) then
+            serverInventoryCount = tonumber(countResult)
+        end
+        if (not serverInventoryCount or serverInventoryCount <= 0) and UGCGameSystem.GetPlayerPawnByPlayerController then
+            local pawnOk, playerPawn = pcall(function()
+                return UGCGameSystem.GetPlayerPawnByPlayerController(playerController)
+            end)
+            if pawnOk and playerPawn then
+                local pawnCountOk, pawnCountResult = pcall(function()
+                    return UGCBackpackSystemV2.GetItemCountV2(playerPawn, itemID)
+                end)
+                if pawnCountOk and tonumber(pawnCountResult) then
+                    serverInventoryCount = tonumber(pawnCountResult)
+                end
+            end
+        end
+    end
+    UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientOpenUseItem", itemType, serverInventoryCount)
+    return true
+end
+
 return BatchUseItemConfig

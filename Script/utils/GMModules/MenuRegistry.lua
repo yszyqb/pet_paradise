@@ -20,6 +20,9 @@ function MenuRegistry.BuildMenu(DebugUI)
             ["生成测试"] = {
                 { UGCGMUI.ItemTypeEnum.Button, { { "生成自己的测试宠物" }, { "在当前玩家身边生成一只归属自己的测试宠物" } }, "S_SpawnTestPet" },
             },
+            ["经验操作"] = {
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "增加宠物经验 [宠物名,经验值]", "云球球,100" }, { "格式: 宠物名,正整数经验增量（如 云球球,100）；走权威 ExpLevelUp 结算，未登记宠物会失败" } }, "S_AddPetExperience" },
+            },
             ["宠物Id操作"] = {
                 { UGCGMUI.ItemTypeEnum.Button, { { "清空已拥有宠物Id" }, { "清空PlayerController._ownedPetIds数组，方便重复抽取宠物池" } }, "S_ClearOwnedPetIds" },
             },
@@ -162,7 +165,7 @@ function MenuRegistry.BuildMenu(DebugUI)
         },
         ["gm灰度测试"] = {
             ["宠物等级"] = {
-                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置宠物等级 [宠物名,等级]" }, { "升级走与正式升级相同的ExpLevelUp流程，触发打工区域解锁/体型变化/结算；等级无上限" }, "云球球,50" }, "S_GraySetPetLevel" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置宠物等级 [宠物名,等级]", "云球球,50" }, { "升级走与正式升级相同的ExpLevelUp流程，触发打工区域解锁/体型变化/结算；等级无上限" } }, "S_GraySetPetLevel" },
             },
             ["宠物状态"] = {
                 { UGCGMUI.ItemTypeEnum.TextInput, { { "设置生命值 [宠物名,数值]" }, { "通过StatusChange走完整逻辑，验证生命影响打工/生病/体型倒退等" }, "云球球,0" }, "S_GraySetPetHP" },

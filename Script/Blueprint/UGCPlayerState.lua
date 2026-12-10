@@ -8,6 +8,10 @@
 -- _G.bEnableUGCDebugLog = 1
 
 local UGCPlayerState = {}
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 新宠经验权威登记入口
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠统一主配置真源
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 数值加算池与四维上限算子
+local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期运行时元数据注册表
 
 AdoptLocation = {}
 
@@ -86,8 +90,9 @@ end
 ---@param Texture UObject 纹理对象（PetPool表中的Texture列）
 ---@param CharmValue number 可选，宠物魅力值（仅购蛋时传入，宠物池档次决定）
 ---@param ModelName string 可选，宠物3D展示模型蓝图名（用于WarehouseData.UI3D）
+---@param PetKey string 可选，宠物逻辑主键（研发期占位代理识别用）
 ---@return AActor|nil PetActor 成功时返回生成的宠物Actor，失败或非服务端时返回nil
-function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValue, ModelName)
+function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValue, ModelName, PetKey)
 	local hasAuthority = self and self:HasAuthority() or false -- 当前玩家状态实例是否运行在服务端权威端
 	local spawnedPetActor = nil -- 本函数成功生成并完成注册的宠物Actor
 	--[[ output log disabled ]]
@@ -127,8 +132,27 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 							ugcprint("【UGCPlayerState+SpawnPet】错误: 新宠物Owner设置失败，OwnerPawn=" .. tostring(ownerPawn) .. ", Error=" .. tostring(setOwnerError))
 						end
 					end
+					local Controller = UGCGameSystem.GetPlayerControllerByPlayerState(self) -- 新宠物所属玩家控制器
+					local resolvedPetKey = (type(PetKey) == "string" and PetKey ~= "") and PetKey or nil
+					if not resolvedPetKey then
+						local cfgByPathOrModel = PetMasterConfig.GetByPetPath(Path) or PetMasterConfig.GetByModelName(ModelName)
+						if cfgByPathOrModel and type(cfgByPathOrModel.PetKey) == "string" and cfgByPathOrModel.PetKey ~= "" then
+							resolvedPetKey = cfgByPathOrModel.PetKey
+						end
+					end
 					PetActor.Name = Name or ""
 					PetActor.PetPath = Path or ""
+					PetActor.PlayerController = Controller
+					if resolvedPetKey then
+						PetActor.PetKey = resolvedPetKey
+					end
+					local tierStatusMaxMap = PetProgressionCalc.GetPetStatusMax(Controller, {
+						Path = Path or "",
+						PetKey = resolvedPetKey,
+						Level = 1,
+						StarLevel = 0,
+						RebirthLevel = 0,
+					}, ownerPawn)
 					local petMaxAttributeMap = { -- 玩家四项宠物上限属性到宠物当前状态属性的映射表
 						PetHealthMaxAdd = "HP",
 						PetHungerMaxAdd = "Hunger",
@@ -145,6 +169,7 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 						else
 							--[[ output log disabled ]]
 						end
+						ownerMaxValue = math.max(ownerMaxValue, (tierStatusMaxMap and tierStatusMaxMap[currentAttributeName]) or 100)
 						UGCAttributeSystem.SetGameAttributeValue(PetActor, maxAttributeName, ownerMaxValue)
 						local currentBeforeStatusChange = tonumber(UGCAttributeSystem.GetGameAttributeValue(PetActor, currentAttributeName)) or 0 -- 写入前的宠物当前状态值
 						local statusChangeOk, statusChangeResult = pcall(function()
@@ -166,6 +191,13 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 						UGCGameSystem.SetTimer(PetActor, function()
 							--[[ output log disabled ]]
 							local delayedRestoreOk, delayedRestoreError = pcall(function() -- 新宠物四项属性延迟回满执行结果与错误信息
+								local delayedTierMaxMap = PetProgressionCalc.GetPetStatusMax(Controller, {
+									Path = Path or "",
+									PetKey = resolvedPetKey,
+									Level = 1,
+									StarLevel = 0,
+									RebirthLevel = 0,
+								}, ownerPawn)
 								for maxAttributeName, currentAttributeName in pairs(petMaxAttributeMap) do -- 再次遍历玩家上限与宠物当前属性映射
 									local delayedOwnerMaxValue = tonumber(UGCAttributeSystem.GetGameAttributeValue(ownerPawn, maxAttributeName)) or resolvedPetCurrentValues[currentAttributeName] or 100 -- 延迟回调执行时玩家最新的对应上限
 									if delayedOwnerMaxValue <= 0 then
@@ -174,6 +206,7 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 									else
 										--[[ output log disabled ]]
 									end
+									delayedOwnerMaxValue = math.max(delayedOwnerMaxValue, (delayedTierMaxMap and delayedTierMaxMap[currentAttributeName]) or 100)
 									UGCAttributeSystem.SetGameAttributeValue(PetActor, maxAttributeName, delayedOwnerMaxValue)
 									local delayedCurrentBeforeStatusChange = tonumber(UGCAttributeSystem.GetGameAttributeValue(PetActor, currentAttributeName)) or 0 -- 延迟恢复前的宠物当前状态值
 									local delayedStatusChangeOk, delayedStatusChangeResult = pcall(function()
@@ -209,7 +242,7 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 					else
 						ugcprint("【UGCPlayerState+SpawnPet】错误: 新宠物四项属性延迟回满定时器创建失败，保留同帧初始化结果，Error=" .. tostring(restoreTimerError))
 					end
-					local minimumCharm = PetCharmConfig.GetMinimumCharm(Path, 1) -- 新宠物1级时按类型计算的基础魅力
+					local minimumCharm = PetCharmConfig.GetMinimumCharm(Path, 1, resolvedPetKey) -- 新宠物1级时按档次计算的基础魅力
 					local resolvedCharm = math.max(tonumber(CharmValue) or 0, minimumCharm) -- 兼容旧参数且不低于新基础魅力的最终魅力
 					UGCAttributeSystem.SetGameAttributeValue(PetActor, "Level", 1) -- 新领养宠物显式写入 1 级，不依赖属性默认值，避免 Level=0 被战力公式放大成「纯魅力」
 					UGCAttributeSystem.SetGameAttributeValue(PetActor, "CharmValue", resolvedCharm)
@@ -234,16 +267,45 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 						Mood = resolvedPetCurrentValues.Mood,
 						HP = resolvedPetCurrentValues.HP,
 						Level = 1, Experience = 0,
-						Size = 1, Reducing = 0, EXPMax = 100, Canwork = 1, Behavior = 1, CharmValue = resolvedCharm
+						Size = 1, Reducing = 0, EXPMax = 100, Canwork = 1, Behavior = 1, CharmValue = resolvedCharm,
+						StarLevel = 0, RebirthLevel = 0,
 					}
-					local Controller = UGCGameSystem.GetPlayerControllerByPlayerState(self) -- 新宠物所属玩家控制器
+					if resolvedPetKey then
+						Pet.PetKey = resolvedPetKey
+					end
 					--[[ output log disabled ]]
 					if Controller and Controller.PetDataArr and Controller.PetDataStrct then
 						--[[ output log disabled ]]
+						Phase2ArchiveHelper.SetPetRuntimeMeta(Controller, PetActor, {
+							PetKey = resolvedPetKey,
+							StarLevel = 0,
+							RebirthLevel = 0,
+							Path = Path or "",
+							Behavior = 1,
+						})
 						Controller:AddWarehouseData(PetActor, Name, texturePathStr, ModelName)
 						Controller.PetDataArr:Add(PetActor)
 						Controller.PetDataStrct:Add(Pet)
-						Controller:RefreshTotalCharmValue()
+						-- 新宠首级等级/经验/上限来自本条结构记录，保留实际首级上限，不拿 Actor 默认值覆盖。
+						ExpLevelUp.RegisterProgress(Controller, Pet, PetActor, Pet.Level, Pet.Experience, Pet.EXPMax)
+						-- （2）期图鉴：任何途径获得新宠立即只增不减点亮图鉴并同步客户端红点
+						local dexOk, dexErr = pcall(function()
+							local PetDexService = require("Script.Common.Service.PetDexService")
+							PetDexService.RecordPetProgress(Controller, resolvedPetKey or Path, 0, 0, {
+								modelName = ModelName,
+								persist = false,
+								skipCharmRefresh = true,
+								playerPawn = ownerPawn,
+							})
+						end)
+						if not dexOk then
+							ugcprint("【UGCPlayerState+SpawnPet】警告: 点亮图鉴记录失败, Error=" .. tostring(dexErr))
+						end
+						if Controller.OnPetBehaviorChanged then
+							Controller:OnPetBehaviorChanged(PetActor, 1)
+						elseif Controller.RefreshTotalCharmValue then
+							Controller:RefreshTotalCharmValue()
+						end
 						spawnedPetActor = PetActor
 					else
 						ugcprint("【UGCPlayerState+SpawnPet】错误: 控制器或宠物数组为空，Controller=" .. tostring(Controller))

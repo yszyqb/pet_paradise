@@ -1,5 +1,4 @@
 ---@class TiShi_C:UUserWidget
----@field Image_51 UImage
 ---@field Image_230 UImage
 ---@field TextBlock_62 UTextBlock
 --Edit Below--
@@ -138,25 +137,11 @@ function TiShi:LuaInit()
 	end
 	self.bInitDoOnce = true;
 	-- [Editor Generated Lua] BindingProperty Begin:
-	self.Image_51.OnMouseButtonDownEvent:Bind(self.Image_51_OnMouseButtonDownEvent, self);
 	self.TextBlock_62:BindingProperty("Text", self.TextBlock_62_Text, self);
 	-- [Editor Generated Lua] BindingProperty End;
 	
 	-- [Editor Generated Lua] BindingEvent Begin:
 	-- [Editor Generated Lua] BindingEvent End;
-end
-
-function TiShi:Image_51_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	-- Image_51 是全屏透明点击区。喂食区点「确认投喂」后容易连点，第二次点击会直接命中这里，
-	-- 把刚弹出的提示立刻关掉（表现为气泡只闪一下）。所以展示不足最短时长时忽略点击关闭。
-	if self.bTipMinVisible == true then
-		ugcprint("【TiShi+Image_51_OnMouseButtonDownEvent】分支: 提示展示不足" .. tostring(TIPS_MIN_VISIBLE_DURATION) .. "秒，忽略本次点击关闭, self=" .. tostring(self))
-		return nil;
-	end
-	ugcprint("【TiShi+Image_51_OnMouseButtonDownEvent】=== 开始点击关闭自身 ===")
-	self:CloseSelf()
-	ugcprint("【TiShi+Image_51_OnMouseButtonDownEvent】=== 点击关闭自身完毕 ===")
-	return nil;
 end
 
 function TiShi:TextBlock_62_Text(ReturnValue)
@@ -168,7 +153,7 @@ end
 -- 关闭自身UI（先播退场动效再隐藏；用提示代次防止过期退场回调误关新提示）
 function TiShi:CloseSelf()
 	--[[ output log disabled ]]
-	-- 最短展示期内拒绝关闭：点击全屏区、连带关闭请求等任何路径都不许把刚弹出的提示立刻收掉。
+	-- 最短展示期内拒绝关闭：定时关闭或连带关闭请求等任何路径都不许把刚弹出的提示立刻收掉。
 	if self.bTipMinVisible == true then
 		self._pendingClose = true -- 记下这次关闭请求，等最短展示窗口结束后补执行，避免提示永远不消失。
 		ugcprint("【TiShi+CloseSelf】分支: 提示展示不足" .. tostring(TIPS_MIN_VISIBLE_DURATION) .. "秒，忽略本次关闭请求并延迟到窗口结束, self=" .. tostring(self))
@@ -228,9 +213,8 @@ function TiShi:ShowTipNow(TipText)
 		ugcprint("【TiShi+ShowTipNow】错误: 绑定最新提示文本失败, Error=" .. tostring(textRefreshError))
 	end
 	local timerStarted = RestartCloseTimer(self) -- 最新提示文本对应的关闭定时器启动结果。
-	self:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
-	-- 入场动效：只缩放可见气泡 Image_230；不碰透明点击区 Image_51，避免点击热区被缩放后点不到。
-	-- 依据 UMG 控件树：Image_51 brush=TouMingDi（全屏点击区）、Image_230 brush=TiShi（可见气泡）。
+	-- 提示控件整体不参与点击命中，根节点可见性统一在 InitUI 入口设置为 HitTestInvisible。
+	-- 入场动效：只缩放可见气泡 Image_230，不改变任何点击命中范围。
 	local motionOk, motionErr = pcall(function()
 		UIMotionKit.PlayPanelOpen(self, self.Image_230)
 	end)
@@ -247,6 +231,9 @@ end
 --- 本次文本改为排队（只保留最新一条），等当前提示满 1 秒后再显示，避免被瞬间覆盖看不清。
 ---@param TipText string 提示文本内容
 function TiShi:InitUI(TipText)
+	-- 提示控件必须整体穿透：HitTestInvisible 让根节点及其子树都不参与点击命中。
+	-- 放在排队早退之前，覆盖缓存复用（UIUtils 先 SetVisibility(Visible)）与 1 秒内换文案两条路径。
+	self:SetVisibility(ESlateVisibility.HitTestInvisible)
 	local newTipText = tostring(TipText or "") -- 本次请求显示的提示文本。
 	local currentTipText = tostring(self.TipText or "") -- 当前正在展示的提示文本。
 	if self.bTipMinVisible == true and newTipText ~= currentTipText then

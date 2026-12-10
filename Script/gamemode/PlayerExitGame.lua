@@ -323,10 +323,10 @@ function PlayerExitGame.MergePlayerAttributes(PlayerData, PlayerPawn, playerUID,
     local playerAttributes = {} -- 即将写回完整存档的玩家属性纯 Lua 表
     for _, attrName in ipairs(PlayerAttributeNames) do
         local attributeDefaultValue = PlayerExitGame.GetPlayerAttributeDefaultValue(attrName) -- 当前属性业务默认值
+        local zeroAllowed = PlayerExitGame.IsZeroValueAllowed(attrName) -- 当前属性是否允许合法 0 值
         if cachedAttributes and cachedAttributes[attrName] ~= nil then
             local cachedNumericValue = tonumber(cachedAttributes[attrName]) -- 缓存值的数值化结果
             -- 对有业务初始值的字段：缓存若是无效 0，优先回退到既有存档有效值，避免监听初始写入 0 污染最终存档
-            local zeroAllowed = PlayerExitGame.IsZeroValueAllowed(attrName) -- 当前属性是否允许合法 0 值
             if attributeDefaultValue > 0 and not zeroAllowed and (cachedNumericValue == nil or cachedNumericValue <= 0) and existingAttributes[attrName] ~= nil then
                 local existingNumericValue = tonumber(existingAttributes[attrName]) -- 既有存档数值
                 if existingNumericValue ~= nil and existingNumericValue > 0 then
@@ -357,6 +357,56 @@ function PlayerExitGame.MergePlayerAttributes(PlayerData, PlayerPawn, playerUID,
     mergedData["PlayerAttributes"] = playerAttributes
     --[[ output log disabled ]]
     --[[ output log disabled ]]
+    return true, mergedData
+end
+
+--- 将属性缓存或有效 Pawn 的最新值合并到完整存档表，不调用 SavePlayerArchiveData。
+--- 无 Capture、无 ExitTime 改写的合并模式：离线操作 payload 在确认前不得写退出时间或覆盖权威金币。
+--- 保留存档既有扩展属性键；读取失败的属性保留原值，不用默认 0 覆盖；Gold/ExitTime 由调用方显式写入。
+--- @param PlayerData table 完整玩家存档表
+--- @param PlayerPawn userdata|nil 玩家 Pawn
+--- @param playerUID number|string 玩家 UID
+--- @param Reason string 合并原因
+--- @return boolean 是否合并成功
+--- @return table 合并后的完整存档表
+function PlayerExitGame.MergePlayerAttributesWithoutExit(PlayerData, PlayerPawn, playerUID, Reason)
+    local mergedData = PlayerData or {} -- 本次合并使用的完整存档表
+    local mergeReason = tostring(Reason or "Unknown") -- 本次合并原因
+    if not playerUID then
+        ugcprint("【PlayerExitGame+MergePlayerAttributesWithoutExit】错误: UID无效")
+        return false, mergedData
+    end
+    local existingAttributes = type(mergedData["PlayerAttributes"]) == "table" and mergedData["PlayerAttributes"] or {} -- 存档既有属性，保留扩展键
+    local playerAttributes = {} -- 即将写回的玩家属性纯 Lua 表
+    for key, value in pairs(existingAttributes) do
+        playerAttributes[key] = value
+    end
+    local hasAuthority = PlayerPawn and PlayerPawn:HasAuthority() or false -- Pawn 当前是否具有服务端权限
+    if hasAuthority then
+        for _, attrName in ipairs(PlayerAttributeNames) do
+            -- Gold 由业务按权威存档基线显式写入；ExitTime 由退出/结算流程显式写入，合并阶段不得改动。
+            if attrName ~= "Gold" and attrName ~= "ExitTime" then
+                local attributeValue = PlayerExitGame.TryGetAttr(PlayerPawn, attrName) -- 仅接受真实读数，失败返回 nil
+                if attributeValue ~= nil then
+                    local attributeDefaultValue = PlayerExitGame.GetPlayerAttributeDefaultValue(attrName) -- 当前属性业务默认值
+                    local zeroAllowed = PlayerExitGame.IsZeroValueAllowed(attrName) -- 当前属性是否允许合法 0 值
+                    if attributeDefaultValue > 0 and not zeroAllowed and attributeValue <= 0 then
+                        -- 运行时 0 可能是监听初始写入，保留存档既有有效值，不覆盖。
+                        local existingValue = tonumber(playerAttributes[attrName])
+                        if existingValue == nil or existingValue <= 0 then
+                            playerAttributes[attrName] = attributeDefaultValue
+                        end
+                    else
+                        playerAttributes[attrName] = attributeValue
+                    end
+                else
+                    -- 读取失败保留存档原值，不用默认值污染。
+                end
+            end
+        end
+    end
+    mergedData["PlayerAttributes"] = playerAttributes
+    ugcprint("【PlayerExitGame+MergePlayerAttributesWithoutExit】数据: Reason=" .. tostring(mergeReason) .. ", HasPawn=" .. tostring(hasAuthority) .. ", AttributeKeys=" .. tostring(#PlayerAttributeNames))
     return true, mergedData
 end
 

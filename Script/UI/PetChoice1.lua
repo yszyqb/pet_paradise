@@ -109,7 +109,8 @@ local PlayerControllers = nil -- 本地玩家控制器缓存，用于读取宠�
 local DefaultAreaCareType = "Feed" -- 默认区域护理类型，未传入上下文时按喂食处理
 local DefaultAreaRideType = "" -- 默认游乐设施类型，非娱乐区为空
 local StopButtonUIPath = 'Asset/Blueprint/Prefabs/UI/AN_TZ.AN_TZ_C' -- 停止按钮UI资源路径，用于护理行为中显示停止按钮
-local MaxPetSlotCount = 27 -- 区域宠物选择UI可显示的最大宠物槽位数量，与蓝图中的 Button_1~Button_27、buttonimage_1~buttonimage_27 保持一致
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local MaxPetSlotCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 区域宠物选择UI可显示的最大宠物槽位数量，与蓝图中的 Button_1~Button_36、buttonimage_1~buttonimage_36 保持一致
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 
 --- 初始化区域宠物选择UI，读取仓库数据、绑定槽位按钮并设置默认选中状态。
@@ -774,7 +775,7 @@ end
 function PetChoice1:InitMotion()
 	UIMotionKit.PlayPanelOpen(self, self)
 	-- 宠物选择卡片数量较多，用循环绑定，避免重复代码
-	for Index = 1, 27 do
+	for Index = 1, MaxPetSlotCount do
 		local PetButton = self["Button_" .. tostring(Index)]
 		if PetButton then
 			UIMotionKit.BindButton(self, PetButton,

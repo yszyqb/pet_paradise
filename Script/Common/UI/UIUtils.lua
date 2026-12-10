@@ -257,23 +257,22 @@ function UIUtils:IsWidgetValid(UIWidget)
     if not UIWidget then
         return false
     end
-    -- 先用UE.IsValid判定：仅靠SetVisibility探测会把已销毁控件误判为有效。
-    -- 实测对已销毁的text1_C(invalid)调用SetVisibility只打日志不抛错，pcall仍返回true，
-    -- 于是调用方复用无效实例、ShowWidget失败，表现为"点击仓库打不开UI"。
+    -- 纯查询：直接返回UE.IsValid结果，不再用SetVisibility探测。
+    -- 旧实现每次判定都会把控件设为HIDDEN(1，实际为Collapsed)；仓库定时器每秒调用一次，
+    -- 导致仍挂在UI挂点上的窗口被反复折叠，表现为"仓库打开了却看不到"。
+    -- 实测对已销毁的text1_C(invalid)调用SetVisibility只打日志不抛错、pcall仍返回true，
+    -- 所以不能把"调用不报错"当作有效。
     if UE and UE.IsValid then
         local validOk, valid = pcall(function() return UE.IsValid(UIWidget) end)
-        if validOk and valid == false then
-            return false
+        if validOk then
+            return valid == true
         end
     end
-    local isValid = false
-    local callOk = pcall(function()
-        if UIWidget.SetVisibility then
-            UIWidget:SetVisibility(VISIBILITY.HIDDEN)
-            isValid = true
-        end
+    -- UE.IsValid不可用或查询异常时，退回已核实的UGCObjectUtility.IsObjectValid；两者都不可用则按无效处理。
+    local objectValidOk, objectValid = pcall(function()
+        return UGCObjectUtility.IsObjectValid(UIWidget)
     end)
-    return callOk and isValid
+    return objectValidOk and objectValid == true
 end
 
 function UIUtils:RemoveAllUI()

@@ -9,6 +9,24 @@ local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一�
 local NewPlayerTutorial = require("Script.Common.Utils.NewPlayerTutorial") -- 新手引导暂停/恢复状态机
 local HATCH_RESULT_UI_ZORDER = 1200 -- 孵化结果UI层级，覆盖游戏百科说明UI
 
+local HatchQueueModule = nil -- 孵化队列模块缓存（失败时记住失败，避免每次 require）
+--- 惰性获取孵化展示队列；模块不可用时返回 nil，界面仍按单只流程播放。
+local function GetHatchQueue()
+    if HatchQueueModule == nil then
+        local ok, module = pcall(require, "Script.Common.Utils.PetHatchQueue")
+        HatchQueueModule = (ok and type(module) == "table") and module or false
+    end
+    return HatchQueueModule or nil
+end
+
+--- 只清理指向自己的 UIUtils 缓存，避免延迟析构把下一只的新控件误清。
+local function ClearOwnUICache(uiName, widget)
+    local UIUtils = require("Script.Common.UI.UIUtils")
+    if UIUtils.LoadedUIWidgets[uiName] == widget then
+        UIUtils.LoadedUIWidgets[uiName] = nil
+    end
+end
+
 --- 当前展示的宠物模型名（由 ClientRPC 传入）
 --- FH材质资源（帧序列动画第一帧，MaterialInstanceConstant）
 --- FH2材质资源（帧序列动画第二帧/静态图）
@@ -28,6 +46,11 @@ function ChongWuChouQu:Construct()
     self._showImage241 = false
     self._showChonWuFuHua = false
     self.bCanClose = false
+    -- 孵化队列交接状态：Egg 阶段由本界面负责收尾，Preview 阶段移交结果预览 UI。
+    self._hatchEventID = ""
+    self._hatchPhase = "Egg"
+    self._hatchTimerStarted = false
+    self._hatchTimerDone = false
 
     self:LuaInit()
 
@@ -100,6 +123,11 @@ function ChongWuChouQu:Image_71_OnMouseButtonDownEvent(MyGeometry, MouseEvent, R
     --[[ output log disabled ]]
     --[[ output log disabled ]]
 
+    if self._hatchTimerStarted then
+        -- 防重复点击：同一次开蛋只启动一次 0.8 秒定时器
+        return nil;
+    end
+    self._hatchTimerStarted = true
 
     -- 1. 隐藏Image_71，显示Image_241
     self._showImage71 = false
@@ -140,31 +168,72 @@ function ChongWuChouQu:OnTimerComplete()
     --[[ output log disabled ]]
     --[[ output log disabled ]]
 
+    if self._hatchTimerDone then
+        -- 防重复 timer 完成：同一次开蛋只处理一次
+        return
+    end
+    self._hatchTimerDone = true
+
     -- 1. 保存_modelName和_petName到局部变量（self即将被销毁）
     local modelName = self._modelName
     local petName = self._petName
+    local hatchEventID = tostring(self._hatchEventID or "")
 
-    -- 2. 清除UIUtils缓存（否则第二次购买时LoadUI返回已销毁的旧widget）
+    -- 2. 只清理指向自己的缓存（否则延迟析构会清掉下一只的新控件）
     local UIUtils = require("Script.Common.UI.UIUtils")
-    UIUtils.LoadedUIWidgets["ChongWuChouQu"] = nil
+    ClearOwnUICache("ChongWuChouQu", self)
     --[[ output log disabled ]]
 
     -- 3. 在销毁自身前，先独立打开ChonWuFuHua（z-order=1200，盖在百科说明上方）
     -- 必须先开新UI再销毁，因为DestroyWidget(self)后代码不执行（坑15）
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
+    local previewOpened = false
     if PlayerController and modelName and modelName ~= "" then
-        local chonWuFuHuaUI = UIUtils:LoadUI(PlayerController, "ChonWuFuHua", "ChonWuFuHua", HATCH_RESULT_UI_ZORDER)
+        -- 结果预览缓存预检：已销毁实例会让 LoadUI 的 SetVisibility 探活误判有效。
+        -- 明确无效且缓存仍指向旧实例时只清该键新建；查询异常不复用、不清未知实例、不叠层新建。
+        local previewCacheUncertain = false -- ChonWuFuHua缓存有效性是否无法确认
+        local cachedPreviewUI = UIUtils.LoadedUIWidgets["ChonWuFuHua"] -- 旧结果预览缓存实例
+        if cachedPreviewUI then
+            local cachedPreviewValidOk, cachedPreviewValid = pcall(function() -- 旧缓存有效性查询结果与返回值
+                return UE.IsValid(cachedPreviewUI)
+            end)
+            if not cachedPreviewValidOk then
+                previewCacheUncertain = true
+                ugcprint("【ChongWuChouQu+OnTimerComplete】错误: 旧ChonWuFuHua缓存有效性查询异常，本轮不复用也不清缓存, Error=" .. tostring(cachedPreviewValid))
+            elseif cachedPreviewValid == false then
+                if UIUtils.LoadedUIWidgets["ChonWuFuHua"] == cachedPreviewUI then
+                    UIUtils.LoadedUIWidgets["ChonWuFuHua"] = nil
+                    ugcprint("【ChongWuChouQu+OnTimerComplete】数据: 清理已失效ChonWuFuHua缓存")
+                end
+            end
+        end
+        local chonWuFuHuaUI = nil -- 本次加载的结果预览实例
+        if not previewCacheUncertain then
+            chonWuFuHuaUI = UIUtils:LoadUI(PlayerController, "ChonWuFuHua", "ChonWuFuHua", HATCH_RESULT_UI_ZORDER)
+        end
         if chonWuFuHuaUI then
+            -- 事件 ID 交给结果预览：它的任何关闭路径都落到同一幂等 Complete。
+            chonWuFuHuaUI._hatchEventID = hatchEventID
             -- SetModelName会加载RT并调用客户端本地ClientCreatePreviewModel
             chonWuFuHuaUI:SetModelName(modelName)
             -- 传递宠物展示名到3D预览UI
             chonWuFuHuaUI:SetPetName(petName)
+            previewOpened = true
             --[[ output log disabled ]]
         else
             ugcprint("【ChongWuChouQu+OnTimerComplete】错误: ChonWuFuHua打开失败")
         end
     else
         ugcprint("【ChongWuChouQu+OnTimerComplete】分支: modelName为空，保留开蛋帧动画并跳过不存在的3D预览, PlayerController=" .. tostring(PlayerController))
+    end
+
+    -- 3.1 阶段移交：开蛋帧动画 -> 结果预览。移交后不推进队列，必须等结果 UI 关闭。
+    if previewOpened then
+        self._hatchPhase = "Preview"
+        local hatchQueue = GetHatchQueue()
+        if hatchQueue then
+            hatchQueue.OnEggTransition(PlayerController, hatchEventID)
+        end
     end
 
     -- 4. 切换Image_241为FH2材质（ChonWuFuHua已盖在上面，FH2一闪而过不会造成白屏）
@@ -188,10 +257,13 @@ function ChongWuChouQu:OnTimerComplete()
         end
     end
 
-
-
     -- 6. 关闭自身UI
     if PlayerController and (not modelName or modelName == "") then
+        -- 无 3D 预览：FH 动画结束即本次事件播放完成（推进队列），随后保留原首次领养引导逻辑。
+        local hatchQueue = GetHatchQueue()
+        if hatchQueue then
+            hatchQueue.Complete(PlayerController, hatchEventID, "Egg", "NoPreview")
+        end
         -- 首次领养抽到的宠物若没有 3D 预览（modelName 为空），孵化结果不会经过 ChonWuFuHua，
         -- 需在这里按同样的来源判断启动引导；买蛋/道具/奖励开蛋会因来源标志为 false 被跳过。
         local tutorialStartOk, tutorialStartResult = pcall(function() -- 无3D预览时按开蛋来源启动引导
@@ -226,9 +298,8 @@ function ChongWuChouQu:Image_241_OnMouseButtonDownEvent(MyGeometry, MouseEvent, 
     end
 
     --[[ output log disabled ]]
-    -- 清除UIUtils缓存（防止下次购买时LoadUI返回已销毁的旧widget）
-    local UIUtils = require("Script.Common.UI.UIUtils")
-    UIUtils.LoadedUIWidgets["ChongWuChouQu"] = nil
+    -- 清除UIUtils缓存（防止下次购买时LoadUI返回已销毁的旧widget）；只清自己
+    ClearOwnUICache("ChongWuChouQu", self)
     --[[ output log disabled ]]
     -- 先销毁当前客户端本地3D展示模型
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
@@ -305,8 +376,19 @@ function ChongWuChouQu:InitMotion()
 end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
+--- 异常/外部销毁（未移交结果预览）时，按自己的 EventID 完成当前队列事件；已移交 Preview 则不重复推进。
 function ChongWuChouQu:Destruct()
 	UIMotionKit.Release(self)
+    ClearOwnUICache("ChongWuChouQu", self)
+    local hatchEventID = tostring(self._hatchEventID or "")
+    if hatchEventID == "" or self._hatchPhase ~= "Egg" then
+        return
+    end
+    local hatchQueue = GetHatchQueue()
+    local PlayerController = UGCGameSystem.GetLocalPlayerController()
+    if hatchQueue and PlayerController then
+        hatchQueue.Complete(PlayerController, hatchEventID, "Egg", "ChongWuChouQuDestroyed")
+    end
 end
 
 return ChongWuChouQu

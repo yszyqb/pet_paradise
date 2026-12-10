@@ -6,6 +6,8 @@ local WorkGold = { -- 玩家实体
 local playerController = nil
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
 local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物经验唯一同端权威结算入口
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
 -- 等级掉落配置：1~10 级，每个等级对应一组物品
 -- 物品格式：{物品ID, 最小数量, 最大数量, 概率百分比}  ID为字符串"random_rare"表示随机稀有道具
 local levelRewards = require("Script.Common.Utils.WorkRewardConfig") -- 统一的等级掉落配置
@@ -27,10 +29,12 @@ function WorkGold:RandomGenerate(level)
     if not items then
         return
     end
+    local accPools = playerController and PetProgressionCalc.GetAccountPools(playerController) or nil
+    local dropBonus = accPools and (accPools.dropRateAdd or 0) or 0
     for _, item in ipairs(items) do
         local id, minQuantity, maxQuantity, prob = item[1], item[2], item[3], item[4]
-        -- 概率判定（默认为100%）
-        local rate = prob
+        -- 概率判定（叠加山海奇缘等账号掉率加成）
+        local rate = prob * (1 + dropBonus)
         if math.random(1, 100) <= rate then
             local count = math.random(minQuantity, maxQuantity)
             local itemId = id
@@ -72,23 +76,32 @@ function WorkGold:Execute(...)
         return false
     end
     --ugcprint("[WorkGold] 成功获取玩家控制器: "..tostring(playerController))
-
-    local workingLevel = UGCAttributeSystem.GetGameAttributeValue(self, "WorkingLevel")
-    if workingLevel == nil then
-        --ugcprint("[WorkGold] 警告: 无法获取WorkingLevel属性")
-    else
-        --ugcprint("[WorkGold] 成功获取WorkingLevel属性: "..tostring(workingLevel))
+    if playerController._ArchiveExitStarted == true then
+        -- 退出封口后不得随机发奖、扣道具或改属性；必须在实际副作用之前拦下。
+        ugcprint("【WorkGold+Execute】分支: 玩家已进入退出封口，拒绝结算, Pet=" .. tostring(self.Pet))
+        return false
+    end
+    -- 在线/离线一次性操作未完成（未确认或未投影）时同样禁止打工副作用，避免确认后绝对投影覆盖期间新收入。
+    local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一业务门禁
+    local businessBlocked, businessBlockReason = ControllerExitGame.IsPlayerBusinessBlocked(playerController)
+    if businessBlocked then
+        ugcprint("【WorkGold+Execute】分支: 玩家业务门禁阻断，拒绝结算, Reason=" .. tostring(businessBlockReason) .. ", Pet=" .. tostring(self.Pet))
+        return false
     end
 
-    --ugcprint("[WorkGold] 开始生成道具")
-    -- 【G0 修复】原实现写死 RandomGenerate(1)，所有等级宠物都只掉 1 级道具；
-    -- 改为按宠物实际打工等级掉落，并夹到配置表 1~10 档范围内。
-    local dropLevel = tonumber(workingLevel) or 1
+    -- 掉落等级取宠物当前打工区等级（Pet:StartWork 写入 self.WorkArea）。
+    -- WorkingLevel 是另一个属性，不代表打工区等级，不能混用。
+    -- 工作区无效或等级无法解析时回落 1 级，金币/经验结算路径保持不变。
+    local workArea = self.Pet.WorkArea
+    local workAreaLevel = workArea and tonumber(workArea.Level)
+    local dropLevel = workAreaLevel and math.floor(workAreaLevel) or 1
     if dropLevel < 1 then
         dropLevel = 1
     elseif dropLevel > 10 then
         dropLevel = 10
     end
+
+    --ugcprint("[WorkGold] 开始生成道具")
     self:RandomGenerate(dropLevel)
     --ugcprint("[WorkGold] 道具生成完成")
 
@@ -285,7 +298,9 @@ function WorkGold:Execute(...)
     ugcprint("【WorkGold+Execute】关键数据: self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", BaseWorkGold=" .. tostring(baseGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", GoldRate=" .. tostring(goldRate) .. ", ExpRate=" .. tostring(expRate))
 
     -- 完美打工次数仍由结算脚本记录，不再参与倍率计算。
-    local isPerfect = (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
+    local accPoolsForPerfect = PetProgressionCalc.GetAccountPools(playerController)
+    local isPerfect = (accPoolsForPerfect and accPoolsForPerfect.autoCarePermanent == true)
+        or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
     if isPerfect then
         local dayWorkCount = UGCAttributeSystem.GetGameAttributeValue(player, "DaylityPerfectWorkCount") or 0
         UGCAttributeSystem.SetGameAttributeValue(player, "DaylityPerfectWorkCount", dayWorkCount + 1)
@@ -297,43 +312,30 @@ function WorkGold:Execute(...)
         ugcprint("【WorkGold+Execute】分支: 已消耗一次打工翻倍卡, 消耗前次数=" .. tostring(workDouble) .. ", 剩余次数=" .. tostring(workDouble - 1))
     end
 
-    -- ==================== 计算最终倍率与收益 ====================
-    -- 【v5 口径】最终 = 基础 × 宠物自身倍率 × (1 + 账号加算池 + 单宠加算池) × 转生独立乘区
-    -- 加算池由 BonusPool 统一承载；模块缺失或报错时退化为原算法，绝不阻断打工主流程。
-    local rawGold = baseGold * goldRate
-    local rawExp = baseExp * expRate
-    local finalGold = math.floor(rawGold)
-    local finalExp = math.floor(rawExp)
-    local okPool, BonusPool = pcall(require, "Script.Common.Utils.BonusPool")
-    if okPool and type(BonusPool) == "table" then
-        local okGold, pooledGold = pcall(BonusPool.ApplyGold, self.Pet, rawGold)
-        if okGold and tonumber(pooledGold) ~= nil then
-            finalGold = math.floor(tonumber(pooledGold))
-        end
-        local okExp, pooledExp = pcall(BonusPool.ApplyExp, self.Pet, rawExp)
-        if okExp and tonumber(pooledExp) ~= nil then
-            finalExp = math.floor(tonumber(pooledExp))
-        end
-        ugcprint("【WorkGold+Execute】加算池结算: 账号Gold=" .. tostring(BonusPool.AccountGet("Gold"))
-            .. ", 单宠Gold=" .. tostring(BonusPool.PetGet(self.Pet, "Gold"))
-            .. ", 转生Gold乘区=" .. tostring(BonusPool.GetRebornMultiplier(self.Pet, "Gold"))
-            .. ", FinalGold=" .. tostring(finalGold) .. ", FinalExp=" .. tostring(finalExp))
-    end
-    ugcprint("【WorkGold+Execute】结算结果: BaseWorkGold=" .. tostring(baseGold) .. ", GoldRate=" .. tostring(goldRate) .. ", FinalGold=" .. tostring(finalGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", ExpRate=" .. tostring(expRate) .. ", FinalExp=" .. tostring(finalExp))
-
-    -- 助力倍率：商业化测试用例「助力对方获得5%收益加成 / 单场打工最高叠加10次助力」
-    -- 每被助力一次，本次打工金币收益 +5%，叠加次数上限 10 次（最多 +50%）。
+    -- ==================== 计算最终倍率与收益（接入表 21 统一加算池） ====================
     local boostCount = PowerCharmManager.GetBoostCount(self.Pet)
     local BOOST_GOLD_RATE_PER_BOOST = 0.05 -- 单次助力提供的金币收益加成
     local MAX_BOOST_STACK_PER_WORK = 10 -- 单场打工助力叠加次数上限
+    local boostGoldRate = 1.0
     if boostCount > 0 then
         local effectiveBoostCount = math.min(boostCount, MAX_BOOST_STACK_PER_WORK) -- 本次结算实际生效的助力叠加次数
-        local boostGoldRate = 1 + BOOST_GOLD_RATE_PER_BOOST * effectiveBoostCount -- 助力带来的金币倍率
-        finalGold = math.floor(finalGold * boostGoldRate)
-        ugcprint("【WorkGold+Execute】分支: 宠物被助力, BoostCount=" .. tostring(boostCount) .. ", EffectiveBoostCount=" .. tostring(effectiveBoostCount) .. ", BoostGoldRate=" .. tostring(boostGoldRate) .. ", FinalGold=" .. tostring(finalGold))
+        boostGoldRate = 1 + BOOST_GOLD_RATE_PER_BOOST * effectiveBoostCount -- 助力带来的金币倍率
+        ugcprint("【WorkGold+Execute】分支: 宠物被助力, BoostCount=" .. tostring(boostCount) .. ", EffectiveBoostCount=" .. tostring(effectiveBoostCount) .. ", BoostGoldRate=" .. tostring(boostGoldRate))
     else
         ugcprint("【WorkGold+Execute】分支: 宠物未被助力，不叠加助力收益加成")
     end
+
+    local finalGold, finalExp, rewardDetail = PetProgressionCalc.ComputeFinalWorkReward(
+        playerController,
+        self.Pet,
+        baseGold,
+        baseExp,
+        goldRate,
+        expRate,
+        boostGoldRate,
+        { isOffline = false }
+    )
+    ugcprint("【WorkGold+Execute】结算结果: BaseWorkGold=" .. tostring(baseGold) .. ", GoldRate=" .. tostring(goldRate) .. ", FinalGold=" .. tostring(finalGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", ExpRate=" .. tostring(expRate) .. ", FinalExp=" .. tostring(finalExp) .. ", AccGoldPool=" .. tostring(rewardDetail and rewardDetail.accountGoldPool) .. ", PetGoldPool=" .. tostring(rewardDetail and rewardDetail.petGoldPool) .. ", IsCrit=" .. tostring(rewardDetail and rewardDetail.isCrit))
 
     -- 通知客户端显示打工收益UI
     if playerController then
@@ -347,23 +349,31 @@ function WorkGold:Execute(...)
                 end
             end
         end
-        --[[ output log disabled ]]
-        ugcprint("【WorkGold+Execute】出口: 准备发送收益弹窗RPC, PlayerController=" .. tostring(playerController) .. ", PetName=" .. tostring(petName) .. ", FinalGold=" .. tostring(finalGold) .. ", FinalExp=" .. tostring(finalExp))
-        UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientNotifyWorkReward", petName, finalGold, finalExp)
+        local displayPetName = petName
+        if rewardDetail and rewardDetail.isCrit == true then
+            displayPetName = (petName ~= "" and (petName .. "【时空暴击×2】") or "【时空暴击×2】")
+        end
+        ugcprint("【WorkGold+Execute】出口: 准备发送收益弹窗RPC, PlayerController=" .. tostring(playerController) .. ", PetName=" .. tostring(displayPetName) .. ", FinalGold=" .. tostring(finalGold) .. ", FinalExp=" .. tostring(finalExp))
+        UnrealNetwork.CallUnrealRPC(playerController, playerController, "FWDRPC_Call", "ClientNotifyWorkReward", displayPetName, finalGold, finalExp)
     else
         ugcprint("【WorkGold+Execute】错误: PlayerController无效，无法发送收益弹窗RPC, self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority))
     end
 
     -- ==================== 更新玩家属性 ====================
     --ugcprint("[WorkGold] 开始更新玩家属性")
+    -- 发奖前检查权威绑定：未知/旧会话宠物拒绝整笔结算，不扣收益、不推进打工计数。
+    if not ExpLevelUp.IsRegistered(playerController, self.Pet) then
+        ugcprint("【WorkGold+Execute】错误: 宠物未在当前会话登记权威进度，拒绝结算, Pet=" .. tostring(self.Pet))
+        return false
+    end
     local newGold = gold + finalGold
     UGCAttributeSystem.SetGameAttributeValue(player, "Gold", newGold)    -- ugcprint("[WorkGold] 玩家获得金币: " .. tostring(finalGold) .. ", 新金币: " .. tostring(newGold))
 
-    local currentPetExp = UGCAttributeSystem.GetGameAttributeValue(self.Pet, "Experience") or 0
-    local newPetExp = currentPetExp + finalExp
-    -- UGCAttributeSystem.SetGameAttributeValue(self.Pet, "Experience", newPetExp)
-    UGCGameSystem.SendModeCustomEvent("ExpLevelUp", self.Pet, finalExp)
-    -- ugcprint("[WorkGold] 宠物获得经验: " .. tostring(finalExp) .. ", 新经验: " .. tostring(newPetExp))
+    -- 直接进入唯一同端权威结算入口，经验不再经 SendModeCustomEvent 的 float 参数中转。
+    local expApplied, expDetail = ExpLevelUp.ApplyExperience(playerController, self.Pet, finalExp)
+    if not expApplied then
+        ugcprint("【WorkGold+Execute】错误: 宠物经验权威结算未完成, Detail=" .. tostring(expDetail) .. ", FinalExp=" .. tostring(finalExp))
+    end
 
     local dayWorkCount = UGCAttributeSystem.GetGameAttributeValue(player, "DaylityWorkCount") or 0
     dayWorkCount = dayWorkCount + 1

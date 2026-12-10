@@ -1,5 +1,6 @@
 ---@class LevelExperinceCard_Small_C:UGCBattleItemHandleBase
 --Edit Below--
+local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig")
 local LevelExperinceCard_Small = {}
 
 
@@ -59,11 +60,7 @@ end
 --- func 当物品开始使用时回调，可重载并自定义(服务端生效)
 function LevelExperinceCard_Small:UGC_OnStartUse()
     LevelExperinceCard_Small.SuperClass.UGC_OnStartUse(self)
-    if UGCGameSystem.IsServer() then
-        local OwnBackpackComponent = UGCItemSystemV2.GetOwnBackpackComponent(self)
-        local PlayerController = OwnBackpackComponent:GetOwner()
-        UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "FWDRPC_Call", "ClientOpenUseItem", "经验卡小")
-    end
+    BatchUseItemConfig.OpenPetItemUseUI(self, "经验卡小", 8310008)
 end
 
 --- func 当物品停止使用时回调，可重载并自定义(服务端生效)，在OnUseV2后调用

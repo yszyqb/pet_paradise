@@ -10,6 +10,16 @@ local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local NewPlayerTutorial = require("Script.Common.Utils.NewPlayerTutorial") -- 新手引导状态机
 local ChonWuFuHua = { bInitDoOnce = false }
 
+local HatchQueueModule = nil -- 孵化队列模块缓存（失败时记住失败，避免每次 require）
+--- 惰性获取孵化展示队列；模块不可用时返回 nil，界面仍按单只流程收尾。
+local function GetHatchQueue()
+    if HatchQueueModule == nil then
+        local ok, module = pcall(require, "Script.Common.Utils.PetHatchQueue")
+        HatchQueueModule = (ok and type(module) == "table") and module or false
+    end
+    return HatchQueueModule or nil
+end
+
 --- 在首次宠物结果预览关闭后启动新手引导。
 --- @return boolean started 是否成功调用引导启动函数
 local function BeginTutorialAfterPreviewClose()
@@ -32,6 +42,39 @@ local function BeginTutorialAfterPreviewClose()
     end
     --[[ output log disabled ]]
     return beginResult == true
+end
+
+--- 收尾本次孵化事件（幂等）：按钮关闭、Image_0 关闭、Destruct 都走这里，只推进一次队列。
+--- 顺序：先按开蛋来源启动首次引导（一次性消费来源标志），再结束孵化序列恢复延迟引导。
+--- @param reason string 关闭来源
+--- @return boolean handled 本次是否真正执行了收尾
+function ChonWuFuHua:FinishHatch(reason)
+    if self._hatchFinished then
+        return false
+    end
+    self._hatchFinished = true
+    local closeReason = tostring(reason or "HatchResultClosed")
+    local playerController = UGCGameSystem.GetLocalPlayerController()
+    local hatchEventID = tostring(self._hatchEventID or "")
+    local hatchQueue = GetHatchQueue()
+    -- 队列完成只按 EventID 匹配一次；重复调用由队列自身幂等拒绝。
+    if playerController and hatchQueue and hatchEventID ~= "" then
+        hatchQueue.Complete(playerController, hatchEventID, "Preview", closeReason)
+    end
+    local tutorialStarted = BeginTutorialAfterPreviewClose() -- 结果预览关闭后启动首次新手引导
+    local resumeOk, resumeError = true, nil
+    if playerController then
+        local resumeCallOk, resumeCallResult = pcall(function() -- 预览关闭后恢复孵化期间延迟的引导
+            return NewPlayerTutorial.EndHatchSequence(playerController, closeReason)
+        end)
+        if resumeCallOk then
+            resumeOk, resumeError = resumeCallResult, nil
+        else
+            resumeOk, resumeError = false, resumeCallResult
+        end
+    end
+    ugcprint("【ChonWuFuHua+FinishHatch】数据: 孵化事件收尾, EventID=" .. tostring(hatchEventID) .. ", Reason=" .. closeReason .. ", resumeOk=" .. tostring(resumeOk) .. ", resumeError=" .. tostring(resumeError) .. ", tutorialStarted=" .. tostring(tutorialStarted))
+    return true
 end
 
 --- 设置宠物模型名并加载对应的RenderTarget纹理（由父UI ChongWuChouQu 在定时器回调中调用）
@@ -187,21 +230,18 @@ function ChonWuFuHua:Destruct()
 	local PlayerController = UGCGameSystem.GetLocalPlayerController()
 	if PlayerController then
 		CF_FWDRPC.ClientDestroyPreviewModel(PlayerController)
-		-- 兜底：如果本次预览是首次领养那次开蛋、且玩家走了非按钮关闭路径（被外部销毁），
-		-- 这里也要把引导启动起来；买蛋等其他开蛋来源会在 BeginAfterAdopt 内被来源标志挡掉。
-		local tutorialStarted = BeginTutorialAfterPreviewClose() -- 预览销毁时按开蛋来源启动首次引导
-		local resumeOk, resumeError = pcall(function() -- 预览销毁兜底恢复新手引导
-			return NewPlayerTutorial.EndHatchSequence(PlayerController, "ChonWuFuHuaDestruct")
-		end)
-		ugcprint("【ChonWuFuHua+Destruct】数据: 孵化预览销毁结束孵化序列, resumeOk=" .. tostring(resumeOk) .. ", resumeError=" .. tostring(resumeError) .. ", tutorialStarted=" .. tostring(tutorialStarted))
 		--[[ output log disabled ]]
 	end
+	-- 外部销毁路径也要幂等收尾（按钮关闭已收尾时这里只返回 false，不重复推进队列）。
+	self:FinishHatch("ChonWuFuHuaDestruct")
 	self.bRotatingRight = false
 	self.bRotatingLeft = false
 	self.RotateAccumulator = 0.0
-	-- 清除UIUtils缓存（防止下次LoadUI返回已销毁的旧widget）
+	-- 只清理指向自己的缓存（防止延迟析构清掉下一只的新控件）
 	local UIUtils = require("Script.Common.UI.UIUtils")
-	UIUtils.LoadedUIWidgets["ChonWuFuHua"] = nil
+	if UIUtils.LoadedUIWidgets["ChonWuFuHua"] == self then
+		UIUtils.LoadedUIWidgets["ChonWuFuHua"] = nil
+	end
 	--[[ output log disabled ]]
 	--[[ output log disabled ]]
 end
@@ -242,9 +282,11 @@ function ChonWuFuHua:Image_126_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 		--[[ output log disabled ]]
 	end
 
-	-- 清除自身UIUtils缓存（防止下次LoadUI返回已销毁的旧widget）
+	-- 清除自身UIUtils缓存（防止下次LoadUI返回已销毁的旧widget）；只清自己
 	local UIUtils = require("Script.Common.UI.UIUtils")
-	UIUtils.LoadedUIWidgets["ChonWuFuHua"] = nil
+	if UIUtils.LoadedUIWidgets["ChonWuFuHua"] == self then
+		UIUtils.LoadedUIWidgets["ChonWuFuHua"] = nil
+	end
 	--[[ output log disabled ]]
 
 	-- 关闭并销毁父UI ChongWuChouQu（从UIUtils缓存中获取）
@@ -253,19 +295,16 @@ function ChonWuFuHua:Image_126_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 		--[[ output log disabled ]]
 		UGCWidgetManagerSystem.HideWidget(parentUI)
 		UGCWidgetManagerSystem.DestroyWidget(parentUI)
-		UIUtils.LoadedUIWidgets["ChongWuChouQu"] = nil
+		if UIUtils.LoadedUIWidgets["ChongWuChouQu"] == parentUI then
+			UIUtils.LoadedUIWidgets["ChongWuChouQu"] = nil
+		end
 		--[[ output log disabled ]]
 	else
 		--[[ output log disabled ]]
 	end
-    local tutorialStarted = BeginTutorialAfterPreviewClose() -- 结果预览关闭后启动首次新手引导
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
-    local hatchResumeOk, hatchResumeError = pcall(function() -- 预览关闭后恢复孵化期间延迟的引导
-        return NewPlayerTutorial.EndHatchSequence(PlayerController, "ChonWuFuHuaClose")
-    end)
-    ugcprint("【ChonWuFuHua+Image_126_OnMouseButtonDownEvent】数据: 孵化预览关闭结束孵化序列, resumeOk=" .. tostring(hatchResumeOk) .. ", resumeError=" .. tostring(hatchResumeError) .. ", tutorialStarted=" .. tostring(tutorialStarted))
-	-- 隐藏并销毁自身UI
+    -- 幂等收尾：按钮关闭 + 随后 Destruct 只推进一次队列
+    self:FinishHatch("ChonWuFuHuaClose")
+	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.DestroyWidget(self)
@@ -291,16 +330,13 @@ function ChonWuFuHua:SetPetName(petName)
 end
 
 function ChonWuFuHua:Image_0_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-    local tutorialStarted = BeginTutorialAfterPreviewClose() -- 结果预览关闭后启动首次新手引导
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
-    local playerController = UGCGameSystem.GetLocalPlayerController() -- 当前本地玩家控制器
-    if playerController then
-        local hatchResumeOk, hatchResumeError = pcall(function() -- 预览关闭后恢复孵化期间延迟的引导
-            return NewPlayerTutorial.EndHatchSequence(playerController, "ChonWuFuHuaImageClose")
-        end)
-        ugcprint("【ChonWuFuHua+Image_0_OnMouseButtonDownEvent】数据: 孵化预览关闭结束孵化序列, resumeOk=" .. tostring(hatchResumeOk) .. ", resumeError=" .. tostring(hatchResumeError) .. ", tutorialStarted=" .. tostring(tutorialStarted))
-    end
+    -- 幂等收尾：与按钮关闭、Destruct 共用同一入口
+    self:FinishHatch("ChonWuFuHuaImageClose")
+	-- 清除自身UIUtils缓存（只清指向自己的旧实例，防止延迟析构清掉下一只的新控件）
+	local UIUtils = require("Script.Common.UI.UIUtils")
+	if UIUtils.LoadedUIWidgets["ChonWuFuHua"] == self then
+		UIUtils.LoadedUIWidgets["ChonWuFuHua"] = nil
+	end
 	-- 隐藏并销毁自身UI
 	UGCWidgetManagerSystem.HideWidget(self)
 	--[[ output log disabled ]]

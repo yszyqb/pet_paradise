@@ -87,17 +87,17 @@ local text1 = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local UIUtils = require("Script.Common.UI.UIUtils")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
-local PetHeadDisplay = require("Script.Common.Utils.PetHeadDisplay") -- 头像尺寸统一推导入口（G12）
-local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter") -- 金币/数字缩写（G12）
-local PetScrollButtonCount = 27 -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_27
+local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 统一服务器时间，仅用于Buff剩余时间倒计时显示
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local PetScrollButtonCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_36
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 local PlayerControllers = nil -- 当前客户端控制器，必须在属性绑定前初始化
--- 仓库数字展示模式（G12）：头像尺寸已改为「由容器高度推导」，本文件不再写死像素。
--- 数字展示两档：Full = 完整数字（服务端原值，不丢精度）；Abbrev = 走 CurrencyFormatter 的万/亿缩写。
-local NUMBER_MODE_FULL = "Full"
-local NUMBER_MODE_ABBREV = "Abbrev"
-local NUMBER_ABBREV_THRESHOLD = 10000 -- 达到该值才缩写，小数值保持原有格式（含两位小数）
-local CurrentNumberDisplayMode = NUMBER_MODE_FULL -- 当前展示模式；切换后下一次属性绑定求值即生效
+local PET_ICON_SIZE = { X = 139, Y = 136 } -- 宠物格子图标的期望尺寸（与蓝图格子排布配套）
+-- Slot 尺寸能力缓存：宠物图标 Image_946.. 的父 Slot 是 ButtonSlot，不导出 SetSize。
+-- 旧写法每个格子都直接 `slot:SetSize(...)`，属性访问本身就会抛 Lua_GetPropertyValue 异常并被 pcall 吞掉：
+-- 一次 Construct 连抛 27 条（等于宠物格数），iPad 一次开仓库刷 200+ 条日志、首帧明显被拖慢，且尺寸其实从未生效。
+-- 这里按 Slot 类名只探测一次，之后同类型的格子直接跳过，避免重复抛异常。
+local slotSizeSupportByClass = {} -- Slot 类名 -> 是否支持 SetSize
 
 local ActiveInstance = nil -- 当前生效的仓库UI实例，用于单实例守卫的快速判断
 local WAREHOUSE_UI_CLASS_PATH = 'Asset/UI/text1.text1_C' -- 仓库UI蓝图类路径，用于枚举全部存活实例
@@ -154,16 +154,198 @@ local function RetireOtherWarehouseInstances(self)
     end
 end
 
---- 从容器高度统一推导头像尺寸（G12）：不再写死像素，也不再让贴图尺寸决定控件尺寸。
---- 容器 = 该格子对应的按钮；Construct 期布局未就绪时由 PetHeadDisplay 内部安排一次 0.05s 延迟重试（非 Tick）。
---- @param owner userdata UI 实例（作为重试定时器宿主）
---- @param iconWidget userdata 头像 Image 控件（Image_946..Image_972）
---- @param containerWidget userdata 格子容器（Button_1..Button_27）
-local function ApplyPetHeadIconSize(owner, iconWidget, containerWidget)
-    if not iconWidget then
-        return
+--- 从 tostring(slot) 提取稳定的控件槽位类名（剥离路径与 @0x... 内存地址后缀）。
+--- @param slot userdata 目标 Slot
+--- @return string 稳定类型键
+local function ExtractSlotTypeKey(slot)
+    local slotDesc = tostring(slot)
+    local fromUE = string.match(slotDesc, "^ud_object%[([^%s%]]+)")
+        or string.match(slotDesc, "^Object%s+%[([^%s%]]+)")
+    if fromUE and fromUE ~= "" then
+        return fromUE
     end
-    PetHeadDisplay.ScheduleApplyHeadIconSize(owner, iconWidget, containerWidget, { HeightRatio = 1.0 })
+    local simpleName = string.match(slotDesc, "^([%a_][%w_]*)_%d+$")
+    if simpleName and simpleName ~= "" then
+        return simpleName
+    end
+    local clean = string.gsub(slotDesc, "%s*@0x[%da-fA-F]+%s*%]*$", "")
+    if string.find(clean, "OverlaySlot", 1, true) then
+        return "OverlaySlot"
+    end
+    if string.find(clean, "ButtonSlot", 1, true) then
+        return "ButtonSlot"
+    end
+    return string.match(clean, "([%a_][%w_]*)_%d+$") or clean
+end
+
+--- 尝试给格子 Slot 设置尺寸；对不支持 SetSize 的 Slot（如 ButtonSlot/OverlaySlot）直接跳过并按类型键缓存，避免每次打开抛异常。
+--- @param slot userdata 目标 Slot
+--- @param size table 期望尺寸 { X = number, Y = number }
+--- @return boolean 是否真正设置成功
+local function TryApplySlotSize(slot, size)
+    if not slot then
+        return false
+    end
+    -- ButtonSlot / OverlaySlot 在引擎 Lua 绑定中不导出 SetSize；
+    -- 用 ExtractSlotTypeKey 剥离路径与 @0x... 地址提取类型键，避免每次构造连抛 LuaException 卡死主线程。
+    local typeKey = ExtractSlotTypeKey(slot)
+    if typeKey == "ButtonSlot" or typeKey == "OverlaySlot" or slotSizeSupportByClass[typeKey] == false then
+        slotSizeSupportByClass[typeKey] = false
+        return false
+    end
+    local applied = pcall(function()
+        slot:SetSize(size)
+    end)
+    slotSizeSupportByClass[typeKey] = applied and true or false
+    return applied and true or false
+end
+
+-- 空槽占位纹理：只加载一次，供 36 个格子和每秒刷新复用，避免逐格/逐秒重复 LoadObject。
+local EmptySlotTexture = nil
+local DEFAULT_SLOT_BG_COLOR = { R = 0.957, G = 1.0, B = 0.99, A = 1.0 } -- 空槽默认按钮背景色
+
+--- 获取空槽占位纹理（WH2）；加载失败返回 nil，并允许下次调用重试。
+---@return userdata|nil 占位纹理
+local function GetEmptySlotTexture()
+    if EmptySlotTexture then
+        return EmptySlotTexture
+    end
+    local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH2.WH2')
+    if not TexturePath then
+        ugcprint("[text1] 警告: 空槽纹理路径不存在")
+        return nil
+    end
+    local Texture = UGCObjectUtility.LoadObject(TexturePath)
+    if not Texture then
+        ugcprint("[text1] 错误: 无法加载空槽纹理: " .. tostring(TexturePath))
+        return nil
+    end
+    EmptySlotTexture = Texture
+    return EmptySlotTexture
+end
+
+--- 解析仓库条目的纹理字段：字符串按资源路径加载，userdata 直接使用，其它类型视为无效。
+---@param Texture string|userdata|nil 条目纹理字段
+---@return userdata|nil 可用的纹理对象
+local function ResolveWarehouseTexture(Texture)
+    if type(Texture) == "string" then
+        local FullPath = UGCGameSystem.GetUGCResourcesFullPath(Texture)
+        if FullPath then
+            Texture = UGCObjectUtility.LoadObject(FullPath)
+        end
+        if not Texture then
+            ugcprint("[text1] 警告: 无法加载纹理，path=" .. tostring(Texture))
+        end
+    elseif type(Texture) ~= "userdata" then
+        Texture = nil -- 无效类型，按空槽处理
+    end
+    return Texture
+end
+
+--- 安全提取仓库条目的档次/星级/被动展示信息
+---@param Entry table|nil 仓库条目
+---@return table|nil displayInfo
+local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
+    if not Entry then
+        return nil
+    end
+    local petActor = Entry.PetActor
+    local petPath = nil
+    local petKey = Entry.PetKey
+    local modelName = Entry.UI3D
+    local level = 1
+    local starLevel = tonumber(Entry.StarLevel) or 0
+    local rebirthLevel = tonumber(Entry.RebirthLevel) or 0
+
+    if SlotIndex and PlayerControllers and type(PlayerControllers._ClientPetMetaBySlot) == "table" then
+        local slotMeta = PlayerControllers._ClientPetMetaBySlot[SlotIndex]
+        if type(slotMeta) == "table" then
+            if (not petKey or petKey == "") and type(slotMeta.petKey) == "string" and slotMeta.petKey ~= "" then
+                petKey = slotMeta.petKey
+            end
+            if tonumber(slotMeta.starLevel) then
+                starLevel = math.max(starLevel, math.floor(tonumber(slotMeta.starLevel) or 0))
+            end
+            if tonumber(slotMeta.rebirthLevel) then
+                rebirthLevel = math.max(rebirthLevel, math.floor(tonumber(slotMeta.rebirthLevel) or 0))
+            end
+        end
+    end
+
+    if petActor then
+        local valid = false
+        local okValid, isV = pcall(function()
+            return UGCObjectUtility.IsObjectValid(petActor)
+        end)
+        valid = okValid and isV == true
+        if valid or type(petActor) == "table" then
+            pcall(function()
+                if type(petActor.PetPath) == "string" and petActor.PetPath ~= "" then
+                    petPath = petActor.PetPath
+                end
+                if type(petActor.PetKey) == "string" and petActor.PetKey ~= "" then
+                    petKey = petActor.PetKey
+                end
+                local rawStar = petActor.StarLevel
+                if rawStar == nil and UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
+                    rawStar = UGCAttributeSystem.GetGameAttributeValue(petActor, "StarLevel")
+                end
+                if rawStar ~= nil then
+                    starLevel = tonumber(rawStar) or starLevel
+                end
+                if UGCAttributeSystem and UGCAttributeSystem.GetGameAttributeValue then
+                    local lv = UGCAttributeSystem.GetGameAttributeValue(petActor, "Level")
+                    if lv ~= nil then
+                        level = tonumber(lv) or level
+                    end
+                elseif petActor.Level ~= nil then
+                    level = tonumber(petActor.Level) or level
+                end
+            end)
+        end
+    end
+
+    local info = PetMasterConfig.GetWarehouseDisplayInfo(petPath, petKey, modelName, level, starLevel)
+    if type(info) == "table" then
+        info.RebirthLevel = rebirthLevel
+    end
+    return info
+end
+
+--- 生成格子的绘制签名；用于比较数据是否变化，避免每秒重复加载纹理与重绘档次角标。
+---@param Entry table|nil 仓库条目
+---@return table 绘制签名
+local function BuildWarehouseSlotSignature(Entry, SlotIndex)
+    if not Entry then
+        return { Empty = true }
+    end
+    local info = ResolveWarehouseEntryMeta(Entry, SlotIndex)
+    return {
+        Empty = false,
+        PetActor = Entry.PetActor,
+        Name = Entry.Name,
+        TexturePath = Entry.TexturePath,
+        TierId = info and info.TierId or nil,
+        StarLevel = info and info.StarLevel or 0,
+    }
+end
+
+--- 比较两个绘制签名是否一致（空槽只比较空标记）。
+---@param Left table|nil 旧签名
+---@param Right table|nil 新签名
+---@return boolean 是否一致
+local function IsWarehouseSlotSignatureEqual(Left, Right)
+    if not Left or not Right then
+        return false
+    end
+    if Left.Empty or Right.Empty then
+        return Left.Empty == Right.Empty
+    end
+    return Left.PetActor == Right.PetActor
+        and Left.Name == Right.Name
+        and Left.TexturePath == Right.TexturePath
+        and Left.TierId == Right.TierId
+        and Left.StarLevel == Right.StarLevel
 end
 
 local function GetPlayerControllerAndPetState()
@@ -171,30 +353,6 @@ local function GetPlayerControllerAndPetState()
         PlayerControllers = UGCGameSystem.GetLocalPlayerController()
     end
     return PlayerControllers, PlayerControllers and PlayerControllers.PetStateUI or nil
-end
-
---- 客户端直接刷新宠物3D预览。
---- 背景：KHDRPC.OnItemSelected 是服务端 RPC，DS 上控制器的 PetStateUI 为空会提前返回，
---- 因此不能只依赖服务端回调；仓库页打开与点击切宠时都在客户端本地刷新一次，保证默认展示第一只宠物。
----@param self userdata 仓库UI实例
----@param ui3dName string 宠物3D模型名
-local function RefreshPreview(self, ui3dName)
-    if not self or not self.UI3D or not self.UI3D.SetModelName then
-        return
-    end
-    if not ui3dName or ui3dName == "" then
-        return
-    end
-    local ok, err = pcall(function()
-        local pc = UGCGameSystem.GetLocalPlayerController()
-        if pc then
-            CF_FWDRPC.ClientDestroyPreviewModel(pc)
-        end
-        self.UI3D:SetModelName(ui3dName)
-    end)
-    if not ok then
-        ugcprint("[text1+RefreshPreview] 警告: 3D预览刷新失败, Error=" .. tostring(err))
-    end
 end
 
 function text1:Construct()
@@ -243,20 +401,13 @@ function text1:Construct()
     else
         ugcprint("[text1+Construct] 警告: Close控件或OnClicked事件不存在")
     end
-    -- 数字展示切换开关（G12）：蓝图里加一个名为 NumberSwitchBtn 的按钮即可启用；
-    -- 控件不存在时静默跳过，不影响仓库其它逻辑（切换也可由外部直接调 text1:ToggleNumberDisplayMode）
-    if self.NumberSwitchBtn and self.NumberSwitchBtn.OnClicked then
-        local switchBound, switchError = pcall(function()
-            self.NumberSwitchBtn.OnClicked:Add(self.ToggleNumberDisplayMode, self)
-        end)
-        if not switchBound then
-            ugcprint("[text1+Construct] 错误: 数字展示切换按钮绑定失败, Error=" .. tostring(switchError))
-        end
-    end
     if self.Name then
         self.Name:BindingProperty("Text", self.Name_Text, self);
     end
     UIUtils.LoadedUIWidgets["text1"] = self
+    -- 选中索引以点击/回落逻辑维护，供每秒刷新判断旧选择是否失效
+    self._selectedWarehouseIndex = 1
+    self._warehouseSelectedSignature = nil
     -- 预填充PetStateUI数据，确保BindingProperty首次求值时有正确数据
     if PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[1] then
         local firstData = PlayerControllers.WarehouseData[1]
@@ -264,98 +415,281 @@ function text1:Construct()
         PlayerControllers.PetStateUI.TexturePath = firstData.TexturePath or ""
         PlayerControllers.PetStateUI.Name = firstData.Name or ""
         PlayerControllers.PetStateUI.PetActor = firstData.PetActor
+        self._warehouseSelectedSignature = BuildWarehouseSlotSignature(firstData, 1)
+        self:RefreshSelectedPetTierAndPassive(firstData)
     else
+        self:RefreshSelectedPetTierAndPassive(nil)
         ugcprint("[text1+Construct] 警告: WarehouseData为空或没有数据，索引=1")
-    end
-    -- 页面打开默认展示第一只宠物：客户端直接刷新3D预览，不依赖服务端 RPC（DS 上 PetStateUI 为空会提前返回）
-    if PlayerControllers and PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[1] then
-        RefreshPreview(self, PlayerControllers.WarehouseData[1].UI3D)
     end
     if PlayerControllers then
         UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
+    end
+    -- Buff状态面板：绑定图标点击、立即刷新并按秒本地倒计时（只读展示）
+    local buffInitOk, buffInitErr = pcall(function()
+        self:InitBuffStatusPanel()
+    end)
+    if not buffInitOk then
+        ugcprint("[text1+Construct] 错误: Buff状态面板初始化失败, Error=" .. tostring(buffInitErr))
     end
     if self.NameBtn then
         self.NameBtn:SetVisibility(ESlateVisibility.Visible)
     end
     UGCEventSystem:AddListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
-    local WarehouseData = PlayerControllers and PlayerControllers.WarehouseData or {}
-    for i = 1, #WarehouseData do
-        --[[ output log disabled ]]
-        --[[ output log disabled ]]
-
-
-
-
-        local itemagenuber = i + 945
-        local button = self["Button_" .. i]
-        local itemage = self["Image_" .. itemagenuber]
-        -- 获取纹理路径
-        --[[ output log disabled ]]
-        if not WarehouseData[i] then
-            ugcprint("[text1] 错误: WarehouseData或WarehouseData[" .. tostring(i) .. "]不存在")
-            return
-        end
-        local Texture = WarehouseData[i].TexturePath
-        -- 如果是字符串路径，则加载为UObject；如果是UObject则直接使用；nil则跳过
-        if type(Texture) == "string" then
-            local FullPath = UGCGameSystem.GetUGCResourcesFullPath(Texture)
-            if FullPath then
-                Texture = UGCObjectUtility.LoadObject(FullPath)
-            end
-            if not Texture then
-                ugcprint("[text1] 警告: 无法加载纹理，索引=" .. tostring(i) .. ", path=" .. tostring(Texture))
-            end
-        elseif type(Texture) ~= "userdata" then
-            Texture = nil  -- 无效类型，置nil跳过
-        end
-        -- 设置纹理到UI组件（Texture为nil时跳过）
-        if itemage and Texture then
-            itemage:SetBrushFromTexture(Texture, false)
-            -- 尺寸：不再写死像素，统一由「容器（格子按钮）高度」推导（G12）
-            ApplyPetHeadIconSize(self, itemage, button)
-        elseif not itemage then
-            ugcprint("[text1] 错误: itemage为nil")
-        end
-        -- 绑定点击事件
-        if button and button.OnClicked then
-            button.OnClicked:Add(function()
-                -- 点击埋点：用于区分"点击没到控件"与"点击到了但业务没走"
-                ugcprint("[text1+PetButton] 收到点击, 索引=" .. tostring(i) .. ", PetName=" .. tostring(WarehouseData[i] and WarehouseData[i].Name))
-                self:OnItemSelected(i)
-            end)
-        end
+    self:InitStarUpPanel()
+    UGCEventSystem:AddListener("Phase2StateSynced", self.OnPhase2SyncedForStarUp, self)
+    UGCEventSystem:AddListener("PetStarUpResult", self.OnPetStarUpResult, self)
+    UGCEventSystem:AddListener("URShardConverted", self.OnURShardConverted, self)
+    if PlayerControllers then
+        pcall(function()
+            UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "ServerRPC_RequestPhase2Sync")
+        end)
     end
-    local i = #WarehouseData + 1
-    for i = i, 28 do
-        local itemagenuber = i + 945
-        local itemage = self["Image_" .. itemagenuber]
-        local button = self["Button_" .. i] -- 该空槽位对应的格子容器，头像尺寸按它推导
-        -- 获取纹理路径
-        local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/PhotoUI/WareHouse2/WH2.WH2')
-        if not TexturePath then
-            ugcprint("[text1] 警告: 纹理路径不存在，索引=" .. tostring(itemagenuber))
-            return
-        end
-        local Texture = UGCObjectUtility.LoadObject(TexturePath)
-        if not Texture then
-            ugcprint("[text1] 错误: 无法加载纹理: " .. tostring(TexturePath))
-            return
-        end
-        -- 设置纹理到UI组件s
-        if itemage then
-            itemage:SetBrushFromTexture(Texture, false)
-            -- 同上：尺寸统一由容器推导，不再写死像素
-            ApplyPetHeadIconSize(self, itemage, button)
-        else
-            ugcprint("[text1] 错误: itemage为nil")
-        end
-    end
+    -- 仓库格：36 个按钮只绑定一次；首开强制绘制，之后由每秒回调按格子数据变化增量刷新。
+    self:BindWarehouseSlots()
+    self:RefreshWarehouseGrid(true)
     -- 设置显示层级为0（底层），确保UseItemForPet(层级1)在上面
     pcall(function()
         UGCWidgetManagerSystem.AddToSlot(self, "UI.UISlot.MainUISlot_Low", 0)
         --[[ output log disabled ]]
     end)
 end
+--- 绑定 36 个仓库格按钮；只绑定一次，闭包固定当次索引，点击时再读取当前仓库数据。
+function text1:BindWarehouseSlots()
+    if self._warehouseButtonsBound then
+        return
+    end
+    self._warehouseButtonsBound = true
+    for ButtonIndex = 1, PetScrollButtonCount do
+        local Button = self["Button_" .. tostring(ButtonIndex)]
+        if Button and Button.OnClicked then
+            local Index = ButtonIndex -- 捕获当次索引，避免闭包共享循环变量导致所有按钮都指向最后一格
+            Button.OnClicked:Add(function()
+                local Entry = self:GetWarehouseEntry(Index)
+                -- 点击埋点：用于区分"点击没到控件"与"点击到了但业务没走"
+                ugcprint("[text1+PetButton] 收到点击, 索引=" .. tostring(Index) .. ", PetName=" .. tostring(Entry and Entry.Name))
+                if not Entry then
+                    return
+                end
+                self:OnItemSelected(Index)
+            end)
+        else
+            ugcprint("[text1+Construct] 警告: 仓库按钮或OnClicked无效, 索引=" .. tostring(ButtonIndex))
+        end
+    end
+end
+
+--- 读取仓库数组当前条目数；WarehouseData 是 ULuaArrayHelper，用官方 Num() 而不是普通表 #。
+---@return number 条目数（不可用时为 0）
+function text1:GetWarehouseCount()
+    local Controller = GetPlayerControllerAndPetState()
+    local WarehouseData = Controller and Controller.WarehouseData
+    if not WarehouseData then
+        return 0
+    end
+    local ok, Count = pcall(function()
+        return WarehouseData:Num()
+    end)
+    if ok and type(Count) == "number" and Count > 0 then
+        return Count
+    end
+    return 0
+end
+
+--- 读取当前仓库条目；索引越界或数据缺失返回 nil。
+---@param Index number 1 起始的格子索引
+---@return table|nil 仓库条目
+function text1:GetWarehouseEntry(Index)
+    local Controller = GetPlayerControllerAndPetState()
+    local WarehouseData = Controller and Controller.WarehouseData
+    if not WarehouseData or type(Index) ~= "number" then
+        return nil
+    end
+    if Index < 1 or Index > self:GetWarehouseCount() then
+        return nil
+    end
+    return WarehouseData[Index]
+end
+
+--- 刷新详情区的档次色标徽章与固有/专属被动文本展示
+---@param Entry table|nil 当前选中仓库条目；nil 时隐藏
+function text1:RefreshSelectedPetTierAndPassive(Entry)
+    local info = ResolveWarehouseEntryMeta(Entry, self._selectedWarehouseIndex)
+    if self.TierBadgeText then
+        pcall(function()
+            if info then
+                self.TierBadgeText:SetText(info.BadgeText or "")
+                if self.TierBadgeText.SetColorAndOpacity then
+                    self.TierBadgeText:SetColorAndOpacity({
+                        SpecifiedColor = info.ColorRGBA,
+                        ColorUseRule = 0,
+                    })
+                end
+                self.TierBadgeText:SetVisibility(ESlateVisibility.HitTestInvisible)
+            else
+                self.TierBadgeText:SetText("")
+                self.TierBadgeText:SetVisibility(ESlateVisibility.Collapsed)
+            end
+        end)
+    end
+    if self.PassiveDescText then
+        pcall(function()
+            if info then
+                self.PassiveDescText:SetText(info.DetailText or "")
+                self.PassiveDescText:SetVisibility(ESlateVisibility.HitTestInvisible)
+            else
+                self.PassiveDescText:SetText("")
+                self.PassiveDescText:SetVisibility(ESlateVisibility.Collapsed)
+            end
+        end)
+    end
+    if self.RefreshStarUpEntry then
+        self:RefreshStarUpEntry(Entry)
+    end
+end
+
+--- 绘制单个仓库格（含 5 档品质边框色与星级角标）；条目纹理不可用时回退空槽占位图。
+---@param Index number 1 起始的格子索引
+---@param Entry table|nil 仓库条目；nil 表示空槽
+---@return boolean 是否成功设置纹理
+function text1:DrawWarehouseSlot(Index, Entry)
+    local info = ResolveWarehouseEntryMeta(Entry, Index)
+    local button = self["Button_" .. tostring(Index)]
+    if button and button.SetBackgroundColor then
+        local targetColor = (info and info.ColorRGBA) or DEFAULT_SLOT_BG_COLOR
+        pcall(function()
+            button:SetBackgroundColor(targetColor)
+        end)
+    end
+    local starBadge = self["StarBadge_" .. tostring(Index)]
+    if starBadge then
+        pcall(function()
+            if info and (info.StarLevel or 0) > 0 then
+                starBadge:SetText("★" .. tostring(info.StarLevel))
+                starBadge:SetVisibility(ESlateVisibility.HitTestInvisible)
+            else
+                starBadge:SetText("")
+                starBadge:SetVisibility(ESlateVisibility.Collapsed)
+            end
+        end)
+    end
+
+    local itemagenuber = Index + 945
+    local itemage = self["Image_" .. tostring(itemagenuber)]
+    if not itemage then
+        ugcprint("[text1] 错误: itemage为nil, 索引=" .. tostring(Index))
+        return false
+    end
+    local Texture = Entry and ResolveWarehouseTexture(Entry.TexturePath) or nil
+    if not Texture then
+        Texture = GetEmptySlotTexture()
+    end
+    if not Texture then
+        return false
+    end
+    itemage:SetBrushFromTexture(Texture, false)
+    -- 尺寸设置：ButtonSlot/OverlaySlot 不导出 SetSize，由 TryApplySlotSize 按 Slot 类型只探测一次，避免刷日志。
+    TryApplySlotSize(itemage.Slot, PET_ICON_SIZE)
+    return true
+end
+
+--- 同步选中宠物到本地 PetStateUI；Entry 为 nil 时清空展示。
+---@param Entry table|nil 当前选中的仓库条目
+function text1:SyncPetStateUI(Entry)
+    local _, PetState = GetPlayerControllerAndPetState()
+    if not PetState then
+        return
+    end
+    if Entry then
+        PetState.TexturePath = Entry.TexturePath or ""
+        PetState.Name = Entry.Name or ""
+        PetState.PetActor = Entry.PetActor
+    else
+        PetState.TexturePath = ""
+        PetState.Name = "（空）"
+        PetState.PetActor = nil
+    end
+end
+
+--- 选中项被移除或替换后更新本地展示，避免旧选择残留；选中格失效时回落到第一只。
+---@param Count number 当前仓库条目数
+---@param WarehouseData userdata|table|nil 当前仓库数组
+function text1:RefreshWarehouseSelection(Count, WarehouseData)
+    local SelectedIndex = self._selectedWarehouseIndex
+    if not SelectedIndex then
+        return
+    end
+    local SelectedEntry = nil
+    if WarehouseData and SelectedIndex >= 1 and SelectedIndex <= Count then
+        SelectedEntry = WarehouseData[SelectedIndex]
+    end
+    if not SelectedEntry then
+        -- 选中的宠物已被移除：有宠物时回落到第一只并同步服务端选择，没有宠物时清空本地展示。
+        if Count > 0 and WarehouseData then
+            self._selectedWarehouseIndex = 1
+            self._warehouseSelectedSignature = BuildWarehouseSlotSignature(WarehouseData[1], 1)
+            self:SyncPetStateUI(WarehouseData[1])
+            self:RefreshSelectedPetTierAndPassive(WarehouseData[1])
+            local Controller = GetPlayerControllerAndPetState()
+            if Controller then
+                UnrealNetwork.CallUnrealRPC(Controller, Controller, "KHDRPC_Call", "OnItemSelected", 1)
+            end
+            if self.RefreshBuffStatus then
+                self:RefreshBuffStatus()
+            end
+            ugcprint("[text1+Warehouse] 分支: 选中宠物已移除, 回落到索引=1")
+        else
+            self._selectedWarehouseIndex = nil
+            self._warehouseSelectedSignature = nil
+            self:SyncPetStateUI(nil)
+            self:RefreshSelectedPetTierAndPassive(nil)
+            if self.RefreshBuffStatus then
+                self:RefreshBuffStatus()
+            end
+            ugcprint("[text1+Warehouse] 分支: 仓库已空, 清空选中展示")
+        end
+        return
+    end
+    local Signature = BuildWarehouseSlotSignature(SelectedEntry, SelectedIndex)
+    if not IsWarehouseSlotSignatureEqual(self._warehouseSelectedSignature, Signature) then
+        -- 选中格数据被替换（改名/换模型/升星等）：同步本地展示、档次被动与Buff，不重复发选择RPC。
+        self._warehouseSelectedSignature = Signature
+        self:SyncPetStateUI(SelectedEntry)
+        self:RefreshSelectedPetTierAndPassive(SelectedEntry)
+        if self.RefreshBuffStatus then
+            self:RefreshBuffStatus()
+        end
+        ugcprint("[text1+Warehouse] 分支: 选中格数据已变化, 索引=" .. tostring(SelectedIndex))
+    end
+end
+
+--- 刷新 36 个仓库格：只重绘数据发生变化的格子（含新增、移除、同数量替换）。
+---@param Force boolean|nil 是否强制重绘全部格子（首开/重开时使用）
+---@return number 本次重绘的格子数量
+function text1:RefreshWarehouseGrid(Force)
+    local Controller = GetPlayerControllerAndPetState()
+    local WarehouseData = Controller and Controller.WarehouseData
+    local Count = self:GetWarehouseCount()
+    self._warehouseSlotSignatures = self._warehouseSlotSignatures or {}
+    local RedrawCount = 0
+    for Index = 1, PetScrollButtonCount do
+        local Entry = nil
+        if WarehouseData and Index <= Count then
+            Entry = WarehouseData[Index]
+        end
+        local Signature = BuildWarehouseSlotSignature(Entry, Index)
+        if Force or not IsWarehouseSlotSignatureEqual(self._warehouseSlotSignatures[Index], Signature) then
+            self:DrawWarehouseSlot(Index, Entry)
+            self._warehouseSlotSignatures[Index] = Signature
+            RedrawCount = RedrawCount + 1
+        end
+    end
+    self:RefreshWarehouseSelection(Count, WarehouseData)
+    if Force or RedrawCount > 0 then
+        ugcprint("[text1+Warehouse] 分支: 仓库格刷新完成, Count=" .. tostring(Count) .. ", Redraw=" .. tostring(RedrawCount) .. ", Force=" .. tostring(Force == true))
+    end
+    return RedrawCount
+end
+
 function text1:OnItemSelected(Index)
     --[[ output log disabled ]]
     local Controller, PetState = GetPlayerControllerAndPetState()
@@ -370,20 +704,28 @@ function text1:OnItemSelected(Index)
         PetState.TexturePath = selectedData.TexturePath or ""
         PetState.Name = selectedData.Name or ""
         PetState.PetActor = selectedData.PetActor
-        -- 点击切宠时客户端直接刷新3D预览，与默认展示同一口径
-        RefreshPreview(self, selectedData.UI3D)
+        -- 记录当前选中索引与签名，供每秒刷新判断该格是否被移除/替换
+        self._selectedWarehouseIndex = Index
+        self._warehouseSelectedSignature = BuildWarehouseSlotSignature(selectedData, Index)
+        self:RefreshSelectedPetTierAndPassive(selectedData)
     else
+        self:RefreshSelectedPetTierAndPassive(nil)
         ugcprint("[text1+OnItemSelected] 警告: WarehouseData[" .. tostring(Index) .. "]不存在")
     end
     -- 2. 调用RPC同步到服务端
     --[[ output log disabled ]]
     UnrealNetwork.CallUnrealRPC(Controller, Controller, "KHDRPC_Call", "OnItemSelected", Index)
+    -- 3. 切换选中宠物后立即刷新Buff状态，并收起上一只宠物的详情说明
+    self:RefreshBuffStatus()
+    self:CollapseBuffDetail()
     --[[ output log disabled ]]
 end
 -- function text1:Tick(MyGeometry, InDeltaTime)
 -- end
 function text1:Destruct()
     --[[ output log disabled ]]
+    -- 清理Buff状态面板的本地倒计时与详情，避免实例销毁后定时器残留
+    self:CleanupBuffStatusPanel()
     -- 销毁3D展示预览模型
     local PlayerController = UGCGameSystem.GetLocalPlayerController()
     if PlayerController then
@@ -391,6 +733,9 @@ function text1:Destruct()
         --[[ output log disabled ]]
     end
     UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
+    UGCEventSystem:RemoveListener("Phase2StateSynced", self.OnPhase2SyncedForStarUp, self)
+    UGCEventSystem:RemoveListener("PetStarUpResult", self.OnPetStarUpResult, self)
+    UGCEventSystem:RemoveListener("URShardConverted", self.OnURShardConverted, self)
     -- 单实例守卫：只有自己仍是当前实例时才注销，避免回收旧实例时把新实例的登记清掉
     if ActiveInstance == self then
         ActiveInstance = nil
@@ -438,6 +783,343 @@ function text1:LuaInit()
 	-- self.BackBtn.OnClicked:Add(self.BackBtn_OnClicked, self);
 	-- [Editor Generated Lua] BindingEvent End;
 end
+
+-- ==================== Buff状态面板（只读展示，不参与结算） ====================
+-- 面板只展示当前仓库选中宠物的三项打工增益，但三项的数据归属不同：
+--   1. 完美打工卡：宠物级——宠物Actor上的 WorkPerfectCard（到期时间戳，秒），
+--      权威写点为 CF_KHDRPC.lua:1549 的 SetGameAttributeValue(Actor, "WorkPerfectCard", ...)（Actor 即目标宠物）；
+--   2. 打工翻倍卡：玩家级——本地玩家Pawn上的 WorkDouble（剩余打工收益次数，所有宠物共享同一计数），
+--      权威写点为 WorkMult.lua:57 的 AddGameAttributeValue(PlayerPawn, 'WorkDouble', 10)，
+--      扣减点为 WorkGold.lua:288 的 SetGameAttributeValue(player, "WorkDouble", workDouble - 1)，
+--      其中 player = UGCActorComponentUtility.GetOwner(Pet)，即宠物主人玩家Pawn；
+--      同口径读点为 Pet.lua:3308 与 TimeItem.lua:93，均从玩家Pawn读取，宠物Actor上不存在该属性；
+--   3. 完美打工状态：宠物级——宠物Actor上的 IsPerfect（0/1），由 Pet.lua:3358/3361 实时写入。
+-- 展示前置：必须存在有效选宠，否则整栏隐藏；但 WorkDouble 的数值不属于该宠物，不随切宠改变。
+-- 本段只读取上述属性并驱动界面，不写收益、不扣次数、不修改卡效果、不调用RPC。
+local BUFF_STATUS_REFRESH_INTERVAL = 1 -- 本地倒计时刷新间隔（秒），只刷新显示，不修改任何源数据
+local BUFF_DETAIL_PERFECT_CARD = "PerfectCard" -- 详情面板当前展示：完美打工卡
+local BUFF_DETAIL_DOUBLE_WORK = "DoubleWork" -- 详情面板当前展示：打工翻倍卡
+local BUFF_DETAIL_PERFECT_STATE = "PerfectState" -- 详情面板当前展示：完美打工状态
+
+--- 安全读取属性值，读取失败返回 nil（区别于属性本身的 0）。
+---@param Owner userdata 属性持有者
+---@param AttributeName string 属性名称
+---@return number|string|nil 属性值
+local function ReadBuffAttribute(Owner, AttributeName)
+    if not Owner or not AttributeName then
+        return nil
+    end
+    local ok, value = pcall(function()
+        return UGCAttributeSystem.GetGameAttributeValue(Owner, AttributeName)
+    end)
+    if ok then
+        return value
+    end
+    return nil
+end
+
+--- 判断Actor是否仍然有效，避免对已销毁宠物读属性。
+---@param Actor userdata 待检查的Actor
+---@return boolean 是否有效
+local function IsBuffSourceActorValid(Actor)
+    if not Actor then
+        return false
+    end
+    local ok, valid = pcall(function()
+        return UGCObjectUtility.IsObjectValid(Actor)
+    end)
+    return ok and valid == true
+end
+
+--- 将剩余秒数格式化为“X天X小时X分X秒”，与 PlayerAttributeDetailUI.FormatRemainingDuration 同口径。
+---@param RemainingSeconds number 剩余秒数
+---@return string 剩余时长文本
+local function FormatBuffRemaining(RemainingSeconds)
+    local remaining = math.max(0, math.floor(tonumber(RemainingSeconds) or 0))
+    if remaining <= 0 then
+        return "0秒"
+    end
+    local days = math.floor(remaining / 86400) -- 剩余天数
+    local hours = math.floor((remaining % 86400) / 3600) -- 剩余小时数
+    local minutes = math.floor((remaining % 3600) / 60) -- 剩余分钟数
+    local seconds = remaining % 60 -- 剩余秒数
+    local text = "" -- 组合后的剩余时长文本
+    if days > 0 then
+        text = text .. tostring(days) .. "天"
+    end
+    if hours > 0 then
+        text = text .. tostring(hours) .. "小时"
+    end
+    if minutes > 0 then
+        text = text .. tostring(minutes) .. "分"
+    end
+    if seconds > 0 or text == "" then
+        text = text .. tostring(seconds) .. "秒"
+    end
+    return text
+end
+
+--- 读取当前选中宠物Actor；面板只针对当前选宠，无有效宠物时整栏隐藏。
+---@return userdata|nil 当前选中宠物Actor
+function text1:GetBuffStatusPetActor()
+    local _, PetState = GetPlayerControllerAndPetState()
+    local PetActor = PetState and PetState.PetActor
+    if IsBuffSourceActorValid(PetActor) then
+        return PetActor
+    end
+    return nil
+end
+
+--- 读取玩家级“打工翻倍卡剩余收益次数”（WorkDouble）。
+--- 数据归属：本地玩家Pawn，不是宠物Actor；所有宠物共享同一计数，切宠不影响该值。
+--- 权威写点：WorkMult.lua:57 每张+10；WorkGold.lua:288 每次打工结算-1（作用于宠物主人玩家Pawn）。
+--- 读点先例：Pet.lua:3308、TimeItem.lua:93、PlayerAttributeDetailUI.lua:54 均从玩家Pawn读取。
+--- 读数失败、非法值或非正数一律视为未生效，返回0；本函数只读，不写属性、不调用RPC。
+---@return number 玩家剩余次数（未生效返回0）
+function text1:GetBuffDoubleWorkRemaining()
+    local Controller = GetPlayerControllerAndPetState() -- 本地玩家控制器，用于定位玩家Pawn
+    local PlayerPawn = nil -- 当前本地玩家Pawn，WorkDouble 的唯一权威持有者
+    if Controller then
+        local pawnOk, pawnResult = pcall(function()
+            return UGCGameSystem.GetPlayerPawnByPlayerController(Controller)
+        end)
+        if pawnOk then
+            PlayerPawn = pawnResult
+        end
+    end
+    -- 控制器路径取不到时退回本地玩家Pawn（与 TimeItem.lua:47 同口径），属于真实读取路径，不是伪造数值兜底
+    if not IsBuffSourceActorValid(PlayerPawn) then
+        local pawnOk, pawnResult = pcall(function()
+            return UGCGameSystem.GetLocalPlayerPawn()
+        end)
+        if pawnOk then
+            PlayerPawn = pawnResult
+        end
+    end
+    if not IsBuffSourceActorValid(PlayerPawn) then
+        return 0 -- 玩家Pawn不可用时按未生效处理，避免把旧宠物字段或缓存值当作翻倍次数
+    end
+    local count = tonumber(ReadBuffAttribute(PlayerPawn, "WorkDouble")) or 0
+    if count <= 0 then
+        return 0
+    end
+    return count
+end
+
+--- 汇总当前选中宠物的Buff状态快照（只读）。
+---@return table|nil 状态快照；无有效宠物时返回nil
+function text1:GetBuffStatusData()
+    local PetActor = self:GetBuffStatusPetActor()
+    if not PetActor then
+        return nil
+    end
+    local nowSeconds = 0 -- 当前服务器时间戳（秒）
+    local nowOk, nowResult = pcall(function()
+        return TimeUtils.GetCurrentTimeSec()
+    end)
+    if nowOk then
+        nowSeconds = tonumber(nowResult) or 0
+    end
+    local perfectExpire = tonumber(ReadBuffAttribute(PetActor, "WorkPerfectCard")) or 0 -- 完美打工卡到期时间戳
+    local perfectRemaining = 0 -- 完美打工卡剩余秒数
+    -- 时间戳读取失败（0）时不把任何卡判为激活，避免零时长或异常时间造成误显示
+    if nowSeconds > 0 and perfectExpire > nowSeconds then
+        perfectRemaining = math.floor(perfectExpire - nowSeconds + 0.5)
+    end
+    local doubleRemaining = self:GetBuffDoubleWorkRemaining() -- 打工翻倍卡剩余次数（玩家级，所有宠物共享）
+    local isPerfect = tonumber(ReadBuffAttribute(PetActor, "IsPerfect")) or 0 -- 完美打工状态 0/1
+    return {
+        PerfectCardActive = perfectRemaining > 0,
+        PerfectCardRemaining = perfectRemaining,
+        DoubleWorkActive = doubleRemaining > 0,
+        DoubleWorkRemaining = doubleRemaining,
+        PerfectStateActive = isPerfect == 1,
+    }
+end
+
+--- 设置控件可见性，控件缺失（视觉未落地）时静默跳过。
+---@param Widget userdata|nil 目标控件
+---@param bVisible boolean 是否显示
+function text1:SetBuffWidgetVisible(Widget, bVisible)
+    if not Widget or not Widget.SetVisibility then
+        return
+    end
+    pcall(function()
+        Widget:SetVisibility(bVisible and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+    end)
+end
+
+--- 设置文本控件内容，控件缺失时静默跳过。
+---@param Widget userdata|nil 文本控件
+---@param Text string 文本内容
+function text1:SetBuffText(Widget, Text)
+    if not Widget or not Widget.SetText then
+        return
+    end
+    pcall(function()
+        Widget:SetText(tostring(Text or ""))
+    end)
+end
+
+--- 刷新三项Buff的可见性与当前值；全部无效时隐藏整个状态栏。
+function text1:RefreshBuffStatus()
+    local data = self:GetBuffStatusData()
+    if not data then
+        self:SetBuffWidgetVisible(self.BuffStatusPanel, false)
+        self:CollapseBuffDetail()
+        return
+    end
+    self:SetBuffWidgetVisible(self.BuffPerfectCardEntry, data.PerfectCardActive)
+    self:SetBuffWidgetVisible(self.BuffDoubleWorkEntry, data.DoubleWorkActive)
+    self:SetBuffWidgetVisible(self.BuffPerfectStateEntry, data.PerfectStateActive)
+    if data.PerfectCardActive then
+        self:SetBuffText(self.BuffPerfectCardValue, FormatBuffRemaining(data.PerfectCardRemaining))
+    end
+    if data.DoubleWorkActive then
+        self:SetBuffText(self.BuffDoubleWorkValue, tostring(math.ceil(data.DoubleWorkRemaining)) .. "次")
+    end
+    if data.PerfectStateActive then
+        self:SetBuffText(self.BuffPerfectStateValue, "已激活")
+    end
+    local anyActive = data.PerfectCardActive or data.DoubleWorkActive or data.PerfectStateActive -- 三项是否至少一项生效
+    self:SetBuffWidgetVisible(self.BuffStatusPanel, anyActive)
+    self:RefreshBuffDetail(data)
+end
+
+--- 点击图标后在详情面板展示名称、效果与当前剩余值。
+---@param DetailKey string 详情类型（完美打工卡/打工翻倍卡/完美打工状态）
+function text1:ShowBuffDetail(DetailKey)
+    self._buffDetailKey = DetailKey
+    self:RefreshBuffDetail(self:GetBuffStatusData())
+end
+
+--- 收起详情面板并清除当前详情类型；切宠与关闭时调用。
+function text1:CollapseBuffDetail()
+    self._buffDetailKey = nil
+    self:SetBuffWidgetVisible(self.BuffDetailPanel, false)
+end
+
+--- 根据当前快照刷新详情面板；当前查看项已失效时自动收起。
+---@param data table|nil Buff状态快照
+function text1:RefreshBuffDetail(data)
+    local detailKey = self._buffDetailKey -- 当前查看的详情类型
+    if not detailKey then
+        self:SetBuffWidgetVisible(self.BuffDetailPanel, false)
+        return
+    end
+    if not data then
+        self:CollapseBuffDetail()
+        return
+    end
+    local title = nil -- 详情标题
+    local body = nil -- 详情正文
+    if detailKey == BUFF_DETAIL_PERFECT_CARD and data.PerfectCardActive then
+        title = "完美打工卡"
+        body = "效果：使用后24小时内宠物四大状态保持完美，打工按完美状态加成结算。\n剩余时间：" .. FormatBuffRemaining(data.PerfectCardRemaining)
+    elseif detailKey == BUFF_DETAIL_DOUBLE_WORK and data.DoubleWorkActive then
+        title = "打工翻倍卡"
+        body = "效果：每使用一张为玩家增加10次打工收益翻倍次数，该次数为玩家级、所有宠物共享；每次打工结算消耗玩家1次，该次打工的金币与经验翻倍。\n玩家剩余次数：" .. tostring(math.ceil(data.DoubleWorkRemaining)) .. "次"
+    elseif detailKey == BUFF_DETAIL_PERFECT_STATE and data.PerfectStateActive then
+        title = "完美打工状态"
+        body = "效果：宠物饱食度、清洁度、生命、心情均达到90，打工收益按完美状态结算。\n当前状态：已激活"
+    end
+    if not title then
+        self:CollapseBuffDetail()
+        return
+    end
+    self:SetBuffWidgetVisible(self.BuffDetailPanel, true)
+    self:SetBuffText(self.BuffDetailTitle, title)
+    self:SetBuffText(self.BuffDetailBody, body)
+end
+
+--- 绑定三个图标与详情关闭按钮；重复调用不会重复绑定。
+function text1:BindBuffStatusButtons()
+    if self._buffStatusButtonBound then
+        return
+    end
+    self._buffStatusButtonBound = true
+    if self.BuffPerfectCardButton and self.BuffPerfectCardButton.OnClicked then
+        pcall(function()
+            self.BuffPerfectCardButton.OnClicked:Add(function()
+                self:ShowBuffDetail(BUFF_DETAIL_PERFECT_CARD)
+            end)
+        end)
+    end
+    if self.BuffDoubleWorkButton and self.BuffDoubleWorkButton.OnClicked then
+        pcall(function()
+            self.BuffDoubleWorkButton.OnClicked:Add(function()
+                self:ShowBuffDetail(BUFF_DETAIL_DOUBLE_WORK)
+            end)
+        end)
+    end
+    if self.BuffPerfectStateButton and self.BuffPerfectStateButton.OnClicked then
+        pcall(function()
+            self.BuffPerfectStateButton.OnClicked:Add(function()
+                self:ShowBuffDetail(BUFF_DETAIL_PERFECT_STATE)
+            end)
+        end)
+    end
+    if self.BuffDetailCloseButton and self.BuffDetailCloseButton.OnClicked then
+        pcall(function()
+            self.BuffDetailCloseButton.OnClicked:Add(function()
+                self:CollapseBuffDetail()
+            end)
+        end)
+    end
+end
+
+--- 停止本地倒计时；重复调用安全。
+function text1:StopBuffStatusRefresh()
+    if self._buffRefreshTimer then
+        local timer = self._buffRefreshTimer
+        self._buffRefreshTimer = nil
+        pcall(function()
+            UGCGameSystem.ClearTimer(self, timer)
+        end)
+    end
+end
+
+--- 启动本地倒计时：每秒刷新显示与服务端属性变化，不修改源数据。
+function text1:StartBuffStatusRefresh()
+    self:StopBuffStatusRefresh()
+    self:RefreshBuffStatus()
+    self._buffRefreshTimer = UGCGameSystem.SetTimer(self, function()
+        local valid = false -- 当前UI实例是否仍然有效
+        pcall(function()
+            valid = UIUtils:IsWidgetValid(self)
+        end)
+        if not valid then
+            self:StopBuffStatusRefresh()
+            return
+        end
+        local gridOk, gridErr = pcall(function()
+            self:RefreshWarehouseGrid(false)
+        end)
+        if not gridOk then
+            LimitedLog.Print(self, "WarehouseGridRefreshError", "[text1+Warehouse] 错误: 仓库格刷新失败, Error=" .. tostring(gridErr))
+        end
+        local ok, err = pcall(function()
+            self:RefreshBuffStatus()
+        end)
+        if not ok then
+            ugcprint("[text1+BuffStatus] 错误: 刷新Buff状态失败, Error=" .. tostring(err))
+        end
+    end, BUFF_STATUS_REFRESH_INTERVAL, true)
+    ugcprint("[text1+BuffStatus] 分支: Buff状态面板初始化完成, 每秒刷新显示")
+end
+
+--- 初始化Buff状态面板：绑定按钮、立即刷新、启动倒计时（幂等）。
+function text1:InitBuffStatusPanel()
+    self:BindBuffStatusButtons()
+    self:StartBuffStatusRefresh()
+end
+
+--- 清理Buff状态面板：停止倒计时并收起详情，关闭/销毁时必须调用。
+function text1:CleanupBuffStatusPanel()
+    self:StopBuffStatusRefresh()
+    self:CollapseBuffDetail()
+end
+
 -- 安全读取PetActor的属性值，失败时返回默认值
 ---@param AttributeName string 属性名称
 ---@param default number 默认值
@@ -462,71 +1144,63 @@ function text1:Name_Text(ReturnValue)
     return PetState and PetState.Name or ""
 end
 function text1:Close_OnClicked()
+    if self._isClosing then
+        return nil
+    end
+    self._isClosing = true
     ugcprint("[text1] 开始执行Close_OnClicked函数")
+    -- 关闭前先停止Buff状态面板的本地倒计时并收起详情，避免重复绑定或定时器残留
+    self:CleanupBuffStatusPanel()
     -- 1. 关闭仓库前，先处理残留的UseItemForPet：取道具名→调用NoUseItem返还→再销毁
     pcall(function()
-        -- local itemUI = UIUtils.LoadedUIWidgets["UseItemForPet"]
-        -- if itemUI then
-        --     -- UseItemForPet还没手动关闭，需要先返还道具
-        --     local itemName = ""
-        --     pcall(function()
-        --         if itemUI.TextBlock_134 then
-        --             itemName = itemUI.TextBlock_134:GetText()
-        --             ugcprint("[text1+Close_OnClicked] 获取道具名: " .. tostring(itemName))
-        --         end
-        --     end)
-        --     -- 调用NoUseItem RPC返还道具
-        --     if itemName and itemName ~= "" then
-        --         pcall(function()
-        --             UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "NoUseItem", itemName)
-        --             ugcprint("[text1+Close_OnClicked] NoUseItem已调用, 道具名: " .. tostring(itemName))
-        --         end)
-        --     end
-        -- end
-        -- 通过UIUtils正常关闭
         UIUtils:RemoveUI("UseItemForPet")
         --[[ output log disabled ]]
     end)
-    -- 2. 扫描挂点销毁全部残留UseItemForPet（防止RemoveUI未覆盖的孤儿实例）
+    -- 2. 扫描销毁全部残留UseItemForPet（先 false 全量枚举并用 IsWidgetValid 过滤，避免对 invalid 对象调 GetParent）
     pcall(function()
         local itemUIClassPath = "Asset/Blueprint/Prefabs/UI/UseItemForPet.UseItemForPet_C"
         local itemUIClass = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(itemUIClassPath))
         if itemUIClass then
-            local allWidgets = UGCWidgetManagerSystem.GetAllWidgetsOfClass(itemUIClass, true)
-            if allWidgets then
+            local allWidgets = UGCWidgetUtility.GetAllWidgetsOfClass(itemUIClass, false)
+            if type(allWidgets) == "table" then
                 for _, w in ipairs(allWidgets) do
                     if w and w ~= self and UIUtils:IsWidgetValid(w) then
                         pcall(function() UGCWidgetManagerSystem.HideWidget(w) end)
                         pcall(function() UGCWidgetManagerSystem.RemoveFromSlot(w) end)
                         pcall(function() w:RemoveFromViewport() end)
                         pcall(function() UGCWidgetManagerSystem.DestroyWidget(w) end)
-                        --[[ output log disabled ]]
                     end
                 end
             end
-        else
-            --[[ output log disabled ]]
         end
     end)
     UGCEventSystem:RemoveListener("CanChangeNameUpdated", self.OnCanChangeNameUpdated, self)
+    UGCEventSystem:RemoveListener("Phase2StateSynced", self.OnPhase2SyncedForStarUp, self)
+    UGCEventSystem:RemoveListener("PetStarUpResult", self.OnPetStarUpResult, self)
+    UGCEventSystem:RemoveListener("URShardConverted", self.OnURShardConverted, self)
     -- 销毁3D展示预览模型（Destruct可能因蓝图事件未绑定而不触发，此处同步清理）
     local pc = UGCGameSystem.GetLocalPlayerController()
     if pc then
         -- 销毁当前客户端本地预览模型
         CF_FWDRPC.ClientDestroyPreviewModel(pc)
-        --[[ output log disabled ]]
     end
     UGCGameSystem.SetMouseCursorShowState(false)
-    -- 必须先从官方挂点摘除：本UI用 AddToSlot(self,"UI.UISlot.MainUISlot_Low",0) 挂载，
-    -- 只 HideWidget+DestroyWidget 会在挂点上残留已销毁控件；重建的新实例与残留控件同 ZOrder(=0)，
-    -- 同层排序不确定，新实例可能被压在残留控件之下 —— 表现为"仓库UI打开了却点不动"。
+    -- 同时清理挂点与视口残留，避免 AddToViewport + AddToSlot 后仅摘挂点导致视口/同层残留
     local RemoveFromSlotOk, RemoveFromSlotErr = pcall(function()
         UGCWidgetManagerSystem.RemoveFromSlot(self)
     end)
+    pcall(function()
+        self:RemoveFromViewport()
+    end)
     ugcprint("[text1+Close_OnClicked] 分支: 从UI挂点摘除, ok=" .. tostring(RemoveFromSlotOk) .. ", err=" .. tostring(RemoveFromSlotErr))
+    if ActiveInstance == self then
+        ActiveInstance = nil
+    end
     -- 关闭时必须同步清除UIUtils缓存：Destruct依赖蓝图事件，实测未触发（LuaLog中【text1+Destruct】计数为0），
     -- 残留的已销毁实例会让下次点击仓库进入"复用现有实例"分支，对无效控件ShowWidget后没有任何界面弹出。
-    UIUtils.LoadedUIWidgets["text1"] = nil
+    if UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["text1"] == self then
+        UIUtils.LoadedUIWidgets["text1"] = nil
+    end
     ugcprint("[text1+Close_OnClicked] 分支: 已清除仓库UI缓存, 下次点击将重建实例")
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -548,60 +1222,7 @@ function text1:Size_Text(ReturnValue)
         return "完全期"
     end
 end
--- ============================================================
--- 仓库数字展示（G12）：完整 / 缩写 两档切换
--- 缩写能力复用 Common/Utils/CurrencyFormatter（万/亿/兆…）；完整档输出服务端原值，不丢精度。
--- ============================================================
-
---- 设置数字展示模式。
---- @param mode string "Full"（完整）或 "Abbrev"（缩写）
---- @return string 实际生效的模式
-function text1:SetNumberDisplayMode(mode)
-    local nextMode = tostring(mode or "")
-    if nextMode ~= NUMBER_MODE_FULL and nextMode ~= NUMBER_MODE_ABBREV then
-        ugcprint("【text1+SetNumberDisplayMode】警告: 非法模式 " .. nextMode .. "，保持当前模式 " .. tostring(CurrentNumberDisplayMode))
-        return CurrentNumberDisplayMode
-    end
-    CurrentNumberDisplayMode = nextMode
-    ugcprint("【text1+SetNumberDisplayMode】分支: 仓库数字展示模式 = " .. tostring(CurrentNumberDisplayMode))
-    return CurrentNumberDisplayMode
-end
-
---- 读取当前数字展示模式。
---- @return string 当前模式（Full / Abbrev）
-function text1:GetNumberDisplayMode()
-    return CurrentNumberDisplayMode
-end
-
---- 切换数字展示模式（完整 ↔ 缩写），返回切换后的模式。
---- @return string 切换后的模式
-function text1:ToggleNumberDisplayMode()
-    local nextMode = NUMBER_MODE_FULL
-    if CurrentNumberDisplayMode == NUMBER_MODE_FULL then
-        nextMode = NUMBER_MODE_ABBREV
-    end
-    return self:SetNumberDisplayMode(nextMode)
-end
-
---- 按当前模式格式化一个数字。
---- 小数位：小数值沿用各文本原有精度（传 decimals）；缩写档只用于 ≥1 万的量级，且只输出整数缩写，不做四舍五入放大。
---- @param value number|string 原始数值
---- @param decimals number|nil 完整档保留的小数位（0 = 整数）
---- @return string 格式化文本
-function text1:FormatNumberDisplay(value, decimals)
-    local numberValue = tonumber(value) or 0
-    local digits = tonumber(decimals) or 0
-    if CurrentNumberDisplayMode == NUMBER_MODE_ABBREV and numberValue >= NUMBER_ABBREV_THRESHOLD then
-        -- 缩写档：向下取整后再缩写，避免 9999.6 → 1万 这类「显示值超过实际值」
-        return CurrencyFormatter.FormatGold(math.floor(numberValue))
-    end
-    if digits <= 0 then
-        return tostring(math.floor(numberValue))
-    end
-    return string.format("%." .. tostring(digits) .. "f", numberValue)
-end
-
---- 获取当前宠物Actor的属性上限值
+-- 获取当前宠物Actor的属性上限值
 ---@param attrName string 宠物上限属性名称
 ---@return number 宠物上限值（默认0）
 function text1:GetPlayerMaxAdd(attrName)
@@ -624,7 +1245,7 @@ function text1:HP_Text(ReturnValue)
     local hp = self:GetPetAttribute("HP", 0)
     local maxAdd = self:GetPlayerMaxAdd("PetHealthMaxAdd")
     local maxValue = maxAdd
-    return self:FormatNumberDisplay(hp, 2) .. "/" .. self:FormatNumberDisplay(maxValue, 0)
+    return string.format("%.2f", hp) .. "/" .. tostring(math.floor(maxValue))
 end
 -- HP进度条
 function text1:HPTi_Percent(ReturnValue)
@@ -639,7 +1260,7 @@ function text1:Mood_Text(ReturnValue)
     local mood = self:GetPetAttribute("Mood", 0)
     local maxAdd = self:GetPlayerMaxAdd("PetMoodMaxAdd")
     local maxValue = maxAdd
-    return self:FormatNumberDisplay(mood, 2) .. "/" .. self:FormatNumberDisplay(maxValue, 0)
+    return string.format("%.2f", mood) .. "/" .. tostring(math.floor(maxValue))
 end
 -- 心情进度条
 function text1:MoodTi_Percent(ReturnValue)
@@ -654,7 +1275,7 @@ function text1:Hunger_Text(ReturnValue)
     local hunger = self:GetPetAttribute("Hunger", 0)
     local maxAdd = self:GetPlayerMaxAdd("PetHungerMaxAdd")
     local maxValue = maxAdd
-    return self:FormatNumberDisplay(hunger, 2) .. "/" .. self:FormatNumberDisplay(maxValue, 0)
+    return string.format("%.2f", hunger) .. "/" .. tostring(math.floor(maxValue))
 end
 -- 饱食度进度条
 function text1:HungerTi_Percent(ReturnValue)
@@ -669,7 +1290,7 @@ function text1:Clean_Text(ReturnValue)
     local clean = self:GetPetAttribute("Cleanliness", 0)
     local maxAdd = self:GetPlayerMaxAdd("PetCleanMaxAdd")
     local maxValue = maxAdd
-    return self:FormatNumberDisplay(clean, 2) .. "/" .. self:FormatNumberDisplay(maxValue, 0)
+    return string.format("%.2f", clean) .. "/" .. tostring(math.floor(maxValue))
 end
 -- 清洁度进度条
 function text1:CleanTi_Percent(ReturnValue)
@@ -694,16 +1315,16 @@ function text1:Behavior_Text(ReturnValue)
         return "未知"
     end
 end
--- 经验文本：实时读取PetActor的Experience和ExpMax属性，保留两位小数
+-- 经验文本：实时读取PetActor的Experience和EXPMax属性，保留两位小数
 function text1:Exc_Text(ReturnValue)
     local exp = self:GetPetAttribute("Experience", 0)
-    local expMax = self:GetPetAttribute("ExpMax", 0)
-    return self:FormatNumberDisplay(exp, 2) .. "/" .. self:FormatNumberDisplay(expMax, 2)
+    local expMax = self:GetPetAttribute("EXPMax", 0)
+    return string.format("%.2f", exp) .. "/" .. string.format("%.2f", expMax)
 end
--- 经验进度条：实时读取PetActor的Experience和ExpMax属性
+-- 经验进度条：实时读取PetActor的Experience和EXPMax属性
 function text1:ExcTiao_Percent(ReturnValue)
     local exp = self:GetPetAttribute("Experience", 0)
-    local expMax = self:GetPetAttribute("ExpMax", 1)
+    local expMax = self:GetPetAttribute("EXPMax", 1)
     if expMax <= 0 then
         return 0
     end
@@ -719,18 +1340,18 @@ function text1:GoldRateBlock_Text(ReturnValue)
     local PetActor = PetState and PetState.PetActor
     local rate = PetActor and UGCAttributeSystem.GetGameAttributeValue(PetActor, "GoldRate") or 1
     if rate then
-        return "x" .. string.format("%.2f", rate)
+        return "金币倍率x" .. string.format("%.2f", rate)
     end
-    return "x1.00"
+    return "金币倍率x1.0"
 end
 function text1:ExpRateBlock_Text(ReturnValue)
     local _, PetState = GetPlayerControllerAndPetState()
     local PetActor = PetState and PetState.PetActor
     local rate = PetActor and UGCAttributeSystem.GetGameAttributeValue(PetActor, "ExpRate") or 1
     if rate then
-        return "x" .. string.format("%.2f", rate)
+        return "经验倍率x" .. string.format("%.2f", rate)
     end
-    return "x1.00"
+    return "经验倍率x1.0"
 end
 -- function text1:Image_283_Brush(ReturnValue)
 --     -- 默认占位纹理路径（空槽位图片）
@@ -979,7 +1600,7 @@ function text1:TextBlock_91_Text(ReturnValue)
 		return "";
 	end
 	local charmValue = UGCAttributeSystem.GetGameAttributeValue(PetActor, "CharmValue") or 0
-	return self:FormatNumberDisplay(charmValue, 0);
+	return tostring(charmValue);
 end
 
 --- UI3D可视性绑定：有选中宠物时可见，无宠物时隐藏
@@ -993,4 +1614,339 @@ function text1:UI3D_Visibility(ReturnValue)
 end
 
 -- [Editor Generated Lua] function define End;
+
+-- ==================== 单宠星魂突破与 UR 2.5:1 碎片兑换交互 ====================
+
+local function SafeSetStarText(widget, text)
+    if widget and widget.SetText then
+        pcall(function() widget:SetText(tostring(text or "")) end)
+    end
+end
+
+local function SafeSetStarVis(widget, vis)
+    if widget and widget.SetVisibility then
+        pcall(function() widget:SetVisibility(vis) end)
+    end
+end
+
+local function SafeSetStarOpacity(widget, opacity)
+    if widget and widget.SetRenderOpacity then
+        pcall(function() widget:SetRenderOpacity(opacity) end)
+    end
+end
+
+function text1:InitStarUpPanel()
+    if self._starUpBound then
+        return
+    end
+    self._starUpBound = true
+    self._starUpBusy = false
+    self._urExGroups = 1
+
+    if self.Btn_OpenStarUp and self.Btn_OpenStarUp.OnClicked then
+        self.Btn_OpenStarUp.OnClicked:Add(self.OpenStarUpPanel, self)
+    end
+    if self.Btn_CloseStarUp and self.Btn_CloseStarUp.OnClicked then
+        self.Btn_CloseStarUp.OnClicked:Add(self.CloseStarUpPanel, self)
+    end
+    if self.Btn_ConfirmStarUp and self.Btn_ConfirmStarUp.OnClicked then
+        self.Btn_ConfirmStarUp.OnClicked:Add(self.OnConfirmStarUpClicked, self)
+    end
+    if self.Btn_OpenURExchange and self.Btn_OpenURExchange.OnClicked then
+        self.Btn_OpenURExchange.OnClicked:Add(self.OpenURExchangePopup, self)
+    end
+    if self.Btn_ExMinus and self.Btn_ExMinus.OnClicked then
+        self.Btn_ExMinus.OnClicked:Add(function() self:StepURExchangeGroups(-1) end)
+    end
+    if self.Btn_ExPlus and self.Btn_ExPlus.OnClicked then
+        self.Btn_ExPlus.OnClicked:Add(function() self:StepURExchangeGroups(1) end)
+    end
+    if self.Btn_ExMax and self.Btn_ExMax.OnClicked then
+        self.Btn_ExMax.OnClicked:Add(self.SetURExchangeMaxGroups, self)
+    end
+    if self.Btn_ExConfirm and self.Btn_ExConfirm.OnClicked then
+        self.Btn_ExConfirm.OnClicked:Add(self.OnConfirmURExchangeClicked, self)
+    end
+    if self.Btn_ExCancel and self.Btn_ExCancel.OnClicked then
+        self.Btn_ExCancel.OnClicked:Add(self.CloseURExchangePopup, self)
+    end
+
+    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(self.Panel_StarUpOverlay, 0.0)
+    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(self.Panel_URExchangePopup, 0.0)
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+end
+
+function text1:GetSelectedStarUpContext()
+    local slotIdx = self._selectedWarehouseIndex
+    if not slotIdx then
+        return nil
+    end
+    local entry = self:GetWarehouseEntry(slotIdx)
+    if not entry then
+        return nil
+    end
+    local info = ResolveWarehouseEntryMeta(entry, slotIdx)
+    if not info or not info.PetKey then
+        return nil
+    end
+    local PetStarService = require("Script.Common.PetStarService")
+    local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc")
+    local pc = GetPlayerControllerAndPetState()
+    local state = pc and pc._Phase2State or nil
+    local wallet = (state and type(state.SoulWallet) == "table") and state.SoulWallet or {}
+    local exclMap = type(wallet.PetExclusiveShards) == "table" and wallet.PetExclusiveShards or {}
+    local haveExcl = math.max(0, math.floor(tonumber(exclMap[info.PetKey]) or 0))
+    local haveUniv = math.max(0, math.floor(tonumber(wallet.UniversalSoulShard) or 0))
+    local curStar = math.max(0, math.min(PetStarService.MAX_STAR, math.floor(tonumber(info.StarLevel) or 0)))
+    local cfg = PetMasterConfig.GetByPetKey(info.PetKey)
+
+    return {
+        slotIdx = slotIdx,
+        entry = entry,
+        info = info,
+        cfg = cfg,
+        petKey = info.PetKey,
+        curStar = curStar,
+        haveExcl = haveExcl,
+        haveUniv = haveUniv,
+        PetStarService = PetStarService,
+        PetProgressionCalc = PetProgressionCalc,
+    }
+end
+
+function text1:RefreshStarUpEntry(Entry)
+    local entry = Entry or self:GetWarehouseEntry(self._selectedWarehouseIndex)
+    if not entry then
+        SafeSetStarVis(self.Btn_OpenStarUp, ESlateVisibility.Collapsed)
+        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        return
+    end
+    SafeSetStarVis(self.Btn_OpenStarUp, ESlateVisibility.Visible)
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx then
+        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        return
+    end
+    if ctx.curStar >= ctx.PetStarService.MAX_STAR then
+        SafeSetStarText(self.Text_OpenStarUp, "★5 星魂已满")
+        SafeSetStarVis(self.Img_StarUpRedDot, ESlateVisibility.Collapsed)
+        return
+    end
+    SafeSetStarText(self.Text_OpenStarUp, string.format("★ 星魂突破 (%d/5)", ctx.curStar))
+    local nextStar = ctx.curStar + 1
+    local gateOk = ctx.PetStarService.CheckStarGate({
+        level = ctx.info.Level or 1,
+        rebirthLevel = ctx.info.RebirthLevel or 0,
+    }, nextStar)
+    local plan = ctx.PetStarService.ComputeStarConsumePlan(ctx.cfg, ctx.curStar, ctx.haveExcl, ctx.haveUniv, true)
+    local showDot = (gateOk == true and plan and plan.ok == true)
+    SafeSetStarVis(self.Img_StarUpRedDot, showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+end
+
+function text1:OpenStarUpPanel()
+    self:RefreshStarUpPanel()
+    SafeSetStarOpacity(self.Panel_StarUpOverlay, 1.0)
+    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Visible)
+end
+
+function text1:CloseStarUpPanel()
+    self._starUpBusy = false
+    self:CloseURExchangePopup()
+    SafeSetStarVis(self.Panel_StarUpOverlay, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(self.Panel_StarUpOverlay, 0.0)
+end
+
+function text1:RefreshStarUpPanel()
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx then
+        self:CloseStarUpPanel()
+        return
+    end
+    local cfg = ctx.cfg or {}
+    local isUR = (cfg.RarityGroup == "UR")
+    SafeSetStarText(self.Text_StarHeader, string.format("%s [%s]  当前星级：★%d / ★5", tostring(cfg.DisplayName or ctx.entry.Name or ctx.petKey), tostring(ctx.info.TierName or ""), ctx.curStar))
+
+    local curRule = ctx.PetProgressionCalc.STAR_CONFIG[ctx.curStar] or ctx.PetProgressionCalc.STAR_CONFIG[0]
+    if ctx.curStar >= ctx.PetStarService.MAX_STAR then
+        SafeSetStarText(self.Text_ShardWallet, string.format("专属星魂碎片：%d  |  万能星魂碎片：%d\n已达到最高 5 星满星状态", ctx.haveExcl, ctx.haveUniv))
+        SafeSetStarText(self.Text_StarGate, "等级/转生门槛：已全部达成")
+        SafeSetStarText(self.Text_StarCompare, string.format(
+            "当前满星总加成：金币+%d%%  经验+%d%%  魅力+%d%%  耗时-%.1fs  完美+%.1fx",
+            math.floor((curRule.goldAdd or 0) * 100 + 0.5),
+            math.floor((curRule.expAdd or 0) * 100 + 0.5),
+            math.floor((curRule.charmAdd or 0) * 100 + 0.5),
+            curRule.timeReduce or 0,
+            curRule.perfectMulAdd or 0
+        ))
+        SafeSetStarText(self.Text_ConfirmStarUp, "已满 5 星")
+    else
+        local nextStar = ctx.curStar + 1
+        local nextRule = ctx.PetProgressionCalc.STAR_CONFIG[nextStar]
+        local cost = ctx.PetStarService.STAR_SHARD_COSTS[nextStar] or 0
+        local plan = ctx.PetStarService.ComputeStarConsumePlan(cfg, ctx.curStar, ctx.haveExcl, ctx.haveUniv, true)
+        local consumeHint = ""
+        if isUR then
+            consumeHint = string.format("本次消耗：%d 专属碎片（UR限专属，不可直接扣万能）", cost)
+        else
+            consumeHint = string.format("本次消耗：总计 %d（优先扣专属 %d + 万能补足 %d）", cost, plan.needExcl or 0, plan.needUniv or 0)
+        end
+        SafeSetStarText(self.Text_ShardWallet, string.format("专属碎片：%d  |  万能碎片：%d\n%s", ctx.haveExcl, ctx.haveUniv, consumeHint))
+
+        local gateOk, gateDesc = ctx.PetStarService.CheckStarGate({
+            level = ctx.info.Level or 1,
+            rebirthLevel = ctx.info.RebirthLevel or 0,
+        }, nextStar)
+        SafeSetStarText(self.Text_StarGate, (gateOk and "突破门槛：[已达标] " or "突破门槛：[未达标] ") .. tostring(gateDesc))
+
+        local compat = PetMasterConfig.Phase2CompatConfig or {}
+        local curTimeRed = (curRule.timeReduce or 0) + ((not compat.UseRebirthGateForStar) and (curRule.phase2TransitionTimeReduce or 0) or 0)
+        local nextTimeRed = (nextRule.timeReduce or 0) + ((not compat.UseRebirthGateForStar) and (nextRule.phase2TransitionTimeReduce or 0) or 0)
+        SafeSetStarText(self.Text_StarCompare, string.format(
+            "★%d -> ★%d 属性对比：\n金币 +%d%% -> +%d%% | 经验 +%d%% -> +%d%% | 魅力 +%d%% -> +%d%%\n耗时缩减 %.1fs -> %.1fs | 完美倍率 +%.1fx -> +%.1fx\n新解锁：%s",
+            ctx.curStar, nextStar,
+            math.floor((curRule.goldAdd or 0) * 100 + 0.5), math.floor((nextRule.goldAdd or 0) * 100 + 0.5),
+            math.floor((curRule.expAdd or 0) * 100 + 0.5), math.floor((nextRule.expAdd or 0) * 100 + 0.5),
+            math.floor((curRule.charmAdd or 0) * 100 + 0.5), math.floor((nextRule.charmAdd or 0) * 100 + 0.5),
+            curTimeRed, nextTimeRed,
+            curRule.perfectMulAdd or 0, nextRule.perfectMulAdd or 0,
+            tostring(ctx.PetStarService.STAR_UNLOCK_DESCS[nextStar] or "")
+        ))
+        SafeSetStarText(self.Text_ConfirmStarUp, string.format("突破至 ★%d (%d碎片)", nextStar, cost))
+    end
+
+    SafeSetStarText(self.Text_StarResonanceTip, "5星全队共鸣：解锁5星后其余出战宠共享该宠15%基础星魂加成（即+22.5%金/经，全队共鸣合计上限+90%）。")
+    SafeSetStarVis(self.Btn_OpenURExchange, isUR and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+    SafeSetStarVis(self.Text_OpenURExchange, isUR and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+end
+
+function text1:OnConfirmStarUpClicked()
+    if self._starUpBusy then
+        return
+    end
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx or ctx.curStar >= ctx.PetStarService.MAX_STAR then
+        return
+    end
+    local pc = GetPlayerControllerAndPetState()
+    if not pc then
+        return
+    end
+    self._starUpBusy = true
+    pcall(function()
+        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_PetStarUp", ctx.slotIdx, true)
+    end)
+end
+
+function text1:OpenURExchangePopup()
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx or not ctx.cfg or ctx.cfg.RarityGroup ~= "UR" then
+        return
+    end
+    self._urExGroups = 1
+    self:RefreshURExchangePopup()
+    SafeSetStarOpacity(self.Panel_URExchangePopup, 1.0)
+    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Visible)
+end
+
+function text1:CloseURExchangePopup()
+    SafeSetStarVis(self.Panel_URExchangePopup, ESlateVisibility.Collapsed)
+    SafeSetStarOpacity(self.Panel_URExchangePopup, 0.0)
+end
+
+function text1:StepURExchangeGroups(delta)
+    local ctx = self:GetSelectedStarUpContext()
+    local maxGroups = ctx and math.max(1, math.floor(ctx.haveUniv / 5)) or 1
+    local nextVal = (tonumber(self._urExGroups) or 1) + (tonumber(delta) or 0)
+    self._urExGroups = math.max(1, math.min(maxGroups, nextVal))
+    self:RefreshURExchangePopup()
+end
+
+function text1:SetURExchangeMaxGroups()
+    local ctx = self:GetSelectedStarUpContext()
+    local maxGroups = ctx and math.max(1, math.floor(ctx.haveUniv / 5)) or 1
+    self._urExGroups = math.min(1000, maxGroups)
+    self:RefreshURExchangePopup()
+end
+
+function text1:RefreshURExchangePopup()
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx then
+        self:CloseURExchangePopup()
+        return
+    end
+    local groups = math.max(1, math.floor(tonumber(self._urExGroups) or 1))
+    local costUniv = groups * 5
+    local gainExcl = groups * 2
+    SafeSetStarText(self.Text_URExchangeTitle, "UR 专属碎片兑换 (2.5:1)")
+    SafeSetStarText(self.Text_URExchangeInfo, string.format(
+        "目标宠物：%s\n当前万能碎片：%d  |  当前专属碎片：%d\n本次将消耗 %d 万能碎片 -> 兑换 %d 专属碎片",
+        tostring(ctx.cfg and ctx.cfg.DisplayName or ctx.petKey),
+        ctx.haveUniv, ctx.haveExcl, costUniv, gainExcl
+    ))
+    SafeSetStarText(self.Text_ExCount, string.format("兑换 %d 组 (%d→%d)", groups, costUniv, gainExcl))
+end
+
+function text1:OnConfirmURExchangeClicked()
+    local ctx = self:GetSelectedStarUpContext()
+    if not ctx or not ctx.cfg or ctx.cfg.RarityGroup ~= "UR" then
+        return
+    end
+    local groups = math.max(1, math.floor(tonumber(self._urExGroups) or 1))
+    local pc = GetPlayerControllerAndPetState()
+    if not pc then
+        return
+    end
+    pcall(function()
+        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_ConvertUniversalToURShard", ctx.petKey, groups)
+    end)
+end
+
+function text1:OnPhase2SyncedForStarUp()
+    self._starUpBusy = false
+    self:RefreshWarehouseGrid(true)
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
+        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
+        if okVis and v == ESlateVisibility.Visible then
+            self:RefreshStarUpPanel()
+        end
+    end
+    if self.Panel_URExchangePopup and self.Panel_URExchangePopup.GetVisibility then
+        local okVis2, v2 = pcall(function() return self.Panel_URExchangePopup:GetVisibility() end)
+        if okVis2 and v2 == ESlateVisibility.Visible then
+            self:RefreshURExchangePopup()
+        end
+    end
+end
+
+function text1:OnPetStarUpResult()
+    self._starUpBusy = false
+    self:RefreshWarehouseGrid(true)
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
+        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
+        if okVis and v == ESlateVisibility.Visible then
+            self:RefreshStarUpPanel()
+        end
+    end
+end
+
+function text1:OnURShardConverted()
+    self:RefreshStarUpEntry(self:GetWarehouseEntry(self._selectedWarehouseIndex))
+    if self.Panel_StarUpOverlay and self.Panel_StarUpOverlay.GetVisibility then
+        local okVis, v = pcall(function() return self.Panel_StarUpOverlay:GetVisibility() end)
+        if okVis and v == ESlateVisibility.Visible then
+            self:RefreshStarUpPanel()
+        end
+    end
+    if self.Panel_URExchangePopup and self.Panel_URExchangePopup.GetVisibility then
+        local okVis2, v2 = pcall(function() return self.Panel_URExchangePopup:GetVisibility() end)
+        if okVis2 and v2 == ESlateVisibility.Visible then
+            self:RefreshURExchangePopup()
+        end
+    end
+end
+
 return text1

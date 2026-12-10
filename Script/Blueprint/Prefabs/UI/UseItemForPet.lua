@@ -102,6 +102,42 @@ IsPetSelected = false -- 当前是否已选中宠物的兼容状态
 --- 获取当前UI所属本地玩家控制器的端侧权限状态。
 ---@param self UseItemForPet_C 当前UI实例
 ---@return boolean hasAuthority 当前本地玩家控制器是否具有服务端权限
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local MAX_WAREHOUSE_BUTTON_COUNT = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- UseItemForPet 固定提供了 Button_1..Button_36
+
+--- 安全读取 WarehouseData 数量（ULuaArrayHelper 必须用 :Num()，普通表回退 #）。
+---@param controller userdata|nil 玩家控制器
+---@return number 仓库宠物数量
+local function GetWarehouseCount(controller)
+    local warehouseData = controller and controller.WarehouseData or nil
+    if not warehouseData then
+        return 0
+    end
+    if warehouseData.Num then
+        local ok, count = pcall(function()
+            return warehouseData:Num()
+        end)
+        if ok and type(count) == "number" and count >= 0 then
+            return count
+        end
+    end
+    local ok, len = pcall(function()
+        return #warehouseData
+    end)
+    return ok and type(len) == "number" and len >= 0 and len or 0
+end
+
+--- 安全获取槽位选中边框控件，兼容 ButtonImage_ / buttonimage_ 两种命名。
+---@param widget UseItemForPet_C 当前 UI 实例
+---@param index number 1 起始槽位索引
+---@return UImage|nil
+local function GetSlotButtonImage(widget, index)
+    if not widget or type(index) ~= "number" then
+        return nil
+    end
+    return widget["ButtonImage_" .. index] or widget["buttonimage_" .. index]
+end
+
 local function GetWidgetAuthority(self)
     local playerController = self and (self.PlayerController or PlayerControllers) or nil -- 当前UI关联的本地玩家控制器
     if playerController and playerController.HasAuthority then
@@ -162,20 +198,22 @@ function UseItemForPet:Construct()
     UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
     local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
     local Texture2 = UGCObjectUtility.LoadObject(IconPath2)
-    self["ButtonImage_" .. 1]:SetBrushFromTexture(Texture2, true)
-    local brush1 = self["ButtonImage_" .. 1]:GetBrush()
-    if brush1 then
-        brush1.ImageSize = { X = 221.0, Y = 221.0 }
-        self["ButtonImage_" .. 1]:SetBrush(brush1)
+    local firstButtonImage = GetSlotButtonImage(self, 1)
+    if firstButtonImage then
+        firstButtonImage:SetBrushFromTexture(Texture2, true)
+        local brush1 = firstButtonImage:GetBrush()
+        if brush1 then
+            brush1.ImageSize = { X = 221.0, Y = 221.0 }
+            firstButtonImage:SetBrush(brush1)
+        end
     end
-    for i = 1, #PlayerControllers.WarehouseData do
+    local warehouseCount = GetWarehouseCount(PlayerControllers)
+    local slotCount = math.min(warehouseCount, MAX_WAREHOUSE_BUTTON_COUNT)
+    for i = 1, slotCount do
         local button = self["Button_" .. i]
         local itemage = self["Image_" .. i]
-        -- 获取纹理路径
-        --ugcprint("[text1] 获取纹理路径，索引=" .. tostring(i))
         if not PlayerControllers.WarehouseData or not PlayerControllers.WarehouseData[i] then
-            --ugcprint("[text1] 错误: WarehouseData或WarehouseData[" .. tostring(i) .. "]不存在")
-            return
+            break
         end
         local Texture = PlayerControllers.WarehouseData[i].TexturePath
         -- 如果是字符串路径，则加载为UObject；如果是UObject则直接使用；nil则跳过
@@ -198,16 +236,16 @@ function UseItemForPet:Construct()
             ugcprint("[UseItemForPet] 错误: itemage为nil")
         end
         -- 绑定点击事件：显式固化索引，避免多个按钮闭包共用循环变量导致选中项错位
-        local boundIndex = i
-        button.OnClicked:Add(function()
-            self:OnItemSelected(boundIndex)
-        end)
+        if button and button.OnClicked then
+            local boundIndex = i
+            button.OnClicked:Add(function()
+                self:OnItemSelected(boundIndex)
+            end)
+        end
     end
 
-    local i = #PlayerControllers.WarehouseData + 1
-
-    for i = i, 28 do
-        local itemage = self["Image_" .. i]
+    for emptyIndex = slotCount + 1, MAX_WAREHOUSE_BUTTON_COUNT do
+        local itemage = self["Image_" .. emptyIndex]
         -- 获取纹理路径
         local TexturePath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/TouMingDi.TouMingDi')
         if not TexturePath then
@@ -354,16 +392,14 @@ function UseItemForPet:OnItemSelected(Index)
     end
 
     -- 6. 设置上次选中按钮图标
-    local lastButtonImage = self["ButtonImage_" .. LastSelected]
-    if not lastButtonImage then
-        --ugcprint("[text1] 错误: ButtonImage_" .. tostring(LastSelected) .. "不存在")
-        return
-    end
-    self["ButtonImage_" .. LastSelected]:SetBrushFromTexture(Texture2, true)
-    local brushLast = self["ButtonImage_" .. LastSelected]:GetBrush()
-    if brushLast then
-        brushLast.ImageSize = { X = 221.0, Y = 221.0 }
-        self["ButtonImage_" .. LastSelected]:SetBrush(brushLast)
+    local lastButtonImage = GetSlotButtonImage(self, LastSelected)
+    if lastButtonImage then
+        lastButtonImage:SetBrushFromTexture(Texture2, true)
+        local brushLast = lastButtonImage:GetBrush()
+        if brushLast then
+            brushLast.ImageSize = { X = 221.0, Y = 221.0 }
+            lastButtonImage:SetBrush(brushLast)
+        end
     end
 
     -- 7. 更新LastSelected
@@ -381,17 +417,15 @@ function UseItemForPet:OnItemSelected(Index)
         return
     end
 
-    -- 9. 设置当前选中按钮图标s
-    local currentButtonImage = self["ButtonImage_" .. Index]
-    if not currentButtonImage then
-        --ugcprint("[text1] 错误: ButtonImage_" .. tostring(Index) .. "不存在")
-        return
-    end
-    self["ButtonImage_" .. Index]:SetBrushFromTexture(Texture, true)
-    local brushCur = self["ButtonImage_" .. Index]:GetBrush()
-    if brushCur then
-        brushCur.ImageSize = { X = 221.0, Y = 221.0 }
-        self["ButtonImage_" .. Index]:SetBrush(brushCur)
+    -- 9. 设置当前选中按钮图标
+    local currentButtonImage = GetSlotButtonImage(self, Index)
+    if currentButtonImage then
+        currentButtonImage:SetBrushFromTexture(Texture, true)
+        local brushCur = currentButtonImage:GetBrush()
+        if brushCur then
+            brushCur.ImageSize = { X = 221.0, Y = 221.0 }
+            currentButtonImage:SetBrush(brushCur)
+        end
     end
 end
 

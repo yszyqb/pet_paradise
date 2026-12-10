@@ -10,7 +10,7 @@
 local Context = require("Script.utils.GMModules.Context")
 local AttributeHelper = require("Script.Common.Attribute.AttributeHelper")
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
-require("Script.gamemode.ExpLevelUp") -- 加载后全局 EXPTable 生效，供等级指令计算经验
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 经验阈值唯一来源，供等级指令累计费用
 
 local GrayTestCommands = {}
 
@@ -37,24 +37,25 @@ local function FindPetByName(PC, petName)
     return nil
 end
 
---- 计算从 fromLevel 升到 toLevel 所需的总经验
+--- 计算从 fromLevel 升到 toLevel 所需的总经验（与正式升级消费口径一致）
 --- @param fromLevel number 起始等级
 --- @param toLevel number 目标等级（不含本身）
+--- @param currentMaxExp number 当前等级已缓存的 EXPMax（正式升级首级先消费该缓存）
 --- @return number 所需经验总和
-local function CalcExpToLevel(fromLevel, toLevel)
+local function CalcExpToLevel(fromLevel, toLevel, currentMaxExp)
     local total = 0
     for lv = fromLevel, toLevel - 1 do
-        if lv <= #EXPTable then
-            total = total + EXPTable[lv]
+        if lv == fromLevel and lv <= 99 and currentMaxExp and currentMaxExp > 0 then
+            total = total + currentMaxExp
         else
-            total = total + 100000 -- 100级后每级固定10万经验
+            total = total + ExpLevelUp.GetRequiredExp(lv)
         end
     end
     return total
 end
 
 --[[
-    指令1：设置指定宠物等级（无上限，100级后每级固定10万经验）
+    指令1：设置指定宠物等级（无上限，100级后每级经验按等级线性增长）
     升级走与正式升级相同的 SendModeCustomEvent("ExpLevelUp") 流程，
     自动触发打工区域解锁（WorkingLevel）、体型变化（Size/ApplyPetScale）与结算逻辑；
     降级时同步重算打工等级与体型。
@@ -82,20 +83,28 @@ function GrayTestCommands.S_GraySetPetLevel(self, param, PC)
         return
     end
 
-    local currentLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(pet, "Level")) or 1
+    local authLevel, authExp, authMax = ExpLevelUp.GetAuthoritativeValues(PC, nil, pet)
+    local currentLevel = tonumber(authLevel) or tonumber(UGCAttributeSystem.GetGameAttributeValue(pet, "Level")) or 1
+    local currentMaxExp = tonumber(authMax) or 0
     if targetLevel > currentLevel then
         -- 升级：复用正式升级函数，保证区域解锁/体型/结算逻辑一致
-        local needExp = CalcExpToLevel(currentLevel, targetLevel)
-        local currentExp = tonumber(UGCAttributeSystem.GetGameAttributeValue(pet, "Experience")) or 0
+        local needExp = CalcExpToLevel(currentLevel, targetLevel, currentMaxExp)
+        local currentExp = tonumber(authExp) or 0
         local expToSend = needExp - currentExp
         if expToSend < 0 then
             expToSend = 0
         end
-        UGCGameSystem.SendModeCustomEvent("ExpLevelUp", pet, expToSend)
-        ugcprint("【gm灰度测试+S_GraySetPetLevel】升级成功: " .. tostring(petName) .. " 等级 " .. tostring(currentLevel) .. " -> " .. tostring(targetLevel) .. ", 注入经验 " .. tostring(expToSend))
+        -- 大额差值直接走 Lua number 权威入口，不再经 SendModeCustomEvent 的 float 参数量化。
+        local expApplied, expDetail = ExpLevelUp.ApplyExperience(PC, pet, expToSend)
+        ugcprint("【gm灰度测试+S_GraySetPetLevel】升级" .. (expApplied and "成功" or "未完成") .. ": " .. tostring(petName) .. " 等级 "
+            .. tostring(currentLevel) .. " -> " .. tostring(targetLevel) .. ", 注入经验 " .. tostring(expToSend) .. ", Detail=" .. tostring(expDetail))
     elseif targetLevel < currentLevel then
-        -- 降级：无现成降级函数，直接设置等级并同步打工等级与体型
-        UGCAttributeSystem.SetGameAttributeValue(pet, "Level", targetLevel)
+        -- 降级：只修改权威等级与上限，绝对剩余经验保持原值。
+        local levelSet, levelDetail = ExpLevelUp.SetAuthoritativeLevel(PC, pet, targetLevel, true)
+        if not levelSet then
+            ugcprint("【gm灰度测试+S_GraySetPetLevel】错误: 权威降级失败, Detail=" .. tostring(levelDetail))
+            return
+        end
         local newWorkingLevel = (math.floor(targetLevel / 10) + 1) / 1.0
         UGCAttributeSystem.SetGameAttributeValue(pet, "WorkingLevel", newWorkingLevel)
         local newSize = (math.floor((targetLevel - 1) / 20) + 1) / 1.0

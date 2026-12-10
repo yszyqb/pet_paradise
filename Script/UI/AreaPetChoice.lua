@@ -105,6 +105,8 @@ local AreaPetChoice = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local MaxPetSlotCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 36 槽上限
 function AreaPetChoice:Construct()
 	self:InitMotion()
     --[[ output log disabled ]]
@@ -128,7 +130,8 @@ function AreaPetChoice:Construct()
         self["ButtonImage_" .. 1]:SetBrush(brush)
     end
     --[[ output log disabled ]]
-    for i = 1, #PlayerControllers.WarehouseData do
+    local visibleCount = math.min(#PlayerControllers.WarehouseData, MaxPetSlotCount)
+    for i = 1, visibleCount do
         local warehouseItem = PlayerControllers.WarehouseData[i] -- 当前仓库槽位数据
         if not warehouseItem then
             --[[ output log disabled ]]
@@ -166,9 +169,9 @@ function AreaPetChoice:Construct()
             end
         end
     end
-    -- 空槽位用透明纹理填充（只处理 Image_1 ~ Image_27）
-    local startIdx = #PlayerControllers.WarehouseData + 1
-    for i = startIdx, 27 do
+    -- 空槽位用透明纹理填充（Image_1 ~ Image_36）
+    local startIdx = visibleCount + 1
+    for i = startIdx, MaxPetSlotCount do
         local itemage = self["Image_" .. i] -- 当前空槽位图像组件
         if not itemage then
             ugcprint("[AreaPetChoice] 警告: 空槽位Image组件不存在，索引=" .. tostring(i))
@@ -525,7 +528,7 @@ end
 function AreaPetChoice:InitMotion()
 	UIMotionKit.PlayPanelOpen(self, self)
 	-- 宠物选择卡片数量较多，用循环绑定，避免重复代码
-	for Index = 1, 27 do
+	for Index = 1, MaxPetSlotCount do
 		local PetButton = self["Button_" .. tostring(Index)]
 		if PetButton then
 			UIMotionKit.BindButton(self, PetButton,

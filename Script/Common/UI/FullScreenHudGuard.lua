@@ -1,0 +1,182 @@
+---@class FullScreenHudGuard
+--- 全屏 UI 原生和平精英 HUD 显隐守卫（仅客户端生效，带引用计数防嵌套冲突）。
+--- 规则：任何全屏独立界面打开时，必须隐藏全部和平精英原生 HUD（包括右上角设置/语音/聊天
+--- 及右下角射击/跳跃/蹲/趴/开镜等）及底层大厅入口悬浮层；全部全屏界面关闭后恢复默认布局。
+
+local FullScreenHudGuard = {}
+
+local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper")
+local NativeHudHider = require("Script.Common.Utils.NativeHudHider")
+
+local FULL_HIDE_LAYOUT_REL = "Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C"
+local DEFAULT_LAYOUT_REL = "Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C"
+
+local NATIVE_HUD_WIDGET_NAMES = {
+    "MainUI_AimMode_16_C_0",
+    "MainUI_BackPack_C_0",
+    "MainUI_Bear_130_C_0",
+    "MainUI_Chat_15_C_0",
+    "MainUI_CountDown_54_C_0",
+    "MainUI_Crawl_C_0",
+    "MainUI_Crouch_C_0",
+    "MainUI_Door_07_C_0",
+    "MainUI_DrawBow_139_C_0",
+    "MainUI_ElerDriver_09_C_0",
+    "MainUI_Emoji_33_C_0",
+    "MainUI_Extend_V169_C_0",
+    "MainUI_FireLeft_C_0",
+    "MainUI_FireRight_C_0",
+    "MainUI_FirstAid_C_0",
+    "MainUI_FPS_TPS_Switch_C_0",
+    "MainUI_FriendsList_C_0",
+    "MainUI_Getoff_Vehicle_25_C_0",
+    "MainUI_Joystick_C_0",
+    "MainUI_Jump_C_0",
+    "MainUI_LeanSide_Left_22_C_0",
+    "MainUI_LeanSide_Right_23_C_0",
+    "MainUI_Like_124_C_0",
+    "MainUI_LookAround_C_0",
+    "MainUI_Map_C_0",
+    "MainUI_Microphone_Btn_C_0",
+    "MainUI_Navigator_C_0",
+    "MainUI_Pickup_32_C_0",
+    "MainUI_PickupBox_30_C_0",
+    "MainUI_Pistol_C_0",
+    "MainUI_PlayerInfo_C_0",
+    "MainUI_ProjectCancle_35_C_0",
+    "MainUI_Projectile_C_0",
+    "MainUI_QuickSign_55_C_0",
+    "MainUI_Reload_14_C_0",
+    "MainUI_Rescue_08_C_0",
+    "MainUI_Rush_C_0",
+    "MainUI_Scope_29_C_0",
+    "MainUI_ScopeList_42_C_0",
+    "MainUI_ScopeSide_43_C_0",
+    "MainUI_Setting_Btn_C_0",
+    "MainUI_SurviveInfo_C_0",
+    "MainUI_SutraIsland_Kill_184_C_0",
+    "MainUI_Tandem_185_C_0",
+    "MainUI_VehicleProbe_161_C_0",
+    "MainUI_Voice_Btn_C_0",
+    "MainUI_Weapon1_C_0",
+    "MainUI_Weapon2_C_0",
+    "MainUI_WinFlag_56_C_0",
+}
+
+FullScreenHudGuard.NATIVE_HUD_WIDGET_NAMES = NATIVE_HUD_WIDGET_NAMES
+
+local _activeTags = {}
+local _hidOpenShopByGuard = false
+
+local function IsValidWidget(w)
+    if not w then
+        return false
+    end
+    if UE and UE.IsValid then
+        local ok, valid = pcall(UE.IsValid, w)
+        if ok then
+            return valid == true
+        end
+    end
+    return true
+end
+
+local function CollapseLayoutRoot(layoutWidget)
+    if not IsValidWidget(layoutWidget) then
+        return 0
+    end
+    local count = 0
+    for _, name in ipairs(NATIVE_HUD_WIDGET_NAMES) do
+        local child = NativeHudHider.FindChild(layoutWidget, name)
+        if child and NativeHudHider.Collapse(child) then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+--- 对指定布局实例收起全部原生 MainUI_* 控件（供 ShanDianZhuUI 复用）
+--- @param layoutWidget userdata|table|nil
+--- @return number collapsedCount
+function FullScreenHudGuard.CollapseAllNativeHudOnLayout(layoutWidget)
+    return CollapseLayoutRoot(layoutWidget)
+end
+
+--- 进入全屏 UI 时调用：切换全隐藏布局 + 暂隐底层 OpenShop + 收起残留原生 HUD
+--- @param tag string 唯一全屏界面标识（如 "WBP_PetWheel"）
+function FullScreenHudGuard.Enter(tag)
+    local key = tostring(tag or "FullScreenUI")
+    local wasEmpty = (next(_activeTags) == nil)
+    _activeTags[key] = true
+
+    if wasEmpty then
+        local fullHidePath = FULL_HIDE_LAYOUT_REL
+        if UGCGameSystem and UGCGameSystem.GetUGCResourcesFullPath then
+            local ok, p = pcall(UGCGameSystem.GetUGCResourcesFullPath, FULL_HIDE_LAYOUT_REL)
+            if ok and type(p) == "string" and p ~= "" then
+                fullHidePath = p
+            end
+        end
+        WidgetLayoutHelper.ForceSetLayout(fullHidePath, "FullScreenEnter_" .. key)
+        if _G and _G._UGCWidgetLayout then
+            CollapseLayoutRoot(_G._UGCWidgetLayout)
+        end
+        local openShop = _G and _G._OpenShopWidget or nil
+        if IsValidWidget(openShop) and openShop.SetVisibility then
+            local vis = ESlateVisibility and ESlateVisibility.Collapsed or (UE and UE.ESlateVisibility and UE.ESlateVisibility.Collapsed)
+            if vis ~= nil then
+                local ok = pcall(function() openShop:SetVisibility(vis) end)
+                if ok then
+                    _hidOpenShopByGuard = true
+                end
+            end
+        end
+        ugcprint("【FullScreenHudGuard+Enter】已切换全隐藏布局并收起原生HUD, tag=" .. key)
+    end
+end
+
+--- 退出或销毁全屏 UI 时调用：当全部全屏界面关闭后恢复默认布局与 OpenShop
+--- @param tag string 唯一全屏界面标识
+function FullScreenHudGuard.Exit(tag)
+    local key = tostring(tag or "FullScreenUI")
+    if not _activeTags[key] then
+        return
+    end
+    _activeTags[key] = nil
+
+    if next(_activeTags) == nil then
+        local defaultPath = DEFAULT_LAYOUT_REL
+        if UGCGameSystem and UGCGameSystem.GetUGCResourcesFullPath then
+            local ok, p = pcall(UGCGameSystem.GetUGCResourcesFullPath, DEFAULT_LAYOUT_REL)
+            if ok and type(p) == "string" and p ~= "" then
+                defaultPath = p
+            end
+        end
+        WidgetLayoutHelper.ForceSetLayout(defaultPath, "FullScreenExit_" .. key)
+        if _hidOpenShopByGuard then
+            local openShop = _G and _G._OpenShopWidget or nil
+            if IsValidWidget(openShop) and openShop.SetVisibility then
+                local vis = ESlateVisibility and ESlateVisibility.SelfHitTestInvisible or (UE and UE.ESlateVisibility and UE.ESlateVisibility.SelfHitTestInvisible)
+                if vis ~= nil then
+                    pcall(function() openShop:SetVisibility(vis) end)
+                end
+            end
+            _hidOpenShopByGuard = false
+        end
+        ugcprint("【FullScreenHudGuard+Exit】已恢复默认布局与入口HUD, tag=" .. key)
+    end
+end
+
+--- 查询当前是否有活跃的全屏 UI 锁定原生 HUD（供测试与诊断）
+--- @return boolean
+function FullScreenHudGuard.IsActive()
+    return next(_activeTags) ~= nil
+end
+
+--- 重置内部状态（仅离线单元测试使用）
+function FullScreenHudGuard._ResetForTest()
+    _activeTags = {}
+    _hidOpenShopByGuard = false
+end
+
+return FullScreenHudGuard

@@ -20,6 +20,8 @@ local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper")
 local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
 -- 季卡权益配置：离线托管时长与打工专属特效参数
 local SeasonCardBenefitConfig = require("Script.Common.SeasonCardBenefitConfig")
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物 EndPlay 权威进度解绑入口
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
 local Pet = {}
 local PET_STAGE_BASE_SCALE_MAP = { -- 五个宠物阶段对应的基础模型缩放值
     [1] = 1.0, -- 第一阶段基础模型缩放
@@ -47,6 +49,12 @@ local PET_UI_HIGHT_MAP = {
     QLA    = 12,   -- 麒麟
     BHA    = 12,   -- 白虎
     HLA    = 12,   -- 狐狸
+    NaiwaA = 12,   -- 奶泡蛙
+    WolfA  = 12,   -- 啸月狼
+    XuanwuA = 12,  -- 玄武
+    KingfisherA = 12, -- 翠小羽
+    SharkA = 12,   -- 潮流鲨
+    BananaMonkeyA = 12, -- 香蕉猴
 }
 local EXCLUSIVE_TITLE_OFFSET = { X = 0, Y = 0, Z = 30 }   -- 中上：称号
 local PET_DISPLAY_UI_PATH = "Asset/Blueprint/Prefabs/UI/districtDisplay/PetNameUI.PetNameUI_C"
@@ -125,6 +133,12 @@ local NEW_CARE_ANIMATION_PATHS = {
     HLA_C = { Feed = "animals/JWH/Eat.Eat", Clean = "animals/JWH/Clean.Clean" },
     QLA_C = { Feed = "animals/QL/Eat.Eat", Clean = "animals/QL/Clean.Clean" },
     nuilai1_C = { Feed = "animals/niulai/Eat.Eat", Clean = "animals/niulai/Clean.Clean" }, -- 牛来喂食与清洗护理动画
+    NaiwaA_C = { Feed = "Asset/animals/Naiwa/Naiwa_SK_Naiwa_Anim_Armature_AN_Naiwa_Eat.Naiwa_SK_Naiwa_Anim_Armature_AN_Naiwa_Eat", Clean = "Asset/animals/Naiwa/Naiwa_SK_Naiwa_Anim_Armature_AN_Naiwa_Wash.Naiwa_SK_Naiwa_Anim_Armature_AN_Naiwa_Wash" },
+    WolfA_C = { Feed = "Asset/animals/Wolf/Wolf_SK_Wolf_Anim_Armature_AN_Wolf_Eat.Wolf_SK_Wolf_Anim_Armature_AN_Wolf_Eat", Clean = "Asset/animals/Wolf/Wolf_SK_Wolf_Anim_Armature_AN_Wolf_Wash.Wolf_SK_Wolf_Anim_Armature_AN_Wolf_Wash" },
+    XuanwuA_C = { Feed = "Asset/animals/Xuanwu/Xuanwu_SK_Xuanwu_Anim_Armature_AN_Xuanwu_Eat.Xuanwu_SK_Xuanwu_Anim_Armature_AN_Xuanwu_Eat", Clean = "Asset/animals/Xuanwu/Xuanwu_SK_Xuanwu_Anim_Armature_AN_Xuanwu_Wash.Xuanwu_SK_Xuanwu_Anim_Armature_AN_Xuanwu_Wash" },
+    KingfisherA_C = { Feed = "Asset/animals/Kingfisher/Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Eat.Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Eat", Clean = "Asset/animals/Kingfisher/Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Wash.Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Wash" },
+    SharkA_C = { Feed = "Asset/animals/Shark/Shark_SK_Shark_Anim_Armature_AN_Shark_Eat.Shark_SK_Shark_Anim_Armature_AN_Shark_Eat", Clean = "Asset/animals/Shark/Shark_SK_Shark_Anim_Armature_AN_Shark_Wash.Shark_SK_Shark_Anim_Armature_AN_Shark_Wash" },
+    BananaMonkeyA_C = { Feed = "Asset/animals/BananaMonkey/BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Eat.BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Eat", Clean = "Asset/animals/BananaMonkey/BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Wash.BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Wash" },
 }
 
 -- JSON 中使用 AnimationSingleNode 的旧宠物，护理结束后恢复其蓝图默认 Idle 循环。
@@ -164,6 +178,12 @@ local PET_PATH_ANIMATION_KEYS = {
     { "monsters/cs/csa", "CSA_C" },
     { "monsters/hl/hla", "HLA_C" },
     { "monsters/ql/qla", "QLA_C" },
+    { "monsters/naiwa/naiwaa", "NaiwaA_C" },
+    { "monsters/wolf/wolfa", "WolfA_C" },
+    { "monsters/xuanwu/xuanwua", "XuanwuA_C" },
+    { "monsters/kingfisher/kingfishera", "KingfisherA_C" },
+    { "monsters/shark/sharka", "SharkA_C" },
+    { "monsters/bananamonkey/bananamonkeya", "BananaMonkeyA_C" },
 }
 
 local function GetPetPath(petActor)
@@ -707,11 +727,18 @@ local function GetOwnerPawn(pet)
         return owner
     end
 
-    local okLocalState, localState = pcall(function()
-        return UGCGameSystem.GetLocalPlayerState()
+    -- GetLocalPlayerState 生效范围仅客户端：服务器端调用会触发 UGCApiEnvCheck 并返回 nil。
+    -- 这里先判权威端，服务器端跳过该兜底，避免每次 GetOwnerPawn 都打一条环境错误日志。
+    local authOk, hasAuth = pcall(function()
+        return pet:HasAuthority()
     end)
-    if okLocalState and localState and IsValidActor(localState.PlayerPawn) then
-        return localState.PlayerPawn
+    if not authOk or hasAuth ~= true then
+        local okLocalState, localState = pcall(function()
+            return UGCGameSystem.GetLocalPlayerState()
+        end)
+        if okLocalState and localState and IsValidActor(localState.PlayerPawn) then
+            return localState.PlayerPawn
+        end
     end
 
     return nil
@@ -1214,6 +1241,79 @@ function Pet:RefreshSeasonCardWorkEffect(isWorking)
     return self:PlaySeasonCardWorkEffect()
 end
 
+-- ==================== 1~5 星魂突破专属星环粒子特效（与季卡脚底特效分离） ====================
+local STAR_AURA_PARTICLE_PRIMARY = "Asset/Particles/ss.ss"
+local STAR_AURA_PARTICLE_FALLBACK = "Asset/Particles/zise.zise"
+
+function Pet:StopStarAuraEffect()
+    local comp = self._StarAuraEffectComponent
+    self._StarAuraEffectComponent = nil
+    self._StarAuraLevel = 0
+    if not comp then
+        return false
+    end
+    pcall(function()
+        comp:Deactivate()
+        comp:SetActive(false)
+    end)
+    return true
+end
+
+function Pet:RefreshStarAuraEffect(starLevel)
+    if self:HasAuthority() then
+        return false
+    end
+    local star = math.max(0, math.min(5, math.floor(tonumber(starLevel) or 0)))
+    self.StarLevel = star
+    if star < 1 then
+        return self:StopStarAuraEffect()
+    end
+    if self._StarAuraEffectComponent and self._StarAuraLevel == star then
+        return true
+    end
+    self:StopStarAuraEffect()
+
+    local particleSystem = nil
+    for _, assetPath in ipairs({ STAR_AURA_PARTICLE_PRIMARY, STAR_AURA_PARTICLE_FALLBACK }) do
+        local fullPath = nil
+        pcall(function() fullPath = UGCGameSystem.GetUGCResourcesFullPath(assetPath) end)
+        local okLoad, ps = pcall(function() return UGCObjectUtility.LoadObject(fullPath or assetPath) end)
+        if okLoad and ps then
+            particleSystem = ps
+            break
+        end
+    end
+    if not particleSystem then
+        return false
+    end
+
+    local rootComp = nil
+    pcall(function() rootComp = self:K2_GetRootComponent() end)
+    if not rootComp then
+        return false
+    end
+
+    local scaleVal = 0.95 + star * 0.10
+    local okSpawn, emitter = pcall(function()
+        return UGCGameSystem.SpawnEmitterAttached(
+            particleSystem,
+            rootComp,
+            "None",
+            { X = 0, Y = 0, Z = 25 },
+            { Pitch = 0, Yaw = 0, Roll = 0 },
+            { X = scaleVal, Y = scaleVal, Z = scaleVal },
+            EAttachLocation.KeepRelativeOffset,
+            false
+        )
+    end)
+    if not okSpawn or not emitter then
+        return false
+    end
+    self._StarAuraEffectComponent = emitter
+    self._StarAuraLevel = star
+    return true
+end
+
 -- 护理开始时按明确的护理类型切换粒子，避免客户端收到延迟 Behavior 事件后播放错误特效。
 function Pet:SetCareParticleEffect(careType)
     if self:HasAuthority() then
@@ -1628,6 +1728,15 @@ function Pet:StatusChange(value, Attribute)
             return true
         end
 
+        local ownerPawnForCalc = UGCActorComponentUtility.GetOwner(self)
+        local ownerCtrlForCalc = self.PlayerController or (ownerPawnForCalc and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawnForCalc)) or nil
+        if numericValue < 0 then
+            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrlForCalc, self)
+            if decayMul <= 0 then
+                return true
+            end
+        end
+
         local actualValue = numericValue -- 经过上限裁剪后实际提交给属性系统的变化量
         local maxAttributeName = nil -- 当前四项属性对应的宠物上限属性名
         local maxValue = nil -- 当前四项属性允许达到的最大值
@@ -1650,17 +1759,19 @@ function Pet:StatusChange(value, Attribute)
             maxValue = maxOk and tonumber(maxResult) or nil
             if maxValue == nil or maxValue <= 0 then
                 maxValue = 100
-                --[[ output log disabled ]]
-            else
-                --[[ output log disabled ]]
+            end
+            local statusMaxMap = PetProgressionCalc.GetPetStatusMax(ownerCtrlForCalc, self, ownerPawnForCalc)
+            local tierStatusMax = statusMaxMap and statusMaxMap[Attribute] or 100
+            if tierStatusMax > maxValue then
+                maxValue = tierStatusMax
+                pcall(function()
+                    UGCAttributeSystem.SetGameAttributeValue(self, maxAttributeName, maxValue)
+                end)
             end
 
             local requestedValue = oldValue + numericValue -- 本次变化后的请求值
             if requestedValue > maxValue then
                 actualValue = maxValue - oldValue
-                --[[ output log disabled ]]
-            else
-                --[[ output log disabled ]]
             end
         end
 
@@ -2412,13 +2523,16 @@ function Pet:BindBehaviorFollowListener()
         return self.BehaviorChangedDelegate
     end
 
-    self.BehaviorChangedDelegate = AttributeHelper.onChange(self, "Behavior", function()
+    self.BehaviorChangedDelegate = AttributeHelper.onChange(self, "Behavior", function(_, _, newBehaviorValue)
         local owner = GetOwnerPawn(self)
-        local ownerController = owner and UGCGameSystem.GetPlayerControllerByPlayerPawn(owner) or nil
+        local ownerController = self.PlayerController or (owner and UGCGameSystem.GetPlayerControllerByPlayerPawn(owner)) or nil
         if ownerController and ownerController.RefreshOwnedPetsFollow then
             ownerController:RefreshOwnedPetsFollow()
         else
             self:ApplyBehaviorFollowState(nil, true)
+        end
+        if ownerController and ownerController.OnPetBehaviorChanged then
+            ownerController:OnPetBehaviorChanged(self, newBehaviorValue)
         end
     end)
 
@@ -2491,12 +2605,8 @@ function Pet:RPC_StartWork(bool)
             UGCGameSystem.ClearTimer(self, self._WorkProgressTimer)
             self._WorkProgressTimer = nil
         end
-        local petWorkTimeReduceTotal = 0
         local pc = UGCGameSystem.GetLocalPlayerController()
-        if pc and pc.Pawn then
-            petWorkTimeReduceTotal = UGCAttributeSystem.GetGameAttributeValue(pc.Pawn, "PetWorkTimeReduceTotal") or 0
-        end
-        local workDuration = math.max(15 - petWorkTimeReduceTotal, 1)
+        local workDuration = PetProgressionCalc.GetWorkDuration(pc, self, pc and pc.Pawn or nil)
         local increment = 1.0 / workDuration
         self._WorkProgressTimer = UGCGameSystem.SetTimer(self, function()
             self._WorkProgress = math.min((self._WorkProgress or 0) + increment, 1.0)
@@ -2543,6 +2653,9 @@ function Pet:StartWork(workArea, count)
         ugcprint("[Pet+StartWork] 错误: workArea为nil")
         return
     end
+    self._AutoCareLastWorkArea = workArea
+    self._AutoCareLastWorkCount = math.max(1, math.floor(tonumber(count) or 10))
+    self._ManualRecalledFromWork = false
     --[[ output log disabled ]]
 
     self.PlayerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(self:GetOwner())
@@ -2585,6 +2698,9 @@ function Pet:StartWork(workArea, count)
         --[[ output log disabled ]]
         if setAttrOk then
             --[[ output log disabled ]]
+            if self.PlayerController and self.PlayerController.OnPetBehaviorChanged then
+                self.PlayerController:OnPetBehaviorChanged(self, 3)
+            end
         else
             ugcprint("【Pet+StartWork】错误: " .. tostring(setAttrErr))
         end
@@ -3350,8 +3466,11 @@ function Pet:CalculateWorkRates()
     otherExpRate = otherExpRate + levelExpBonus
     -- ugcprint("[Pet+CalculateWorkRates] 等级加成: levelBonus=" .. levelBonus .. ", otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     
-    -- B2. 完美打工
-    local isPerfect = hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90
+    -- B2. 完美打工（圣殿 6 永恒保姆契约强制视为完美打工）
+    local ownerCtrlForWork = self.PlayerController or (player and UGCGameSystem and UGCGameSystem.GetPlayerControllerByPlayerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(player)) or nil
+    local accPoolsForWork = PetProgressionCalc.GetAccountPools(ownerCtrlForWork)
+    local isPerfect = (accPoolsForWork and accPoolsForWork.autoCarePermanent == true)
+        or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
     -- ugcprint("isPerfect=")
     if isPerfect then
         -- ugcprint("petcalculate perfect work")
@@ -3377,6 +3496,11 @@ function Pet:CalculateWorkRates()
         end
         if size == 5 then
             perfectGoldMul = math.max(perfectGoldMul, 2.0) -- 体型5：2.0倍
+        end
+        local ownerCtrl = self.PlayerController or (player and UGCGameSystem and UGCGameSystem.GetPlayerControllerByPlayerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(player)) or nil
+        local petPools = PetProgressionCalc.GetPetPools(ownerCtrl, self)
+        if petPools and (petPools.perfectMulAdd or 0) > 0 then
+            perfectGoldMul = perfectGoldMul + petPools.perfectMulAdd
         end
         -- 在线侧按「倍率相加」累加进 otherGoldRate，需先换算为相对 1.0 的加成量
         otherGoldRate = otherGoldRate + (perfectGoldMul - 1)
@@ -3464,16 +3588,20 @@ function Pet:Timer()
         return
     end
 
-    -- 获取宠物拥有者玩家，读取打工时间缩减属性
-    local player = UGCActorComponentUtility.GetOwner(self)
-    local petWorkTimeReduceTotal = 0
-    if player then
-        petWorkTimeReduceTotal = UGCAttributeSystem.GetGameAttributeValue(player, "PetWorkTimeReduceTotal") or 0
+    -- 退出封口后不得再推进打工进度、发 WorkGold 或扣 WorkCount；必须在任何属性变化之前拦下。
+    local timerOwnerPlayer = UGCActorComponentUtility.GetOwner(self)
+    local timerOwnerController = self.PlayerController or (timerOwnerPlayer and UGCGameSystem.GetPlayerControllerByPlayerPawn(timerOwnerPlayer)) or nil
+    if timerOwnerController then
+        local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一业务门禁
+        local timerBlocked, timerBlockReason = ControllerExitGame.IsPlayerBusinessBlocked(timerOwnerController)
+        if timerBlocked then
+            return
+        end
     end
-    -- ugcprint("[Pet+Timer] player=" .. tostring(player) .. ", PetWorkTimeReduceTotal=" .. tostring(petWorkTimeReduceTotal))
 
-    -- 基础打工时长15秒，减去缩减时间，最低保底1秒
-    local workDuration = math.max(15 - petWorkTimeReduceTotal, 1)
+    -- 获取宠物拥有者玩家，统一由 PetProgressionCalc 计算单次打工耗时
+    local player = UGCActorComponentUtility.GetOwner(self)
+    local workDuration = PetProgressionCalc.GetWorkDuration(timerOwnerController, self, player)
     -- 每0.6秒的递增步长 = 0.6 / workDuration，使TimerCount在workDuration秒后达到1.0
     local increment = 0.6 / workDuration
     -- ugcprint("[Pet+Timer] workDuration=" .. tostring(workDuration) .. "s, increment=" .. tostring(increment))
@@ -3528,11 +3656,27 @@ function Pet:Timer()
         end
         --[[ output log disabled ]]
         if (workCountAfter <= 0 or not statusAllowsContinue) and self.IsWorking == true then
-            --[[ output log disabled ]]
-            if not statusAllowsContinue then
-                self._StopWorkReason = "StatusCritical"
+            local autoCarePools = timerOwnerController and PetProgressionCalc.GetAccountPools(timerOwnerController) or nil
+            if autoCarePools and autoCarePools.autoCarePermanent == true and self._ManualRecalledFromWork ~= true then
+                -- 永恒保姆契约：若某项状态偶发波动则补满并按最新上限原地续派，不中断打工、不瞬移、不刷屏
+                local statusMaxMap = PetProgressionCalc.GetPetStatusMax(timerOwnerController, self)
+                for _, attr in ipairs({ "HP", "Hunger", "Cleanliness", "Mood" }) do
+                    local maxStatus = math.max(100, tonumber(type(statusMaxMap) == "table" and statusMaxMap[attr] or statusMaxMap) or 100)
+                    local curAttr = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, attr)) or 0
+                    if curAttr < maxStatus - 0.01 then
+                        UGCAttributeSystem.SetGameAttributeValue(self, attr, maxStatus)
+                    end
+                end
+                UGCAttributeSystem.SetGameAttributeValue(self, "CanWork", 1)
+                local renewCount = math.max(1, math.floor(tonumber(self._AutoCareLastWorkCount) or 10) + (autoCarePools.workMaxCountAdd or 0))
+                UGCAttributeSystem.SetGameAttributeValue(self, "WorkCount", renewCount)
+            else
+                --[[ output log disabled ]]
+                if not statusAllowsContinue then
+                    self._StopWorkReason = "StatusCritical"
+                end
+                self:EndWork()
             end
-            self:EndWork()
         else
             --[[ output log disabled ]]
         end
@@ -3571,6 +3715,11 @@ function Pet:EndWork()
         UGCAttributeSystem.SetGameAttributeValue(self, "WorkYou", 0) -- 标记宠物不在打工
         UGCAttributeSystem.SetGameAttributeValue(self, "Behavior", 2)
         UGCAttributeSystem.SetGameAttributeValue(self, "WorkingPercent", 0)
+        local endWorkOwner = UGCActorComponentUtility.GetOwner(self)
+        local endWorkController = self.PlayerController or (endWorkOwner and UGCGameSystem.GetPlayerControllerByPlayerPawn(endWorkOwner)) or nil
+        if endWorkController and endWorkController.OnPetBehaviorChanged then
+            endWorkController:OnPetBehaviorChanged(self, 2)
+        end
         --[[ output log disabled ]]
 
         -- 传送宠物回出生点（与仓库手动终止保持一致）
@@ -3702,10 +3851,12 @@ function Pet:PreHealth(condition)
             end
         end)
         self.HealthTimer = UGCGameSystem.SetTimer(self, function()
-            -- ugcprint("[Pet+HealthReduceTimer] 健康值衰减触发")
             local curHP = UGCAttributeSystem.GetGameAttributeValue(self, "HP") -- 健康衰减前的当前HP
+            local ownerPawn = UGCActorComponentUtility.GetOwner(self)
+            local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
+            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
             local hpChangeOk, hpChangeResult = pcall(function()
-                return self:StatusChange(-0.2, "HP")
+                return self:StatusChange(-0.2 * decayMul, "HP")
             end)
             if hpChangeOk and hpChangeResult ~= false then
                 --[[ output log disabled ]]
@@ -3793,7 +3944,10 @@ function Pet:StatusKeep(Attribute, Condition)
         end
         local interval = (Attribute == "Hunger") and 360 or 480
         StatusTimer = UGCGameSystem.SetTimer(self, function()
-            self:StatusChange(-5, Attribute)
+            local ownerPawn = UGCActorComponentUtility.GetOwner(self)
+            local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
+            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+            self:StatusChange(-5 * decayMul, Attribute)
         end, interval, true)
         self.TimeDic[Attribute] = StatusTimer
         pcall(function() table.insert(self.RuntimeTimerHandles, StatusTimer) end)
@@ -3822,9 +3976,16 @@ function Pet:ReceiveBeginPlay()
     self.RuntimeTimerHandles = {}
     -- ugcprint("【Pet+ReceiveBeginPlay】RuntimeTimerHandles已初始化")
 
-    UGCPlayerState = UGCGameSystem.GetLocalPlayerState()
-    if UGCPlayerState then
-        self.Player = UGCPlayerState.PlayerPawn
+    -- GetLocalPlayerState 的生效范围仅客户端，服务器端调用会触发 UGCApiEnvCheck 并返回 nil，
+    -- 同时污染模块级 UGCPlayerState。这里只在客户端取本地玩家状态，服务器端直接走 GetOwnerPawn。
+    if not self:HasAuthority() then
+        local stateOk, localState = pcall(function()
+            return UGCGameSystem.GetLocalPlayerState()
+        end)
+        if stateOk and localState then
+            UGCPlayerState = localState
+            self.Player = localState.PlayerPawn
+        end
     end
     self.Player = GetOwnerPawn(self)
     self.IsWorking = false
@@ -3850,8 +4011,12 @@ function Pet:ReceiveBeginPlay()
             -- 步骤1: 创建饥饿值定时器
             -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 步骤1: 创建HungerTimer")
             pcall(function()
-                self.HungerTimer = UGCGameSystem.SetTimer(self,
-                    function() self:StatusChange(-0.14, "Hunger") end, 10, true)
+                self.HungerTimer = UGCGameSystem.SetTimer(self, function()
+                    local ownerPawn = UGCActorComponentUtility.GetOwner(self)
+                    local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
+                    local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+                    self:StatusChange(-0.14 * decayMul, "Hunger")
+                end, 10, true)
                 if self.RuntimeTimerHandles then
                     table.insert(self.RuntimeTimerHandles, self.HungerTimer)
                 end
@@ -3861,8 +4026,12 @@ function Pet:ReceiveBeginPlay()
             -- 步骤2: 创建清洁度定时器
             -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 步骤2: 创建CleanTimer")
             pcall(function()
-                self.CleanTimer = UGCGameSystem.SetTimer(self,
-                    function() self:StatusChange(-0.1, "Cleanliness") end, 10, true)
+                self.CleanTimer = UGCGameSystem.SetTimer(self, function()
+                    local ownerPawn = UGCActorComponentUtility.GetOwner(self)
+                    local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
+                    local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+                    self:StatusChange(-0.1 * decayMul, "Cleanliness")
+                end, 10, true)
                 if self.RuntimeTimerHandles then
                     table.insert(self.RuntimeTimerHandles, self.CleanTimer)
                 end
@@ -3932,6 +4101,8 @@ end
 function Pet:ReceiveEndPlay()
     --[[ output log disabled ]]
     local hasAuthority = self and self:HasAuthority() or false -- 当前宠物实例是否具有服务端权限
+    -- 只解绑 Actor 索引，保留控制器与稳定记录；保存失败重试仍能取到精确等级/经验。
+    ExpLevelUp.OnPetActorEndPlay(self)
     local runtimeTimerType = type(self.RuntimeTimerHandles) -- Lua 运行时定时器集合的实际类型
     --[[ output log disabled ]]
 
@@ -4028,6 +4199,8 @@ function Pet:ReceiveEndPlay()
     self:StopBehaviorParticleEffect()
     -- 宠物销毁时一并清理季卡打工专属持续特效，避免残留粒子组件
     self:StopSeasonCardWorkEffect()
+    -- 清理 1~5 星魂突破专属星环特效
+    self:StopStarAuraEffect()
 
     -- 清理Size属性变化代理
     if self.SizeChangedDelegate then

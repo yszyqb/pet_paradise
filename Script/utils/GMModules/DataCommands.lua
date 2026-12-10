@@ -4,6 +4,7 @@ local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统�
 local PetActorDic = require("Script.gamemode.PetActorDic")
 local PlayerGetMSCard = require("Script.gamemode.PlayerGetMSCard")
 local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 玩家属性统一名单，与存档/读档/监听保持一致
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- GM 清档成功后废止旧权威进度
 
 --[[
     玩家属性名列表（与 PlayerExitGame.PlayerAttributeNames 保持一致）
@@ -187,13 +188,25 @@ function DataCommands.S_ClearPlayerArchiveData(self, param, PC)
     end
 
     local success, err = pcall(function()
-        local playerUID = UGCGameSystem.GetUIDByPlayerController(PC)
-        --[[ output log disabled ]]
+        local playerUID = PC and UGCGameSystem.GetUIDByPlayerController(PC) or nil
+        if not playerUID then
+            error("无法获取玩家UID，未清档")
+        end
 
-        -- 覆盖写入空存档
+        -- 同 UID 冻结退出批次未确认交接或玩家已进入退出封口时，清档必须等待：零清理、零提交。
+        if (PC and PC._ArchiveExitStarted == true) or ControllerExitGame.HasUnresolvedPendingExitArchive(playerUID) then
+            error("玩家已封口或退出冻结批次未确认交接，禁止清档")
+        end
+
+        -- 覆盖写入空存档；空档提交 throw/false 时保留原数组、账本与权威进度并失败。
         local emptyData = { PetData = {}, PlayerAttributes = {} }
         local bRet = UGCPlayerStateSystem.SavePlayerArchiveData(playerUID, emptyData)
-        --[[ output log disabled ]]
+        if bRet == false then
+            error("空档提交明确失败，保留原数据与权威进度")
+        end
+
+        -- 现接口已成功后才废止旧权威 entry/pending，再清运行时；允许新宠重新登记，旧 Actor 不可复活。
+        ExpLevelUp.ClearControllerProgress(PC, "GM_ClearArchiveSuccess")
 
         -- 清空控制器中的宠物数据数组
         if PC.PetDataStrct then

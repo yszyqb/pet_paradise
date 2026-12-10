@@ -1,4 +1,5 @@
 local OwnedPetHelper = {}
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 通用宠物登记后的经验权威入口
 
 local function TryCall(callback, defaultValue)
     local ok, result = pcall(callback)
@@ -126,10 +127,12 @@ local function FindPetIndexByActor(arrayValue, petActor)
             return index
         end
 
-        if type(value) == "table" then
-            if value.Actor == petActor or value.PetActor == petActor then
-                return index
-            end
+        -- 数组元素可能是引擎 UStruct 句柄（userdata）或纯 Lua table，两种形态都按字段读取。
+        local fieldOk, actorField = pcall(function()
+            return value and (value.Actor or value.PetActor) or nil
+        end)
+        if fieldOk and actorField == petActor then
+            return index
         end
     end
 
@@ -286,6 +289,8 @@ function OwnedPetHelper.RegisterOwnedPet(playerController, petActor, options)
     local petIndex = UpsertWarehouseData(playerController, petActor, options.displayName, options.texturePath, options.ui3dName)
     UpsertPetActorArray(playerController, petActor)
     UpsertPetDataArray(playerController, petActor, petRecord)
+    -- 通用登记入口同样进入权威表；重复登记同一实例只更新引用，不覆盖已有奖励。
+    ExpLevelUp.RegisterProgress(playerController, petRecord, petActor, petRecord.Level, petRecord.Experience, petRecord.EXPMax)
 
     return petIndex, petRecord
 end

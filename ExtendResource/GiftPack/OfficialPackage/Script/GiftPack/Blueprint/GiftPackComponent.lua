@@ -268,6 +268,38 @@ function GiftPackComponent:Server_UseGiftPack(PlayerController, GiftPackID, UseN
     ugcprint("GiftPackComponent:Server_UseGiftPack Done");
 end
 
+-- 存档根表归一化：官方档在 PIE 下可能是三层嵌套 {uid={seq={业务键}}} 或两层 {seq={业务键}}，
+-- 直接往顶层写业务键会污染结构（生成外壳层 + 业务键混合的单键档）。
+-- 逐层下钻：只要「当前层无 PetData、恰好只有一个键、该键是纯数字、其值是 table」就继续下钻，最多 3 层。
+-- 返回 rawPlayerData 内部的引用子表，原地修改后把 rawPlayerData 原样提交即可带上变更。
+-- @param rawPlayerData any 存档接口原样返回值
+-- @return table|nil 可读写的业务表；非 table 时为 nil
+local function ResolveGiftPackArchiveRoot(rawPlayerData)
+    if type(rawPlayerData) ~= "table" then
+        return nil
+    end
+    local current = rawPlayerData -- 当前层
+    for depth = 1, 3 do
+        -- 已定位到业务根表（含 PetData）就不再下钻
+        if current.PetData ~= nil then
+            break
+        end
+        local keyCount = 0 -- 当前层键数量
+        local onlyKey = nil -- 当前层唯一的键
+        local onlyValue = nil -- 唯一键对应的值
+        for key, value in pairs(current) do
+            keyCount = keyCount + 1
+            onlyKey = key
+            onlyValue = value
+        end
+        if keyCount ~= 1 or type(onlyValue) ~= "table" or not tostring(onlyKey):match("^%d+$") then
+            break
+        end
+        current = onlyValue
+    end
+    return current
+end
+
 function GiftPackComponent:ReadPlayerData(PlayerKey)
     if self:GetOwner():HasAuthority() == false then
         return;
@@ -275,19 +307,30 @@ function GiftPackComponent:ReadPlayerData(PlayerKey)
     ugcprint(string.format("GiftPackComponent:Begin read PlayerKey:%d PlayerData", PlayerKey));
 
     local UID = STExtraGameplayStatics.FindPlayerControllerWithPlayerKey(self, PlayerKey):GetInt64UID();
-    local PlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
+    local rawPlayerData = UGCPlayerStateSystem.GetPlayerArchiveData(UID);
 
-    if PlayerData == nil then
-        ugcprint(string.format("GiftPackComponent:UID:%d PlayerData is empty, creating new one.", UID))
-
-        PlayerData = {
-            Shop = 
-            {
+    -- 读档失败不再整表覆盖：原逻辑在 nil 时直接 Save {Shop=...}，
+    -- 一旦读档接口抖动就会把整档覆盖成只剩商店键，PetData/PlayerAttributes 全部丢失。
+    if rawPlayerData == nil then
+        ugcprint(string.format("GiftPackComponent:UID:%d PlayerData is nil, skip overwrite, use in-memory default.", UID))
+        return {
+            Shop = {
                 PurchasedList = {},
                 LimitProductList = {}
             }
         }
-        UGCPlayerStateSystem.SavePlayerArchiveData(UID, PlayerData);
+    end
+
+    -- 兼容 PIE 下的嵌套档形态，下钻到真正的业务表再读写
+    local PlayerData = ResolveGiftPackArchiveRoot(rawPlayerData)
+    if PlayerData == nil then
+        ugcprint(string.format("GiftPackComponent:UID:%d PlayerData is not table, use in-memory default.", UID))
+        return {
+            Shop = {
+                PurchasedList = {},
+                LimitProductList = {}
+            }
+        }
     end
 
     if PlayerData["Shop"] == nil then
@@ -297,7 +340,8 @@ function GiftPackComponent:ReadPlayerData(PlayerKey)
             PurchasedList = {},
             LimitProductList = {}
         }
-        UGCPlayerStateSystem.SavePlayerArchiveData(UID, PlayerData);
+        -- 提交 Get 的原样返回值：业务表是它的引用子表，修改已生效，层级形态保持不变
+        UGCPlayerStateSystem.SavePlayerArchiveData(UID, rawPlayerData);
     end
 
     ugcprint(string.format("GiftPackComponent:Read UID:%d PlayerData Success", UID));
