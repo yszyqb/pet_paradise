@@ -1,9 +1,0 @@
-pet_paradise/Script/UI/Lottery/LotteryUI.lua
-pet_paradise/Script/UI/PetSelect/PetSelectUI.lua
-pet_paradise/Script/UI/PetCodex/PetCodexUI.lua
-pet_paradise/Script/Common/Utils/LotteryConfig.lua
-pet_paradise/Script/Common/Utils/PetCodexConfig.lua
-pet_paradise/Script/Common/Utils/MineSystem.lua
-pet_paradise/Script/Common/Utils/PetCodexSystem.lua
-pet_paradise/Script/Common/Utils/LotterySystem.lua
-pet_paradise/Script/Blueprint/Prefabs/UI/Lottery/LotteryUI.lua
