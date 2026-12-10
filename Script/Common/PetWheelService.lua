@@ -11,9 +11,9 @@ PetWheelService.PRODUCT_SINGLE = 9000232       -- 轮盘单抽券（30 绿洲币
 PetWheelService.PRODUCT_TEN = 9000233          -- 轮盘十连券（270 绿洲币）
 
 PetWheelService.VOUCHER_PRODUCTS = {
-    [9000231] = { productId = 9000231, itemId = 8320013, count = 1, price = 10,  isDailyDiscount = true,  name = "每日特惠单抽券", icon = "/pet_paradise/Asset/TuPian/ShanDian/DaoJu/OasisPetVoucher.OasisPetVoucher", desc = "每日特惠10绿洲币购轮盘单抽券×1（每日限1）" },
-    [9000232] = { productId = 9000232, itemId = 8320013, count = 1, price = 30,  isDailyDiscount = false, name = "轮盘单抽券",     icon = "/pet_paradise/Asset/TuPian/ShanDian/DaoJu/OasisPetVoucher.OasisPetVoucher", desc = "购买轮盘单抽券×1" },
-    [9000233] = { productId = 9000233, itemId = 8320014, count = 1, price = 270, isDailyDiscount = false, name = "轮盘十连券",     icon = "/pet_paradise/Asset/TuPian/ShanDian/DaoJu/OasisPetVoucher.OasisPetVoucher", desc = "购买轮盘十连券×1（9折优惠）" },
+    [9000231] = { productId = 9000231, itemId = 8320013, count = 1, price = 10,  isDailyDiscount = true,  name = "每日特惠单抽券", icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "每日特惠10绿洲币购轮盘单抽券×1（每日限1）" },
+    [9000232] = { productId = 9000232, itemId = 8320013, count = 1, price = 30,  isDailyDiscount = false, name = "轮盘单抽券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "购买轮盘单抽券×1" },
+    [9000233] = { productId = 9000233, itemId = 8320014, count = 1, price = 270, isDailyDiscount = false, name = "轮盘十连券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Ten.T_Wheel_Ticket_Ten",    desc = "购买轮盘十连券×1（9折优惠）" },
 }
 
 PetWheelService.ITEM_TICKET_SINGLE = 8320013
