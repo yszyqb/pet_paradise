@@ -1,11 +1,14 @@
 ---@class OpenShop_C:UUserWidget
 ---@field BeiBao UImage
----@field Button_23 UButton
 ---@field Button_90 UButton
+---@field Button_PetDex UImage
+---@field Button_PetTemple UImage
+---@field Button_PetWheel UImage
 ---@field ChanKu UImage
 ---@field ChenHao UButton
 ---@field Common_Avatar_BP Common_Avatar_BP_C
 ---@field DiTu UImage
+---@field GKBG UImage
 ---@field HelpBtn UImage
 ---@field Image_36 UImage
 ---@field Image_69 UImage
@@ -15,13 +18,16 @@
 ---@field Image_203 UImage
 ---@field Image_314 UImage
 ---@field Image_380 UImage
----@field Image_MailUnreadDot UImage
+---@field Image_PetDexRedDot UImage
+---@field Image_PetTempleRedDot UImage
+---@field Image_PetWheelRedDot UImage
 ---@field Image_QianDaoRedDot UImage
 ---@field Image_RenWuRedDot UImage
 ---@field PaiHangBan UImage
 ---@field QianDao UImage
 ---@field RenWu UImage
 ---@field Shangcheng UImage
+---@field ShouQiZhanKai UImage
 ---@field TextBlock_0 UTextBlock
 ---@field TextBlock_55 UTextBlock
 ---@field TextBlock_79 UTextBlock
@@ -57,6 +63,71 @@ local SignInRedDot = require("Script.Common.Utils.SignInRedDot") -- 签到可签
 local PetDexService = require("Script.Common.Service.PetDexService") -- 宠物图鉴：红点监听与客户端缓存
 local AVATAR_RETRY_INTERVAL = 1.0 -- 玩家头像数据未就绪时的重试间隔（秒）
 local AVATAR_MAX_ATTEMPTS = 10 -- 玩家头像初始化最大尝试次数
+
+--- 判断 UObject 是否仍然可用；UE.IsValid 不可用时按"非 nil 即有效"处理。
+---@param Object UObject|nil 待校验对象
+---@return boolean valid 是否可用
+local function IsMailDotObjectValid(Object)
+	if not Object then
+		return false
+	end
+	local Ok, Valid = pcall(function()
+		return UE.IsValid(Object)
+	end)
+	if Ok then
+		return Valid == true
+	end
+	return true
+end
+
+--- 按名称兜底解析控件：支持蓝图变量、GetWidgetFromName 与 WidgetTree.FindWidget。
+---@param Owner userdata|table 宿主界面
+---@param WidgetName string 控件名
+---@return userdata|table|nil widget 控件
+local function ResolveOpenShopWidget(Owner, WidgetName)
+	if not Owner then
+		return nil
+	end
+	local OkField, FieldWidget = pcall(function() return Owner[WidgetName] end)
+	if OkField and FieldWidget then
+		return FieldWidget
+	end
+	if Owner.GetWidgetFromName then
+		local OkName, NamedWidget = pcall(function() return Owner:GetWidgetFromName(WidgetName) end)
+		if OkName and NamedWidget then
+			return NamedWidget
+		end
+	end
+	if Owner.WidgetTree and Owner.WidgetTree.FindWidget then
+		local OkTree, TreeWidget = pcall(function() return Owner.WidgetTree:FindWidget(WidgetName) end)
+		if OkTree and TreeWidget then
+			return TreeWidget
+		end
+	end
+	return nil
+end
+
+--- 绑定入口点击事件，兼容 UButton(OnClicked) 与 UImage(OnMouseButtonDownEvent)，带防重复绑定标记。
+---@param Owner table OpenShop 实例
+---@param WidgetName string 控件名
+---@param BoundFlag string 防重复标记字段名
+---@param Handler function 回调函数
+local function BindEntryClickByName(Owner, WidgetName, BoundFlag, Handler)
+	if Owner[BoundFlag] then
+		return
+	end
+	local w = ResolveOpenShopWidget(Owner, WidgetName)
+	if not w then
+		return
+	end
+	if w.OnClicked then
+		Owner[BoundFlag] = true
+		pcall(function() w.OnClicked:Add(Handler, Owner) end)
+	elseif w.OnMouseButtonDownEvent then
+		Owner[BoundFlag] = true
+		pcall(function() w.OnMouseButtonDownEvent:Bind(Handler, Owner) end)
+	end
+end
 --- 安全隐藏区按钮（入口按钮/停止按钮/打工按钮），避免这些视口按钮盖住OpenShop。
 --- 遵循PetChoice1隐藏入口按钮的既有模式（SetVisibility降级HideWidget）。
 ---@param Widget UUserWidget|nil 待隐藏的按钮控件
@@ -271,14 +342,14 @@ function OpenShop:Construct()
 		--[[ output log disabled ]]
 		self:ScheduleAvatarInitRetry()
 	end
-	self.ChenHao.OnClicked:Add(self.Button_0_OnClicked, self);
-	self.Button_23.OnClicked:Add(self.Button_23_OnClicked, self);
-	if self.Button_PetWheel and self.Button_PetWheel.OnClicked then
-		self.Button_PetWheel.OnClicked:Add(self.OnPetWheelClicked, self)
+	if self.ChenHao and self.ChenHao.OnClicked then
+		self.ChenHao.OnClicked:Add(self.Button_0_OnClicked, self);
 	end
-	if self.Button_PetTemple and self.Button_PetTemple.OnClicked then
-		self.Button_PetTemple.OnClicked:Add(self.OnPetTempleClicked, self)
+	if self.Button_23 and self.Button_23.OnClicked then
+		self.Button_23.OnClicked:Add(self.Button_23_OnClicked, self);
 	end
+	BindEntryClickByName(self, "Button_PetWheel", "_petWheelBound", self.OnPetWheelClicked)
+	BindEntryClickByName(self, "Button_PetTemple", "_petTempleBound", self.OnPetTempleClicked)
 	local PlayerController = UGCGameSystem.GetLocalPlayerController() -- 本地玩家控制器，用于缓存并隐藏区按钮。
 	--[[ output log disabled ]]
 	if PlayerController then
@@ -296,6 +367,7 @@ function OpenShop:Construct()
 		--[[ output log disabled ]]
 	end
 	self:LuaInit();
+	self:BindCollapseToggle(); -- 收起/展开按钮绑定（默认展开）
 	self:UniformEntryButtonSizes();
 	self:PlayEntryEntrance();
 	-- 登记为主界面「当前任务」提示宿主：新手引导未完成时，文字常驻在 NowMisson 上；
@@ -323,20 +395,18 @@ function OpenShop:PlayEntryEntrance()
 	local Entries = {
 		self.RenWu, self.QianDao, self.ChanKu, self.BeiBao, self.DiTu,
 		self.PaiHangBan, self.Shangcheng, self.Image_36, self.HelpBtn, self.ChenHao,
-		self.Button_PetWheel, self.Button_PetTemple, self.Button_PetDex,
+		ResolveOpenShopWidget(self, "Button_PetWheel"),
+		ResolveOpenShopWidget(self, "Button_PetTemple"),
+		ResolveOpenShopWidget(self, "Button_PetDex"),
 	}
 	local Count = UIMotionKit.PlayListStagger(self, Entries)
 	ugcprint("【OpenShop+PlayEntryEntrance】数据: 入场项数=" .. tostring(Count))
 end
 --- 统一主界面右侧入口按钮的视觉尺寸（修正大小不一）。
---- 只改 RenderTransform.Scale，等比 fit，不改变任何业务逻辑。
+--- 新版入口槽位已统一为 100×100，不再覆盖 RenderScale。
 ---@return number 成功统一尺寸的按钮数
 function OpenShop:UniformEntryButtonSizes()
-	local Entries = {
-		self.RenWu, self.QianDao, self.ChanKu, self.BeiBao, self.DiTu,
-		self.PaiHangBan, self.Shangcheng, self.Image_36, self.HelpBtn, self.ChenHao,
-		self.Button_PetWheel, self.Button_PetTemple, self.Button_PetDex,
-	}
+	local Entries = {}
 	local Count = UIMotionKit.UniformizeRenderScale(self, Entries)
 	ugcprint("【OpenShop+UniformEntryButtonSizes】数据: 统一尺寸项数=" .. tostring(Count))
 	return Count
@@ -395,8 +465,87 @@ function OpenShop:Destruct()
 	self:UnbindPetWheelRedDot() -- 解绑宠物轮盘红点监听
 	self:UnbindPetTempleRedDot() -- 解绑神宠圣殿红点监听
 	self:UnbindPetDexEntry() -- 解绑图鉴红点监听
+	self._petWheelBound = false
+	self._petTempleBound = false
+	self._CollapseToggle = nil
 	UIMotionKit.Release(self) -- 释放本界面动效句柄，避免控件销毁后回调悬挂
 	--[[ output log disabled ]]
+end
+
+--- 主界面右侧面板收起/展开：控制第 2、3 排入口（含神殿/图鉴/抽奖）与可折叠底框 GKBG 的可见性，
+--- 同时联动隐藏或重刷对应独立红点，防止折叠期间红点悬空残留在屏幕上。
+---@param bExpanded boolean 是否展开
+function OpenShop:SetMenuExpanded(bExpanded)
+	self.bMenuExpanded = bExpanded and true or false
+	local Visibility = self.bMenuExpanded and ESlateVisibility.Visible or ESlateVisibility.Collapsed
+	local WidgetNames = {
+		"Image_69", "DiTu", "ChenHao", "RenWu", "PaiHangBan",
+		"Button_PetTemple", "Button_PetDex", "Button_PetWheel",
+		"GKBG",
+	}
+	for _, WidgetName in ipairs(WidgetNames) do
+		local Widget = ResolveOpenShopWidget(self, WidgetName)
+		if Widget then
+			local OkSet = pcall(function() Widget:SetVisibility(Visibility) end)
+			if not OkSet then
+				ugcprint("【OpenShop+SetMenuExpanded】设置可见性失败: " .. WidgetName)
+			end
+		end
+	end
+	local RedDot = ResolveOpenShopWidget(self, "Image_RenWuRedDot")
+	if RedDot then
+		if self.bMenuExpanded then
+			if self._RenWuRedDotVisibility ~= nil then
+				local SavedVisibility = self._RenWuRedDotVisibility
+				self._RenWuRedDotVisibility = nil
+				pcall(function() RedDot:SetVisibility(SavedVisibility) end)
+			end
+		else
+			local OkGet, CurrentVisibility = pcall(function() return RedDot:GetVisibility() end)
+			if OkGet and CurrentVisibility ~= nil then
+				self._RenWuRedDotVisibility = CurrentVisibility
+			end
+			pcall(function() RedDot:SetVisibility(ESlateVisibility.Collapsed) end)
+		end
+	end
+	if self.bMenuExpanded then
+		self:RefreshPetTempleRedDot()
+		self:RefreshPetDexRedDot()
+		self:RefreshPetWheelRedDot()
+	else
+		for _, DotName in ipairs({ "Image_PetTempleRedDot", "Image_PetDexRedDot", "Image_PetWheelRedDot" }) do
+			local Dot = ResolveOpenShopWidget(self, DotName)
+			if Dot and IsMailDotObjectValid(Dot) then
+				pcall(function() Dot:SetVisibility(ESlateVisibility.Collapsed) end)
+			end
+		end
+	end
+end
+
+--- 收起/展开按钮点击：切换第 2、3 排的显示。
+function OpenShop:ShouQiZhanKai_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	if self._CollapseToggle then
+		pcall(function() UIMotionKit.PlayButtonTap(self, self._CollapseToggle, "toggle-main-menu") end)
+	end
+	self:SetMenuExpanded(not self.bMenuExpanded)
+end
+
+--- 绑定收起/展开按钮，默认展开。
+function OpenShop:BindCollapseToggle()
+	local Toggle = ResolveOpenShopWidget(self, "ShouQiZhanKai")
+	if not Toggle then
+		ugcprint("【OpenShop+BindCollapseToggle】未找到收起/展开按钮，跳过绑定")
+		self.bMenuExpanded = true
+		return
+	end
+	self._CollapseToggle = Toggle
+	local OkBind = pcall(function()
+		Toggle.OnMouseButtonDownEvent:Bind(self.ShouQiZhanKai_OnMouseButtonDownEvent, self)
+	end)
+	if not OkBind then
+		ugcprint("【OpenShop+BindCollapseToggle】绑定失败")
+	end
+	self:SetMenuExpanded(true)
 end
 -- [Editor Generated Lua] function define Begin:
 function OpenShop:LuaInit()
@@ -1101,21 +1250,6 @@ end
 --- 初值与 OnMailListUpdateDelegate 列表更新都重新查询同一组件，不读 show_red_dot/unclaimed_count，不轮询。
 -- ============================================================================
 local MAIL_RED_DOT_WIDGET_NAME = "Image_MailUnreadDot" -- 邮箱入口右下角红点控件（由设计态补齐，运行时按名解析）
---- 判断 UObject 是否仍然可用；UE.IsValid 不可用时按"非 nil 即有效"处理。
----@param Object UObject|nil 待校验对象
----@return boolean valid 是否可用
-local function IsMailDotObjectValid(Object)
-	if not Object then
-		return false
-	end
-	local Ok, Valid = pcall(function()
-		return UE.IsValid(Object)
-	end)
-	if Ok then
-		return Valid == true
-	end
-	return true
-end
 --- 获取官方 UGCMailboxComponent（与 WBP_EntryExample / Button_23_OnClicked 同一取用路径）。
 ---@return UObject|nil component 客户端邮箱组件
 local function GetMailboxComponent()
@@ -1281,8 +1415,9 @@ end
 
 --- 打开宠物抽奖轮盘 UI（WBP_PetWheel），复用/防重打开。
 function OpenShop:OnPetWheelClicked()
-	if self.Button_PetWheel then
-		UIMotionKit.PlayButtonTap(self, self.Button_PetWheel, "entry-wheel")
+	local btn = ResolveOpenShopWidget(self, "Button_PetWheel")
+	if btn then
+		UIMotionKit.PlayButtonTap(self, btn, "entry-wheel")
 	end
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -1312,10 +1447,14 @@ function OpenShop:OnPetWheelClicked()
 	return nil
 end
 
---- 刷新宠物轮盘红点：每日 1 元首抽可用、有抽奖券(8320013/8320014)或星砂可兑(>=25)时亮起。
+--- 刷新宠物轮盘红点：每日 1 元首抽可用、有抽奖券(8320013/8320014)或星砂可兑(>=25)时亮起（折叠时保持隐藏）。
 function OpenShop:RefreshPetWheelRedDot()
-	local dot = self.Image_PetWheelRedDot
+	local dot = ResolveOpenShopWidget(self, "Image_PetWheelRedDot")
 	if not dot or not IsMailDotObjectValid(dot) then
+		return
+	end
+	if self.bMenuExpanded == false then
+		pcall(function() dot:SetVisibility(ESlateVisibility.Collapsed) end)
 		return
 	end
 	local pc = UGCGameSystem.GetLocalPlayerController()
@@ -1345,7 +1484,7 @@ function OpenShop:RefreshPetWheelRedDot()
 		end
 	end
 	pcall(function()
-		dot:SetVisibility(showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+		dot:SetVisibility((showDot and self.bMenuExpanded ~= false) and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
 	end)
 end
 
@@ -1370,13 +1509,9 @@ function OpenShop:UnbindPetWheelRedDot()
 	end
 end
 
---- 图鉴入口：绑定点击与红点监听（控件由 OpenShop 蓝图新增，缺失时安全跳过）。
+--- 图鉴入口：绑定点击与红点监听（兼容 UButton/UImage，控件缺失时安全跳过）。
 function OpenShop:BindPetDexEntry()
-	local btn = self.Button_PetDex
-	if btn and btn.OnMouseButtonDownEvent and not self._petDexBound then
-		self._petDexBound = true
-		btn.OnMouseButtonDownEvent:Bind(self.OnPetDexClicked, self)
-	end
+	BindEntryClickByName(self, "Button_PetDex", "_petDexBound", self.OnPetDexClicked)
 	PetDexService.RegisterClientListener("OpenShopRedDot", function()
 		self:RefreshPetDexRedDot()
 	end)
@@ -1396,10 +1531,14 @@ function OpenShop:UnbindPetDexEntry()
 	self._petDexBound = false
 end
 
---- 刷新图鉴红点：任一羁绊或里程碑可领取即亮。
+--- 刷新图鉴红点：任一羁绊或里程碑可领取即亮（折叠时保持隐藏）。
 function OpenShop:RefreshPetDexRedDot()
-	local dot = self.Image_PetDexRedDot
+	local dot = ResolveOpenShopWidget(self, "Image_PetDexRedDot")
 	if not dot or not IsMailDotObjectValid(dot) then
+		return
+	end
+	if self.bMenuExpanded == false then
+		pcall(function() dot:SetVisibility(ESlateVisibility.Collapsed) end)
 		return
 	end
 	local state = PetDexService.GetClientState()
@@ -1408,14 +1547,15 @@ function OpenShop:RefreshPetDexRedDot()
 		show = PetDexService.HasClaimableReward(state) and true or false
 	end
 	pcall(function()
-		dot:SetVisibility(show and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+		dot:SetVisibility((show and self.bMenuExpanded ~= false) and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
 	end)
 end
 
 --- 打开宠物图鉴 UI（WBP_PetDex），复用/防重打开。
 function OpenShop:OnPetDexClicked(MyGeometry, MouseEvent)
-	if self.Button_PetDex then
-		UIMotionKit.PlayButtonTap(self, self.Button_PetDex, "entry-dex")
+	local btn = ResolveOpenShopWidget(self, "Button_PetDex")
+	if btn then
+		UIMotionKit.PlayButtonTap(self, btn, "entry-dex")
 	end
 	local pc = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not pc then
@@ -1447,8 +1587,9 @@ end
 
 --- 打开神宠圣殿独立 UI（WBP_PetTemple），单实例防重打开。
 function OpenShop:OnPetTempleClicked()
-	if self.Button_PetTemple then
-		UIMotionKit.PlayButtonTap(self, self.Button_PetTemple, "entry-temple")
+	local btn = ResolveOpenShopWidget(self, "Button_PetTemple")
+	if btn then
+		UIMotionKit.PlayButtonTap(self, btn, "entry-temple")
 	end
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -1477,10 +1618,14 @@ function OpenShop:OnPetTempleClicked()
 	return nil
 end
 
---- 刷新神宠圣殿红点：存在未满阶圣殿且当前绿洲币余额 ≥ 下一阶价格时亮起。
+--- 刷新神宠圣殿红点：存在未满阶圣殿且当前绿洲币余额 ≥ 下一阶价格时亮起（折叠时保持隐藏）。
 function OpenShop:RefreshPetTempleRedDot()
-	local dot = self.Image_PetTempleRedDot
+	local dot = ResolveOpenShopWidget(self, "Image_PetTempleRedDot")
 	if not dot or not IsMailDotObjectValid(dot) then
+		return
+	end
+	if self.bMenuExpanded == false then
+		pcall(function() dot:SetVisibility(ESlateVisibility.Collapsed) end)
 		return
 	end
 	local pc = UGCGameSystem.GetLocalPlayerController()
@@ -1509,7 +1654,7 @@ function OpenShop:RefreshPetTempleRedDot()
 		end
 	end
 	pcall(function()
-		dot:SetVisibility(showDot and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+		dot:SetVisibility((showDot and self.bMenuExpanded ~= false) and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
 	end)
 end
 
