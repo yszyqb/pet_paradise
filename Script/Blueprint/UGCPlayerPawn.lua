@@ -9,6 +9,7 @@ local UGCGameMode = require("Script.Blueprint.UGCGameMode")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local RankExclusiveTitle = require("Script.Common.Utils.RankExclusiveTitle")
 local PlayerExitGame = require("Script.gamemode.PlayerExitGame")
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 会话 token 校验，拒绝旧 Pawn 回调污染新缓存
 
 local UGCPlayerPawn = {}
 
@@ -357,8 +358,31 @@ function UGCPlayerPawn:RegisterPlayerAttributeListeners()
     -- 初始化委托句柄表（实例级别，避免不同玩家共享）
     self.AttributeDelegateHandles = self.AttributeDelegateHandles or {}
 
-    -- 提前获取 playerUID，供初始值写入使用（回调内延迟解析，不依赖此值）
-    local playerUID = GetPlayerUIDByPawn(self)
+    -- 提前解析当前所有者控制器与 session token；回调时重新校验，旧 Pawn 不能用同 UID 污染新缓存。
+    local PawnRef = self -- 捕获 Pawn 引用供回调内解析所有者
+    local ownerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(PawnRef) -- 注册时绑定的控制器
+    local ownerSessionToken = ownerController and ExpLevelUp.GetSessionToken(ownerController) or nil -- 注册时绑定的会话 token
+    local function ResolveCurrentOwnerController()
+        local currentController = UGCGameSystem.GetPlayerControllerByPlayerPawn(PawnRef)
+        if not currentController or not UGCObjectUtility.IsObjectValid(currentController) then
+            return nil
+        end
+        if ownerController ~= nil and currentController ~= ownerController then
+            return nil
+        end
+        local currentPawn = UGCGameSystem.GetPlayerPawnByPlayerController(currentController)
+        if currentPawn ~= PawnRef then
+            return nil
+        end
+        if ownerSessionToken ~= nil and ExpLevelUp.GetSessionToken(currentController) ~= ownerSessionToken then
+            return nil
+        end
+        if currentController._ArchiveExitStarted == true then
+            return nil
+        end
+        return currentController
+    end
+    local playerUID = ownerController and UGCGameSystem.GetUIDByPlayerController(ownerController) or nil -- 当前所有者 UID
     --[[ output log disabled ]]
 
     -- 遍历需要监听的属性列表
@@ -367,8 +391,8 @@ function UGCPlayerPawn:RegisterPlayerAttributeListeners()
     for _, attrName in ipairs(PlayerAttrNameList) do
         --[[ output log disabled ]]
 
-        -- 先尝试读取当前值写入模块级缓存；读失败绝不写 0，避免污染后续存档合并
-        if playerUID then
+        -- 先尝试读取当前值写入模块级缓存；读失败或所有者已变化绝不写，避免污染后续存档合并
+        if playerUID and ResolveCurrentOwnerController() ~= nil then
             local attributeValue, readError = PlayerExitGame.TryGetAttr(self, attrName) -- 仅接受真实读数
             if attributeValue ~= nil then
                 PlayerExitGame.SetCachedPlayerAttribute(playerUID, attrName, attributeValue)
@@ -384,18 +408,21 @@ function UGCPlayerPawn:RegisterPlayerAttributeListeners()
         end
 
         -- 注册属性变化回调，每次属性变化时自动更新模块级缓存
-        -- 【关键修复】回调内延迟解析 playerUID，而非注册阶段闭包捕获
-        -- 原因：ReceiveBeginPlay 阶段 GetPlayerUIDByPawn 可能返回 nil（Controller 尚未就绪）
+        -- 回调内重新解析当前所有者控制器/UID/session；旧 Pawn 或旧会话一律跳过缓存写入。
         -- API: UGCAttributeSystem.AddGameAttributeChangedDelegate
         -- 生效范围：服务器&客户端
         -- 来源: docs/api/class/和平全局接口/角色系统/UGCAttributeSystem.md
         -- 回调签名: function(AttributeOwner, AttrName, CurValue) end
-        local PawnRef = self  -- 捕获 Pawn 引用供回调内解析 UID
         local registerOk, delegate = pcall(function()
             return UGCAttributeSystem.AddGameAttributeChangedDelegate(self, attrName,
                 function(_, CallbackAttrName, CurValue)
-                    -- 延迟解析：属性变化时 Controller 已就绪，GetPlayerUIDByPawn 必定成功
-                    local uid = GetPlayerUIDByPawn(PawnRef)
+                    local currentController = ResolveCurrentOwnerController()
+                    if not currentController then
+                        ugcprint(string.format("【UGCPlayerPawn+OnAttributeChanged】警告: 当前所有者/会话已变化，跳过缓存写入, attr=%s, val=%s",
+                            CallbackAttrName, tostring(CurValue)))
+                        return
+                    end
+                    local uid = UGCGameSystem.GetUIDByPlayerController(currentController)
                     if not uid then
                         ugcprint(string.format("【UGCPlayerPawn+OnAttributeChanged】警告: 无法获取playerUID, 跳过缓存写入, attr=%s, val=%s",
                             CallbackAttrName, tostring(CurValue)))

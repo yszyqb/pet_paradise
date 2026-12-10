@@ -49,20 +49,92 @@
 ---@field MainUI_Weapon2_C_0 MainUI_Weapon2_C
 ---@field MainUI_WinFlag_56_C_0 MainUI_WinFlag_56_C
 --Edit Below--
-local ShanDianZhuUI = { bInitDoOnce = false } 
+local NativeHudHider = require("Script.Common.Utils.NativeHudHider")
+local ShanDianZhuUI = { bInitDoOnce = false }
 
---[==[ Construct
-function ShanDianZhuUI:Construct()
-	
+local NATIVE_HUD_NAMES = {
+	"MainUI_AimMode_16_C_0",
+	"MainUI_BackPack_C_0",
+	"MainUI_Bear_130_C_0",
+	"MainUI_Chat_15_C_0",
+	"MainUI_CountDown_54_C_0",
+	"MainUI_Crawl_C_0",
+	"MainUI_Crouch_C_0",
+	"MainUI_Door_07_C_0",
+	"MainUI_DrawBow_139_C_0",
+	"MainUI_ElerDriver_09_C_0",
+	"MainUI_Emoji_33_C_0",
+	"MainUI_Extend_V169_C_0",
+	"MainUI_FireLeft_C_0",
+	"MainUI_FireRight_C_0",
+	"MainUI_FirstAid_C_0",
+	"MainUI_FPS_TPS_Switch_C_0",
+	"MainUI_FriendsList_C_0",
+	"MainUI_Getoff_Vehicle_25_C_0",
+	"MainUI_Joystick_C_0",
+	"MainUI_Jump_C_0",
+	"MainUI_LeanSide_Left_22_C_0",
+	"MainUI_LeanSide_Right_23_C_0",
+	"MainUI_Like_124_C_0",
+	"MainUI_LookAround_C_0",
+	"MainUI_Map_C_0",
+	"MainUI_Microphone_Btn_C_0",
+	"MainUI_Navigator_C_0",
+	"MainUI_Pickup_32_C_0",
+	"MainUI_PickupBox_30_C_0",
+	"MainUI_Pistol_C_0",
+	"MainUI_PlayerInfo_C_0",
+	"MainUI_ProjectCancle_35_C_0",
+	"MainUI_Projectile_C_0",
+	"MainUI_QuickSign_55_C_0",
+	"MainUI_Reload_14_C_0",
+	"MainUI_Rescue_08_C_0",
+	"MainUI_Rush_C_0",
+	"MainUI_Scope_29_C_0",
+	"MainUI_ScopeList_42_C_0",
+	"MainUI_ScopeSide_43_C_0",
+	"MainUI_Setting_Btn_C_0",
+	"MainUI_SurviveInfo_C_0",
+	"MainUI_SutraIsland_Kill_184_C_0",
+	"MainUI_Tandem_185_C_0",
+	"MainUI_VehicleProbe_161_C_0",
+	"MainUI_Voice_Btn_C_0",
+	"MainUI_Weapon1_C_0",
+	"MainUI_Weapon2_C_0",
+	"MainUI_WinFlag_56_C_0",
+}
+
+function ShanDianZhuUI:CollapseAllNativeWidgets()
+	for _, name in ipairs(NATIVE_HUD_NAMES) do
+		local w = NativeHudHider.FindChild(self, name)
+		if w then
+			NativeHudHider.Collapse(w)
+		end
+	end
 end
--- Construct ]==]
+
+function ShanDianZhuUI:Construct()
+	self:CollapseAllNativeWidgets()
+	if self._hudGuardTimer and UGCGameSystem and UGCGameSystem.ClearTimer then
+		pcall(UGCGameSystem.ClearTimer, self, self._hudGuardTimer)
+		self._hudGuardTimer = nil
+	end
+	if UGCGameSystem and UGCGameSystem.SetTimer then
+		self._hudGuardTimer = UGCGameSystem.SetTimer(self, function()
+			self:CollapseAllNativeWidgets()
+		end, 0.5, true)
+	end
+end
 
 -- function ShanDianZhuUI:Tick(MyGeometry, InDeltaTime)
 
 -- end
 
--- function ShanDianZhuUI:Destruct()
-
--- end
+function ShanDianZhuUI:Destruct()
+	if self._hudGuardTimer and UGCGameSystem and UGCGameSystem.ClearTimer then
+		pcall(UGCGameSystem.ClearTimer, self, self._hudGuardTimer)
+		self._hudGuardTimer = nil
+	end
+end
 
 return ShanDianZhuUI

@@ -4,20 +4,51 @@ local CareZoneSkillHelper = require("Script.Common.Utils.CareZoneSkillHelper")
 
 local FeedTrigger = { bInitDoOnce = false }
 
-local ACTION_NAME = "FeedTrigger"
 local CARE_TYPE = CareZoneSkillHelper.CARE_TYPES.Feed
+
+--- 成员进入本盒：贡献一次 Feed 护理区计数（旧 PC 失效时静默丢弃引用）。
+local function EnterZone(playerController)
+    if playerController and playerController.EnterCareZone then
+        pcall(function()
+            playerController:EnterCareZone(CARE_TYPE)
+        end)
+    end
+end
+
+--- 成员离开本盒：只扣一次本盒贡献的计数（旧 PC 失效时静默丢弃引用）。
+local function LeaveZone(playerController)
+    if playerController and playerController.LeaveCareZone then
+        pcall(function()
+            playerController:LeaveCareZone(CARE_TYPE)
+        end)
+    end
+end
+
+--- 同 PC 换 Pawn 仍在盒内：不重复计数，只刷新护理技能。
+local function RefreshZone(playerController)
+    if playerController and playerController.RefreshCareZoneSkill then
+        pcall(function()
+            playerController:RefreshCareZoneSkill()
+        end)
+    end
+end
+
+local ZONE_HANDLERS = {
+    Enter = EnterZone,
+    Exit = LeaveZone,
+    Refresh = RefreshZone,
+}
 
 function FeedTrigger:ReceiveBeginPlay()
     if FeedTrigger.SuperClass and FeedTrigger.SuperClass.ReceiveBeginPlay then
         FeedTrigger.SuperClass.ReceiveBeginPlay(self)
     end
 
-    self.OverlappingPlayerUIDs = self.OverlappingPlayerUIDs or {}
     self:LuaInit()
 end
 
 function FeedTrigger:ReceiveEndPlay()
-    self.OverlappingPlayerUIDs = {}
+    self:LuaShutdown()
 
     if FeedTrigger.SuperClass and FeedTrigger.SuperClass.ReceiveEndPlay then
         FeedTrigger.SuperClass.ReceiveEndPlay(self)
@@ -30,65 +61,52 @@ function FeedTrigger:LuaInit()
     end
     self.bInitDoOnce = true
 
-    if not self.CollisionComponent then
+    if self:HasAuthority() ~= true then
+        return
+    end
+
+    if not CareZoneSkillHelper.ResolveZoneSampleBox(self) then
         --[[ output log disabled ]]
         return
     end
 
-    self.CollisionComponent.OnComponentBeginOverlap:Add(self.CollisionComponent_OnComponentBeginOverlap, self)
-    self.CollisionComponent.OnComponentEndOverlap:Add(self.CollisionComponent_OnComponentEndOverlap, self)
+    self.ZoneMembership = CareZoneSkillHelper.NewZoneMembership()
+    self.ZoneSampleTimer = CareZoneSkillHelper.StartZoneSampler(self, function()
+        self:SampleZone()
+    end)
+    self:SampleZone()
 end
 
-function FeedTrigger:CollisionComponent_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp,
-                                                                OtherBodyIndex, bFromSweep, SweepResult)
-    if not self:HasAuthority() then
+--- 服务端持续采样：只在成员进出变化时结算护理区计数。
+function FeedTrigger:SampleZone()
+    if self.ZoneShutdown or self:HasAuthority() ~= true then
         return
     end
 
-    local playerController, playerPawn, uid = CareZoneSkillHelper.ResolvePlayerContextByActor(OtherActor, ACTION_NAME)
-    if not playerController then
+    local actors = CareZoneSkillHelper.QueryPlayersInZone(self)
+    if not actors then
+        if not self.ZoneSampleWarned then
+            self.ZoneSampleWarned = true
+            ugcprint("【FeedTrigger】区域采样暂不可用，等待下一轮重试")
+        end
         return
     end
 
-    self.OverlappingPlayerUIDs = self.OverlappingPlayerUIDs or {}
-    local currentCount = self.OverlappingPlayerUIDs[uid] or 0
-    self.OverlappingPlayerUIDs[uid] = currentCount + 1
-
-    if currentCount > 0 then
-        return
-    end
-
-    playerController:EnterCareZone(CARE_TYPE)
-    --[[ output log disabled ]]
-
+    self.ZoneSampleWarned = false
+    CareZoneSkillHelper.SyncZoneMembers(self.ZoneMembership, actors, ZONE_HANDLERS)
 end
 
-function FeedTrigger:CollisionComponent_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-    if not self:HasAuthority() then
+--- 停采样并结清本实例引用（重复销毁幂等）。
+function FeedTrigger:LuaShutdown()
+    if self.ZoneShutdown then
         return
     end
+    self.ZoneShutdown = true
 
-    local playerController, playerPawn, uid = CareZoneSkillHelper.ResolvePlayerContextByActor(OtherActor, ACTION_NAME)
-    if not playerController then
-        return
-    end
-
-    self.OverlappingPlayerUIDs = self.OverlappingPlayerUIDs or {}
-    local currentCount = self.OverlappingPlayerUIDs[uid] or 0
-    if currentCount <= 0 then
-        return
-    end
-
-    currentCount = currentCount - 1
-    self.OverlappingPlayerUIDs[uid] = currentCount
-
-    if currentCount > 0 then
-        return
-    end
-
-    self.OverlappingPlayerUIDs[uid] = nil
-    playerController:LeaveCareZone(CARE_TYPE)
-    --[[ output log disabled ]]
+    CareZoneSkillHelper.StopZoneSampler(self, self.ZoneSampleTimer)
+    self.ZoneSampleTimer = nil
+    CareZoneSkillHelper.ClearZoneMembers(self.ZoneMembership, LeaveZone)
+    self.ZoneMembership = nil
 end
 
 return FeedTrigger

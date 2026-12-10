@@ -13,13 +13,83 @@ local PaidCareSkillHelper = require("Script.Blueprint.Prefabs.Skills.Advanced.Pa
 local RankExclusiveTitle = require("Script.Common.Utils.RankExclusiveTitle")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 最终存档幂等状态与在线控制器管理模块
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物经验唯一同端权威结算入口
 local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig") -- 背包批量使用道具共享配置
-local NewPlayerTutorialPetReward = require("Script.Function.NewPlayerTutorialPetReward") -- 新手教程完成后的固定宠物奖励模块
+local NewPlayerTutorialRewardState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程奖励持久状态（宠物/金币独立幂等）
 local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper") -- 打工收益卡/宠物清理卡等限时卡的存档续期模块
 local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
 local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
+local PlayerCompensationCatalog = require("Script.Common.PlayerCompensationCatalog") -- 商品目录：虚拟物品与实体背包的唯一映射来源
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
 
 -- 模块级变量
+local SHOP_RECEIPT_ADD_SOURCE_BUY = 1 -- EVirtualItemAddItemSource.Buy：商业化购买触发的虚拟物品到账
+local _shopReceiptMap = nil -- 购买回执展示映射缓存（虚拟ID集合/金币实体集合，两套编号不互转）
+
+--- 构建购买回执展示映射：两个来源各用各自编号域，不互相转换、不调用任何执行器。
+--- 虚拟事件只认目录原 VirtualItemID；金币实体只认 Executor=BackpackItem 的 7 个 BackpackItemID。
+--- @return table 映射 { VirtualSet = table, BackpackSet = table }
+local function GetShopReceiptMap()
+    if _shopReceiptMap then
+        return _shopReceiptMap
+    end
+    local map = { VirtualSet = {}, BackpackSet = {} }
+    for _, compensationID in ipairs(PlayerCompensationCatalog.AllIDs()) do
+        local definition = PlayerCompensationCatalog.Get(compensationID) -- 单个商品的稳定定义
+        if definition and definition.Executor == PlayerCompensationCatalog.EXECUTOR_VIRTUAL then
+            local virtualItemID = tonumber(definition.VirtualItemID) -- 官方虚拟物品ID（到账事件的原键，保持原编号域）
+            if virtualItemID then
+                map.VirtualSet[virtualItemID] = true
+            end
+        elseif definition and definition.Executor == PlayerCompensationCatalog.EXECUTOR_BACKPACK then
+            local backpackItemID = tonumber(definition.BackpackItemID) -- 金币商店实体背包物品ID
+            if backpackItemID then
+                map.BackpackSet[backpackItemID] = true
+            end
+        end
+    end
+    _shopReceiptMap = map
+    return map
+end
+
+--- 将官方虚拟物品到账结果转为获得弹窗条目：只接原虚拟ID与原实收数量，不转实体、不再乘份数。
+--- @param itemList table 官方结果 ItemList（key=虚拟物品ID，value=实收数量）
+--- @return table 展示条目列表，每项 { ItemID = 虚拟物品ID, Count = 实收数量 }
+local function BuildShopReceiptItems(itemList)
+    local items = {}
+    if type(itemList) ~= "table" then
+        return items
+    end
+    local map = GetShopReceiptMap()
+    for rawItemID, rawCount in pairs(itemList) do
+        local itemID = tonumber(rawItemID) -- 官方结果中的物品ID（虚拟物品ID）
+        local count = tonumber(rawCount) -- 本次官方实收数量
+        if itemID and map.VirtualSet[itemID] and count and count > 0 and count == math.floor(count) then
+            items[#items + 1] = { ItemID = itemID, Count = math.floor(count) }
+        end
+    end
+    table.sort(items, function(a, b) return a.ItemID < b.ItemID end)
+    return items
+end
+
+--- 发送一次纯展示购买回执；服务端序号只用于丢弃乱序重复的客户端载荷。
+--- @param self UGCPlayerController_C 服务端控制器
+--- @param items table 展示条目列表
+--- @return nil 无返回值
+local function SendShopPurchaseReceipt(self, items)
+    if type(items) ~= "table" or #items == 0 then
+        return
+    end
+    local itemIDs = {} -- 物品ID平行数组（按来源为官方虚拟ID或金币实体ID；只传标量，避免嵌套表序列化差异）
+    local counts = {} -- 实收数量平行数组
+    for index, entry in ipairs(items) do
+        itemIDs[index] = entry.ItemID
+        counts[index] = entry.Count
+    end
+    self._ShopReceiptSequence = (tonumber(self._ShopReceiptSequence) or 0) + 1 -- 本控制器回执序号
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowShopPurchaseReceipt", itemIDs, counts, self._ShopReceiptSequence)
+end
+
 local _connectedControllers = {}
 local _dsListenerRegistered = false
 local TUTORIAL_TELEPORT_POSITIONS = { -- 新手引导任务区域的服务端目标坐标与可选旋转
@@ -594,8 +664,6 @@ local CF_KHDRPC = {}
 local AREA_CARE_COMPLETE_DELAY = 3.0 -- 喂食/清洁行为完成前的等待秒数
 local AREA_PLAY_MOOD_INTERVAL = 1.0 -- 娱乐区心情恢复的循环间隔秒数
 local AREA_CARE_STATUS_DELTA = 30 -- 喂食/清洁完成时恢复的对应属性点数（商业化测试用例：食品区投喂恢复饥饿30点，洗澡区普通清洁恢复清洁30点）
-local PET_LEVEL_CAP_FOR_EXP_CARD = 100 -- 宠物等级上限，达到该等级后经验卡经验溢出折算金币（商业化测试用例）
-local EXP_TO_GOLD_RATE = 5 -- 经验溢出折算金币比例，1经验=5金币（商业化测试用例）
 local PET_STATUS_MAX_ATTRIBUTE_MAP = { -- 宠物四项当前属性到宠物Actor上限属性的映射
     HP = "PetHealthMaxAdd",
     Hunger = "PetHungerMaxAdd",
@@ -1468,6 +1536,12 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
         end
     end
 
+    -- 经验类道具在扣除库存前检查权威绑定：未知/旧会话 Actor 明确失败，不扣卡。
+    if (itemConfig.ExpPerItem or itemConfig.WorkRewardMultiplier) and not ExpLevelUp.IsRegistered(self, Actor) then
+        ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 经验类道具目标宠物未在当前会话登记权威进度，不扣除库存, Type=" .. tostring(Type))
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物数据未就绪，请重试")
+        return nil
+    end
     local removeCallOk, removeError = pcall(function() -- 服务端批量扣除调用是否成功及错误信息
         UGCBackpackSystemV2.RemoveItemV2(PlayerPawn, itemConfig.ItemID, actualUseCount)
     end)
@@ -1497,22 +1571,15 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
     local effectCallOk, effectError = pcall(function() -- 道具效果执行是否发生Lua异常及错误信息
         if itemConfig.ExpPerItem then
             local totalExp = itemConfig.ExpPerItem * effectUseCount -- 本次批量增加的宠物经验
-            -- 商业化测试用例：经验溢出100级上限，则自动转化为金币（1经验=5金币）
-            local petLevel = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "Level")) or 1 -- 宠物当前等级
-            if petLevel >= PET_LEVEL_CAP_FOR_EXP_CARD then
-                local convertGold = math.floor(totalExp * EXP_TO_GOLD_RATE) -- 溢出经验折算的金币
-                local rewardPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 接收折算金币的玩家Pawn
-                if convertGold > 0 and rewardPawn then
-                    UGCAttributeSystem.AddGameAttributeValue(rewardPawn, "Gold", convertGold)
-                    ugcprint("【CF_KHDRPC+ServerReceiveUseItem】分支: 宠物等级已达" .. tostring(PET_LEVEL_CAP_FOR_EXP_CARD) .. "级, 经验转金币, TotalExp=" .. tostring(totalExp) .. ", ConvertGold=" .. tostring(convertGold))
-                else
-                    ugcprint("【CF_KHDRPC+ServerReceiveUseItem】分支: 宠物等级已达" .. tostring(PET_LEVEL_CAP_FOR_EXP_CARD) .. "级但折算金币为0或玩家Pawn缺失, TotalExp=" .. tostring(totalExp) .. ", HasPawn=" .. tostring(rewardPawn ~= nil))
-                end
-            else
-                UGCGameSystem.SendModeCustomEvent("ExpLevelUp", Actor, totalExp)
+            -- 经验卡统一走权威经验结算：宠物等级没有硬性上限（100 级后按 GetRequiredExp 线性成长），
+            -- 不再按旧版 100 级截断折算金币，否则 100 级以上使用经验卡会既不升级也不加经验。
+            local expApplied, expDetail = ExpLevelUp.ApplyExperience(self, Actor, totalExp)
+            if not expApplied then
+                ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 宠物经验权威结算未完成, Detail=" .. tostring(expDetail) .. ", TotalExp=" .. tostring(totalExp))
             end
-            ugcprint("【CF_KHDRPC+ServerReceiveUseItem】数据: 经验卡使用, PetLevel=" .. tostring(petLevel) .. ", TotalExp=" .. tostring(totalExp))
-            effectSuccess = true
+            local petLevel = tonumber((ExpLevelUp.GetAuthoritativeValues(self, nil, Actor))) or tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "Level")) or 1 -- 结算后的宠物等级（权威优先，Actor 仅最后兜底），仅用于日志
+            ugcprint("【CF_KHDRPC+ServerReceiveUseItem】数据: 经验卡使用, PetLevel=" .. tostring(petLevel) .. ", TotalExp=" .. tostring(totalExp) .. ", ExpApplied=" .. tostring(expApplied) .. ", Detail=" .. tostring(expDetail))
+            effectSuccess = expApplied == true
         elseif itemConfig.RestoreAttributes then
             local allRestoreSuccess = true -- 所有宠物状态恢复是否成功
             local restoreValuePerItem = tonumber(itemConfig.RestoreValuePerItem) or 0 -- 配置表要求的单个恢复点数，为0表示恢复到上限
@@ -1555,11 +1622,23 @@ function CF_KHDRPC.ServerReceiveUseItem(self, Type, Actor, RequestedCount)
             local baseExp = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "BaseWorkExp")) or 0 -- 宠物基础打工经验
             local goldRate = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "GoldRate")) or 1 -- 宠物金币倍率
             local expRate = tonumber(UGCAttributeSystem.GetGameAttributeValue(Actor, "ExpRate")) or 1 -- 宠物经验倍率
-            local totalGold = math.floor(baseGold * goldRate * itemConfig.WorkRewardMultiplier * effectUseCount) -- 本次批量获得金币
-            local totalExp = math.floor(baseExp * expRate * itemConfig.WorkRewardMultiplier * effectUseCount) -- 本次批量获得宠物经验
+            local sweepMultiplier = itemConfig.WorkRewardMultiplier * effectUseCount
+            local totalGold, totalExp = PetProgressionCalc.ComputeFinalWorkReward(
+                self,
+                Actor,
+                baseGold * sweepMultiplier,
+                baseExp * sweepMultiplier,
+                goldRate,
+                expRate,
+                1.0,
+                { isOffline = false, allowTemple3Crit = false }
+            ) -- 本次批量扫荡获得金币与经验（同源表 21 算子）
             local playerGold = tonumber(UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "Gold")) or 0 -- 玩家当前金币
             UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "Gold", playerGold + totalGold)
-            UGCGameSystem.SendModeCustomEvent("ExpLevelUp", Actor, totalExp)
+            local sweepExpApplied, sweepExpDetail = ExpLevelUp.ApplyExperience(self, Actor, totalExp)
+            if not sweepExpApplied then
+                ugcprint("【CF_KHDRPC+ServerReceiveUseItem】错误: 扫荡经验权威结算未完成, Detail=" .. tostring(sweepExpDetail) .. ", TotalExp=" .. tostring(totalExp))
+            end
             local petName = "" -- 本次扫荡收益对应的宠物名称
             if self.WarehouseData then
                 for _, warehouseData in ipairs(self.WarehouseData) do
@@ -1646,7 +1725,29 @@ function CF_KHDRPC.Server_SendLoad(self)
         --[[ output log disabled ]]
         UGCGameSystem.SendModeCustomEvent("PlayerMSEvent", selfPlayerKey)
         UGCGameSystem.SendModeCustomEvent("PlayerComeBack", selfPlayerKey)
-        UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyPet, self)
+        if not self._OnBuyPetDelegateBound then
+            UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyPet, self)
+            self._OnBuyPetDelegateBound = true
+        end
+        -- 购买到账回执：每个控制器只绑定一次官方虚拟物品结果委托，重复 Server_SendLoad 不重绑。
+        if not self._ShopReceiptDelegateBound then
+            local virtualItemManager = UGCGamePartSystem.GetGamePartGlobalActor("VirtualItemManager") -- 官方虚拟物品全局管理器
+            local delegateBound = false -- 本次绑定是否成功
+            if virtualItemManager and virtualItemManager.AddItemResultDelegate then
+                local bindOk, bindError = pcall(function()
+                    virtualItemManager.AddItemResultDelegate:Add(CF_KHDRPC.OnShopPurchaseVirtualItemResult, self)
+                end)
+                if bindOk then
+                    delegateBound = true
+                    self._ShopReceiptManager = virtualItemManager
+                else
+                    ugcprint("【CF_KHDRPC+Server_SendLoad】错误: 绑定购买到账委托失败, Error=" .. tostring(bindError))
+                end
+            else
+                ugcprint("【CF_KHDRPC+Server_SendLoad】分支: VirtualItemManager 未就绪，购买回执暂不可用")
+            end
+            self._ShopReceiptDelegateBound = delegateBound
+        end
         if PlayerPawn then
             UGCPlayerPawnSystem.SetIsInvincible(PlayerPawn, true)
             --[[ output log disabled ]]
@@ -1658,6 +1759,11 @@ function CF_KHDRPC.Server_SendLoad(self)
         else
             ugcprint("【CF_KHDRPC+Server_SendLoad】分支: UID仍未就绪，未创建0键；后续保存失败日志将暴露该问题")
         end
+        pcall(function()
+            local PetWheelService = require("Script.Common.PetWheelService")
+            local payload = PetWheelService.BuildClientSyncPayload(self)
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+        end)
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
@@ -1979,15 +2085,8 @@ local function ResetPetsAndCareStateForMapTeleport(self)
     self.CurrentAreaCareType = nil
     self.CurrentAreaRideType = nil
 
-    if self.ClearCurrentCareSkill then
-        pcall(function() self:ClearCurrentCareSkill() end)
-    end
-    if self.ActiveCareZoneCounts then
-        for careType in pairs(self.ActiveCareZoneCounts) do
-            self.ActiveCareZoneCounts[careType] = 0
-        end
-    end
-    self.LastEnteredCareZone = nil
+    -- 传送不再按位置派发清空护理区资格：护理区计数已改由持续性盒采样结算，
+    -- 同盒传送或传送失败不应人工清空 ActiveCareZoneCounts、LastEnteredCareZone 与当前护理技能。
 
     local workingPet = self.CurrentWorkingPetActor -- 当前正在打工的宠物Actor
     local areaCarePet = self._AreaCarePetActor -- 当前区域护理绑定的宠物Actor
@@ -2161,50 +2260,61 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
     end
     --[[ output log disabled ]]
 
-    -- 使用DJCWD（低级宠物蛋）宠物池
-    local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Data/Table/Customized/PetPool/DJCWD.DJCWD')
-    if not petPoolTablePath then
-        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 宠物池表路径无效")
-        return
-    end
-    local rowCount = UGCGameSystem.GetTableCount(petPoolTablePath) or 0
-    if rowCount <= 0 then
-        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 宠物池为空")
-        return
-    end
+    -- 首次领养随机结果在首次持久化前冻结：同会话重试必须复用同一只，不能重抽或再生成第二只。
+    local frozenSelection = self._FirstAdoptSelection -- 已冻结的首次领养选择
+    local selectedPet = nil -- 本次使用的宠物池行
+    if type(frozenSelection) == "table" and tostring(frozenSelection.PetPath or "") ~= "" then
+        selectedPet = frozenSelection
+        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】分支: 复用已冻结的首次领养选择, Id=" .. tostring(frozenSelection.Id) .. ", Path=" .. tostring(frozenSelection.PetPath))
+    else
+        -- 使用DJCWD（低级宠物蛋）宠物池
+        local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Data/Table/Customized/PetPool/DJCWD.DJCWD')
+        if not petPoolTablePath then
+            ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 宠物池表路径无效")
+            return
+        end
+        local rowCount = UGCGameSystem.GetTableCount(petPoolTablePath) or 0
+        if rowCount <= 0 then
+            ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 宠物池为空")
+            return
+        end
 
-    -- 收集可用宠物（首次领养也跳过已拥有宠物，避免重复）
-    self._ownedPetIds = self._ownedPetIds or {}
-    local availablePets = {}
-    for i = 1, rowCount do
-        local rowData = UGCGameSystem.GetTableDataByRowName(petPoolTablePath, i)
-        if rowData and rowData.Id then
-            local owned = false
-            for _, ownedId in ipairs(self._ownedPetIds) do
-                if ownedId == rowData.Id then
-                    owned = true
-                    --[[ output log disabled ]]
-                    break
+        -- 收集可用宠物（首次领养也跳过已拥有宠物，避免重复）
+        self._ownedPetIds = self._ownedPetIds or {}
+        local availablePets = {}
+        for i = 1, rowCount do
+            local rowData = UGCGameSystem.GetTableDataByRowName(petPoolTablePath, i)
+            if rowData and rowData.Id then
+                local owned = false
+                for _, ownedId in ipairs(self._ownedPetIds) do
+                    if ownedId == rowData.Id then
+                        owned = true
+                        break
+                    end
+                end
+                if not owned then
+                    table.insert(availablePets, rowData)
                 end
             end
-            if not owned then
-                table.insert(availablePets, rowData)
-                --[[ output log disabled ]]
-            end
         end
-    end
-    if #availablePets <= 0 then
-        --[[ output log disabled ]]
-        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "所有宠物已拥有")
-        --[[ output log disabled ]]
-        return
-    end
+        if #availablePets <= 0 then
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "所有宠物已拥有")
+            return
+        end
 
-    -- 初始抽奖恢复为随机抽取；如需临时固定宠物，可在此处增加指定路径匹配逻辑。
-    math.randomseed(UGCGameSystem.GetServerTimeSec())
-    local randomIndex = math.random(1, #availablePets)
-    local selectedPet = availablePets[randomIndex]
-    --[[ output log disabled ]]
+        -- 初始抽奖恢复为随机抽取；如需临时固定宠物，可在此处增加指定路径匹配逻辑。
+        math.randomseed(UGCGameSystem.GetServerTimeSec())
+        local randomIndex = math.random(1, #availablePets)
+        selectedPet = availablePets[randomIndex]
+        self._FirstAdoptSelection = {
+            Id = selectedPet.Id,
+            PetPath = selectedPet.PetPath or "",
+            Texture = selectedPet.Texture or "",
+            Name = selectedPet.Name or "",
+            ModelName = selectedPet.ModelName or "",
+        }
+        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】关键数据: 已冻结首次领养选择, Id=" .. tostring(selectedPet.Id) .. ", Path=" .. tostring(selectedPet.PetPath))
+    end
 
     local petPath = selectedPet.PetPath or ""
     local iconTexture = selectedPet.Texture or ""
@@ -2219,24 +2329,46 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
         ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 无法获取PlayerState")
         return
     end
-    PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 }, petName, iconTexture, charmValue, modelName)
-    --[[ output log disabled ]]
+    local spawnOk, petActor = pcall(function() -- 首次宠物生成及仓库登记保护
+        return PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 }, petName, iconTexture, charmValue, modelName)
+    end)
+    if not spawnOk or not petActor then
+        -- 关键修复：首次宠物没有确认登记时不得写 FirstAdoptPet=false，也不得继续开蛋。
+        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 首次宠物生成失败，保持首次领养资格, SpawnOk=" .. tostring(spawnOk) .. ", PetActor=" .. tostring(petActor) .. ", Error=" .. tostring(petActor) .. ", petPath=" .. tostring(petPath))
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "首次领养失败，请稍后重试")
+        return
+    end
+    ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】关键数据: 首次宠物已登记, PetActor=" .. tostring(petActor) .. ", Path=" .. tostring(petPath))
 
     -- 将Id加入已拥有列表
-    table.insert(self._ownedPetIds, selectedPet.Id)
+    if selectedPet.Id ~= nil then
+        table.insert(self._ownedPetIds, selectedPet.Id)
+    end
     --[[ output log disabled ]]
 
-    -- 设置FirstAdoptPet=false并立即存档
+    -- 首次宠物快照、FirstAdoptPet=false 与教程「已领养未结束」状态同次提交。
+    local tutorialState = NewPlayerTutorialRewardState.NewAdopted({ Path = petPath, Name = petName, ModelName = modelName }) -- 本轮首次领养的教程初始状态
+    self._NewPlayerTutorialRewardState = tutorialState
     self.FirstAdoptPet = false
     self._NewPlayerTutorialRewardEligible = true -- 首次领养成功后获得本局新手教程奖励资格
     self._NewPlayerTutorialRewardGranted = false -- 本局新手教程奖励是否已经发放
-    local archiveUpdateOk, archiveUpdateReason = ControllerExitGame.UpdatePlayerArchive(self, "FirstAdoptPet", function(PlayerData, playerUID)
+    local archiveUpdateOk, archiveUpdateReason = NewPlayerTutorialRewardState.Mutate(self, "FirstAdoptPetState", function(latestState, PlayerData)
+        -- 快照必须在真正 mutation 内基于本次 latestData 构建：期间新增的其他宠物不得被旧快照覆盖。
+        local archivedPetList = type(PlayerData.PetData) == "table" and PlayerData.PetData or {} -- mutation 内最新档宠物记录
+        local petSnapshot, petSnapshotOk, petSnapshotReason = ControllerExitGame.BuildPetDataSnapshot(self, archivedPetList) -- 首次宠物快照
+        if not petSnapshotOk or type(petSnapshot) ~= "table" then
+            ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 首次宠物快照构建失败，拒绝整次提交, Reason=" .. tostring(petSnapshotReason))
+            return false
+        end
         PlayerData["FirstAdoptPet"] = false
-        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】关键数据: UID=" .. tostring(playerUID) .. ", FirstAdoptPet=false")
-        return true
-    end) -- 首次领养状态的串行存档更新结果
+        PlayerData["PetData"] = petSnapshot
+        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】关键数据: FirstAdoptPet=false, TutorialStage=adopted, PetCount=" .. tostring(#petSnapshot))
+        return tutorialState
+    end) -- 首次领养状态、教程状态与宠物快照的串行严格存档更新并回读
     if not archiveUpdateOk then
-        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 首次领养状态存档失败, reason=" .. tostring(archiveUpdateReason))
+        ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 首次领养状态存档失败，本局保留运行态与冻结选择供重试, reason=" .. tostring(archiveUpdateReason))
+    else
+        self._FirstAdoptSelection = nil
     end
     --[[ output log disabled ]]
 
@@ -2256,63 +2388,22 @@ function CF_KHDRPC.ServerRPC_ClaimTutorialReward(self, claimReason)
     local normalizedReason = tostring(claimReason or "") -- 归一化后的领奖原因
     ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]开始 ===")
     ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】数据: claimReason=" .. tostring(normalizedReason) .. ", rewardGold=" .. tostring(TUTORIAL_COMPLETION_REWARD) .. ", self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", eligible=" .. tostring(self and self._NewPlayerTutorialRewardEligible) .. ", granted=" .. tostring(self and self._NewPlayerTutorialRewardGranted))
-    if hasAuthority then
-        if normalizedReason ~= "complete" and normalizedReason ~= "skip" then
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 非法领奖原因，拒绝发奖, claimReason=" .. tostring(normalizedReason))
-            return false
-        end
-        if self._NewPlayerTutorialRewardGranted == true then
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】分支: 新手教程奖励已发放，拒绝重复发奖")
-            return false
-        end
-        if self._NewPlayerTutorialRewardEligible ~= true then
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】分支: 当前玩家没有新手教程奖励资格，拒绝发奖")
-            return false
-        end
-
-        local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 接收新手教程金币奖励的玩家Pawn
-        if not playerPawn then
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 无法获取玩家Pawn，未发放奖励")
-            return false
-        end
-
-        self._NewPlayerTutorialRewardEligible = false
-        self._NewPlayerTutorialRewardGranted = true
-        if normalizedReason == "complete" or normalizedReason == "skip" then
-            local petGrantOk, petGrantResult, petGrantReason = pcall(function() -- 新手教程完成宠物奖励保护
-                return NewPlayerTutorialPetReward.Grant(self)
-            end)
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】关键数据: petGrantOk=" .. tostring(petGrantOk) .. ", petGrantResult=" .. tostring(petGrantResult) .. ", petGrantReason=" .. tostring(petGrantReason))
-            if not petGrantOk or petGrantResult ~= true then
-                self._NewPlayerTutorialRewardEligible = true
-                self._NewPlayerTutorialRewardGranted = false
-                ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 新手教程宠物奖励失败，已恢复领奖资格, error=" .. tostring(petGrantReason or petGrantResult))
-                return false
-            end
-        end
-        local addOk, addError = pcall(function() -- 新手教程金币奖励发放结果
-            UGCAttributeSystem.AddGameAttributeValue(playerPawn, "Gold", TUTORIAL_COMPLETION_REWARD)
-        end)
-        if not addOk then
-            self._NewPlayerTutorialRewardEligible = true
-            self._NewPlayerTutorialRewardGranted = false
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 金币奖励发放失败，已恢复领奖资格, error=" .. tostring(addError))
-            return false
-        end
-
-        local rewardTip = "新手教程奖励已到账：金币 +10000" -- 本次教程奖励客户端提示
-        if normalizedReason == "complete" or normalizedReason == "skip" then
-            rewardTip = "新手教程奖励已到账：金币 +10000，宠物牛来已加入仓库"
-        end
-        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", rewardTip)
-        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】数据: PlayerPawn=" .. tostring(playerPawn) .. ", claimReason=" .. tostring(normalizedReason) .. ", grantedGold=" .. tostring(TUTORIAL_COMPLETION_REWARD) .. ", rewardTip=" .. rewardTip)
-        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]完毕：成功 ===")
-        return true
-    else
+    if not hasAuthority then
         ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 非服务端权威端调用，拒绝发奖")
         ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]完毕：端侧错误 ===")
         return false
     end
+    local ok, resultReason, petStatus, goldStatus = NewPlayerTutorialRewardState.Claim(self, normalizedReason, "TutorialRPC") -- 持久状态驱动的宠物/金币独立结算结果
+    ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】关键数据: Ok=" .. tostring(ok) .. ", Reason=" .. tostring(resultReason) .. ", Pet=" .. tostring(petStatus) .. ", Gold=" .. tostring(goldStatus) .. ", claimReason=" .. tostring(normalizedReason))
+    -- 回执交给客户端收尾；RPC 分发器本身不返回处理结果。
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTutorialRewardResult", ok == true, tostring(resultReason or ""), tostring(petStatus or ""), tostring(goldStatus or ""))
+    if ok == true then
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "新手教程奖励已到账：金币 +10000，宠物牛来已加入仓库")
+    elseif resultReason ~= "InvalidReason" then
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "新手教程奖励发放未完成，请稍后重试")
+    end
+    ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]完毕：" .. (ok == true and "成功" or "未完成") .. " ===")
+    return ok == true
 end
 
 --- 服务端RPC：从金币商城购买物品
@@ -2344,7 +2435,97 @@ function CF_KHDRPC.ServerRPC_BuyItemFromCoinShop(self, ItemID, Count, TotalPrice
     end
     local newGold = currentGold - TotalPrice
     UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "Gold", newGold)
-    pcall(UGCBackpackSystemV2.AddItemV2, PlayerPawn, ItemID, Count)
+    -- 先记发放前数量，AddItemV2 官方返回缺失时用它做前后差，避免假报成功。
+    local beforeCount = nil -- 发放前背包数量
+    local beforeOk, beforeResult = pcall(function()
+        return UGCBackpackSystemV2.GetItemCountV2(PlayerPawn, ItemID)
+    end)
+    if beforeOk then
+        beforeCount = tonumber(beforeResult)
+    end
+    -- 金币商店走实体背包发放：回执只按金币实体 BackpackItemID 集合匹配，不参与官方虚拟事件。
+    -- 官方 AddItemV2 是否会同步触发 Source=Buy 委托没有运行时证据，本批不假设；虚拟回执只认原 VirtualItemID，
+    -- 实体ID 不会落入虚拟集合，因此不做全局时间抑制也不会把金币购买误判成虚拟到账。
+    local addOk, addResult = pcall(UGCBackpackSystemV2.AddItemV2, PlayerPawn, ItemID, Count) -- 官方发放结果
+    if not addOk then
+        ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】错误: AddItemV2执行异常，不展示获得弹窗, ItemID=" .. tostring(ItemID) .. ", Error=" .. tostring(addResult))
+        return
+    end
+    local addedCount = tonumber(addResult) -- 官方返回的实际添加数量
+    if addedCount == nil then
+        local afterOk, afterResult = pcall(function()
+            return UGCBackpackSystemV2.GetItemCountV2(PlayerPawn, ItemID)
+        end)
+        local afterCount = afterOk and tonumber(afterResult) or nil
+        if beforeCount ~= nil and afterCount ~= nil then
+            addedCount = afterCount - beforeCount
+        end
+    end
+    if addedCount == nil or addedCount < 0 or addedCount > Count then
+        ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】错误: 到账数量不可确认，不展示获得弹窗, ItemID=" .. tostring(ItemID) .. ", Count=" .. tostring(Count) .. ", AddedCount=" .. tostring(addedCount) .. ", BeforeCount=" .. tostring(beforeCount))
+        return
+    end
+    local actualCount = math.floor(addedCount) -- 本次真实到账数量
+    if actualCount <= 0 then
+        ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】分支: 实际到账为0，不展示获得弹窗, ItemID=" .. tostring(ItemID))
+        return
+    end
+    local receiptMap = GetShopReceiptMap()
+    if receiptMap.BackpackSet[ItemID] then
+        SendShopPurchaseReceipt(self, { { ItemID = ItemID, Count = actualCount } })
+    else
+        ugcprint("【CF_KHDRPC+ServerRPC_BuyItemFromCoinShop】分支: 非普通商品，跳过获得弹窗, ItemID=" .. tostring(ItemID))
+    end
+    if actualCount < Count then
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", string.format("本次实收%d/%d，背包已满部分未到账", actualCount, Count))
+    end
+end
+
+--- 官方虚拟物品到账回调：只把商业化购买的普通商品转成一次客户端纯展示回执。
+--- @param self UGCPlayerController_C 服务端控制器
+--- @param Result table 官方结果（bSucceeded/PlayerKey/ItemList/Source）
+--- @return nil 无返回值
+function CF_KHDRPC.OnShopPurchaseVirtualItemResult(self, Result)
+    if type(Result) ~= "table" or not self then
+        return
+    end
+    local serverOk, isServer = pcall(function()
+        return UGCGameSystem.IsServer()
+    end)
+    if not serverOk or isServer ~= true then
+        return
+    end
+    if Result.bSucceeded ~= true then
+        return
+    end
+    if tonumber(Result.Source) ~= SHOP_RECEIPT_ADD_SOURCE_BUY then
+        return -- 只处理商业化（绿洲币）购买，邮件/补偿/兑换不弹获得窗
+    end
+    local playerKey = tonumber(Result.PlayerKey) -- 到账玩家PlayerKey
+    local selfPlayerKey = tonumber(self.PlayerKey) -- 当前控制器PlayerKey
+    if not selfPlayerKey or selfPlayerKey <= 0 then
+        local keyOk, keyResult = pcall(function()
+            return UGCGameSystem.GetPlayerKeyByPlayerController(self)
+        end)
+        if keyOk then
+            selfPlayerKey = tonumber(keyResult)
+        end
+    end
+    if not playerKey or not selfPlayerKey or selfPlayerKey ~= playerKey then
+        return
+    end
+    if self._ArchiveExitStarted then
+        return -- 服务端退出流程已开始，不再展示
+    end
+    local currentController = UGCGameSystem.GetPlayerControllerByPlayerKey(playerKey) -- 当前PlayerKey对应的有效控制器
+    if not currentController or currentController ~= self then
+        return
+    end
+    local items = BuildShopReceiptItems(Result.ItemList)
+    if #items == 0 then
+        return -- 没有可展示的普通商品（宠物/权益/蛋等专用结算）
+    end
+    SendShopPurchaseReceipt(self, items)
 end
 
 ----------------------------------------------------------------------
@@ -2581,7 +2762,7 @@ function CF_KHDRPC.OnItemSelected(self, Index, PetStateUI)
     self.PetStateUI.Mood = UGCAttributeSystem.GetGameAttributeValue(self.PetStateUI.PetActor, "Mood") or 0
     self.PetStateUI.Clean = UGCAttributeSystem.GetGameAttributeValue(self.PetStateUI.PetActor, "Cleanliness") or 0
     self.PetStateUI.Behavior = UGCAttributeSystem.GetGameAttributeValue(self.PetStateUI.PetActor, "Behavior") or 0
-    self.PetStateUI.ExpMax = UGCAttributeSystem.GetGameAttributeValue(self.PetStateUI.PetActor, "ExpMax") or 0
+    self.PetStateUI.ExpMax = UGCAttributeSystem.GetGameAttributeValue(self.PetStateUI.PetActor, "EXPMax") or 0
 
     local ui3dName = self.WarehouseData[Index].UI3D
     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientUpdateUI3D", ui3dName)
@@ -2602,12 +2783,20 @@ function CF_KHDRPC.Warehouse(self, behavior, actor)
         if not actor then
             ugcprint("【CF_KHDRPC+Warehouse】错误: actor为空，无法处理仓库行为")
         elseif behavior == 1 then
-            --[[ output log disabled ]]
+            actor._ManualRecalledFromWork = true
+            actor._AutoCareLastWorkArea = nil
+            local okMeta, Phase2ArchiveHelper = pcall(require, "Script.Common.Utils.Phase2ArchiveHelper")
+            if okMeta and Phase2ArchiveHelper and Phase2ArchiveHelper.UpdatePetRuntimeBehavior then
+                Phase2ArchiveHelper.UpdatePetRuntimeBehavior(self, actor, 2)
+            end
             UGCAttributeSystem.SetGameAttributeValue(actor, "Behavior", 2)
             local TeleportLocation = { X = 22058.283203, Y = 34191.171875, Z = -812.594116 }
             actor:K2_SetActorLocation(TeleportLocation, false, false, false)
         elseif behavior == 2 then
-            --[[ output log disabled ]]
+            local okMeta, Phase2ArchiveHelper = pcall(require, "Script.Common.Utils.Phase2ArchiveHelper")
+            if okMeta and Phase2ArchiveHelper and Phase2ArchiveHelper.UpdatePetRuntimeBehavior then
+                Phase2ArchiveHelper.UpdatePetRuntimeBehavior(self, actor, 1)
+            end
             UGCAttributeSystem.SetGameAttributeValue(actor, "Behavior", 1)
             local PlayerCharacter = UGCPlayerControllerSystem.GetPlayerCharacter(self)
             local TeleportLocation = nil
@@ -2683,6 +2872,10 @@ function CF_KHDRPC.Warehouse(self, behavior, actor)
         else
             --[[ output log disabled ]]
         end
+        if actor and self.OnPetBehaviorChanged then
+            local currentActorBehavior = UGCAttributeSystem.GetGameAttributeValue(actor, "Behavior")
+            self:OnPetBehaviorChanged(actor, currentActorBehavior)
+        end
     else
         --[[ output log disabled ]]
     end
@@ -2702,7 +2895,9 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
         local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前控制器所属玩家Pawn
         local resolvedPetActor = ResolveOwnedPetActor(self, PetActor) -- 归属校验后的宠物Actor
         local requestedWorkCount = tonumber(WorkCount) -- 客户端请求的打工次数
-        local workMaxCount = playerPawn and tonumber(UGCAttributeSystem.GetGameAttributeValue(playerPawn, "WorkMaxCount")) or 0 -- 玩家权威打工次数上限
+        local baseWorkMaxCount = playerPawn and tonumber(UGCAttributeSystem.GetGameAttributeValue(playerPawn, "WorkMaxCount")) or 0 -- 玩家基础打工次数上限
+        local accPools = PetProgressionCalc.GetAccountPools(self)
+        local workMaxCount = baseWorkMaxCount + (accPools and accPools.workMaxCountAdd or 0) -- 叠加羁绊额外派遣上限
         --[[ output log disabled ]]
         if not playerPawn then
             --[[ output log disabled ]]
@@ -3157,7 +3352,12 @@ local function RestoreAllPetCurrentAttributes(self, maxAttributeName, currentAtt
 						local oldCurrentValue = UGCAttributeSystem.GetGameAttributeValue(petActor, currentAttributeName) -- 宠物恢复前的当前状态值，仅用于日志
 						--[[ output log disabled ]]
 
-						UGCAttributeSystem.SetGameAttributeValue(petActor, maxAttributeName, newMaxValue)
+						-- 合并档次/跨10级/图鉴四维上限与玩家最新天赋上限，绝不把高档次宠物的上限倒扣回玩家基础天赋值
+						local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
+						local statusMaxMap = PetProgressionCalc and PetProgressionCalc.GetPetStatusMax and PetProgressionCalc.GetPetStatusMax(self, petActor, playerPawn) or nil
+						local tierMaxValue = statusMaxMap and tonumber(statusMaxMap[currentAttributeName]) or nil
+						local resolvedMaxValue = math.max(tonumber(oldMaxValue) or 100, tonumber(newMaxValue) or 100, tierMaxValue or 100)
+						UGCAttributeSystem.SetGameAttributeValue(petActor, maxAttributeName, resolvedMaxValue)
 						local timerOk, timerError = pcall(function() -- 等待上限生效后恢复当前属性的定时器创建结果与错误信息
 							UGCGameSystem.SetTimer(scheduledPetActor, function()
 								--[[ output log disabled ]]
@@ -3563,22 +3763,207 @@ function CF_KHDRPC.ServerRPC_BoostPet(self, PetActor)
         end
     end
     --[[ output log disabled ]]
-    -- 通知客户端标记已助力状态（刷新头顶显示）+ 即时 3D 飘字反馈（G6）
-    local boosterPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 助力方 Pawn，用于取昵称
-    local boosterName = "" -- 助力方昵称；取不到时传空串，飘字只显示加成不显示名字
-    if boosterPawn then
-        local okName, nameOrError = pcall(function()
-            return UGCPawnAttrSystem.GetPlayerName(boosterPawn)
-        end)
-        if okName and nameOrError ~= nil then
-            boosterName = tostring(nameOrError)
-        end
-    end
-    -- 叠加次数只存在服务端会话数据里，客户端读不到，必须随 RPC 下发
-    local boostStack = PowerCharmManager.GetBoostCount(PetActor) or 0
-    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientMarkPetBoosted", PetActor, boosterName, boostStack)
+    -- 通知客户端标记已助力状态（刷新头顶显示）
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientMarkPetBoosted", PetActor)
     -- 通知对应宠物更新头顶显示
     UGCGameSystem.SendModeCustomEvent("RefreshPetPowerUI", PetActor)
+end
+
+----------------------------------------------------------------------
+-- 绿洲币宠物自选券兑换（服务端权威事务）
+----------------------------------------------------------------------
+
+local OASIS_VOUCHER_ITEM_ID = 8310078 -- 绿洲币宠物自选券的实体物品ID（UGCBattleItem 8310078）
+local OASIS_VOUCHER_LOCK_KEY = "_oasisVoucherExchangeInProgress" -- 三只绿洲币宠物共用的玩家级券兑换锁
+local OASIS_VOUCHER_HALT_KEY = "_oasisVoucherExchangeHalted" -- 券扣减/存档状态异常后的停新兑换标记
+local OASIS_VOUCHER_CONFIG = {
+    QLCWD = { ProductID = 9000047, PurchaseBit = 1, DisplayName = "青龙" }, -- 青龙：官方商品9000047，永久位1
+    BHCWD = { ProductID = 9000048, PurchaseBit = 2, DisplayName = "白虎" }, -- 白虎：官方商品9000048，永久位2
+    HLCWD = { ProductID = 9000049, PurchaseBit = 4, DisplayName = "九尾狐" }, -- 九尾狐：官方商品9000049，永久位4
+    NWCWD = { ProductID = 9000053, PurchaseBit = 8, DisplayName = "奶泡蛙" }, -- 奶泡蛙：官方商品9000053，永久位8
+    WLCWD = { ProductID = 9000054, PurchaseBit = 16, DisplayName = "啸月狼" }, -- 啸月狼：官方商品9000054，永久位16
+    XWCWD = { ProductID = 9000055, PurchaseBit = 32, DisplayName = "玄武" }, -- 玄武：官方商品9000055，永久位32
+    KFCWD = { ProductID = 9000056, PurchaseBit = 64, DisplayName = "翠小羽" }, -- 翠小羽：官方商品9000056，永久位64
+    SYCWD = { ProductID = 9000057, PurchaseBit = 128, DisplayName = "潮流鲨" }, -- 潮流鲨：官方商品9000057，永久位128
+    XHCWD = { ProductID = 9000058, PurchaseBit = 256, DisplayName = "香蕉猴" }, -- 香蕉猴：官方商品9000058，永久位256
+}
+
+--- 向客户端显示一条提示文本。
+--- @param self UGCPlayerController_C 玩家控制器
+--- @param tipText string 提示文本
+--- @return nil 无返回值
+local function ShowOasisVoucherTip(self, tipText)
+    local tipOk, tipError = pcall(function()
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", tostring(tipText))
+    end)
+    if not tipOk then
+        ugcprint("【CF_KHDRPC+ShowOasisVoucherTip】警告: 客户端提示发送失败, Error=" .. tostring(tipError))
+    end
+end
+
+--- 服务端：使用1张绿洲币宠物自选券兑换指定宠物。
+--- 只接受宠物池行名（QLCWD/BHCWD/HLCWD），客户端不得传入商品ID、价格、数量或宠物路径。
+--- 事务顺序：白名单/就绪/已拥有校验 -> 读券 -> 扣券并回读差恰1 -> 写永久位并合并存档 -> 只生成一次宠物。
+--- 失败处置：差0拒绝本次；读失败或异常差停新兑换且不盲退重扣；生成失败不返券、不重发，保留权益待重登补发。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param RowName string 宠物池行名（QLCWD/BHCWD/HLCWD）
+--- @return nil 无返回值
+function CF_KHDRPC.ServerRPC_ExchangeOasisPetWithVoucher(self, RowName)
+    if not self then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: self为空，拒绝兑换")
+        return
+    end
+    local hasAuthority = self:HasAuthority() -- 当前RPC是否在服务端执行
+    if not hasAuthority then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 客户端调用服务端RPC，拒绝执行")
+        return
+    end
+
+    local config = OASIS_VOUCHER_CONFIG[RowName] -- 当前请求对应的宠物池配置
+    if not config then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 行名不在白名单，拒绝兑换, RowName=" .. tostring(RowName))
+        ShowOasisVoucherTip(self, "无效的兑换请求")
+        return
+    end
+
+    if self[OASIS_VOUCHER_HALT_KEY] == true then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 券兑换处于停用状态，拒绝新兑换, RowName=" .. tostring(RowName))
+        ShowOasisVoucherTip(self, "自选券兑换暂不可用，请稍后重试")
+        return
+    end
+    if self[OASIS_VOUCHER_LOCK_KEY] == true then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 玩家券兑换锁已占用，拒绝并发兑换, RowName=" .. tostring(RowName))
+        ShowOasisVoucherTip(self, "兑换处理中，请稍候")
+        return
+    end
+
+    local archiveReady = self.IsPetArchiveReady and self:IsPetArchiveReady() or (self._PetArchiveReady == true) -- 宠物存档是否已恢复完成
+    local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前玩家Pawn
+    local PlayerState = UGCGameSystem.GetPlayerStateByPlayerController(self) -- 当前玩家状态（宠物生成入口）
+    local petDataArrReady = self.PetDataArr ~= nil -- 运行时宠物数组是否已初始化
+    local petDataStrctReady = self.PetDataStrct ~= nil -- 持久化宠物记录数组是否已初始化
+    local warehouseReady = self.WarehouseData ~= nil -- 仓库数据数组是否已初始化
+    if archiveReady ~= true or not PlayerPawn or not PlayerState or not petDataArrReady or not petDataStrctReady or not warehouseReady then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 玩家档案/宠物/背包未就绪，拒绝兑换, ArchiveReady=" .. tostring(archiveReady) .. ", Pawn=" .. tostring(PlayerPawn) .. ", PlayerState=" .. tostring(PlayerState) .. ", PetDataArr=" .. tostring(petDataArrReady) .. ", PetDataStrct=" .. tostring(petDataStrctReady) .. ", Warehouse=" .. tostring(warehouseReady))
+        ShowOasisVoucherTip(self, "数据加载中，请稍后重试")
+        return
+    end
+
+    local oldFlags = tonumber(self._oasisPetPurchaseFlags) or 0 -- 当前三只绿洲币宠物的永久购买标记位
+    local alreadyPurchased = math.floor(oldFlags / config.PurchaseBit) % 2 == 1 -- 目标宠物是否已有永久购买位
+    if alreadyPurchased then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 目标宠物已有永久购买位，拒绝兑换, RowName=" .. tostring(RowName) .. ", Flags=" .. tostring(oldFlags))
+        ShowOasisVoucherTip(self, "该宠物已拥有，请选择其他宠物")
+        return
+    end
+
+    local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Data/Table/Customized/PetPool/' .. RowName .. '.' .. RowName) -- 目标宠物池表完整路径
+    local rowCount = petPoolTablePath and (UGCGameSystem.GetTableCount(petPoolTablePath) or 0) or 0 -- 宠物池配置行数
+    local rowData = rowCount == 1 and UGCGameSystem.GetTableDataByRowName(petPoolTablePath, 1) or nil -- 宠物池首行配置（三池各恰一条）
+    if not rowData then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 宠物池行数不是1或读取失败，拒绝兑换, RowName=" .. tostring(RowName) .. ", RowCount=" .. tostring(rowCount))
+        ShowOasisVoucherTip(self, "宠物配置异常，请联系管理员")
+        return
+    end
+    local petPath = rowData.PetPath or "" -- 目标宠物蓝图路径
+    if petPath == "" then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 宠物池PetPath为空，拒绝兑换, RowName=" .. tostring(RowName))
+        ShowOasisVoucherTip(self, "宠物配置异常，请联系管理员")
+        return
+    end
+
+    local ownedPetKeys = BuildOwnedPetKeys(self) -- 已拥有宠物路径/ID集合（跨运行时数组与仓库）
+    if ownedPetKeys["path:" .. tostring(petPath)] then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 目标宠物路径已拥有，拒绝兑换, RowName=" .. tostring(RowName) .. ", PetPath=" .. tostring(petPath))
+        ShowOasisVoucherTip(self, "该宠物已拥有，请选择其他宠物")
+        return
+    end
+
+    local countReadOk, countResult = pcall(function()
+        return UGCBackpackSystemV2.GetItemCountV2(self, OASIS_VOUCHER_ITEM_ID)
+    end)
+    local beforeCount = countReadOk and tonumber(countResult) or nil -- 扣券前自选券数量
+    if beforeCount == nil then
+        self[OASIS_VOUCHER_HALT_KEY] = true
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 扣券前背包读取失败，停止新兑换, Error=" .. tostring(countResult))
+        ShowOasisVoucherTip(self, "背包状态异常，已暂停自选券兑换")
+        return
+    end
+    if beforeCount <= 0 then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】分支: 自选券不足，拒绝兑换, Count=" .. tostring(beforeCount))
+        ShowOasisVoucherTip(self, "没有可用的绿洲币宠物自选券")
+        return
+    end
+
+    self[OASIS_VOUCHER_LOCK_KEY] = true
+    local transactionOk, transactionError = pcall(function()
+        local removeOk, removeError = pcall(function()
+            UGCBackpackSystemV2.RemoveItemV2(self, OASIS_VOUCHER_ITEM_ID, 1)
+        end)
+        if not removeOk then
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】警告: 扣券调用异常，继续回读确认是否已扣, Error=" .. tostring(removeError))
+        end
+
+        local afterReadOk, afterResult = pcall(function()
+            return UGCBackpackSystemV2.GetItemCountV2(self, OASIS_VOUCHER_ITEM_ID)
+        end)
+        local afterCount = afterReadOk and tonumber(afterResult) or nil -- 扣券后自选券数量
+        if afterCount == nil then
+            self[OASIS_VOUCHER_HALT_KEY] = true
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 扣券后背包回读失败，停止新兑换且不盲目退券, Error=" .. tostring(afterResult))
+            ShowOasisVoucherTip(self, "背包状态异常，已暂停自选券兑换")
+            return
+        end
+        local consumedCount = beforeCount - afterCount -- 本次实际扣减数量
+        if consumedCount == 0 then
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】分支: 券数量未变化，判定未扣除，拒绝本次兑换, Before=" .. tostring(beforeCount) .. ", After=" .. tostring(afterCount))
+            ShowOasisVoucherTip(self, "自选券扣除失败，请稍后重试")
+            return
+        end
+        if consumedCount ~= 1 then
+            self[OASIS_VOUCHER_HALT_KEY] = true
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 券扣减数量异常，停止新兑换且不盲目退券, Before=" .. tostring(beforeCount) .. ", After=" .. tostring(afterCount) .. ", Consumed=" .. tostring(consumedCount))
+            ShowOasisVoucherTip(self, "背包状态异常，已暂停自选券兑换")
+            return
+        end
+
+        -- 扣券已由前后差值恰1确认：立即写永久购买位并基于最新存档整表合并。
+        local newFlags = oldFlags + config.PurchaseBit -- 本次兑换后的三宠永久购买标记位
+        self._oasisPetPurchaseFlags = newFlags
+        local archiveUpdateOk, archiveUpdateReason = ControllerExitGame.UpdatePlayerArchive(self, "OasisVoucherExchange", function(PlayerData, playerUID)
+            PlayerData["OasisPetPurchaseFlags"] = newFlags
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】关键数据: UID=" .. tostring(playerUID) .. ", OasisPetPurchaseFlags=" .. tostring(newFlags))
+            return true
+        end)
+        if not archiveUpdateOk then
+            self[OASIS_VOUCHER_HALT_KEY] = true
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 购买位存档失败，保留本局权益并停止新兑换, Reason=" .. tostring(archiveUpdateReason))
+        end
+
+        local petName = rowData.Name or config.DisplayName -- 宠物显示名称
+        local iconTexture = rowData.Texture or "" -- 宠物图标纹理路径
+        local modelName = rowData.ModelName or "" -- 宠物3D展示模型名
+        local spawnOk, spawnedPetActor = pcall(function()
+            return PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 }, petName, iconTexture, nil, modelName)
+        end)
+        if not spawnOk or not spawnedPetActor then
+            self[OASIS_VOUCHER_HALT_KEY] = true
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 宠物生成失败或返回nil，可能已有部分副作用；保留权益待重登补发，不返券不重发, RowName=" .. tostring(RowName) .. ", Ok=" .. tostring(spawnOk) .. ", Result=" .. tostring(spawnedPetActor))
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncOasisPetPurchaseFlags", newFlags)
+            ShowOasisVoucherTip(self, "兑换已受理，宠物发放异常，请重新登录后查看")
+            return
+        end
+
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncOasisPetPurchaseFlags", newFlags)
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】出口: 券兑换成功, RowName=" .. tostring(RowName) .. ", Pet=" .. tostring(petName) .. ", Flags=" .. tostring(newFlags))
+        ShowOasisVoucherTip(self, "兑换成功：" .. tostring(petName))
+    end)
+    if not transactionOk then
+        self[OASIS_VOUCHER_HALT_KEY] = true
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 券兑换事务异常，停止新兑换, Error=" .. tostring(transactionError))
+        ShowOasisVoucherTip(self, "兑换异常，请稍后重试")
+    end
+    self[OASIS_VOUCHER_LOCK_KEY] = false
 end
 
 ----------------------------------------------------------------------
@@ -3633,6 +4018,118 @@ function CF_KHDRPC.ServerRPC_SetRankPrivacyState(self, state)
     end
     RankPrivacyHelper.SyncToAllClients(self) -- 把控权后的状态同步给所有榜单查看客户端
     ugcprint("【CF_KHDRPC+ServerRPC_SetRankPrivacyState】出口: State=" .. tostring(state) .. ", EngineWriteOk=" .. tostring(writeOk) .. ", EngineReadBack=" .. tostring(readBack) .. ", Broadcast=true")
+end
+
+----------------------------------------------------------------------
+-- （2）期宠物抽奖轮盘 / 星砂商店 / 自选箱与状态同步 RPC
+----------------------------------------------------------------------
+
+--- 服务端RPC：同步（2）期轮盘保底、虚拟账本、图鉴与仓库槽位 PetKey 元数据到客户端。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+function CF_KHDRPC.ServerRPC_RequestPhase2Sync(self)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    local payload = PetWheelService.BuildClientSyncPayload(self)
+    pcall(function()
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+    end)
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.RefreshChaosSupremeAura(self)
+    PetDexService.SyncToClient(self)
+    pcall(function()
+        local PetStarService = require("Script.Common.PetStarService")
+        PetStarService.SyncAllPetStarAurasToClient(self)
+    end)
+end
+
+--- 服务端RPC：领取 6 大图鉴羁绊首集齐一次性奖励。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param bondIndex number 1..6
+function CF_KHDRPC.ServerRPC_ClaimDexBondReward(self, bondIndex)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.ClaimBondReward(self, bondIndex)
+end
+
+--- 服务端RPC：领取 1~15 级图鉴总积分里程碑奖励。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param milestoneLevel number 1..15
+function CF_KHDRPC.ServerRPC_ClaimDexMilestone(self, milestoneLevel)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.ClaimMilestoneReward(self, milestoneLevel)
+end
+
+--- 服务端RPC：宠物抽奖轮盘抽取（1 抽 / 10 抽）。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param drawCount number 1 | 10
+function CF_KHDRPC.ServerRPC_SpinPetWheel(self, drawCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleSpinRequest(self, drawCount)
+end
+
+--- 服务端RPC：幸运星砂商店兑换。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param shopItemId string 商品ID
+--- @param buyCount number|nil 购买份数（默认1）
+function CF_KHDRPC.ServerRPC_BuySandShopItem(self, shopItemId, buyCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleBuySandShopItem(self, shopItemId, buyCount)
+end
+
+--- 服务端RPC：打开 SSR / UR 自选箱确认选择。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param boxItemId number 8320031 | 8320032
+--- @param targetPetKey string 目标宠物 PetKey
+function CF_KHDRPC.ServerRPC_OpenPetSelectBox(self, boxItemId, targetPetKey)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleOpenPetSelectBox(self, boxItemId, targetPetKey)
+end
+
+----------------------------------------------------------------------
+-- （2）期神宠圣殿直购预检 & 单宠星魂突破 / UR 2.5:1 兑换 RPC
+----------------------------------------------------------------------
+
+--- 服务端RPC：神宠圣殿逐阶直购预检（防跳买校验通过后通知客户端发起直购）
+function CF_KHDRPC.ServerRPC_RequestTempleBuyCheck(self, templeId, targetTier)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetTempleService = require("Script.Common.PetTempleService")
+    PetTempleService.HandleRequestBuyCheck(self, templeId, targetTier)
+end
+
+--- 服务端RPC：单宠星魂突破（1~5 星）
+function CF_KHDRPC.ServerRPC_PetStarUp(self, petSlotIndex, useUniversal)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetStarService = require("Script.Common.PetStarService")
+    PetStarService.HandlePetStarUp(self, petSlotIndex, useUniversal)
+end
+
+--- 服务端RPC：万能碎片 2.5:1 兑换已拥有 UR 专属碎片（5 万能 → 2 专属）
+function CF_KHDRPC.ServerRPC_ConvertUniversalToURShard(self, urPetKey, groupCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetStarService = require("Script.Common.PetStarService")
+    PetStarService.HandleConvertUniversalToURShard(self, urPetKey, groupCount)
 end
 
 setmetatable(CF_KHDRPC, {

@@ -1,65 +1,54 @@
 ---@class WorkTrigger_C:StaticMeshActor
 ---@field CollisionComponent UBoxComponent
+local CareZoneSkillHelper = require("Script.Common.Utils.CareZoneSkillHelper")
+
 local WorkTrigger = { bInitDoOnce = false }
 
-local ACTION_NAME = "WorkTrigger"
 local GROUP_ID = 1
 local SET_WORK_DISPLAY_VISIBLE_RPC = "FWDRPC_Call"
-
-local function ResolvePlayerContext(otherActor)
-    if not otherActor then
-        return nil
-    end
-
-    local playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(otherActor)
-    if not playerController then
-        ugcprint(string.format("[%s] player resolve failed actor=%s", ACTION_NAME, tostring(otherActor)))
-        return nil
-    end
-
-    local uid = UGCGameSystem.GetUIDByPlayerController(playerController)
-    if not uid or uid <= 0 then
-        --[[ output log disabled ]]
-        return nil
-    end
-
-    return playerController, uid
-end
 
 local function SetWorkDistrictDisplayVisible(playerController, groupId, visible)
     if not playerController then
         return
     end
 
-    UnrealNetwork.CallUnrealRPC(
-        playerController,
-        playerController,
-        SET_WORK_DISPLAY_VISIBLE_RPC,
-        "ClientSetWorkDistrictDisplayVisible",
-        groupId,
-        visible == true
-    )
+    pcall(function()
+        UnrealNetwork.CallUnrealRPC(
+            playerController,
+            playerController,
+            SET_WORK_DISPLAY_VISIBLE_RPC,
+            "ClientSetWorkDistrictDisplayVisible",
+            groupId,
+            visible == true
+        )
+    end)
 end
+
+--- 进入本盒：同 PC 同组引用 0→1 时才通知显示。
+local function EnterGroupZone(playerController)
+    CareZoneSkillHelper.AcquireWorkGroupVisibility(playerController, GROUP_ID, SetWorkDistrictDisplayVisible)
+end
+
+--- 离开本盒：同组最后一个盒退出（1→0）时才通知隐藏。
+local function LeaveGroupZone(playerController)
+    CareZoneSkillHelper.ReleaseWorkGroupVisibility(playerController, GROUP_ID, SetWorkDistrictDisplayVisible)
+end
+
+local ZONE_HANDLERS = {
+    Enter = EnterGroupZone,
+    Exit = LeaveGroupZone,
+}
 
 function WorkTrigger:ReceiveBeginPlay()
     if WorkTrigger.SuperClass and WorkTrigger.SuperClass.ReceiveBeginPlay then
         WorkTrigger.SuperClass.ReceiveBeginPlay(self)
     end
 
-    self.OverlappingPlayerUIDs = self.OverlappingPlayerUIDs or {}
     self:LuaInit()
 end
 
 function WorkTrigger:ReceiveEndPlay()
-    if self.OverlappingPlayerUIDs and self.HasAuthority and self:HasAuthority() then
-        for uid, count in pairs(self.OverlappingPlayerUIDs) do
-            if count and count > 0 then
-                local playerController = UGCGameSystem.GetPlayerControllerByUID(uid)
-                SetWorkDistrictDisplayVisible(playerController, GROUP_ID, false)
-            end
-        end
-    end
-    self.OverlappingPlayerUIDs = {}
+    self:LuaShutdown()
 
     if WorkTrigger.SuperClass and WorkTrigger.SuperClass.ReceiveEndPlay then
         WorkTrigger.SuperClass.ReceiveEndPlay(self)
@@ -72,66 +61,52 @@ function WorkTrigger:LuaInit()
     end
     self.bInitDoOnce = true
 
-    if not self.CollisionComponent then
+    if self:HasAuthority() ~= true then
+        return
+    end
+
+    if not CareZoneSkillHelper.ResolveZoneSampleBox(self) then
         --[[ output log disabled ]]
         return
     end
 
-    self.CollisionComponent.OnComponentBeginOverlap:Add(self.CollisionComponent_OnComponentBeginOverlap, self)
-    self.CollisionComponent.OnComponentEndOverlap:Add(self.CollisionComponent_OnComponentEndOverlap, self)
+    self.ZoneMembership = CareZoneSkillHelper.NewZoneMembership()
+    self.ZoneSampleTimer = CareZoneSkillHelper.StartZoneSampler(self, function()
+        self:SampleZone()
+    end)
+    self:SampleZone()
 end
 
-function WorkTrigger:CollisionComponent_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp,
-                                                                OtherBodyIndex, bFromSweep,
-                                                                SweepResult)
-    if not self:HasAuthority() then
+--- 服务端持续采样：只控制 group 展示，不开始工作。
+function WorkTrigger:SampleZone()
+    if self.ZoneShutdown or self:HasAuthority() ~= true then
         return
     end
 
-    local playerController, uid = ResolvePlayerContext(OtherActor)
-    if not playerController then
+    local actors = CareZoneSkillHelper.QueryPlayersInZone(self)
+    if not actors then
+        if not self.ZoneSampleWarned then
+            self.ZoneSampleWarned = true
+            ugcprint("【WorkTrigger】区域采样暂不可用，等待下一轮重试")
+        end
         return
     end
 
-    self.OverlappingPlayerUIDs = self.OverlappingPlayerUIDs or {}
-    local currentCount = self.OverlappingPlayerUIDs[uid] or 0
-    self.OverlappingPlayerUIDs[uid] = currentCount + 1
-
-    if currentCount > 0 then
-        return
-    end
-
-    SetWorkDistrictDisplayVisible(playerController, GROUP_ID, true)
-    --[[ output log disabled ]]
-
+    self.ZoneSampleWarned = false
+    CareZoneSkillHelper.SyncZoneMembers(self.ZoneMembership, actors, ZONE_HANDLERS)
 end
 
-function WorkTrigger:CollisionComponent_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-    if not self:HasAuthority() then
+--- 停采样并结清本实例引用（重复销毁幂等）。
+function WorkTrigger:LuaShutdown()
+    if self.ZoneShutdown then
         return
     end
+    self.ZoneShutdown = true
 
-    local playerController, uid = ResolvePlayerContext(OtherActor)
-    if not playerController then
-        return
-    end
-
-    self.OverlappingPlayerUIDs = self.OverlappingPlayerUIDs or {}
-    local currentCount = self.OverlappingPlayerUIDs[uid] or 0
-    if currentCount <= 0 then
-        return
-    end
-
-    currentCount = currentCount - 1
-    self.OverlappingPlayerUIDs[uid] = currentCount
-
-    if currentCount > 0 then
-        return
-    end
-
-    self.OverlappingPlayerUIDs[uid] = nil
-    SetWorkDistrictDisplayVisible(playerController, GROUP_ID, false)
-    --[[ output log disabled ]]
+    CareZoneSkillHelper.StopZoneSampler(self, self.ZoneSampleTimer)
+    self.ZoneSampleTimer = nil
+    CareZoneSkillHelper.ClearZoneMembers(self.ZoneMembership, LeaveGroupZone)
+    self.ZoneMembership = nil
 end
 
 return WorkTrigger

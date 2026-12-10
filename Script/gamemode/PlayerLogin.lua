@@ -5,6 +5,12 @@ local PlayerLogin = {
 local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper") -- 限时打工卡状态刷新工具
 local RankPrivacyHelper = require("Script.Common.Utils.RankPrivacyHelper") -- 排行榜匿名状态跨局持久化模块
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工具，用于计算真实离线时长
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物经验唯一同端权威结算入口
+local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 无 Capture/无 ExitTime 改写的属性合并
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
+local PetTempleService = require("Script.Common.PetTempleService") -- 神宠圣殿：离线倍增仪 5 阶掉落材料计算
+local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档待补发队列管理
+local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 背包发奖与满包保护
 
 local OFFLINE_WORK_GOLD_TIPS_RPC = "FWDRPC_Call" -- 客户端离线收益提示 RPC 分发器名称
 local BASE_WORK_DURATION_SECONDS = 15 -- 单次打工基础耗时，单位为秒
@@ -12,8 +18,9 @@ local SECONDS_PER_HOUR = 3600 -- 小时与秒的换算常量
 local TIME_CALC_EPSILON_SECONDS = 0.0001 -- 浮点换算时防止整次数被误减一的秒级容差
 local LOGIN_ARCHIVE_RETRY_DELAY_SECONDS = 1 -- 读档未完成时再次检查的间隔秒数
 local LOGIN_ARCHIVE_MAX_RETRY_COUNT = 5 -- 单轮登录最多等待读档完成的次数
-local SETTLED_EXIT_TIME_TOLERANCE_SECONDS = 1 -- 已结算退出时间戳的比对容差秒数，避免浮点取整导致重复结算
-local PERSIST_REASON_OFFLINE_SETTLED = "OfflineIncomeSettled" -- 离线收益结算结果立即写回存档的原因标记
+local SETTLED_EXIT_TIME_TOLERANCE_SECONDS = 1 -- 已结算退出时间戳的比对容差秒数，仅用于旧记录尊重
+local OFFLINE_OPERATION_KIND = "OfflineIncome" -- 共同操作协议中的离线收益类型
+local OFFLINE_OPERATION_PREFIX = "offline:v1:" -- 稳定操作 ID 前缀，后接精确原 ExitTime
 
 --- 安全读取数值属性，读取失败时返回默认值。
 --- @param owner userdata 属性持有者
@@ -21,120 +28,51 @@ local PERSIST_REASON_OFFLINE_SETTLED = "OfflineIncomeSettled" -- 离线收益结
 --- @param defaultValue number 默认值
 --- @return number 属性数值
 local function GetNumberAttr(owner, attrName, defaultValue)
-  --[[ output log disabled ]]
   local fallbackValue = tonumber(defaultValue) or 0 -- 属性读取失败时使用的默认数值
   local hasAuthority = owner and owner:HasAuthority() or false -- 属性持有者当前是否为服务端权威实例
-  --[[ output log disabled ]]
   if owner and attrName then
-    --[[ output log disabled ]]
     local readOk, valueOrError = pcall(function() -- 属性读取结果及属性值或错误信息
       return UGCAttributeSystem.GetGameAttributeValue(owner, attrName)
     end)
     if readOk then
       local attributeValue = tonumber(valueOrError) or fallbackValue -- 转换后的属性数值
-      --[[ output log disabled ]]
-      --[[ output log disabled ]]
       return attributeValue
     else
       ugcprint("【PlayerLogin+GetNumberAttr】错误: " .. tostring(valueOrError))
     end
-  else
-    --[[ output log disabled ]]
   end
-  --[[ output log disabled ]]
   return fallbackValue
 end
 
---- 结算成功后立即把结果写回存档，避免退出时存档失败导致下次登录用旧的ExitTime重复结算同一段离线时长。
---- @param playerController userdata 玩家控制器
---- @param settledExitTime number 本次结算使用的精确退出时间戳
---- @param remainingOfflineHours number 结算后剩余托管时长
---- @return boolean 是否成功写回存档
-local function PersistOfflineSettlement(playerController, settledExitTime, remainingOfflineHours)
-	local persistSucceeded = false -- 本次结算结果是否成功写回存档
-	local persistErrorInfo = nil -- 写回过程中的错误信息
-	ugcprint("【PlayerLogin+PersistOfflineSettlement】入口: playerController=" .. tostring(playerController) .. ", settledExitTime=" .. tostring(settledExitTime) .. ", remainingOfflineHours=" .. tostring(remainingOfflineHours))
-	if not playerController then
-		ugcprint("【PlayerLogin+PersistOfflineSettlement】错误: 控制器为空，无法写回离线结算结果")
-		return false
-	end
-	local ok, errorInfo = pcall(function() -- 写回存档的保护执行结果及错误信息
-		local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 懒加载，避免模块级循环依赖
-		local updateOk, updateError = ControllerExitGame.UpdatePlayerArchive(playerController, PERSIST_REASON_OFFLINE_SETTLED, function(archiveData)
-			if type(archiveData) ~= "table" then
-				return false
-			end
-			local offlineIncomeData = type(archiveData.OfflineIncome) == "table" and archiveData.OfflineIncome or {} -- 离线收益存档表
-			offlineIncomeData.LastSettledExitTime = settledExitTime
-			offlineIncomeData.OfflineIncomeTime = remainingOfflineHours
-			offlineIncomeData.ExitTime = 0 -- 消费掉退出时间戳，防止下次登录重复结算同一段离线时长
-			archiveData.OfflineIncome = offlineIncomeData
-			local archivedPetData = type(archiveData.PetData) == "table" and archiveData.PetData or nil -- 存档中的宠物数组
-			local runtimePetArray = playerController.PetDataArr -- 运行时宠物Actor数组，与存档宠物按索引一一对应
-			if archivedPetData and runtimePetArray then
-				local syncCount = math.min(#archivedPetData, #runtimePetArray) -- 可安全同步的宠物数量
-				for petIndex = 1, syncCount do
-					local petActor = runtimePetArray[petIndex] -- 当前同步的宠物Actor
-					local archivedPet = archivedPetData[petIndex] -- 当前同步的宠物存档记录
-					if petActor and type(archivedPet) == "table" then
-						archivedPet.Behavior = math.floor(GetNumberAttr(petActor, "Behavior", archivedPet.Behavior or 1))
-						archivedPet.WorkCount = math.max(math.floor(GetNumberAttr(petActor, "WorkCount", archivedPet.WorkCount or 0)), 0)
-					end
-				end
-				ugcprint("【PlayerLogin+PersistOfflineSettlement】数据: 同步宠物打工状态数量=" .. tostring(syncCount))
-			else
-				ugcprint("【PlayerLogin+PersistOfflineSettlement】分支: 存档宠物数组或运行时宠物数组缺失，跳过宠物状态同步")
-			end
-			return true
-		end)
-		persistSucceeded = updateOk == true
-		persistErrorInfo = updateError
-	end)
-	if not ok then
-		persistErrorInfo = errorInfo
-		ugcprint("【PlayerLogin+PersistOfflineSettlement】错误: " .. tostring(errorInfo))
-	end
-	ugcprint("【PlayerLogin+PersistOfflineSettlement】出口: persistSucceeded=" .. tostring(persistSucceeded) .. ", failureReason=" .. tostring(persistErrorInfo) .. ", settledExitTime=" .. tostring(settledExitTime))
-	return persistSucceeded
-end
-
---- 在离线收益结算前调用宠物现有倍率计算函数。
+--- 在离线收益计算前调用宠物现有倍率计算函数；只刷新缓存倍率，不改变金币/经验/次数。
 --- @param petActor userdata 宠物 Actor
 --- @return boolean 是否刷新成功
 local function RefreshPetWorkRates(petActor)
-  --[[ output log disabled ]]
   local hasAuthority = petActor and petActor:HasAuthority() or false -- 宠物当前是否为服务端权威实例
-  --[[ output log disabled ]]
   if petActor and type(petActor.CalculateWorkRates) == "function" then
-    --[[ output log disabled ]]
     local calculateOk, calculateError = pcall(function() -- 倍率计算结果及错误信息
       petActor:CalculateWorkRates()
     end)
     if calculateOk then
       local goldRate = GetNumberAttr(petActor, "GoldRate", 1) -- 刷新后的金币倍率
       local expRate = GetNumberAttr(petActor, "ExpRate", 1) -- 刷新后的经验倍率
-      --[[ output log disabled ]]
-      --[[ output log disabled ]]
       return true
     else
       ugcprint("【PlayerLogin+RefreshPetWorkRates】错误: " .. tostring(calculateError))
     end
   else
-    --[[ output log disabled ]]
+    ugcprint("【PlayerLogin+RefreshPetWorkRates】分支: 宠物缺少CalculateWorkRates，无法刷新倍率")
   end
-  ugcprint("【PlayerLogin+RefreshPetWorkRates】=== [刷新宠物打工倍率]完毕：失败 ===")
   return false
 end
 
---- 按在线打工规则计算当前单次打工耗时。
+--- 按在线打工规则计算当前单次打工耗时（复用 PetProgressionCalc）。
 --- @param playerPawn userdata 玩家 Pawn
+--- @param playerController userdata|nil 玩家控制器
+--- @param petActor userdata|nil 宠物 Actor
 --- @return number 单次打工耗时（秒）
-local function GetWorkDurationSeconds(playerPawn)
-  local hasAuthority = playerPawn and playerPawn:HasAuthority() or false -- 玩家Pawn当前是否为服务端权威实例
-  local reduceSeconds = GetNumberAttr(playerPawn, "PetWorkTimeReduceTotal", 0) -- 玩家天赋提供的单次打工减免秒数
-  local workDurationSeconds = math.max(BASE_WORK_DURATION_SECONDS - reduceSeconds, 1) -- 最低1秒的实际单次打工耗时
-  ugcprint("【PlayerLogin+GetWorkDurationSeconds】数据: playerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", PetWorkTimeReduceTotal=" .. tostring(reduceSeconds) .. ", workDurationSeconds=" .. tostring(workDurationSeconds))
-  return workDurationSeconds
+local function GetWorkDurationSeconds(playerPawn, playerController, petActor)
+  return PetProgressionCalc.GetWorkDuration(playerController, petActor, playerPawn)
 end
 
 --- 计算本次登录距上次退出的真实离线时长，优先使用未经过Float属性的精确存档时间。
@@ -150,17 +88,14 @@ local function GetElapsedOfflineHours(playerPawn, preciseExitTime)
   local currentTime = TimeUtils.GetCurrentTimeSec() -- 当前服务器时间戳
   local elapsedSeconds = math.max(currentTime - exitTime, 0) -- 本次登录与上次退出之间的秒数
   local elapsedHours = elapsedSeconds / SECONDS_PER_HOUR -- 归一化后的真实离线小时数
-  ugcprint("【PlayerLogin+GetElapsedOfflineHours】数据: playerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(playerPawn and playerPawn:HasAuthority() or false) .. ", ExitTimeSource=" .. tostring(exitTimeSource) .. ", PreciseExitTime=" .. tostring(normalizedPreciseExitTime) .. ", AttributeExitTime=" .. tostring(attributeExitTime) .. ", ExitTime=" .. tostring(exitTime) .. ", CurrentTime=" .. tostring(currentTime) .. ", ElapsedSeconds=" .. tostring(elapsedSeconds) .. ", ElapsedHours=" .. tostring(elapsedHours))
   if exitTime <= 0 or currentTime <= 0 then
     ugcprint("【PlayerLogin+GetElapsedOfflineHours】错误: ExitTime或当前服务器时间无效，不允许按未知时长结算")
-    ugcprint("【PlayerLogin+GetElapsedOfflineHours】=== [计算真实离线时长]完毕：失败 ===")
     return 0
   end
-  --[[ output log disabled ]]
   return elapsedHours
 end
 
---- 通知客户端显示离线打工收益汇总。
+--- 通知客户端显示离线打工收益汇总；processing=true 时明确提示处理中，不宣称已到账。
 ---@param playerController userdata 玩家控制器
 ---@param totalGold number 总金币收益
 ---@param totalExp number 总经验收益
@@ -168,9 +103,9 @@ end
 ---@param remainingOfflineHours number 结算后剩余离线时长
 ---@param petCount number 本次处理的宠物数量
 ---@param hasWorkingPet boolean 是否存在处于打工状态且有剩余次数的宠物
+---@param processing boolean|nil 是否处于持久化处理中
 ---@return boolean 是否发送成功
-local function NotifyOfflineWorkGoldTips(playerController, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount, hasWorkingPet)
-  --[[ output log disabled ]]
+local function NotifyOfflineWorkGoldTips(playerController, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount, hasWorkingPet, processing)
   local goldValue = math.floor(tonumber(totalGold) or 0) -- 客户端提示使用的整数金币数
   local expValue = math.floor(tonumber(totalExp) or 0) -- 客户端 UI 使用的整数经验数
   local settledValue = math.floor(tonumber(totalSettledCount) or 0) -- 客户端 UI 使用的整数结算次数
@@ -178,102 +113,455 @@ local function NotifyOfflineWorkGoldTips(playerController, totalGold, totalExp, 
   local petValue = math.max(math.floor(tonumber(petCount) or 0), 0) -- 客户端 UI 使用的宠物数量
   local hasAuthority = playerController and playerController:HasAuthority() or false -- 控制器当前是否为服务端权威实例
   local workingPetValue = hasWorkingPet == true -- 是否存在需要展示结算状态的打工宠物
-  --[[ output log disabled ]]
-  if playerController and (goldValue > 0 or expValue > 0 or settledValue > 0 or workingPetValue) then
-    --[[ output log disabled ]]
-    UnrealNetwork.CallUnrealRPC(playerController, playerController, OFFLINE_WORK_GOLD_TIPS_RPC, "C_ShowOfflineWorkGoldTips", goldValue, expValue, settledValue, remainingValue, petValue)
-    --[[ output log disabled ]]
+  local isProcessing = processing == true -- 是否只提示处理中
+  if playerController and (isProcessing or goldValue > 0 or expValue > 0 or settledValue > 0 or workingPetValue) then
+    UnrealNetwork.CallUnrealRPC(playerController, playerController, OFFLINE_WORK_GOLD_TIPS_RPC, "C_ShowOfflineWorkGoldTips", goldValue, expValue, settledValue, remainingValue, petValue, isProcessing)
     return true
-  else
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
-    return false
   end
+  return false
 end
 
---- 按次数、倍率和离线前打工区基础值结算单只宠物。
+--- 把精确退出时间编码为可往返的稳定操作 ID 片段；不做一秒容差归并，不用当前登录时间或随机数。
+--- @param exitTime number 精确原 ExitTime
+--- @return string|nil 编码文本
+local function EncodeExitTimeForOperationID(exitTime)
+  local numeric = tonumber(exitTime)
+  if numeric == nil or numeric <= 0 then
+    return nil
+  end
+  return string.format("%.17g", numeric)
+end
+
+--- 纯计划单只宠物的离线打工结果；不修改金币/经验/次数，只刷新倍率缓存并调用经验预览。
 --- @param playerPawn userdata 玩家 Pawn
 --- @param petActor userdata 宠物 Actor
 --- @param availableHours number 当前剩余离线收益时长（小时）
---- @param hasPermanentPrivilege boolean 是否拥有永久托管特权
 --- @param workDurationSeconds number 单次打工耗时（秒）
---- @return number 已结算次数
---- @return number 已消耗离线收益时长（小时）
---- @return number 获得金币
---- @return number 获得经验
-local function SettlePetOfflineWork(playerPawn, petActor, availableHours, hasPermanentPrivilege, workDurationSeconds)
+--- @param playerController userdata 玩家控制器
+--- @return table|nil 计划
+--- @return string|nil 失败原因
+local function PlanPetOfflineWork(playerPawn, petActor, availableHours, workDurationSeconds, playerController)
   local workCount = math.max(math.floor(GetNumberAttr(petActor, "WorkCount", 0)), 0) -- 宠物剩余打工次数
   local behavior = math.floor(GetNumberAttr(petActor, "Behavior", 0)) -- 宠物行为，3表示打工
   local normalizedAvailableHours = math.max(tonumber(availableHours) or 0, 0) -- 当前可消耗的离线收益小时数
   local normalizedWorkDurationSeconds = math.max(tonumber(workDurationSeconds) or BASE_WORK_DURATION_SECONDS, 1) -- 归一化后的单次打工秒数
-  local totalRequiredHours = workCount * normalizedWorkDurationSeconds / SECONDS_PER_HOUR -- 完成全部剩余次数需要的总小时数
-  local playerHasAuthority = playerPawn and playerPawn:HasAuthority() or false -- 玩家Pawn当前是否为服务端权威实例
-  local petHasAuthority = petActor and petActor:HasAuthority() or false -- 宠物当前是否为服务端权威实例
-  ugcprint("【PlayerLogin+SettlePetOfflineWork】入口: playerPawn=" .. tostring(playerPawn) .. ", petActor=" .. tostring(petActor) .. ", PlayerHasAuthority=" .. tostring(playerHasAuthority) .. ", PetHasAuthority=" .. tostring(petHasAuthority) .. ", Behavior=" .. tostring(behavior) .. ", WorkCount=" .. tostring(workCount) .. ", AvailableHours=" .. tostring(normalizedAvailableHours) .. ", WorkDurationSeconds=" .. tostring(normalizedWorkDurationSeconds) .. ", HasPermanentPrivilege=" .. tostring(hasPermanentPrivilege))
-
-  if behavior == 3 and workCount > 0 then
-    --[[ output log disabled ]]
-    local rateRefreshSuccess = RefreshPetWorkRates(petActor) -- 离线收益计算前的倍率刷新结果
-    if rateRefreshSuccess then
-      --[[ output log disabled ]]
-      local settledCount = workCount -- 本次实际结算的打工次数
-      if hasPermanentPrivilege then
-        --[[ output log disabled ]]
-      elseif totalRequiredHours <= normalizedAvailableHours + TIME_CALC_EPSILON_SECONDS / SECONDS_PER_HOUR then
-        --[[ output log disabled ]]
-      else
-        local availableSeconds = normalizedAvailableHours * SECONDS_PER_HOUR -- 当前离线收益小时数换算出的秒数
-        local countByTime = math.max(math.floor((availableSeconds + TIME_CALC_EPSILON_SECONDS) / normalizedWorkDurationSeconds), 0) -- 当前时长内最多可完成的次数
-        settledCount = math.min(workCount, countByTime)
-        --[[ output log disabled ]]
-      end
-
-      if settledCount > 0 then
-        --[[ output log disabled ]]
-        local usedHours = hasPermanentPrivilege and 0 or settledCount * normalizedWorkDurationSeconds / SECONDS_PER_HOUR -- 非永久托管扣除的小时数
-        local baseWorkGold = math.max(GetNumberAttr(petActor, "BaseWorkGold", 0), 0) -- 离线前打工区基础金币存档值
-        local baseWorkExp = math.max(GetNumberAttr(petActor, "BaseWorkExp", 0), 0) -- 离线前打工区基础经验存档值
-        local goldRate = math.max(GetNumberAttr(petActor, "GoldRate", 1), 0) -- 当前宠物金币倍率
-        local expRate = math.max(GetNumberAttr(petActor, "ExpRate", 1), 0) -- 当前宠物经验倍率
-        local goldEarned = math.floor(settledCount * goldRate * baseWorkGold) -- 本只宠物离线金币收益
-        local expEarned = math.floor(settledCount * expRate * baseWorkExp) -- 本只宠物离线经验收益
-        local remainingWorkCount = math.max(workCount - settledCount, 0) -- 结算后剩余打工次数
-        local currentGold = GetNumberAttr(playerPawn, "Gold", 0) -- 结算前玩家金币
-        --[[ output log disabled ]]
-
-        local settleOk, settleError = pcall(function() -- 属性结算写入结果及错误信息
-          UGCAttributeSystem.SetGameAttributeValue(playerPawn, "Gold", currentGold + goldEarned)
-          UGCGameSystem.SendModeCustomEvent("ExpLevelUp", petActor, expEarned)
-          UGCAttributeSystem.SetGameAttributeValue(petActor, "WorkCount", remainingWorkCount)
-          --[[ output log disabled ]]
-          UGCAttributeSystem.SetGameAttributeValue(petActor, "Behavior", 2)
-          UGCAttributeSystem.SetGameAttributeValue(petActor, "WorkYou", 0)
-        end)
-        if settleOk then
-          ugcprint("【PlayerLogin+SettlePetOfflineWork】出口: settledCount=" .. tostring(settledCount) .. ", usedHours=" .. tostring(usedHours) .. ", goldEarned=" .. tostring(goldEarned) .. ", expEarned=" .. tostring(expEarned) .. ", remainingWorkCount=" .. tostring(remainingWorkCount))
-          return settledCount, usedHours, goldEarned, expEarned
-        else
-          ugcprint("【PlayerLogin+SettlePetOfflineWork】错误: " .. tostring(settleError))
-        end
-      else
-        ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 可用离线时长不足一次打工, AvailableHours=" .. tostring(normalizedAvailableHours) .. ", WorkDurationSeconds=" .. tostring(normalizedWorkDurationSeconds))
-      end
-    else
-      ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 倍率刷新失败，为避免使用旧倍率而跳过结算")
-    end
-	elseif behavior == 3 and workCount <= 0 then
-		-- 打工次数已耗尽却仍处于打工状态：按在线结束打工的口径终止，不产生任何收益
-		local terminateOk, terminateError = pcall(function() -- 终止打工状态的保护执行结果及错误信息
-			UGCAttributeSystem.SetGameAttributeValue(petActor, "WorkCount", 0)
-			UGCAttributeSystem.SetGameAttributeValue(petActor, "WorkYou", 0)
-			UGCAttributeSystem.SetGameAttributeValue(petActor, "Behavior", 2)
-		end)
-		ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 宠物打工次数已耗尽，已终止打工状态, terminateOk=" .. tostring(terminateOk) .. ", error=" .. tostring(terminateError))
-  else
-    ugcprint("【PlayerLogin+SettlePetOfflineWork】分支: 宠物不是有效打工状态, Behavior=" .. tostring(behavior) .. ", WorkCount=" .. tostring(workCount))
+  if behavior == 3 and workCount <= 0 then
+    -- 打工次数已耗尽却仍处于打工状态：计划终止打工，不产生任何收益；确认后由投影写回。
+    return {
+      SettledCount = 0,
+      UsedHours = 0,
+      GoldEarned = 0,
+      ExpEarned = 0,
+      RemainingWorkCount = 0,
+      Behavior = 2,
+      WorkYou = 0,
+      TerminateWork = true,
+    }
   end
-  ugcprint("【PlayerLogin+SettlePetOfflineWork】出口: settledCount=0, usedHours=0, goldEarned=0, expEarned=0")
-  return 0, 0, 0, 0
+  if behavior ~= 3 or workCount <= 0 then
+    return nil
+  end
+  if not RefreshPetWorkRates(petActor) then
+    return nil, "rate_refresh_failed"
+  end
+  local totalRequiredHours = workCount * normalizedWorkDurationSeconds / SECONDS_PER_HOUR -- 完成全部剩余次数需要的总小时数
+  local settledCount = workCount -- 本次实际结算的打工次数
+  if totalRequiredHours > normalizedAvailableHours + TIME_CALC_EPSILON_SECONDS / SECONDS_PER_HOUR then
+    local availableSeconds = normalizedAvailableHours * SECONDS_PER_HOUR -- 当前离线收益小时数换算出的秒数
+    local countByTime = math.max(math.floor((availableSeconds + TIME_CALC_EPSILON_SECONDS) / normalizedWorkDurationSeconds), 0) -- 当前时长内最多可完成的次数
+    settledCount = math.min(workCount, countByTime)
+  end
+  if settledCount <= 0 then
+    return nil
+  end
+  local usedHours = settledCount * normalizedWorkDurationSeconds / SECONDS_PER_HOUR -- 本次消耗的小时数
+  local baseWorkGold = math.max(GetNumberAttr(petActor, "BaseWorkGold", 0), 0) -- 离线前打工区基础金币存档值
+  local baseWorkExp = math.max(GetNumberAttr(petActor, "BaseWorkExp", 0), 0) -- 离线前打工区基础经验存档值
+  local goldRate = math.max(GetNumberAttr(petActor, "GoldRate", 1), 0) -- 当前宠物金币倍率
+  local expRate = math.max(GetNumberAttr(petActor, "ExpRate", 1), 0) -- 当前宠物经验倍率
+  local goldEarned, expEarned = PetProgressionCalc.ComputeFinalWorkReward(
+    playerController,
+    petActor,
+    settledCount * baseWorkGold,
+    settledCount * baseWorkExp,
+    goldRate,
+    expRate,
+    1.0,
+    { isOffline = true }
+  )
+  local expPlan, expReason = ExpLevelUp.PreviewExperience(playerController, petActor, expEarned)
+  if not expPlan then
+    return nil, "exp_preview_failed:" .. tostring(expReason)
+  end
+  return {
+    SettledCount = settledCount,
+    UsedHours = usedHours,
+    GoldEarned = goldEarned,
+    ExpEarned = expEarned,
+    RemainingWorkCount = math.max(workCount - settledCount, 0),
+    Behavior = 2,
+    WorkYou = 0,
+    ExpPlan = expPlan,
+  }
+end
+
+--- 基于本次可信最新档构造离线收益冻结 payload 与绝对投影计划；不修改任何运行时经济值。
+--- @param playerController userdata 玩家控制器
+--- @param playerPawn userdata 玩家 Pawn
+--- @param preciseExitTime number 本次精确原 ExitTime
+--- @param latestData table 可信最新档
+--- @param readContext table 读取上下文
+--- @return table|nil payload
+--- @return table|nil applyPlan
+--- @return string|nil 失败原因
+local function BuildOfflineOperationPayload(playerController, playerPawn, preciseExitTime, latestData, readContext)
+  local latestAttributes = type(latestData.PlayerAttributes) == "table" and latestData.PlayerAttributes or nil
+  if type(latestAttributes) ~= "table" then
+    return nil, nil, "attributes_missing"
+  end
+  local baselineGold = tonumber(latestAttributes.Gold) -- 权威金币基线只来自同 owner 服务端可信档
+  if baselineGold == nil then
+    return nil, nil, "gold_invalid"
+  end
+  local permanentPrivilegeValue = GetNumberAttr(playerPawn, "PermanentTrustPrivilege", 0) -- 永久托管特权属性值
+  local hasPermanentPrivilege = permanentPrivilegeValue ~= 0 -- 是否拥有永久托管特权
+  local offlineIncomeHours = math.max(GetNumberAttr(playerPawn, "OfflineIncomeTime", 0), 0) -- 玩家当前托管剩余时长，单位为小时
+  local elapsedOfflineHours = GetElapsedOfflineHours(playerPawn, preciseExitTime) -- 本次登录距上次退出的精确离线时长
+  local settlementHours = math.min(offlineIncomeHours, elapsedOfflineHours) -- 非永久托管可用于打工结算的真实时长上限
+  local remainingOfflineHours = hasPermanentPrivilege and offlineIncomeHours or math.max(offlineIncomeHours - elapsedOfflineHours, 0) -- 登录后剩余托管时长
+  local remainingSettlementHours = hasPermanentPrivilege and elapsedOfflineHours or settlementHours -- 多只宠物依次结算时可继续消耗的时长
+  local petStruct = playerController.PetDataStrct or {} -- 运行时宠物结构数组
+  local archivedPets = latestData.PetData
+  if type(archivedPets) ~= "table" then
+    return nil, nil, "petdata_missing"
+  end
+  local totalGoldEarned = 0 -- 全部宠物累计金币
+  local totalExpEarned = 0 -- 全部宠物累计经验
+  local totalSettledCount = 0 -- 全部宠物累计结算次数
+  local hasWorkingPet = false -- 是否存在打工宠物
+  local petPlans = {} -- 冻结的逐宠绝对结果
+  local offlineDropTotals = {} -- 圣殿 5 阶 5 离线掉落材料聚合 { [itemId] = { itemId, count, name } }
+  local accPoolsForDrops = PetProgressionCalc.GetAccountPools(playerController)
+  local slotCount = math.max(#petStruct, #archivedPets) -- 需要检查的槽位数量
+  for slot = 1, slotCount do
+    local structItem = petStruct[slot]
+    local petActor = structItem and structItem.PetActor or nil
+    if petActor then
+      local behavior = math.floor(GetNumberAttr(petActor, "Behavior", 0))
+      local workCount = math.max(math.floor(GetNumberAttr(petActor, "WorkCount", 0)), 0)
+      if behavior == 3 and workCount > 0 then
+        hasWorkingPet = true
+      end
+      local workDurationSeconds = GetWorkDurationSeconds(playerPawn, playerController, petActor) -- 当前宠物单次打工耗时
+      local plan, planReason = PlanPetOfflineWork(playerPawn, petActor, remainingSettlementHours, workDurationSeconds, playerController)
+      if plan == nil and planReason ~= nil then
+        return nil, nil, "pet_plan_failed:" .. tostring(slot) .. ":" .. tostring(planReason)
+      end
+      if plan ~= nil then
+        plan.Slot = slot
+        plan.Path = petActor.PetPath or (type(archivedPets[slot]) == "table" and archivedPets[slot].Path) or ""
+        local expPlan = plan.ExpPlan
+        if expPlan then
+          plan.OriginIndex = expPlan.OriginIndex
+          plan.OldLevel = expPlan.OldLevel
+          plan.Level = expPlan.Level
+          plan.Experience = expPlan.Experience
+          plan.ExpMax = expPlan.ExpMax
+          plan.CharmValue = expPlan.CharmValue
+          plan.WorkingLevel = expPlan.WorkingLevel
+          plan.Size = expPlan.Size
+          plan.Reducing = expPlan.Reducing
+        else
+          local archivedPet = archivedPets[slot]
+          if type(archivedPet) ~= "table" then
+            return nil, nil, "pet_slot_missing:" .. tostring(slot)
+          end
+          plan.OldLevel = archivedPet.Level
+          plan.Level = archivedPet.Level
+          plan.Experience = archivedPet.Experience
+          plan.ExpMax = archivedPet.EXPMax
+          plan.CharmValue = archivedPet.CharmValue
+          plan.WorkingLevel = archivedPet.WorkingLevel
+          plan.Size = archivedPet.Size
+          plan.Reducing = archivedPet.Reducing
+          plan.OriginIndex = nil
+        end
+        plan.WorkCount = plan.RemainingWorkCount
+        plan.Behavior = plan.Behavior or 2
+        plan.WorkYou = plan.WorkYou or 0
+        totalGoldEarned = totalGoldEarned + (plan.GoldEarned or 0)
+        totalExpEarned = totalExpEarned + (plan.ExpEarned or 0)
+        totalSettledCount = totalSettledCount + (plan.SettledCount or 0)
+        remainingSettlementHours = math.max(remainingSettlementHours - (plan.UsedHours or 0), 0)
+        if accPoolsForDrops and accPoolsForDrops.offlineDropUnlocked == true and (plan.SettledCount or 0) > 0 then
+          local workLevel = math.max(1, math.min(10, math.floor(GetNumberAttr(petActor, "WorkingLevel", 1))))
+          local petDrops = PetTempleService.RollOfflineDrops(workLevel, plan.SettledCount, accPoolsForDrops.dropRateAdd)
+          for _, d in ipairs(petDrops) do
+            local entry = offlineDropTotals[d.itemId]
+            if entry then
+              entry.count = entry.count + d.count
+            else
+              offlineDropTotals[d.itemId] = { itemId = d.itemId, count = d.count, name = d.name }
+            end
+          end
+        end
+        petPlans[#petPlans + 1] = plan
+      end
+    end
+  end
+
+  local ControllerExitGame = require("Script.gamemode.ControllerExitGame")
+  local payload = ControllerExitGame.DeepCopyArchiveValue(latestData)
+  local mergeOk, mergedPayload = PlayerExitGame.MergePlayerAttributesWithoutExit(payload, playerPawn, readContext.UID, "OfflineIncomePrepare")
+  if not mergeOk then
+    return nil, nil, "attribute_merge_failed"
+  end
+  payload = mergedPayload
+  payload.PlayerAttributes.Gold = baselineGold + totalGoldEarned
+  payload.PlayerAttributes.ExitTime = 0
+  payload.PlayerAttributes.OfflineIncomeTime = remainingOfflineHours
+  local offlineIncomeData = type(payload.OfflineIncome) == "table" and payload.OfflineIncome or {}
+  offlineIncomeData.ExitTime = 0
+  offlineIncomeData.LastSettledExitTime = preciseExitTime
+  offlineIncomeData.OfflineIncomeTime = remainingOfflineHours
+  payload.OfflineIncome = offlineIncomeData
+  for planIndex = 1, #petPlans do
+    local plan = petPlans[planIndex]
+    local archivedPet = payload.PetData[plan.Slot]
+    if type(archivedPet) ~= "table" then
+      return nil, nil, "pet_slot_missing:" .. tostring(plan.Slot)
+    end
+    archivedPet.Level = plan.Level
+    archivedPet.Experience = plan.Experience
+    archivedPet.EXPMax = plan.ExpMax
+    archivedPet.WorkCount = plan.WorkCount
+    archivedPet.Behavior = plan.Behavior
+    archivedPet.WorkingLevel = plan.WorkingLevel
+    archivedPet.Size = plan.Size
+    archivedPet.Reducing = plan.Reducing
+    archivedPet.CharmValue = plan.CharmValue
+  end
+  local offlineDropsList = {}
+  for _, d in pairs(offlineDropTotals) do
+    if d.count > 0 then
+      offlineDropsList[#offlineDropsList + 1] = d
+    end
+  end
+  table.sort(offlineDropsList, function(a, b) return a.itemId < b.itemId end)
+  local applyPlan = {
+    Gold = payload.PlayerAttributes.Gold,
+    ExitTime = 0,
+    OfflineIncomeTime = remainingOfflineHours,
+    LastSettledExitTime = preciseExitTime,
+    Pets = petPlans,
+    TotalGold = totalGoldEarned,
+    TotalExp = totalExpEarned,
+    TotalSettledCount = totalSettledCount,
+    HasWorkingPet = hasWorkingPet,
+    PetCount = #archivedPets,
+    OfflineDrops = offlineDropsList,
+  }
+  return payload, applyPlan, nil
+end
+
+--- 离线结算确认提交后发放圣殿 5（5 阶）离线掉落材料（背包满则入 PendingRewardItems 队列并写盘）
+local function FlushOfflineTempleDrops(playerController, playerPawn, drops)
+  if type(drops) ~= "table" or #drops == 0 or not playerController or not playerPawn then
+    return 0, 0
+  end
+  local state = Phase2ArchiveHelper.GetControllerState(playerController)
+  local grantedTotal = 0
+  local queuedTotal = 0
+  local nameParts = {}
+  for _, d in ipairs(drops) do
+    local id = tonumber(d.itemId) or 0
+    local qty = math.max(0, math.floor(tonumber(d.count) or 0))
+    if id > 0 and qty > 0 then
+      local ok, actualGranted = BackpackCapacityHelper.TryAddItem(playerPawn, id, qty, "OfflineTempleDrop")
+      local granted = tonumber(actualGranted) or 0
+      if ok and granted == 0 then
+        granted = qty
+      end
+      granted = math.max(0, math.min(qty, math.floor(granted)))
+      local left = qty - granted
+      grantedTotal = grantedTotal + granted
+      if left > 0 then
+        Phase2ArchiveHelper.EnqueuePendingReward(state, id, left, "OfflineTempleDrop")
+        queuedTotal = queuedTotal + left
+      end
+      nameParts[#nameParts + 1] = string.format("%s×%d", tostring(d.name or id), qty)
+    end
+  end
+  if queuedTotal > 0 then
+    local ControllerExitGame = require("Script.gamemode.ControllerExitGame")
+    ControllerExitGame.UpdatePlayerArchive(playerController, "OfflineTempleDropQueue", function(latestData)
+      Phase2ArchiveHelper.MergeIntoArchive(latestData, playerController)
+      return true
+    end, true)
+  end
+  local summary = table.concat(nameParts, "、")
+  local tip = queuedTotal > 0
+    and string.format("离线倍增仪5阶掉落：%s（%d件已进背包，%d件因满包存入待补发）", summary, grantedTotal, queuedTotal)
+    or string.format("离线倍增仪5阶掉落：%s（已发放至背包）", summary)
+  pcall(function()
+    UnrealNetwork.CallUnrealRPC(playerController, playerController, OFFLINE_WORK_GOLD_TIPS_RPC, "ClientShowTiShi", tip)
+  end)
+  return grantedTotal, queuedTotal
+end
+
+--- 按冻结绝对结果投影运行时金币、宠物等级/经验/次数/派生属性；重复调用幂等，不叠加增量。
+--- 投影前复核当前 UID/session/Pawn 仍是同一所有者，已确认数据不得被旧 Pawn 回调写回新会话。
+--- @param playerController userdata 玩家控制器
+--- @param playerPawn userdata 玩家 Pawn
+--- @param applyPlan table 冻结投影计划
+--- @param token number|nil session token
+--- @param expectedUID number|string|nil 期望 UID
+--- @return boolean 是否完成
+--- @return string 说明
+local function ApplyOfflineOperationPlan(playerController, playerPawn, applyPlan, token, expectedUID)
+  if type(applyPlan) ~= "table" then
+    return false, "invalid_plan"
+  end
+  if not playerPawn or not playerPawn:HasAuthority() then
+    return false, "pawn_unavailable"
+  end
+  if not playerController or not playerController:HasAuthority() then
+    return false, "controller_unavailable"
+  end
+  if playerController._ArchiveExitStarted == true then
+    return false, "exit_started"
+  end
+  local currentUID = UGCGameSystem.GetUIDByPlayerController(playerController)
+  if expectedUID ~= nil and tostring(currentUID) ~= tostring(expectedUID) then
+    return false, "owner_changed"
+  end
+  if token ~= nil and ExpLevelUp.GetSessionToken(playerController) ~= token then
+    return false, "session_changed"
+  end
+  local currentPawn = UGCGameSystem.GetPlayerPawnByPlayerController(playerController)
+  if currentPawn ~= playerPawn then
+    return false, "pawn_changed"
+  end
+  local petPlans = type(applyPlan.Pets) == "table" and applyPlan.Pets or {}
+  for planIndex = 1, #petPlans do
+    local petPlan = petPlans[planIndex]
+    local expPlan = {
+      OriginIndex = petPlan.OriginIndex,
+      Slot = petPlan.Slot,
+      Path = petPlan.Path,
+      OldLevel = petPlan.OldLevel,
+      Level = petPlan.Level,
+      Experience = petPlan.Experience,
+      ExpMax = petPlan.ExpMax,
+      CharmValue = petPlan.CharmValue,
+      WorkingLevel = petPlan.WorkingLevel,
+      Size = petPlan.Size,
+      Reducing = petPlan.Reducing,
+      WorkCount = petPlan.WorkCount,
+      Behavior = petPlan.Behavior,
+      WorkYou = petPlan.WorkYou,
+    }
+    local ok, reason = ExpLevelUp.ApplyExperiencePlan(playerController, expPlan, token)
+    if not ok then
+      return false, "pet_apply_failed:" .. tostring(petPlan.Slot) .. ":" .. tostring(reason)
+    end
+  end
+  local setOk, setError = pcall(function()
+    UGCAttributeSystem.SetGameAttributeValue(playerPawn, "Gold", applyPlan.Gold)
+    UGCAttributeSystem.SetGameAttributeValue(playerPawn, "ExitTime", 0)
+    UGCAttributeSystem.SetGameAttributeValue(playerPawn, "OfflineIncomeTime", applyPlan.OfflineIncomeTime)
+  end)
+  if not setOk then
+    return false, "attribute_apply_failed:" .. tostring(setError)
+  end
+  return true, "applied"
+end
+
+--- 运行离线收益操作：同 operationID 重入只推进/投影，不重新计算；确认前零经济副作用。
+--- @param playerController userdata 玩家控制器
+--- @param playerPawn userdata 玩家 Pawn
+--- @param preciseExitTime number 精确原 ExitTime
+--- @param isManualTest boolean 是否 GM 手动测试（不写档）
+--- @return boolean 是否已确认并投影完成
+--- @return string 结果说明
+local function RunOfflineOperation(playerController, playerPawn, preciseExitTime, isManualTest)
+  local ControllerExitGame = require("Script.gamemode.ControllerExitGame")
+  local playerUID = UGCGameSystem.GetUIDByPlayerController(playerController)
+  local token = ExpLevelUp.GetSessionToken(playerController)
+  local exitTimeText = EncodeExitTimeForOperationID(preciseExitTime)
+  if exitTimeText == nil then
+    return false, "invalid_exit_time"
+  end
+  local operationID = OFFLINE_OPERATION_PREFIX .. exitTimeText
+  local existing = ControllerExitGame.GetArchiveOperation(playerController, operationID)
+  if existing then
+    local confirmed, advanceCode = ControllerExitGame.AdvanceArchiveOperation(playerController, operationID, token, nil)
+    if not confirmed then
+      NotifyOfflineWorkGoldTips(playerController, 0, 0, 0, 0, 0, false, true)
+      return false, "processing:" .. tostring(advanceCode)
+    end
+    local applyOk, applyReason = ApplyOfflineOperationPlan(playerController, playerPawn, existing.ApplyPlan, token, existing.UID)
+    if not applyOk then
+      NotifyOfflineWorkGoldTips(playerController, 0, 0, 0, 0, 0, false, true)
+      return false, "apply_pending:" .. tostring(applyReason)
+    end
+    local marked, markReason = ControllerExitGame.MarkArchiveOperationApplied(playerController, operationID, token)
+    if not marked then
+      return false, "mark_failed:" .. tostring(markReason)
+    end
+    playerController._LoadedArchiveExitTime = nil
+    FlushOfflineTempleDrops(playerController, playerPawn, existing.ApplyPlan.OfflineDrops)
+    NotifyOfflineWorkGoldTips(playerController, existing.ApplyPlan.TotalGold, existing.ApplyPlan.TotalExp, existing.ApplyPlan.TotalSettledCount, existing.ApplyPlan.OfflineIncomeTime, existing.ApplyPlan.PetCount, existing.ApplyPlan.HasWorkingPet, false)
+    return true, "applied"
+  end
+  if ControllerExitGame.GetUnresolvedArchiveOperation(playerUID) ~= nil then
+    return false, "operation_busy"
+  end
+  if isManualTest then
+    local latestData, readCode, readContext = ControllerExitGame.ReadTrustedPlayerArchive(playerController, "OfflineIncomeManualTest", {
+      UID = playerUID,
+      SessionToken = token,
+      LoginGeneration = playerController._PendingArchiveLoginGeneration,
+    })
+    if readCode ~= "TrustedArchive" or type(latestData) ~= "table" then
+      return false, "read_blocked:" .. tostring(readCode)
+    end
+    local payload, applyPlan, buildReason = BuildOfflineOperationPayload(playerController, playerPawn, preciseExitTime, latestData, readContext)
+    if payload == nil or applyPlan == nil then
+      return false, "build_failed:" .. tostring(buildReason)
+    end
+    local applyOk, applyReason = ApplyOfflineOperationPlan(playerController, playerPawn, applyPlan, token, playerUID)
+    if not applyOk then
+      return false, "apply_failed:" .. tostring(applyReason)
+    end
+    FlushOfflineTempleDrops(playerController, playerPawn, applyPlan.OfflineDrops)
+    NotifyOfflineWorkGoldTips(playerController, applyPlan.TotalGold, applyPlan.TotalExp, applyPlan.TotalSettledCount, applyPlan.OfflineIncomeTime, applyPlan.PetCount, applyPlan.HasWorkingPet, false)
+    return true, "manual_applied"
+  end
+  local record, prepareCode = ControllerExitGame.PrepareArchiveOperation(playerController, operationID, OFFLINE_OPERATION_KIND, function(latestData, readContext)
+    return BuildOfflineOperationPayload(playerController, playerPawn, preciseExitTime, latestData, readContext)
+  end, token)
+  if record == nil then
+    return false, "prepare_failed:" .. tostring(prepareCode)
+  end
+  local confirmed, advanceCode = ControllerExitGame.AdvanceArchiveOperation(playerController, operationID, token, nil)
+  if not confirmed then
+    NotifyOfflineWorkGoldTips(playerController, 0, 0, 0, 0, 0, false, true)
+    return false, "processing:" .. tostring(advanceCode)
+  end
+  local applyOk, applyReason = ApplyOfflineOperationPlan(playerController, playerPawn, record.ApplyPlan, token, record.UID)
+  if not applyOk then
+    NotifyOfflineWorkGoldTips(playerController, 0, 0, 0, 0, 0, false, true)
+    return false, "apply_pending:" .. tostring(applyReason)
+  end
+  local marked, markReason = ControllerExitGame.MarkArchiveOperationApplied(playerController, operationID, token)
+  if not marked then
+    return false, "mark_failed:" .. tostring(markReason)
+  end
+  playerController._LoadedArchiveExitTime = nil
+  FlushOfflineTempleDrops(playerController, playerPawn, record.ApplyPlan.OfflineDrops)
+  NotifyOfflineWorkGoldTips(playerController, record.ApplyPlan.TotalGold, record.ApplyPlan.TotalExp, record.ApplyPlan.TotalSettledCount, record.ApplyPlan.OfflineIncomeTime, record.ApplyPlan.PetCount, record.ApplyPlan.HasWorkingPet, false)
+  return true, "applied"
 end
 
 --- 玩家登录离线打工结算入口，仅服务端执行属性结算。
@@ -284,22 +572,37 @@ function PlayerLogin:Execute(...)
   local hasAuthority = playerPawn and playerPawn:HasAuthority() or false -- 当前是否为服务端权威实例
   ugcprint("【PlayerLogin+Execute】入口: self=" .. tostring(self) .. ", playerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", IsManualTest=" .. tostring(self.IsManualTest) .. ", IsLoginRetry=" .. tostring(self.IsLoginRetry))
   if playerPawn and hasAuthority then
-    --[[ output log disabled ]]
-    local refreshOk, refreshError = pcall(function() -- 限时卡状态刷新结果及错误信息
-      WorkTimedCardHelper.RefreshAllWorkCardStates(playerPawn)
-    end)
-    if refreshOk then
-      --[[ output log disabled ]]
-    else
-      ugcprint("【PlayerLogin+Execute】错误: " .. tostring(refreshError))
-    end
-
     local playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(playerPawn) -- 玩家对应的控制器
-    --[[ output log disabled ]]
+    if playerController and playerController._ArchiveExitStarted == true then
+      -- 封口后的迟到登录/重试结算不得改属性、发奖或写档；新代控制器标记为 false，不受旧代影响。
+      ugcprint("【PlayerLogin+Execute】分支: 玩家已进入退出封口，拒绝本轮离线结算")
+      return false
+    end
     if playerController and playerController.PetDataArr then
       local isManualTest = self.IsManualTest == true -- 是否来自GM手动测试，手动测试允许重复执行
       local archiveLoaded = playerController._PlayerArchiveLoaded == true -- 本轮玩家宠物读档是否已经完成
-      --[[ output log disabled ]]
+      local archiveTrusted = playerController._PlayerArchiveTrusted == true -- 本轮读档是否取得可信来源（未知空引导不算）
+      local loginUID = UGCGameSystem.GetUIDByPlayerController(playerController) -- 本次登录结算绑定的 UID
+      local loginSessionToken = ExpLevelUp.GetSessionToken(playerController) -- 本次登录结算绑定的 session token
+      local loginGeneration = tonumber(playerController._PendingArchiveLoginGeneration) or 0 -- 本次登录结算绑定的登录代次
+      local function IsLoginContextCurrent()
+        if not playerController or not UGCObjectUtility.IsObjectValid(playerController) then
+          return false
+        end
+        if playerController._ArchiveExitStarted == true then
+          return false
+        end
+        if tostring(UGCGameSystem.GetUIDByPlayerController(playerController)) ~= tostring(loginUID) then
+          return false
+        end
+        if ExpLevelUp.GetSessionToken(playerController) ~= loginSessionToken then
+          return false
+        end
+        if (tonumber(playerController._PendingArchiveLoginGeneration) or 0) ~= loginGeneration then
+          return false
+        end
+        return true
+      end
       if not isManualTest and not archiveLoaded then
         local retryCount = tonumber(playerController._OfflineIncomeLoginRetryCount) or 0 -- 当前登录已等待读档的次数
         if retryCount < LOGIN_ARCHIVE_MAX_RETRY_COUNT then
@@ -314,125 +617,74 @@ function PlayerLogin:Execute(...)
               end, LOGIN_ARCHIVE_RETRY_DELAY_SECONDS, false)
             end)
             ugcprint("【PlayerLogin+Execute】数据: retryScheduled=" .. tostring(retryOk) .. ", retryCount=" .. tostring(retryCount + 1) .. ", retryError=" .. tostring(retryError))
-          else
-            --[[ output log disabled ]]
           end
-          --[[ output log disabled ]]
           return true
         else
           ugcprint("【PlayerLogin+Execute】错误: 等待读档超过最大次数，停止本轮登录结算")
-          --[[ output log disabled ]]
           return false
         end
-      elseif not isManualTest and playerController._OfflineIncomeLoginSettled then
-        --[[ output log disabled ]]
-        --[[ output log disabled ]]
-        return true
-      elseif not isManualTest then
-        playerController._OfflineIncomeLoginSettled = true
-        playerController._OfflineIncomeLoginRetryCount = nil
-        --[[ output log disabled ]]
-      else
-        --[[ output log disabled ]]
       end
-      --[[ output log disabled ]]
+      if not isManualTest and not archiveTrusted then
+        -- 已知旧档坏读或未知空引导都不得进入清卡/发奖/属性结算；由读档层继续保护。
+        ugcprint("【PlayerLogin+Execute】分支: 本轮读档未取得可信来源，拒绝清卡/发奖/属性结算, UID=" .. tostring(loginUID) .. ", Loaded=" .. tostring(archiveLoaded))
+        return false
+      end
+      if not IsLoginContextCurrent() then
+        ugcprint("【PlayerLogin+Execute】分支: 登录所有者/代次已变化，拒绝迟到结算, UID=" .. tostring(loginUID) .. ", Token=" .. tostring(loginSessionToken) .. ", Generation=" .. tostring(loginGeneration))
+        return false
+      end
+      -- 限时卡状态刷新必须在读档可信且所有者/代次校验之后：未知读档不得清卡或写属性。
+      local refreshOk, refreshError = pcall(function() -- 限时卡状态刷新结果及错误信息
+        WorkTimedCardHelper.RefreshAllWorkCardStates(playerPawn)
+      end)
+      if refreshOk then
+        -- 刷新完成
+      else
+        ugcprint("【PlayerLogin+Execute】错误: " .. tostring(refreshError))
+      end
+      if not isManualTest and playerController._OfflineIncomeLoginSettled then
+        return true
+      end
       -- 【BUG4】登录后回填排行榜匿名上榜设置：把存档里的玩家选择重新写回排行榜全局Actor，避免开启新对局后被重置为关闭
       local rankPrivacyRestored = RankPrivacyHelper.RestoreToGlobalActor(playerController) -- 匿名状态回填结果
-      ugcprint("【PlayerLogin+Execute】数据: RankPrivacyRestored=" .. tostring(rankPrivacyRestored) .. ", UID=" .. tostring(UGCGameSystem.GetUIDByPlayerController(playerController)))
+      ugcprint("【PlayerLogin+Execute】数据: RankPrivacyRestored=" .. tostring(rankPrivacyRestored) .. ", UID=" .. tostring(loginUID))
       local contextExitTime = tonumber(self.PreciseExitTime) -- 调用上下文直接提供的精确退出时间戳
       local cachedExitTime = tonumber(playerController._LoadedArchiveExitTime) -- Controller在读档阶段保留的精确退出时间戳
       local preciseExitTime = contextExitTime and contextExitTime > 0 and contextExitTime or cachedExitTime -- 本轮结算使用的精确退出时间戳
       ugcprint("【PlayerLogin+Execute】关键数据: contextExitTime=" .. tostring(contextExitTime) .. ", cachedExitTime=" .. tostring(cachedExitTime) .. ", preciseExitTime=" .. tostring(preciseExitTime) .. ", playerPawn=" .. tostring(playerPawn) .. ", HasAuthority=" .. tostring(hasAuthority))
 
-		local archivedLastSettledExitTime = tonumber(playerController._LoadedArchiveLastSettledExitTime) or 0 -- 存档中已结算过的退出时间戳
-		ugcprint("【PlayerLogin+Execute】关键数据: archivedLastSettledExitTime=" .. tostring(archivedLastSettledExitTime) .. ", preciseExitTime=" .. tostring(preciseExitTime) .. ", IsManualTest=" .. tostring(isManualTest))
-		if not isManualTest and preciseExitTime and preciseExitTime > 0 and archivedLastSettledExitTime > 0
-			and math.abs(preciseExitTime - archivedLastSettledExitTime) <= SETTLED_EXIT_TIME_TOLERANCE_SECONDS then
-			ugcprint("【PlayerLogin+Execute】分支: 该退出时间戳已结算过，跳过本轮离线收益以避免重复发放, preciseExitTime=" .. tostring(preciseExitTime) .. ", archivedLastSettledExitTime=" .. tostring(archivedLastSettledExitTime))
-			ugcprint("【PlayerLogin+Execute】=== [处理玩家离线打工结算]完毕：已结算跳过 ===")
-			return true
-		end
-      local permanentPrivilegeValue = GetNumberAttr(playerPawn, "PermanentTrustPrivilege", 0) -- 永久托管特权属性值
-      local hasPermanentPrivilege = permanentPrivilegeValue ~= 0 -- 是否拥有永久托管特权
-      local offlineIncomeHours = math.max(GetNumberAttr(playerPawn, "OfflineIncomeTime", 0), 0) -- 玩家当前托管剩余时长，单位为小时
-      local elapsedOfflineHours = GetElapsedOfflineHours(playerPawn, preciseExitTime) -- 本次登录距上次退出的精确离线时长，单位为小时
-      local settlementHours = math.min(offlineIncomeHours, elapsedOfflineHours) -- 非永久托管可用于打工结算的真实时长上限
-      local remainingOfflineHours = hasPermanentPrivilege and offlineIncomeHours or math.max(offlineIncomeHours - elapsedOfflineHours, 0) -- 登录后剩余托管时长
-      local remainingSettlementHours = hasPermanentPrivilege and elapsedOfflineHours or settlementHours -- 多只宠物依次结算时可继续消耗的时长
-      local workDurationSeconds = GetWorkDurationSeconds(playerPawn) -- 当前单次打工耗时，单位为秒
-      local totalGoldEarned = 0 -- 本次登录全部宠物累计获得的金币
-      local totalExpEarned = 0 -- 本次登录全部宠物累计获得的经验
-      local totalSettledCount = 0 -- 本次登录全部宠物累计结算的次数
-      local hasWorkingPet = false -- 本次是否存在处于打工状态且有剩余次数的宠物
-      local workingPetCount = 0 -- 本次处于打工状态且有剩余次数的宠物数量，用于审计日志
-      local petCount = #playerController.PetDataArr -- 当前宠物数量
-      ugcprint("【PlayerLogin+Execute】关键数据: PermanentTrustPrivilege=" .. tostring(permanentPrivilegeValue) .. ", OfflineIncomeTime=" .. tostring(offlineIncomeHours) .. ", ElapsedOfflineHours=" .. tostring(elapsedOfflineHours) .. ", SettlementHours=" .. tostring(settlementHours) .. ", RemainingSettlementHours=" .. tostring(remainingSettlementHours) .. ", WorkDurationSeconds=" .. tostring(workDurationSeconds) .. ", PetCount=" .. tostring(petCount))
-
-      for petIndex = 1, petCount do
-        local petActor = playerController.PetDataArr[petIndex] -- 当前遍历到的宠物 Actor
-        --[[ output log disabled ]]
-        local petBehavior = math.floor(GetNumberAttr(petActor, "Behavior", 0)) -- 当前宠物行为状态
-        local petWorkCount = math.max(math.floor(GetNumberAttr(petActor, "WorkCount", 0)), 0) -- 当前宠物剩余打工次数
-        if petBehavior == 3 and petWorkCount > 0 then
-          hasWorkingPet = true
-          workingPetCount = workingPetCount + 1
-          --[[ output log disabled ]]
-        else
-          --[[ output log disabled ]]
-        end
-        local settledCount, usedHours, goldEarned, expEarned = SettlePetOfflineWork(playerPawn, petActor, remainingSettlementHours, false, workDurationSeconds) -- 当前宠物结算结果
-        totalSettledCount = totalSettledCount + settledCount
-        totalGoldEarned = totalGoldEarned + goldEarned
-        totalExpEarned = totalExpEarned + expEarned
-        remainingSettlementHours = math.max(remainingSettlementHours - usedHours, 0)
-        ugcprint("【PlayerLogin+Execute】单宠结果: PetIndex=" .. tostring(petIndex) .. ", Behavior=" .. tostring(petBehavior) .. ", WorkCount=" .. tostring(petWorkCount) .. ", SettledCount=" .. tostring(settledCount) .. ", UsedHours=" .. tostring(usedHours) .. ", RemainingSettlementHours=" .. tostring(remainingSettlementHours))
+      local archivedLastSettledExitTime = tonumber(playerController._LoadedArchiveLastSettledExitTime) or 0 -- 存档中已结算过的退出时间戳
+      if not isManualTest and preciseExitTime and preciseExitTime > 0 and archivedLastSettledExitTime > 0
+        and math.abs(preciseExitTime - archivedLastSettledExitTime) <= SETTLED_EXIT_TIME_TOLERANCE_SECONDS then
+        ugcprint("【PlayerLogin+Execute】分支: 该退出时间戳已结算过，跳过本轮离线收益以避免重复发放, preciseExitTime=" .. tostring(preciseExitTime) .. ", archivedLastSettledExitTime=" .. tostring(archivedLastSettledExitTime))
+        playerController._OfflineIncomeLoginSettled = true
+        return true
       end
-
-      local finalizeOk, finalizeError = pcall(function() -- 玩家级结算收尾写入结果及错误信息
-        if hasPermanentPrivilege then
-          --[[ output log disabled ]]
-        else
-          --[[ output log disabled ]]
-          UGCAttributeSystem.SetGameAttributeValue(playerPawn, "OfflineIncomeTime", remainingOfflineHours)
-        end
-        UGCAttributeSystem.SetGameAttributeValue(playerPawn, "ExitTime", 0)
-      end)
-      if finalizeOk then
-        --[[ output log disabled ]]
+      if not preciseExitTime or preciseExitTime <= 0 then
+        -- 新号/无历史 ExitTime 时没有可结算的离线段：返回 true 让登录尾链继续月卡/补偿/教程，
+        -- 不能把“无需结算”当成失败而永久停在阶段1。
+        ugcprint("【PlayerLogin+Execute】分支: 本轮无有效退出时间戳，无需离线结算")
+        return true
+      end
+      local runOk, runReason = RunOfflineOperation(playerController, playerPawn, preciseExitTime, isManualTest)
+      ugcprint("【PlayerLogin+Execute】出口: RunOk=" .. tostring(runOk) .. ", Reason=" .. tostring(runReason) .. ", UID=" .. tostring(loginUID))
+      if runOk then
         if not isManualTest then
+          playerController._OfflineIncomeLoginSettled = true
+          playerController._OfflineIncomeLoginRetryCount = nil
           playerController._LoadedArchiveExitTime = nil
-          ugcprint("【PlayerLogin+Execute】分支: 登录结算完成，已清理Controller精确ExitTime缓存")
-        else
-          ugcprint("【PlayerLogin+Execute】分支: GM手动测试完成，不修改Controller登录精确ExitTime缓存")
         end
-      else
-        ugcprint("【PlayerLogin+Execute】错误: " .. tostring(finalizeError))
+        return true
       end
-
-      -- 结算结果立即写回存档，避免退出时存档失败导致下次登录用旧ExitTime重复结算
-      if preciseExitTime and preciseExitTime > 0 then
-        if isManualTest then
-          ugcprint("【PlayerLogin+Execute】分支: GM手动测试完成，不写回离线结算结果，避免污染玩家存档")
-        else
-          PersistOfflineSettlement(playerController, preciseExitTime, remainingOfflineHours)
-        end
-      else
-        ugcprint("【PlayerLogin+Execute】分支: 本轮无有效退出时间戳，跳过结算结果写回")
-      end
-
-      --[[ output log disabled ]]
-      NotifyOfflineWorkGoldTips(playerController, totalGoldEarned, totalExpEarned, totalSettledCount, remainingOfflineHours, petCount, hasWorkingPet)
-      ugcprint("【PlayerLogin+Execute】出口: TotalSettledCount=" .. tostring(totalSettledCount) .. ", TotalGoldEarned=" .. tostring(totalGoldEarned) .. ", TotalExpEarned=" .. tostring(totalExpEarned) .. ", RemainingOfflineHours=" .. tostring(remainingOfflineHours) .. ", RemainingOfflineHours=" .. tostring(remainingOfflineHours) .. ", HasWorkingPet=" .. tostring(hasWorkingPet) .. ", WorkingPetCount=" .. tostring(workingPetCount))
-      return true
+      return false
     else
-      --[[ output log disabled ]]
+      ugcprint("【PlayerLogin+Execute】分支: 控制器或宠物数组不可用，跳过离线结算")
     end
   elseif playerPawn then
-    --[[ output log disabled ]]
+    ugcprint("【PlayerLogin+Execute】分支: 非服务端，跳过离线结算")
   else
-    --[[ output log disabled ]]
+    ugcprint("【PlayerLogin+Execute】错误: playerPawn为空")
   end
-  ugcprint("【PlayerLogin+Execute】=== [处理玩家离线打工结算]完毕：失败 ===")
   return false
 end
 

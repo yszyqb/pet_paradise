@@ -31,13 +31,12 @@ function GameSessionTestService.S_TestKickPlayersAtOneMinute(self, param, PC)
         return nil
     end
 
-    local ok, err = pcall(function() -- 正式收尾链路调用保护结果及错误信息
-        gameState:HandleDSCloseNotify(TEST_REMAINING_SECONDS)
-    end)
-    if ok then
-        ugcprint("【GameSessionTestService+S_TestKickPlayersAtOneMinute】出口: 已触发60秒收尾链路, RemainingSeconds=" .. tostring(TEST_REMAINING_SECONDS))
+    local eventData = { DSRemainingTime = TEST_REMAINING_SECONDS } -- 模拟本次官方 DSCloseNotify 事件载荷（唯一 key: DSRemainingTime）
+    local callOk, closeResult = pcall(gameState.HandleDSCloseNotify, gameState, eventData, true) -- 正式收尾链路调用保护结果与是否完成
+    if callOk then
+        ugcprint("【GameSessionTestService+S_TestKickPlayersAtOneMinute】出口: 已通过本次事件入口模拟60秒收尾链路, FromEvent=true, RemainingSeconds=" .. tostring(TEST_REMAINING_SECONDS) .. ", CloseResult=" .. tostring(closeResult))
     else
-        ugcprint("【GameSessionTestService+S_TestKickPlayersAtOneMinute】错误: 触发60秒收尾链路失败, Error=" .. tostring(err))
+        ugcprint("【GameSessionTestService+S_TestKickPlayersAtOneMinute】错误: 触发60秒收尾链路失败, Error=" .. tostring(closeResult))
         ugcprint("【GameSessionTestService+S_TestKickPlayersAtOneMinute】出口: 执行失败")
     end
     return nil

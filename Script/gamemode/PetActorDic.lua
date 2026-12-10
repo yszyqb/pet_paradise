@@ -5,84 +5,67 @@ local PetActorDic = {
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
 local PetCharmConfig = require("Script.Common.Utils.PetCharmConfig") -- 统一宠物魅力基础值、等级成长与旧存档迁移规则模块
 local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 玩家属性统一名单与默认值来源，保证读档字段与存档一致
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物等级经验阈值唯一来源，供 100 级及以上旧档恢复重算
+local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 重连读档前处理上一代退出冻结快照
+local NewPlayerTutorialRewardState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程奖励持久状态（登录恢复入口）
+local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档扩展与混合存储
+local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 数值加算池与四维上限算子
+local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠统一主配置真源
+
+--- 计算读档恢复时应写入的宠物经验上限。
+--- 100 级以内保留存档原值，兼容旧存档缓存；100 级及以上按当前等级经验曲线重算。
+--- @param restoredLevel number 从存档恢复的宠物等级
+--- @param savedExpMax number|nil 存档中记录的经验上限
+--- @return number 恢复时应写入的经验上限
+local function ResolveRestoredExpMax(restoredLevel, savedExpMax)
+    if restoredLevel >= 100 then
+        return ExpLevelUp.GetRequiredExp(restoredLevel)
+    end
+    return tonumber(savedExpMax) or 100
+end
 
 -- 宠物池表名列表（用于读档时查找UI3D/ModelName）
 local PET_POOL_TABLES = {
     "DJCWD", "ZJCWD", "GJCWD",
     "QLCWD", "BHCWD", "HLCWD", "CSCWD",
+    "NWCWD", "WLCWD", "XWCWD", "KFCWD", "SYCWD", "XHCWD",
 }
 
 -- 模块级缓存：PetPath → ModelName
 local _petPathToModelName = nil
 
---- 递归打印玩家登录时读取到的完整原始存档，按字段路径逐行输出，避免单行日志过长被截断。
---- @param value any 当前需要打印的存档值
---- @param fieldPath string 当前值对应的字段路径
---- @param visited table 已访问table集合，用于防止异常循环引用
---- @return number 已打印的叶子字段数量
-local function PrintArchiveValue(value, fieldPath, visited)
-    ugcprint("【PetActorDic+PrintArchiveValue】入口: fieldPath=" .. tostring(fieldPath) .. ", valueType=" .. tostring(type(value)))
-    local valueType = type(value) -- 当前存档值的Lua类型
-    local printedCount = 0 -- 当前分支已经打印的叶子字段数量
-
-    if valueType ~= "table" then
-        ugcprint("【PetActorDic+PrintArchiveValue】存档字段: path=" .. tostring(fieldPath) .. ", type=" .. tostring(valueType) .. ", value=" .. tostring(value))
-        printedCount = 1
-    elseif visited[value] then
-        ugcprint("【PetActorDic+PrintArchiveValue】错误: 检测到循环引用, path=" .. tostring(fieldPath) .. ", value=" .. tostring(value))
-    else
-        visited[value] = true
-        local keys = {} -- 当前table排序后的全部字段键
-        for key, _ in pairs(value) do
-            keys[#keys + 1] = key
-        end
-        table.sort(keys, function(leftKey, rightKey)
-            return tostring(leftKey) < tostring(rightKey)
-        end)
-
-        ugcprint("【PetActorDic+PrintArchiveValue】关键数据: path=" .. tostring(fieldPath) .. ", childCount=" .. tostring(#keys))
-        if #keys == 0 then
-            ugcprint("【PetActorDic+PrintArchiveValue】存档字段: path=" .. tostring(fieldPath) .. ", type=table, value={}")
-            printedCount = 1
-        else
-            for _, key in ipairs(keys) do
-                local childPath = tostring(fieldPath) .. "[" .. tostring(key) .. "]" -- 当前子字段的完整存档路径
-                printedCount = printedCount + PrintArchiveValue(value[key], childPath, visited)
-            end
-        end
-        visited[value] = nil
-    end
-
-    ugcprint("【PetActorDic+PrintArchiveValue】出口: fieldPath=" .. tostring(fieldPath) .. ", printedCount=" .. tostring(printedCount))
-    return printedCount
-end
-
---- 打印玩家登录时从官方存档接口读取到的全部原始数据。
---- @param playerUID any 当前登录玩家UID
+--- 打印玩家登录时读取到的原始宠物档投影（结算前输入）；不再递归打印全档或明文 UID。
+--- @param playerUID any 当前登录玩家UID（保留签名，不写入日志）
 --- @param archiveData any GetPlayerArchiveData返回的原始存档数据
 --- @param Controller PlayerController 当前玩家控制器
 --- @return boolean 是否完成打印
 local function PrintLoginArchiveData(playerUID, archiveData, Controller)
     local hasAuthority = Controller and Controller:HasAuthority() or false -- 当前控制器是否位于服务端权威端
-    ugcprint("【PetActorDic+PrintLoginArchiveData】入口: playerUID=" .. tostring(playerUID) .. ", archiveDataType=" .. tostring(type(archiveData)) .. ", Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority))
+    ugcprint("【PetActorDic+PrintLoginArchiveData】入口: archiveDataType=" .. tostring(type(archiveData)) .. ", HasAuthority=" .. tostring(hasAuthority))
 
     if hasAuthority then
-        local printOk, printedCountOrError = pcall(function()
-            local visited = {} -- 本次递归打印已访问的table集合
-            return PrintArchiveValue(archiveData, "ArchiveData", visited)
+        local printOk, projectionOrError = pcall(function()
+            local petData = type(archiveData) == "table" and archiveData.PetData or nil
+            local offlineIncome = type(archiveData) == "table" and type(archiveData.OfflineIncome) == "table" and archiveData.OfflineIncome or {}
+            local petProjection = ControllerExitGame.ProjectPetArchiveFields(petData)
+            ugcprint("【PetActorDic+PrintLoginArchiveData】原始档投影: PetCount=" .. tostring(type(petData) == "table" and #petData or 0)
+                .. ", Pet=" .. petProjection
+                .. ", ExitTime=" .. tostring(offlineIncome.ExitTime)
+                .. ", LastSettledExitTime=" .. tostring(offlineIncome.LastSettledExitTime)
+                .. ", OfflineIncomeTime=" .. tostring(offlineIncome.OfflineIncomeTime))
+            return petProjection
         end)
         if printOk then
-            ugcprint("【PetActorDic+PrintLoginArchiveData】关键数据: playerUID=" .. tostring(playerUID) .. ", printedFieldCount=" .. tostring(printedCountOrError))
-            ugcprint("【PetActorDic+PrintLoginArchiveData】出口: 完整原始存档打印成功")
+            ugcprint("【PetActorDic+PrintLoginArchiveData】出口: 原始档投影打印成功")
             return true
         else
-            ugcprint("【PetActorDic+PrintLoginArchiveData】错误: 完整原始存档打印异常, playerUID=" .. tostring(playerUID) .. ", Error=" .. tostring(printedCountOrError))
+            ugcprint("【PetActorDic+PrintLoginArchiveData】错误: 原始档投影打印异常, Error=" .. tostring(projectionOrError))
         end
     else
-        ugcprint("【PetActorDic+PrintLoginArchiveData】错误: 当前不是服务端权威端，禁止调用登录存档打印, playerUID=" .. tostring(playerUID))
+        ugcprint("【PetActorDic+PrintLoginArchiveData】错误: 当前不是服务端权威端，禁止调用登录存档打印")
     end
 
-    ugcprint("【PetActorDic+PrintLoginArchiveData】出口: 完整原始存档打印失败")
+    ugcprint("【PetActorDic+PrintLoginArchiveData】出口: 原始档投影打印失败")
     return false
 end
 
@@ -160,12 +143,88 @@ local function ClearRuntimePetArray(arrayValue, arrayName)
     return clearSucceeded
 end
 
+--- 绿洲币宠物池与永久购买标记位映射。
+--- 三个绿洲币宠物池（青龙/白虎/九尾狐）各只有一行配置，购买标记置位即可唯一确定对应宠物。
+local OASIS_PET_RECOVERY_CONFIG = {
+    { PoolName = "QLCWD", PurchaseBit = 1, DisplayName = "青龙" },
+    { PoolName = "BHCWD", PurchaseBit = 2, DisplayName = "白虎" },
+    { PoolName = "HLCWD", PurchaseBit = 4, DisplayName = "九尾狐" },
+    { PoolName = "NWCWD", PurchaseBit = 8, DisplayName = "奶泡蛙" },
+    { PoolName = "WLCWD", PurchaseBit = 16, DisplayName = "啸月狼" },
+    { PoolName = "XWCWD", PurchaseBit = 32, DisplayName = "玄武" },
+    { PoolName = "KFCWD", PurchaseBit = 64, DisplayName = "翠小羽" },
+    { PoolName = "SYCWD", PurchaseBit = 128, DisplayName = "潮流鲨" },
+    { PoolName = "XHCWD", PurchaseBit = 256, DisplayName = "香蕉猴" },
+}
+
+--- 按永久购买标记补回丢失的绿洲币宠物。
+--- 背景：绿洲币宠物购买成功时先 SpawnPet、后写入 OasisPetPurchaseFlags 标记位。
+--- 历史上存在「运行时宠物数组为空时进度快照仍覆盖存档」的窗口，宠物记录被删而购买标记残留，
+--- 商城显示已售罄、玩家永久无法重新获得。此处以购买标记为权威，按宠物池配置补发缺失的已购宠物。
+--- @param Controller userdata 玩家控制器
+--- @param purchaseFlags number 存档中的三宠永久购买标记位
+--- @return number recoveredCount 本次补发的宠物数量
+local function RecoverMissingOasisPets(Controller, purchaseFlags)
+    local flags = math.floor(tonumber(purchaseFlags) or 0) -- 归一化后的购买标记位
+    if flags <= 0 or not Controller then
+        return 0
+    end
+
+    local ownedPaths = {} -- 玩家当前已拥有的宠物蓝图路径集合
+    if Controller.PetDataStrct then
+        for index = 1, #Controller.PetDataStrct do
+            local petRecord = Controller.PetDataStrct[index] -- 当前已恢复的宠物存档记录
+            local petPath = petRecord and petRecord.Path or nil -- 当前宠物蓝图路径
+            if type(petPath) == "string" and petPath ~= "" then
+                ownedPaths[petPath] = true
+            end
+        end
+    end
+
+    local recoveredCount = 0 -- 本次成功补发的宠物数量
+    for _, config in ipairs(OASIS_PET_RECOVERY_CONFIG) do
+        local purchased = math.floor(flags / config.PurchaseBit) % 2 == 1 -- 当前宠物是否已购买
+        if purchased then
+            local tablePath = UGCGameSystem.GetUGCResourcesFullPath("Asset/Data/Table/Customized/PetPool/" .. config.PoolName .. "." .. config.PoolName) -- 当前宠物池配置表完整路径
+            local rowCount = tablePath and (UGCGameSystem.GetTableCount(tablePath) or 0) or 0 -- 当前宠物池配置行数
+            local rowData = rowCount > 0 and UGCGameSystem.GetTableDataByRowName(tablePath, 1) or nil -- 宠物池首行配置
+            local petPath = rowData and (rowData.PetPath or "") or "" -- 当前绿洲币宠物的蓝图路径
+            if petPath == "" then
+                ugcprint("【PetActorDic+RecoverMissingOasisPets】警告: 宠物池配置缺失或PetPath为空, Pool=" .. tostring(config.PoolName))
+            elseif not ownedPaths[petPath] then
+                local PlayerState = UGCGameSystem.GetPlayerStateByPlayerController(Controller) -- 补发生成宠物所需的玩家状态
+                if not PlayerState then
+                    ugcprint("【PetActorDic+RecoverMissingOasisPets】警告: 无法获取PlayerState，跳过补发, Pool=" .. tostring(config.PoolName))
+                else
+                    local petName = rowData.Name or config.DisplayName -- 补发宠物的显示名称
+                    local iconTexture = rowData.Texture or "" -- 补发宠物的头像纹理路径
+                    local modelName = rowData.ModelName or "" -- 补发宠物的3D展示模型名
+                    local spawnOk, spawnedPet = pcall(function() -- 补发宠物生成结果与错误信息
+                        return PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 }, petName, iconTexture, nil, modelName)
+                    end)
+                    if spawnOk and spawnedPet then
+                        ownedPaths[petPath] = true
+                        recoveredCount = recoveredCount + 1
+                        ugcprint("【PetActorDic+RecoverMissingOasisPets】关键数据: 已按购买标记补回绿洲币宠物, Pool=" .. tostring(config.PoolName) .. ", Pet=" .. tostring(petName) .. ", Path=" .. tostring(petPath))
+                    else
+                        ugcprint("【PetActorDic+RecoverMissingOasisPets】错误: 绿洲币宠物补发失败, Pool=" .. tostring(config.PoolName) .. ", Ok=" .. tostring(spawnOk) .. ", Result=" .. tostring(spawnedPet))
+                    end
+                end
+            end
+        end
+    end
+    ugcprint("【PetActorDic+RecoverMissingOasisPets】数据: 绿洲币宠物补发完成, Flags=" .. tostring(flags) .. ", Recovered=" .. tostring(recoveredCount))
+    return recoveredCount
+end
+
 --- 清理当前控制器的旧宠物Actor、监听和三个运行时数组，模拟新一轮登录前的空运行时环境。
 --- @param Controller PlayerController 玩家控制器
 --- @return boolean 是否清理成功
 local function ResetRuntimePetState(Controller)
     --[[ output log disabled ]]
     local resetSucceeded = true -- 本次运行时宠物状态是否完整重置
+    -- 读档替换/失败时先清掉本轮控制器权威进度；随后按存档记录重新登记，避免旧 Actor 值残留。
+    ExpLevelUp.ClearControllerProgress(Controller, "ResetRuntimePetState")
     local uniquePetActors = {} -- 按Actor字符串键去重的旧宠物Actor表
     local uniquePetActorCount = 0 -- 收集到的唯一旧宠物Actor数量
     --[[ output log disabled ]]
@@ -244,6 +303,7 @@ local function ResetRuntimePetState(Controller)
     local petDataArrCleared = ClearRuntimePetArray(Controller.PetDataArr, "PetDataArr") -- Actor追踪数组清理结果
     local petDataStructCleared = ClearRuntimePetArray(Controller.PetDataStrct, "PetDataStrct") -- 宠物存档结构数组清理结果
     local warehouseDataCleared = ClearRuntimePetArray(Controller.WarehouseData, "WarehouseData") -- 宠物仓库数组清理结果
+    Phase2ArchiveHelper.ClearPetRuntimeMeta(Controller)
     if petDataArrCleared and petDataStructCleared and warehouseDataCleared then
         --[[ output log disabled ]]
     else
@@ -266,13 +326,111 @@ local function ResetRuntimePetState(Controller)
     return resetSucceeded
 end
 
+local PENDING_ARCHIVE_RETRY_INTERVAL = 1.0 -- 冻结批次未确认时每秒重试一次
+local PENDING_ARCHIVE_RETRY_MAX = 5 -- 首次立即尝试后最多再重试5次
+local PENDING_ARCHIVE_RETRY_TIP = "上一局存档暂未确认，请稍后重新进入" -- 超限提示文本
+
+--- 登录读档遇到未确认冻结批次时启动有界重试；重复 Execute 不刷新预算、不叠 timer。
+--- @param PlayerPawn userdata 玩家 Pawn
+--- @param Controller userdata 玩家控制器
+--- @param playerUID number|string 玩家 UID
+--- @param sessionToken number|nil 本次登录 session token
+--- @param loginGeneration number 本次登录请求代次
+--- @param batchId string|nil 预期冻结批次 GUID
+--- @return boolean 是否已启动或保持现有重试
+local function SchedulePendingArchiveRetry(PlayerPawn, Controller, playerUID, sessionToken, loginGeneration, batchId)
+    if Controller._PendingArchiveRetryActive == true and Controller._PendingArchiveRetryToken == sessionToken then
+        return false
+    end
+    Controller._PendingArchiveRetryActive = true
+    Controller._PendingArchiveRetryToken = sessionToken
+    Controller._PendingArchiveRetryCount = 0
+    local function RetryTick()
+        -- 迟到回调校验：控制器/UID/session/登录代次/预期批次任一不符即零副作用退出。
+        if Controller._PendingArchiveRetryActive ~= true
+            or Controller._PendingArchiveRetryToken ~= sessionToken
+            or Controller._PendingArchiveLoginGeneration ~= loginGeneration then
+            return
+        end
+        local controllerValid = Controller and UGCObjectUtility.IsObjectValid(Controller) or false
+        if not controllerValid then
+            -- 本代控制器失效：释放本代 active 标记，不能影响替代它的新 timer。
+            if Controller._PendingArchiveRetryToken == sessionToken then
+                Controller._PendingArchiveRetryActive = false
+            end
+            return
+        end
+        if Controller._ArchiveExitStarted == true then
+            -- 封口后停止登录轮询，不推进 pending、不发奖；只释放本代 active。
+            if Controller._PendingArchiveRetryToken == sessionToken then
+                Controller._PendingArchiveRetryActive = false
+            end
+            ugcprint("【PetActorDic+SchedulePendingArchiveRetry】分支: 控制器已进入退出封口，停止登录轮询重试")
+            return
+        end
+        local currentUID = UGCGameSystem.GetUIDByPlayerController(Controller)
+        local currentToken = ExpLevelUp.GetSessionToken(Controller)
+        local pendingBatch = ControllerExitGame.GetPendingExitBatch(currentUID)
+        if tostring(currentUID) ~= tostring(playerUID)
+            or currentToken ~= sessionToken
+            or (pendingBatch ~= nil and tostring(pendingBatch.BatchId) ~= tostring(batchId)) then
+            -- 身份/代次/批次已变化：只释放本代 active，不触碰新代 timer。
+            if Controller._PendingArchiveRetryToken == sessionToken then
+                Controller._PendingArchiveRetryActive = false
+            end
+            return
+        end
+        local resolved, confirmedArchive = ControllerExitGame.ResolvePendingExitArchiveForUID(playerUID)
+        if resolved then
+            Controller._PendingArchiveRetryActive = false
+            local retryOk, retryResult = pcall(function()
+                return PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
+            end)
+            ugcprint("【PetActorDic+SchedulePendingArchiveRetry】数据: 冻结批次确认后重试读档, Ok=" .. tostring(retryOk) .. ", Result=" .. tostring(retryResult))
+            return
+        end
+        Controller._PendingArchiveRetryCount = (Controller._PendingArchiveRetryCount or 0) + 1
+        if Controller._PendingArchiveRetryCount >= PENDING_ARCHIVE_RETRY_MAX then
+            Controller._PendingArchiveRetryActive = false
+            local tipOk, tipError = pcall(function()
+                UnrealNetwork.CallUnrealRPC(Controller, Controller, "FWDRPC_Call", "ClientShowTiShi", PENDING_ARCHIVE_RETRY_TIP)
+            end)
+            ugcprint("【PetActorDic+SchedulePendingArchiveRetry】错误: 冻结批次确认超限，终止本次恢复, TipOk=" .. tostring(tipOk) .. ", Error=" .. tostring(tipError))
+            return
+        end
+        local retryDelegate = ObjectExtend.CreateDelegate(Controller, RetryTick)
+        local retryTimerOk, retryTimerError = pcall(function()
+            KismetSystemLibrary.K2_SetTimerDelegateForLua(retryDelegate, Controller, PENDING_ARCHIVE_RETRY_INTERVAL, false)
+        end)
+        if not retryTimerOk then
+            if Controller._PendingArchiveRetryToken == sessionToken then
+                Controller._PendingArchiveRetryActive = false
+            end
+            ugcprint("【PetActorDic+SchedulePendingArchiveRetry】错误: 重试定时器创建失败，释放本代重试标记, Error=" .. tostring(retryTimerError))
+        end
+    end
+    local firstDelegate = ObjectExtend.CreateDelegate(Controller, RetryTick)
+    local firstTimerOk, firstTimerError = pcall(function()
+        KismetSystemLibrary.K2_SetTimerDelegateForLua(firstDelegate, Controller, PENDING_ARCHIVE_RETRY_INTERVAL, false)
+    end)
+    if not firstTimerOk then
+        if Controller._PendingArchiveRetryToken == sessionToken then
+            Controller._PendingArchiveRetryActive = false
+        end
+        ugcprint("【PetActorDic+SchedulePendingArchiveRetry】错误: 首次重试定时器创建失败，释放本代重试标记, Error=" .. tostring(firstTimerError))
+        return false
+    end
+    return true
+end
+
 --- 核心读档函数：根据存档数据恢复宠物Actor和玩家Pawn属性
 --- 此函数为静态函数，可在Action蓝图和GM指令中复用
 --- @param PlayerPawn Actor 玩家Pawn
 --- @param Controller PlayerController 玩家控制器
+--- @param confirmedArchive table|nil 已确认的上一代冻结批次读回档（重试成功时直接复用，不二次Get）
 --- @return boolean 执行成功返回true
 --- @return table|string 读档恢复摘要或失败原因
-function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
+function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
     --[[ output log disabled ]]
     local hasAuthority = Controller and Controller:HasAuthority() or false -- 当前控制器是否为服务端权威实例
     --[[ output log disabled ]]
@@ -280,12 +438,25 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
     -- GetPlayerArchiveData 仅在服务器端生效
     if Controller and Controller:HasAuthority() then
         --[[ output log disabled ]]
+        if Controller._ArchiveExitStarted == true then
+            -- 封口后的本代迟到恢复不得重置运行时或发奖；新代控制器标记为 false，不受旧代影响。
+            ugcprint("【PetActorDic+LoadPlayerArchive】分支: 控制器已进入退出封口，拒绝迟到读档恢复")
+            return false, "ArchiveExitStarted"
+        end
+        local sessionToken = ExpLevelUp.GetSessionToken(Controller) -- 本次登录 session token，用于拒绝旧回调
+        if Controller._PendingArchiveRetryActive == true and Controller._PendingArchiveRetryToken == sessionToken then
+            ugcprint("【PetActorDic+LoadPlayerArchive】分支: 冻结批次重试进行中，重复读档请求不刷新预算")
+            return false, "PendingArchiveRetryActive"
+        end
+        local loginGeneration = (Controller._PendingArchiveLoginGeneration or 0) + 1 -- 本次登录请求代次
+        Controller._PendingArchiveLoginGeneration = loginGeneration
 
     local loadSuccess = false -- 本次玩家与宠物存档是否恢复完成
     local runtimeResetStarted = false -- 是否已经开始替换旧运行时宠物状态
     local archivedExitTimeForSettlement = 0 -- 本次读档保留给离线结算的精确退出时间戳，禁止经过Float属性中转
     local archivedLastSettledExitTime = 0 -- 存档中已结算过的退出时间戳，供登录结算幂等判断
     local loadSummary = { PetCount = 0, HasPlayerAttributes = false, EmptyArchive = false } -- 本次读档恢复摘要
+    local readContext = nil -- 本次可信读档上下文，用于读档完成后的所有者/代次绑定
     local success, err = pcall(function() -- 完整读取、清理旧状态与恢复新状态的保护执行结果
         -- 通过玩家Pawn获取玩家UID
         local playerUID = PlayerPawn and UGCGameSystem.GetUIDByPlayerPawn(PlayerPawn) or nil -- 当前存档所属玩家UID
@@ -305,27 +476,57 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
             error("无法获取玩家UID")
         end
 
-        local PlayeData = UGCPlayerStateSystem.GetPlayerArchiveData(playerUID) -- 服务端读取到的完整玩家存档表
+        -- 重连同 UID：冻结批次未确认交接前不得读取旧平台档继续恢复。
+        local pendingResolved = false -- 上一代冻结批次是否已确认
+        local resolvedArchive = nil -- 已确认的同一份平台读回档
+        if confirmedArchive ~= nil then
+            pendingResolved = true
+            resolvedArchive = confirmedArchive
+        else
+            pendingResolved, resolvedArchive = ControllerExitGame.ResolvePendingExitArchiveForUID(playerUID)
+        end
+        ugcprint("【PetActorDic+LoadPlayerArchive】数据: 上代退出批次确认结果=" .. tostring(pendingResolved) .. ", HasConfirmedArchive=" .. tostring(resolvedArchive ~= nil))
+        if not pendingResolved then
+            local pendingBatch = ControllerExitGame.GetPendingExitBatch(playerUID)
+            SchedulePendingArchiveRetry(PlayerPawn, Controller, playerUID, sessionToken, loginGeneration, pendingBatch and pendingBatch.BatchId or nil)
+            error("PendingExitArchiveUnconfirmed")
+        end
+        local PlayeData = nil -- 本次恢复使用的独立深副本
+        local readCode = nil -- 可信读档结果码
+        if resolvedArchive ~= nil then
+            PlayeData, readCode, readContext = ControllerExitGame.ReadTrustedPlayerArchive(Controller, "LoginLoad", {
+                UID = playerUID,
+                SessionToken = sessionToken,
+                LoginGeneration = loginGeneration,
+                ConfirmedArchive = resolvedArchive,
+                ConfirmedBy = "PendingExitArchive",
+            })
+        else
+            PlayeData, readCode, readContext = ControllerExitGame.ReadTrustedPlayerArchive(Controller, "LoginLoad", {
+                UID = playerUID,
+                SessionToken = sessionToken,
+                LoginGeneration = loginGeneration,
+            })
+        end
         local archivePrintSucceeded = PrintLoginArchiveData(playerUID, PlayeData, Controller) -- 当前登录玩家完整原始存档打印结果
-        ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: playerUID=" .. tostring(playerUID) .. ", archivePrintSucceeded=" .. tostring(archivePrintSucceeded) .. ", rawArchiveType=" .. tostring(type(PlayeData)))
+        ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: playerUID=" .. tostring(playerUID) .. ", archivePrintSucceeded=" .. tostring(archivePrintSucceeded) .. ", rawArchiveType=" .. tostring(type(PlayeData)) .. ", ReadCode=" .. tostring(readCode) .. ", ReadSource=" .. tostring(readContext and readContext.Source))
         --[[ output log disabled ]]
 
-        -- 新玩家无存档时仅构造内存默认值，避免读档函数产生额外写档。
-        if PlayeData == nil then
+        -- 新玩家无存档时仅构造内存默认值，避免读档函数产生额外写档；该分支是未验证引导，不是平台确证新号。
+        if readCode == "UnverifiedBootstrap" then
             PlayeData = { PetData = {} }
             loadSummary.EmptyArchive = true
-            --[[ output log disabled ]]
-        elseif type(PlayeData) == "table" then
-            --[[ output log disabled ]]
-        else
-            ugcprint("【PetActorDic+LoadPlayerArchive】错误: 存档返回值不是table, valueType=" .. tostring(type(PlayeData)))
-            error("玩家存档类型无效: " .. tostring(type(PlayeData)))
+            Controller._ArchiveBootstrapUnverified = true
+            ugcprint("【PetActorDic+LoadPlayerArchive】警告: 未知空读按未验证新号兼容引导，保留既有产品流程但不宣称平台已确证新号, Detail=" .. tostring(readContext and readContext.Detail))
+        elseif readCode ~= "TrustedArchive" or type(PlayeData) ~= "table" then
+            ugcprint("【PetActorDic+LoadPlayerArchive】错误: 存档读取不可信，停止恢复, ReadCode=" .. tostring(readCode) .. ", Detail=" .. tostring(readContext and readContext.Detail))
+            error("存档读取不可信: " .. tostring(readCode))
         end
 
-        -- PetData字段缺失时按旧存档迁移为空数组，只修改本次内存副本。
+        -- PetData字段缺失属于非空档关键结构损坏，必须阻断；明确 PetData={} 才是合法老档。
         if PlayeData["PetData"] == nil then
-            PlayeData["PetData"] = {}
-            --[[ output log disabled ]]
+            ugcprint("【PetActorDic+LoadPlayerArchive】错误: 非空档缺少PetData关键结构，拒绝恢复")
+            error("PetData字段缺失")
         elseif type(PlayeData["PetData"]) == "table" then
             --[[ output log disabled ]]
         else
@@ -362,6 +563,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
             --[[ output log disabled ]]
         end
         loadSummary.PetCount = #PlayerData
+        Controller._LoadedPetDataSnapshot = ControllerExitGame.DeepCopyArchiveValue(PlayerData) -- 本会话原始槽独立副本，供快照按来源映射
         loadSummary.HasPlayerAttributes = type(playerAttributes) == "table"
         archivedExitTimeForSettlement = tonumber(playerAttributes and playerAttributes.ExitTime) or 0
         ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: archivedExitTimeForSettlement=" .. tostring(archivedExitTimeForSettlement) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", HasAuthority=" .. tostring(hasAuthority))
@@ -401,13 +603,15 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
         runtimeResetStarted = true
         Controller._PetArchiveReady = false -- 读档期间宠物是半初始化状态，先关闭属性写入与排行榜上报门禁
         local runtimeResetSucceeded = ResetRuntimePetState(Controller) -- 旧宠物Actor、监听和数组的统一清理结果
-        --[[ output log disabled ]]
         if runtimeResetSucceeded then
             --[[ output log disabled ]]
         else
             ugcprint("【PetActorDic+LoadPlayerArchive】错误: 旧运行时宠物状态清理不完整，停止读档")
             error("旧运行时宠物状态清理失败")
         end
+
+        -- 恢复（2）期顶层存档状态至 Controller._Phase2State（确保宠物恢复时四维上限与魅力等能读取到图鉴/圣殿数据）
+        Phase2ArchiveHelper.RestoreIntoController(Controller, PlayeData)
 
         -- 遍历宠物数据数组，生成每个宠物Actor
         for i = 1, #PlayerData do
@@ -431,6 +635,35 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
             end
             Actor.Name = Pet.Name or "" -- 宠物 Actor 的权威显示名称，供网络复制到旁观客户端。
             Actor.PetPath = Pet.Path or "" -- 宠物来源蓝图路径，供服务端等级成长时识别魅力规则
+            local resolvedPetKey = (type(Pet.PetKey) == "string" and Pet.PetKey ~= "") and Pet.PetKey or nil
+            if not resolvedPetKey then
+                local cfgByPath = PetMasterConfig.ResolvePetConfig(Pet.Path, nil, Pet.UI3D)
+                if cfgByPath and type(cfgByPath.PetKey) == "string" and cfgByPath.PetKey ~= "" then
+                    resolvedPetKey = cfgByPath.PetKey
+                end
+            end
+            if resolvedPetKey then
+                Actor.PetKey = resolvedPetKey
+            end
+            Actor.PlayerController = Controller
+            local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
+            local restoredStarLevel = math.max(0, math.min(5, math.floor(tonumber(Pet.StarLevel) or 0)))
+            local restoredRebirthLevel = math.max(0, math.floor(tonumber(Pet.RebirthLevel) or 0))
+            Phase2ArchiveHelper.SetPetRuntimeMeta(Controller, Actor, {
+                PetKey = resolvedPetKey,
+                StarLevel = restoredStarLevel,
+                RebirthLevel = restoredRebirthLevel,
+                Path = Pet.Path or "",
+                Behavior = Pet.Behavior or 1,
+            })
+            local talentAttrSource = type(playerAttributes) == "table" and playerAttributes or PlayerPawn
+            local tierStatusMaxMap = PetProgressionCalc.GetPetStatusMax(Controller, {
+                Path = Pet.Path or "",
+                PetKey = resolvedPetKey,
+                Level = restoredLevel,
+                StarLevel = restoredStarLevel,
+                RebirthLevel = restoredRebirthLevel,
+            }, talentAttrSource)
             --[[ output log disabled ]]
 
             -- 从存档数据恢复宠物所有属性值
@@ -458,6 +691,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                 else
                     --[[ output log disabled ]]
                 end
+                ownerMaxValue = math.max(ownerMaxValue, tierStatusMaxMap[currentAttributeName] or 100)
                 local savedCurrentValue = tonumber(Pet[currentAttributeName]) -- 存档中宠物当前属性的数值化结果
                 if savedCurrentValue == nil then
                     savedCurrentValue = math.min(100, ownerMaxValue)
@@ -488,15 +722,15 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                 restoredPetCurrentValues[currentAttributeName] = restoredCurrentValue
                 --[[ output log disabled ]]
             end
-            local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
-            local savedCharm = Pet.CharmValue or 0 -- 存档中已有的宠物魅力值
-            local minimumCharm = PetCharmConfig.GetMinimumCharm(Pet.Path, restoredLevel) -- 当前等级按新规则应达到的最低魅力
+            local restoredExpMax = ResolveRestoredExpMax(restoredLevel, Pet.EXPMax) -- 100级及以上按新曲线重算阈值，等级与剩余经验保持原值
+            local savedCharm = tonumber(Pet.CharmValue) or 0 -- 存档中已有的宠物魅力值
+            local minimumCharm = PetCharmConfig.GetMinimumCharm(Pet.Path, restoredLevel, resolvedPetKey) -- 当前等级按新规则应达到的最低魅力
             local restoredCharm = math.max(savedCharm, minimumCharm) -- 保留额外魅力，并将旧宠物补足到新规则最低值
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Level", restoredLevel)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Experience", Pet.Experience or 0)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Size", Pet.Size or 1)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Reducing", Pet.Reducing or 0)
-            UGCAttributeSystem.SetGameAttributeValue(Actor, "EXPMax", Pet.EXPMax or 100)
+            UGCAttributeSystem.SetGameAttributeValue(Actor, "EXPMax", restoredExpMax)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Canwork", Pet.Canwork or 1)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Behavior", Pet.Behavior or 1)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "WorkCount", Pet.WorkCount or 0)
@@ -556,10 +790,16 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
             else
                 --[[ output log disabled ]]
             end
-            -- 优先使用存档中保存的UI3D，旧存档无此字段时从宠物池表查找
+            -- 优先使用存档中保存的UI3D，旧存档无此字段时从宠物池表或 PetMasterConfig 查找
             local ui3dName = Pet.UI3D
             if not ui3dName or ui3dName == "" then
                 ui3dName = GetModelNameByPetPath(Pet.Path)
+                if not ui3dName or ui3dName == "" then
+                    local cfgForModel = PetMasterConfig.ResolvePetConfig(Pet.Path, resolvedPetKey)
+                    if cfgForModel then
+                        ui3dName = cfgForModel.ProxyModelName or cfgForModel.ModelName
+                    end
+                end
             end
             local warehouseEntry = { PetActor = Actor, Name = Pet.Name, UI3D = ui3dName }
             if texturePath then
@@ -584,7 +824,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                 Experience = Pet.Experience or 0,
                 Size = Pet.Size or 1,
                 Reducing = Pet.Reducing or 0,
-                EXPMax = Pet.EXPMax or 100,
+                EXPMax = restoredExpMax,
                 Canwork = Pet.Canwork or 1,
                 Behavior = Pet.Behavior or 1,
                 WorkCount = Pet.WorkCount or 0,
@@ -598,18 +838,15 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                 ExpRate = Pet.ExpRate or 1.0,
                 NameCount = Pet.NameCount or 0,
                 UI3D = ui3dName,
-                PetExtra = Pet.PetExtra, -- 【G0】存档中的宠物扩展数据，创建 Actor 后绑定回内存
+                StarLevel = restoredStarLevel,
+                RebirthLevel = restoredRebirthLevel,
+                PetKey = resolvedPetKey,
             }
             Controller.PetDataStrct:Add(PetItem)
-
-            -- 【G0】把存档里的扩展数据（词条 / 转生 / 图鉴等）绑定到刚恢复的宠物 Actor
-            local okPersist, PetPersist = pcall(require, "Script.Common.Utils.PetPersist")
-            if okPersist and type(PetPersist) == "table" and type(PetPersist.BindFromArchiveRow) == "function" then
-                local bound = PetPersist.BindFromArchiveRow(PetItem, Actor)
-                if bound then
-                    ugcprint("【PetActorDic+LoadPlayerArchive】宠物扩展数据已绑定: Name=" .. tostring(Pet.Name) .. ", Actor=" .. tostring(Actor))
-                end
-            end
+            -- 读档原始 Level/Experience 先进入唯一权威表，再让 Actor 属性只作投影；
+            -- 不调用 ExpLevelUp(...,0)，也不从经验倒算等级。原始槽 i 明确登记到权威条目。
+            local runtimeSlot = #Controller.PetDataStrct -- 本次 Add 后的实际运行时槽位
+            ExpLevelUp.RegisterProgress(Controller, PetItem, Actor, restoredLevel, Pet.Experience or 0, restoredExpMax, runtimeSlot, i)
             --[[ output log disabled ]]
 
 
@@ -660,7 +897,12 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                         restoredValue = attributeDefaultValue
                         --[[ output log disabled ]]
                     elseif attributeDefaultValue > 0 and savedValue <= 0 then
-                        restoredValue = attributeDefaultValue
+                        -- 允许合法 0 值的属性（如剩余助力次数 BoostNum）用尽后 0 是有效读数，不能用默认值刷新。
+                        if PlayerExitGame.IsZeroValueAllowed(attrName) and savedValue == 0 then
+                            restoredValue = 0
+                        else
+                            restoredValue = attributeDefaultValue
+                        end
                         --[[ output log disabled ]]
                     else
                         restoredValue = savedValue
@@ -719,12 +961,19 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
                 if isDynamicRankTitle then
                     Controller.ChenHaoShuJu.PaiHangBan = false
                     ugcprint("【PetActorDic+LoadPlayerData】分支: 跳过存档中的排行榜称号资格, SavedValue=" .. tostring(v) .. ", CurrentValue=false")
-                else
+                elseif k == "YueKa" then
                     local restoreOk, restoreError = pcall(function() -- 永久称号字段恢复结果与错误信息
                         Controller.ChenHaoShuJu[k] = v
                     end)
                     if not restoreOk then
                         ugcprint("【PetActorDic+LoadPlayerData】错误: 恢复称号字段失败, Key=" .. tostring(k) .. ", Value=" .. tostring(v) .. ", Error=" .. tostring(restoreError))
+                    end
+                elseif v == true then
+                    -- 图鉴/二期预留称号键只恢复到 _Phase2State.PetDexUnlocked.titles，避免写入 UE UScriptStruct 报错
+                    local p2State = Phase2ArchiveHelper.GetControllerState(Controller)
+                    if p2State and p2State.PetDexUnlocked then
+                        p2State.PetDexUnlocked.titles = p2State.PetDexUnlocked.titles or {}
+                        p2State.PetDexUnlocked.titles[tostring(k)] = true
                     end
                 end
             end
@@ -771,8 +1020,31 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
             end
         end
 
+        -- 教程奖励只认显式新状态；旧档没有该键时保持 nil，不按 FirstAdoptPet 推断资格。
+        local tutorialRewardState = NewPlayerTutorialRewardState.Normalize(PlayeData["NewPlayerTutorialState"])
+        if Controller then
+            if tutorialRewardState then
+                NewPlayerTutorialRewardState.SetControllerState(Controller, tutorialRewardState)
+                Controller.FirstAdoptPet = false -- 已领养状态存在时不再重复弹首次领养
+                ugcprint("【PetActorDic+LoadPlayerArchive】数据: 教程奖励状态已恢复, Stage=" .. tostring(tutorialRewardState.Stage) .. ", Pet=" .. tostring(tutorialRewardState.PetStatus) .. ", Gold=" .. tostring(tutorialRewardState.GoldStatus))
+            else
+                Controller._NewPlayerTutorialRewardState = nil
+                --[[ output log disabled ]]
+            end
+        end
+
         if Controller then
             Controller._PetArchiveReady = true -- 宠物属性已全部恢复，解除门禁，允许写属性与上报排行榜
+            -- 宠物读档完成、属性门禁放开后再补发：SpawnPet 内部会触发 RefreshTotalCharmValue，
+            -- 放在门禁之前会被拦下，导致补回的宠物不计入战力与魅力。
+            local oasisRecoveryOk, oasisRecoveryResult = pcall(function() -- 绿洲币宠物补发执行结果与错误信息
+                return RecoverMissingOasisPets(Controller, Controller._oasisPetPurchaseFlags)
+            end)
+            if oasisRecoveryOk then
+                --[[ output log disabled ]]
+            else
+                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 绿洲币宠物补发异常, Error=" .. tostring(oasisRecoveryResult))
+            end
         end
         if Controller.RegisterPetAttributeChangedListeners then
             --[[ output log disabled ]]
@@ -795,6 +1067,11 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
         else
             --[[ output log disabled ]]
         end
+        if Controller.RefreshAllPetWorkRates then
+            pcall(function()
+                Controller:RefreshAllPetWorkRates()
+            end)
+        end
 
         loadSuccess = true
         --[[ output log disabled ]]
@@ -816,40 +1093,139 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller)
     --[[ output log disabled ]]
     if Controller then
         Controller._PlayerArchiveLoaded = loadSuccess -- 将本轮读档完成结果提供给登录离线结算使用
+        Controller._PlayerArchiveTrusted = loadSuccess and readContext ~= nil and readContext.Verified == true -- 只有可信来源读档成功才置trusted
+        Controller._PlayerArchiveTrustedToken = loadSuccess and readContext and readContext.SessionToken or nil -- trusted绑定的session token
+        Controller._PlayerArchiveTrustedUID = loadSuccess and readContext and readContext.UID or nil -- trusted绑定的UID
+        if loadSuccess then
+            Controller._LoadedArchiveWasEmpty = (loadSummary.EmptyArchive == true or (readContext ~= nil and readContext.NonEmpty ~= true)) -- 本局读档是否来自未知空引导
+        else
+            Controller._LoadedArchiveWasEmpty = nil
+        end
+        if not loadSuccess then
+            -- 恢复失败必须关闭就绪门禁并清掉可能来自损坏档的运行时快照；不得让15秒兜底强开。
+            Controller._PetArchiveReady = false
+            Controller._LoadedPetDataSnapshot = nil
+            Controller._ArchiveBootstrapUnverified = false
+        end
         Controller._LoadedArchiveExitTime = loadSuccess and archivedExitTimeForSettlement > 0 and archivedExitTimeForSettlement or nil -- 重试流程使用的精确退出时间戳缓存
             Controller._LoadedArchiveLastSettledExitTime = archivedLastSettledExitTime -- 已结算过的退出时间戳缓存，供离线结算幂等判断
-        ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: loadSuccess=" .. tostring(loadSuccess) .. ", cachedPreciseExitTime=" .. tostring(Controller._LoadedArchiveExitTime) .. ", Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority))
+        ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: loadSuccess=" .. tostring(loadSuccess) .. ", trusted=" .. tostring(Controller._PlayerArchiveTrusted) .. ", bootstrapUnverified=" .. tostring(Controller._ArchiveBootstrapUnverified) .. ", cachedPreciseExitTime=" .. tostring(Controller._LoadedArchiveExitTime) .. ", Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority))
+        -- 签到奖励1036→宠物：只在本轮完整读档成功、可信/缓存字段写回之后发放，避免先发宠再被失败分支清掉。
+        -- 转换异常只报告，不影响已完成的读档结果。
+        if loadSuccess then
+            local item1036FlushOk, item1036FlushError = pcall(function()
+                require("Script.gamemode.VirtualItem1036ToPet"):FlushPending(Controller)
+            end)
+            if not item1036FlushOk then
+                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 发放签到1036宠物异常, Error=" .. tostring(item1036FlushError))
+            end
+            if PlayerPawn then
+                local hamsterRecoveryOk, hamsterGranted, hamsterReason = pcall(function()
+                    return require("Script.gamemode.VirtualItem1036ToPet"):RecoverMissingSignInHamsterPet(Controller, PlayeData)
+                end)
+                if not hamsterRecoveryOk then
+                    ugcprint("【PetActorDic+LoadPlayerArchive】错误: 签到第7天仓鼠自动补发异常, Error=" .. tostring(hamsterGranted))
+                elseif hamsterGranted then
+                    ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: 签到第7天仓鼠自动补发完成, Reason=" .. tostring(hamsterReason))
+                end
+            end
+            -- （2）期宠物图鉴：在全部宠物恢复与补发完成后执行一次性老档回填，同步刷新「混沌至尊录」光环与客户端快照
+            local dexOk, dexErr = pcall(function()
+                local PetDexService = require("Script.Common.Service.PetDexService")
+                PetDexService.BackfillFromController(Controller, PlayerPawn)
+                PetDexService.RefreshChaosSupremeAura(Controller)
+                PetDexService.SyncToClient(Controller)
+                -- 若本次回填首次点亮了增加四维上限的羁绊（如牧场初遇 +10），同步刷新名下宠物四维上限
+                if Controller.PetDataArr then
+                    for idx = 1, #Controller.PetDataArr do
+                        local petActor = Controller.PetDataArr[idx]
+                        if petActor then
+                            PetProgressionCalc.SyncPetStatusMaxAttributes(Controller, petActor, PlayerPawn)
+                        end
+                    end
+                end
+            end)
+            if not dexOk then
+                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 图鉴老档回填与同步异常, Error=" .. tostring(dexErr))
+            end
+            -- （2）期神宠圣殿与星魂：核对挂起账本、按需启动永恒保姆 5 秒巡检并同步星环与状态快照
+            local templeLoadOk, templeLoadErr = pcall(function()
+                local PetTempleService = require("Script.Common.PetTempleService")
+                PetTempleService.OnPlayerArchiveLoaded(Controller)
+            end)
+            if not templeLoadOk then
+                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 圣殿/星魂读档初始化异常, Error=" .. tostring(templeLoadErr))
+            end
+            -- 在老档图鉴回填、圣殿初始化全部完成后统一下发客户端（2）期快照，确保老玩家首包即同步最新状态
+            pcall(function()
+                local PetWheelService = require("Script.Common.PetWheelService")
+                local payload = PetWheelService.BuildClientSyncPayload(Controller)
+                UnrealNetwork.CallUnrealRPC(Controller, Controller, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+            end)
+        end
         --[[ output log disabled ]]
         if loadSuccess and PlayerPawn then
-            local PlayerLogin = require("Script.gamemode.PlayerLogin") -- 读档完成后负责执行离线收益结算的模块
-            local settleOk, settleResultOrError = pcall(function() -- 读档完成补触发离线结算的保护执行结果
-                return PlayerLogin.Execute({ Player = PlayerPawn, IsArchiveReady = true, PreciseExitTime = archivedExitTimeForSettlement })
-            end)
-            ugcprint("【PetActorDic+LoadPlayerArchive】数据: archiveReadySettlementOk=" .. tostring(settleOk) .. ", archiveReadySettlementResult=" .. tostring(settleResultOrError) .. ", PlayerPawn=" .. tostring(PlayerPawn) .. ", HasAuthority=" .. tostring(PlayerPawn and PlayerPawn:HasAuthority() or false))
-            if settleOk then
-                --[[ output log disabled ]]
-            else
-                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 宠物读档完成后补触发离线收益结算失败, Error=" .. tostring(settleResultOrError))
-            end
-            -- 读档完成后立即补触发月卡/季卡每日检测：PlayerGetMSCard:Execute 可能早于属性恢复执行
-            -- （实机 2026-10-08 22:22/22:25 日志：Execute 早 0.52 秒，读到 MonthlyCard=0 导致跨天漏扣漏发），
-            -- 因此在读档完成点补检一次，在线定时器仅作为兜底。
-            local cardCheckOk, cardCheckResult = pcall(function() -- 读档完成补触发月卡/季卡每日检测的保护执行结果
-                local PlayerGetMSCard = require("Script.gamemode.PlayerGetMSCard") -- 月卡/季卡每日检测模块
-                local cardPlayerKey = UGCGameSystem.GetPlayerKeyByPlayerController(Controller) -- 当前玩家PlayerKey
-                if not cardPlayerKey then
-                    return false
+            local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一操作门禁与未决操作查询
+            local loginUID = UGCGameSystem.GetUIDByPlayerController(Controller) -- 登录奖励续接绑定的 UID
+            local rewardsStage = tonumber(Controller._LoginRewardsStage) or 1 -- 登录奖励续接游标：1离线 2月卡 3补偿 4教程 5完成
+            -- 阶段1：离线收益。只有 Execute 返回 true 且不存在未完成操作才推进；
+            -- 未确认/投影失败时保持阶段1，月卡/补偿/教程都不抢先执行，避免确认前副作用。
+            if rewardsStage <= 1 then
+                local PlayerLogin = require("Script.gamemode.PlayerLogin") -- 读档完成后负责执行离线收益结算的模块
+                local settleOk, settleResultOrError = pcall(function()
+                    return PlayerLogin.Execute({ Player = PlayerPawn, IsArchiveReady = true, PreciseExitTime = archivedExitTimeForSettlement })
+                end)
+                local settleDone = settleOk and settleResultOrError == true
+                local operationPending = ControllerExitGame.HasUnresolvedArchiveOperation(loginUID)
+                if settleDone and not operationPending then
+                    Controller._LoginRewardsStage = 2
+                    rewardsStage = 2
                 end
-                PlayerGetMSCard.PlayerKey = cardPlayerKey
-                PlayerGetMSCard:Execute("ArchiveReady")
-                return true
-            end)
-            if cardCheckOk and cardCheckResult == true then
-                ugcprint("【PetActorDic+LoadPlayerArchive】数据: 读档完成后已补触发月卡/季卡每日检测, PlayerPawn=" .. tostring(PlayerPawn))
-            else
-                ugcprint("【PetActorDic+LoadPlayerArchive】错误: 读档完成后补触发月卡/季卡每日检测失败, Ok=" .. tostring(cardCheckOk) .. ", Result=" .. tostring(cardCheckResult))
+                ugcprint("【PetActorDic+LoadPlayerArchive】数据: 离线结算阶段, Ok=" .. tostring(settleOk) .. ", Result=" .. tostring(settleResultOrError) .. ", OperationPending=" .. tostring(operationPending) .. ", Stage=" .. tostring(Controller._LoginRewardsStage))
             end
-        elseif loadSuccess then
+            -- 阶段2：月卡/季卡每日检测。Execute 明确 false 时停留本阶段等待下次登录重试；nil/true 视为完成。
+            if rewardsStage == 2 then
+                local cardCheckOk, cardCheckResult = pcall(function()
+                    local PlayerGetMSCard = require("Script.gamemode.PlayerGetMSCard") -- 月卡/季卡每日检测模块
+                    local cardPlayerKey = UGCGameSystem.GetPlayerKeyByPlayerController(Controller) -- 当前玩家PlayerKey
+                    if not cardPlayerKey then
+                        return false
+                    end
+                    PlayerGetMSCard.PlayerKey = cardPlayerKey
+                    local cardResult = PlayerGetMSCard:Execute("ArchiveReady")
+                    return cardResult ~= false
+                end)
+                if cardCheckOk and cardCheckResult == true then
+                    Controller._LoginRewardsStage = 3
+                    rewardsStage = 3
+                end
+                ugcprint("【PetActorDic+LoadPlayerArchive】数据: 月卡每日检测阶段, Ok=" .. tostring(cardCheckOk) .. ", Result=" .. tostring(cardCheckResult) .. ", Stage=" .. tostring(Controller._LoginRewardsStage))
+            end
+            -- 阶段3：一次性补偿。配置关闭返回 false 属于正常终态，不阻塞教程；异常保留本阶段。
+            if rewardsStage == 3 then
+                local compensationOk, compensationResult = pcall(function()
+                    local PlayerCompensation = require("Script.gamemode.PlayerCompensation") -- 玩家补偿模块
+                    return PlayerCompensation.TryRun(PlayerPawn, Controller, "ArchiveReady")
+                end)
+                if compensationOk then
+                    Controller._LoginRewardsStage = 4
+                    rewardsStage = 4
+                end
+                ugcprint("【PetActorDic+LoadPlayerArchive】数据: 补偿阶段, Ok=" .. tostring(compensationOk) .. ", Result=" .. tostring(compensationResult) .. ", Stage=" .. tostring(Controller._LoginRewardsStage))
+            end
+            -- 阶段4：教程恢复。只有前面阶段完成才执行；恢复模块内部再次核对读档/退出/未解冻结快照。
+            if rewardsStage == 4 and Controller._TutorialRecoveryExecuted ~= true then
+                Controller._TutorialRecoveryExecuted = true -- 教程恢复只执行一次，重试读档不重复结算
+                local tutorialRecoveryOk, tutorialRecoveryResult, tutorialRecoveryReason = pcall(function()
+                    return NewPlayerTutorialRewardState.RecoverOnLogin(Controller)
+                end)
+                if tutorialRecoveryOk then
+                    Controller._LoginRewardsStage = 5
+                    Controller._LoginRewardsExecuted = true -- 全部阶段完成，兼容旧字段
+                end
+                ugcprint("【PetActorDic+LoadPlayerArchive】数据: 教程奖励登录恢复, Ok=" .. tostring(tutorialRecoveryOk) .. ", Handled=" .. tostring(tutorialRecoveryResult) .. ", Reason=" .. tostring(tutorialRecoveryReason) .. ", Stage=" .. tostring(Controller._LoginRewardsStage))
+            end
+        elseif loadSuccess and PlayerPawn == nil then
             ugcprint("【PetActorDic+LoadPlayerArchive】错误: 读档成功但PlayerPawn为空，无法补触发离线收益结算")
         else
             ugcprint("【PetActorDic+LoadPlayerArchive】分支: 读档失败，不补触发离线收益结算")
