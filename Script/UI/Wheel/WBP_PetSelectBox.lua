@@ -60,6 +60,19 @@ local function SafeSetColor(widget, rgba)
     end
 end
 
+local function SetCenterPivot(widget)
+    if not widget or not widget.SetRenderTransformPivot then
+        return
+    end
+    local pv = nil
+    if UGCMathUtility and UGCMathUtility.MakeVector2D then
+        local ok, v = pcall(UGCMathUtility.MakeVector2D, 0.5, 0.5)
+        if ok and v then pv = v end
+    end
+    pv = pv or { X = 0.5, Y = 0.5 }
+    pcall(function() widget:SetRenderTransformPivot(pv) end)
+end
+
 local function GetVisEnum(name)
     if ESlateVisibility and ESlateVisibility[name] ~= nil then
         return ESlateVisibility[name]
@@ -114,19 +127,31 @@ function WBP_PetSelectBox:Construct()
     self._boxItemId = self._boxItemId or PetWheelService.ITEM_BOX_SSR
     self._selectedPetKey = nil
     self._submitted = false
+    self._isClosing = false
     self._candidateKeys = {}
     self._wCache = {}
 
     -- 规则：全屏/大弹窗打开期间保持原生和平 HUD 隐藏
     FullScreenHudGuard.Enter("WBP_PetSelectBox")
 
-    pcall(function() UIMotionKit.PlayPanelOpen(self, self) end)
     self:LuaInit()
 
     UGCEventSystem:AddListener("Phase2StateSynced", self.RefreshCandidates, self)
     UGCEventSystem:AddListener("PetSelectBoxResult", self.OnSelectBoxResult, self)
 
     self:RefreshCandidates()
+    pcall(function() UIMotionKit.PlayPanelOpen(self, self, { StartScale = 0.90 }) end)
+    local visibleCards = {}
+    for i = 1, 6 do
+        if self._candidateKeys and self._candidateKeys[i] then
+            local btn = self:GetW("Btn_Opt_" .. tostring(i))
+            if btn then visibleCards[#visibleCards + 1] = btn end
+        end
+    end
+    if #visibleCards > 0 then
+        pcall(function() UIMotionKit.PlayListStagger(self, visibleCards, { EnterOffset = 12, StaggerStep = 0.04 }) end)
+    end
+
     local pc = GetLocalPC()
     if pc then
         pcall(function()
@@ -150,11 +175,33 @@ function WBP_PetSelectBox:LuaInit()
 
     for i = 1, 6 do
         local idx = i
-        BindClick("Btn_Opt_" .. tostring(idx), function() self:OnOptionClicked(idx) end)
+        local btnName = "Btn_Opt_" .. tostring(idx)
+        BindClick(btnName, function() self:OnOptionClicked(idx) end)
+        local cardBtn = self:GetW(btnName)
+        if cardBtn then
+            SetCenterPivot(cardBtn)
+            pcall(function()
+                UIMotionKit.BindCard(self, cardBtn, {
+                    HoverScale = 1.03,
+                    PressScale = 0.96,
+                    ExtraKey = "opt_card_" .. tostring(idx),
+                })
+            end)
+        end
     end
     BindClick("Btn_ConfirmBox", function() self:OnConfirmClicked() end)
     BindClick("Btn_CancelBox", function() self:OnCancelClicked() end)
     BindClick("Btn_CloseTop", function() self:OnCancelClicked() end)
+
+    for _, btnName in ipairs({ "Btn_ConfirmBox", "Btn_CancelBox", "Btn_CloseTop" }) do
+        local b = self:GetW(btnName)
+        if b then
+            SetCenterPivot(b)
+            pcall(function()
+                UIMotionKit.BindButton(self, b, { HoverScale = 1.05, PressScale = 0.94, ExtraKey = btnName })
+            end)
+        end
+    end
 end
 
 function WBP_PetSelectBox:RefreshCandidates()
@@ -238,7 +285,18 @@ function WBP_PetSelectBox:OnOptionClicked(idx)
             SafeSetColor(btn, (k == key) and COLOR_SELECTED or COLOR_DEFAULT)
         end
     end
+    local pickedBtn = self:GetW("Btn_Opt_" .. tostring(idx))
+    if pickedBtn then
+        SetCenterPivot(pickedBtn)
+        pcall(function()
+            UIMotionKit.PlayScale(self, pickedBtn, 1.0, "Bounce", "opt_pick_" .. tostring(idx), nil, 1.05)
+        end)
+    end
     self:UpdateSelectedPreview()
+    local preview = self:GetW("Text_SelectedPreview")
+    if preview then
+        pcall(function() UIMotionKit.PlayFade(self, preview, 0.35, 1.0, "Fast") end)
+    end
 end
 
 function WBP_PetSelectBox:OnConfirmClicked()
@@ -253,20 +311,38 @@ function WBP_PetSelectBox:OnConfirmClicked()
     UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_OpenPetSelectBox", self._boxItemId, self._selectedPetKey)
 end
 
-function WBP_PetSelectBox:OnSelectBoxResult(evt)
-    if type(evt) == "table" and evt.ok then
+function WBP_PetSelectBox:CloseWithMotion()
+    if self._isClosing then return end
+    self._isClosing = true
+
+    local closedOnce = false
+    local function FinishClose()
+        if closedOnce then return end
+        closedOnce = true
+        pcall(function() UIMotionKit.Release(self) end)
         FullScreenHudGuard.Exit("WBP_PetSelectBox")
         UGCWidgetManagerSystem.HideWidget(self)
         UGCWidgetManagerSystem.DestroyWidget(self)
+    end
+
+    local ok = pcall(function()
+        UIMotionKit.PlayPanelClose(self, self, { Duration = 0.16, OnFinished = FinishClose })
+    end)
+    if not ok then
+        FinishClose()
+    end
+end
+
+function WBP_PetSelectBox:OnSelectBoxResult(evt)
+    if type(evt) == "table" and evt.ok then
+        self:CloseWithMotion()
     else
         self._submitted = false
     end
 end
 
 function WBP_PetSelectBox:OnCancelClicked()
-    FullScreenHudGuard.Exit("WBP_PetSelectBox")
-    UGCWidgetManagerSystem.HideWidget(self)
-    UGCWidgetManagerSystem.DestroyWidget(self)
+    self:CloseWithMotion()
 end
 
 function WBP_PetSelectBox:Destruct()
