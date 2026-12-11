@@ -181,6 +181,23 @@ local function SafeSetColor(widget, rgba)
     end
 end
 
+local function SetCenterPivot(widget)
+    if not widget or not widget.SetRenderTransformPivot then
+        return
+    end
+    local pv = nil
+    if UGCMathUtility and UGCMathUtility.MakeVector2D then
+        local ok, v = pcall(UGCMathUtility.MakeVector2D, 0.5, 0.5)
+        if ok and v then pv = v end
+    end
+    pv = pv or { X = 0.5, Y = 0.5 }
+    pcall(function() widget:SetRenderTransformPivot(pv) end)
+end
+
+local function FormatIntNumber(value)
+    return tostring(math.max(0, math.floor((tonumber(value) or 0) + 0.5)))
+end
+
 local function GetVisEnum(name)
     if ESlateVisibility and ESlateVisibility[name] ~= nil then
         return ESlateVisibility[name]
@@ -299,16 +316,92 @@ function WBP_PetWheel:SetMachineAnimPlaying(playing)
                 imgAnim:SetColorAndOpacity(WHITE_TINT)
             end)
         end
+        SetCenterPivot(imgAnim)
+        pcall(function() UIMotionKit.PlayScale(self, imgAnim, 1.0, "Bounce", "machine_start", nil, 0.94) end)
         ugcprint("【WBP_PetWheel+SetMachineAnimPlaying】切换播放扭蛋机帧动画")
+    elseif self._wasMachinePlaying == true and imgIdle then
+        SetCenterPivot(imgIdle)
+        pcall(function() UIMotionKit.PlayScale(self, imgIdle, 1.0, "Fast", "machine_idle", nil, 0.97) end)
     end
+    self._wasMachinePlaying = showAnim
     SafeSetVisibility(imgIdle, showAnim and GetVisEnum("Collapsed") or GetVisEnum("SelfHitTestInvisible"))
     SafeSetVisibility(imgAnim, showAnim and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
+end
+
+--- 绑定轮盘界面全部 14 个交互按钮的悬停/按下/释放物理反馈动效
+function WBP_PetWheel:BindAllButtonMotions()
+    local function BindOne(btnName, hoverScale, pressScale)
+        local btn = self:GetW(btnName)
+        if btn then
+            SetCenterPivot(btn)
+            pcall(function()
+                UIMotionKit.BindButton(self, btn, {
+                    HoverScale = hoverScale,
+                    PressScale = pressScale,
+                    ExtraKey = btnName,
+                })
+            end)
+        end
+    end
+
+    BindOne("Btn_SpinOne", 1.06, 0.93)
+    BindOne("Btn_SpinTen", 1.06, 0.93)
+    BindOne("Btn_CloseResult", 1.06, 0.93)
+    BindOne("Btn_TabPool", 1.04, 0.95)
+    BindOne("Btn_TabSandShop", 1.04, 0.95)
+    BindOne("Btn_TabRules", 1.04, 0.95)
+    BindOne("Btn_Back", 1.05, 0.94)
+    BindOne("Btn_Close", 1.05, 0.94)
+    BindOne("Btn_SandBar", 1.05, 0.94)
+    BindOne("Btn_SkipAnim", 1.05, 0.94)
+    for i = 1, 4 do
+        BindOne("Btn_SandBuy_" .. tostring(i), 1.05, 0.94)
+    end
+end
+
+--- 开屏入场动效编排：舞台轻弹、扭蛋机上浮淡入、双抽奖按钮与 8 格卡片错峰亮相
+function WBP_PetWheel:PlayEntranceMotion()
+    pcall(function() UIMotionKit.PlayPanelOpen(self, self, { StartScale = 0.94 }) end)
+
+    local machine = self:GetW("Image_GachaMachineIdle")
+    if machine then
+        pcall(function()
+            UIMotionKit.PlaySlide(self, machine, 0, 18, 0, 0, "Base")
+            UIMotionKit.PlayFade(self, machine, 0, 1, "Base")
+        end)
+    end
+
+    local spinBtns = {}
+    local b1, b10 = self:GetW("Btn_SpinOne"), self:GetW("Btn_SpinTen")
+    if b1 then spinBtns[#spinBtns + 1] = b1 end
+    if b10 then spinBtns[#spinBtns + 1] = b10 end
+    if #spinBtns > 0 then
+        pcall(function() UIMotionKit.PlayListStagger(self, spinBtns, { EnterOffset = 14, StaggerStep = 0.05 }) end)
+    end
+
+    local slotBgs = {}
+    for i = 1, 8 do
+        local bg = self:GetW("SlotBg_" .. tostring(i))
+        if bg then
+            SetCenterPivot(bg)
+            slotBgs[#slotBgs + 1] = bg
+        end
+    end
+    if #slotBgs > 0 then
+        pcall(function() UIMotionKit.PlayListStagger(self, slotBgs, { EnterOffset = 10, StaggerStep = 0.025 }) end)
+    end
 end
 
 function WBP_PetWheel:Construct()
     self._skipAnim = false
     self._isSpinning = false
     self._spinBusy = false
+    self._isClosing = false
+    self._closingResult = false
+    self._wasMachinePlaying = false
+    self._lastHighlightSlot = nil
+    self._lastDisplayedSand = nil
+    self._dailyPulsePlayed = false
     self._currentTab = "pool"
     self._pendingAutoSpin = nil
     self._pendingHatches = {}
@@ -320,7 +413,6 @@ function WBP_PetWheel:Construct()
     -- 规则：全屏 UI 必须隐藏全部和平精英原生 UI
     FullScreenHudGuard.Enter("WBP_PetWheel")
 
-    pcall(function() UIMotionKit.PlayPanelOpen(self, self) end)
     self:LuaInit()
     self:PreloadVisualAssets()
     self:SetMachineAnimPlaying(false)
@@ -331,8 +423,9 @@ function WBP_PetWheel:Construct()
     UGCEventSystem:AddListener("WheelSpinResult", self.OnSpinResultReceived, self)
 
     self:BuildStaticTexts()
-    self:SwitchTab("pool")
+    self:SwitchTab("pool", true)
     self:RefreshAll()
+    self:PlayEntranceMotion()
 
     local pc = GetLocalPC()
     if pc then
@@ -340,7 +433,7 @@ function WBP_PetWheel:Construct()
             UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_RequestPhase2Sync")
         end)
     end
-    ugcprint("【WBP_PetWheel+Construct】初始化完毕，已隐藏原生HUD")
+    ugcprint("【WBP_PetWheel+Construct】初始化完毕，已隐藏原生HUD并启动入场动效")
 end
 
 function WBP_PetWheel:LuaInit()
@@ -371,6 +464,8 @@ function WBP_PetWheel:LuaInit()
         local idx = i
         BindClick("Btn_SandBuy_" .. tostring(idx), function() self:OnSandBuyClicked(idx) end)
     end
+
+    self:BindAllButtonMotions()
 end
 
 function WBP_PetWheel:BuildStaticTexts()
@@ -415,7 +510,8 @@ function WBP_PetWheel:BuildStaticTexts()
     SafeSetText(self:GetW("Text_ProbContent"), table.concat(probLines, "\n"))
 end
 
-function WBP_PetWheel:SwitchTab(tabName)
+function WBP_PetWheel:SwitchTab(tabName, isInitial)
+    local prevTab = self._currentTab
     local t = tostring(tabName or "pool")
     if t ~= "sand" and t ~= "rules" then
         t = "pool"
@@ -426,9 +522,13 @@ function WBP_PetWheel:SwitchTab(tabName)
     local isSand = (t == "sand")
     local isRules = (t == "rules")
 
-    SafeSetVisibility(self:GetW("Panel_PoolPage"), isPool and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
-    SafeSetVisibility(self:GetW("Panel_SandShopPage"), isSand and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
-    SafeSetVisibility(self:GetW("Panel_RulesPage"), isRules and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
+    local poolPage = self:GetW("Panel_PoolPage")
+    local sandPage = self:GetW("Panel_SandShopPage")
+    local rulesPage = self:GetW("Panel_RulesPage")
+
+    SafeSetVisibility(poolPage, isPool and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
+    SafeSetVisibility(sandPage, isSand and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
+    SafeSetVisibility(rulesPage, isRules and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
 
     local activeTex = self._tabActiveTex
     local normalTex = self._tabNormalTex
@@ -454,14 +554,58 @@ function WBP_PetWheel:SwitchTab(tabName)
     else
         SafeSetText(titleWidget, "合规概率公示")
     end
+
+    -- 页签切换轻柔上滑淡入过渡（非首次构造时触发）
+    if not isInitial and prevTab ~= t then
+        local targetPage = isPool and poolPage or (isSand and sandPage or rulesPage)
+        if targetPage then
+            pcall(function()
+                UIMotionKit.PlayFade(self, targetPage, 0, 1, "Fast")
+                UIMotionKit.PlaySlide(self, targetPage, 0, 10, 0, 0, "Fast")
+            end)
+        end
+        if titleWidget then
+            SetCenterPivot(titleWidget)
+            pcall(function() UIMotionKit.PlayScale(self, titleWidget, 1.0, "Fast", "right_title", nil, 0.92) end)
+        end
+        if isSand then
+            local sandBgs = {}
+            for i = 1, 4 do
+                local bg = self:GetW("SandBg_" .. tostring(i))
+                if bg then sandBgs[#sandBgs + 1] = bg end
+            end
+            if #sandBgs > 0 then
+                pcall(function() UIMotionKit.PlayListStagger(self, sandBgs, { EnterOffset = 10, StaggerStep = 0.035 }) end)
+            end
+        end
+    end
     ugcprint("【WBP_PetWheel+SwitchTab】切换页签=" .. t)
 end
 
-function WBP_PetWheel:ResetSlotHighlights(activeSlot)
+function WBP_PetWheel:ResetSlotHighlights(activeSlot, isFinalHit)
+    local prevSlot = self._lastHighlightSlot
+    if prevSlot and prevSlot ~= activeSlot then
+        local prevBg = self:GetW("SlotBg_" .. tostring(prevSlot))
+        if prevBg then
+            pcall(function() UIMotionKit.ResetWidgetRender(prevBg) end)
+        end
+    end
     for i = 1, 8 do
         local bg = self:GetW("SlotBg_" .. tostring(i))
         local col = (i == activeSlot) and SLOT_HIGHLIGHT_COLOR or SLOT_BASE_COLORS[i]
         SafeSetColor(bg, col)
+    end
+    self._lastHighlightSlot = activeSlot
+    if activeSlot then
+        local activeBg = self:GetW("SlotBg_" .. tostring(activeSlot))
+        if activeBg then
+            SetCenterPivot(activeBg)
+            if isFinalHit then
+                pcall(function() UIMotionKit.PlayScale(self, activeBg, 1.0, "Bounce", "slot_hit_" .. tostring(activeSlot), nil, 1.09) end)
+            else
+                pcall(function() UIMotionKit.PlayScale(self, activeBg, 1.0, "Instant", "slot_step_" .. tostring(activeSlot), nil, 1.04) end)
+            end
+        end
     end
 end
 
@@ -479,7 +623,23 @@ function WBP_PetWheel:RefreshAll()
     local ur = math.min(PetWheelService.UR_PITY_MAX, math.max(0, math.floor(tonumber(wp.ur) or 0)))
     local sand = math.max(0, math.floor(tonumber(sw.LuckyStarSand) or 0))
 
-    SafeSetText(self:GetW("Text_SandBalance"), tostring(sand))
+    local sandWidget = self:GetW("Text_SandBalance")
+    if self._lastDisplayedSand ~= nil and self._lastDisplayedSand ~= sand and sandWidget then
+        SetCenterPivot(sandWidget)
+        local okRoll = pcall(function()
+            UIMotionKit.PlayNumberRoll(self, sandWidget, self._lastDisplayedSand, sand, {
+                Duration = 0.30,
+                Format = FormatIntNumber,
+                EmphasisScale = 1.14,
+            })
+        end)
+        if not okRoll then
+            SafeSetText(sandWidget, tostring(sand))
+        end
+    else
+        SafeSetText(sandWidget, tostring(sand))
+    end
+    self._lastDisplayedSand = sand
     SafeSetText(self:GetW("Text_SsrPity"), string.format("SSR小保底：%d/10（差%d抽）", ssr, 10 - ssr))
     SafeSetText(self:GetW("Text_UrPity"), string.format("UR大保底：%d/50（差%d抽）", ur, 50 - ur))
     SafeSetText(self:GetW("Text_CenterPity"), string.format("再抽 %d 必出SSR｜再抽 %d 必出UR", 10 - ssr, 50 - ur))
@@ -500,10 +660,20 @@ function WBP_PetWheel:RefreshAll()
     end
     self._dailyAvailable = dailyAvailable
 
-    -- 当无单抽券且每日首抽可用时，左下角显示「首抽 10币」朱红角标
+    -- 当无单抽券且每日首抽可用时，左下角显示「首抽 10币」朱红角标并播一次脉冲呼吸
     local showDailyBadge = dailyAvailable and (singleCnt <= 0)
-    SafeSetVisibility(self:GetW("Image_DailyBadge"), showDailyBadge and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
+    local badgeImg = self:GetW("Image_DailyBadge")
+    SafeSetVisibility(badgeImg, showDailyBadge and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
     SafeSetVisibility(self:GetW("Text_DailyBadge"), showDailyBadge and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
+    if showDailyBadge and not self._dailyPulsePlayed and badgeImg then
+        self._dailyPulsePlayed = true
+        SetCenterPivot(badgeImg)
+        pcall(function()
+            UIMotionKit.PlayAttention(self, badgeImg, { PeakScale = 1.12, RepeatCount = 3, ExtraKey = "daily_badge" })
+        end)
+    elseif not showDailyBadge then
+        self._dailyPulsePlayed = false
+    end
 
     if singleCnt >= 1 then
         SafeSetText(self:GetW("Text_SpinOne"), string.format("单抽\n消耗单抽券×1 (余%d)", singleCnt))
@@ -703,7 +873,7 @@ function WBP_PetWheel:OnSpinResultReceived(payload)
 
     if self._skipAnim then
         self:SetMachineAnimPlaying(false)
-        self:ResetSlotHighlights(targetSlot)
+        self:ResetSlotHighlights(targetSlot, true)
         self:ShowResultPopup(payload)
         return
     end
@@ -720,15 +890,16 @@ function WBP_PetWheel:OnSpinResultReceived(payload)
     if UGCGameSystem and UGCGameSystem.SetTimer then
         self._animTimer = UGCGameSystem.SetTimer(self, function()
             step = step + 1
-            local curSlot = (step < totalTicks) and (((step - 1) % 8) + 1) or targetSlot
-            self:ResetSlotHighlights(curSlot)
-            if step >= totalTicks then
+            local isLast = (step >= totalTicks)
+            local curSlot = (not isLast) and (((step - 1) % 8) + 1) or targetSlot
+            self:ResetSlotHighlights(curSlot, isLast)
+            if isLast then
                 self:ClearAnimTimers()
                 self._animFinishTimer = UGCGameSystem.SetTimer(self, function()
                     self._animFinishTimer = nil
                     self._isSpinning = false
                     self:SetMachineAnimPlaying(false)
-                    self:ResetSlotHighlights(targetSlot)
+                    self:ResetSlotHighlights(targetSlot, true)
                     self:ShowResultPopup(payload)
                 end, 0.22, false)
             end
@@ -736,7 +907,7 @@ function WBP_PetWheel:OnSpinResultReceived(payload)
     else
         self._isSpinning = false
         self:SetMachineAnimPlaying(false)
-        self:ResetSlotHighlights(targetSlot)
+        self:ResetSlotHighlights(targetSlot, true)
         self:ShowResultPopup(payload)
     end
 end
@@ -752,11 +923,15 @@ function WBP_PetWheel:ShowResultPopup(payload)
         end
     end
     self._pendingHatches = hatches
+    self._closingResult = false
+    self._resultPopupVisible = true
 
     local header = string.format("本次 %d 抽收获（幸运星砂×%d%s）",
         #results, totalSand, payload.queuedItemHint and " · 满包入待补发" or "")
     SafeSetText(self:GetW("Text_ResultTitle"), header)
 
+    local resBgList = {}
+    local rareCards = {}
     for i = 1, 10 do
         local bg = self:GetW("ResBg_" .. tostring(i))
         local txt = self:GetW("ResText_" .. tostring(i))
@@ -771,6 +946,13 @@ function WBP_PetWheel:ShowResultPopup(payload)
                 color = { R = 1.00, G = 0.94, B = 0.78, A = 1.00 }
             end
             SafeSetColor(bg, color)
+            if bg then
+                SetCenterPivot(bg)
+                resBgList[#resBgList + 1] = bg
+                if r.rarity == "UR" or r.rarity == "SSR" then
+                    rareCards[#rareCards + 1] = { idx = i, widget = bg }
+                end
+            end
 
             local line = string.format("#%d [格%d] %s", i, r.slot or 0, tostring(r.title or ""))
             if r.triggeredPity == "UR" then
@@ -794,19 +976,64 @@ function WBP_PetWheel:ShowResultPopup(payload)
     end
 
     SafeSetText(self:GetW("Text_WheelStatus"), header)
-    SafeSetVisibility(self:GetW("Panel_ResultPopup"), GetVisEnum("SelfHitTestInvisible"))
-    ugcprint("【WBP_PetWheel+ShowResultPopup】展示抽奖结果弹窗, items=" .. tostring(#results))
+    local popup = self:GetW("Panel_ResultPopup")
+    SafeSetVisibility(popup, GetVisEnum("SelfHitTestInvisible"))
+    if popup then
+        pcall(function() UIMotionKit.PlayPanelOpen(self, popup, { StartScale = 0.88 }) end)
+    end
+    local banner = self:GetW("Image_ResTitleBanner")
+    if banner then
+        SetCenterPivot(banner)
+        pcall(function() UIMotionKit.PlayScale(self, banner, 1.0, "Bounce", "res_banner", nil, 0.90) end)
+    end
+    if #results == 1 and resBgList[1] then
+        pcall(function() UIMotionKit.PlayNodeUnlock(self, resBgList[1], { Overshoot = 1.12 }) end)
+    elseif #resBgList > 1 then
+        pcall(function() UIMotionKit.PlayListStagger(self, resBgList, { EnterOffset = 16, StaggerStep = 0.045 }) end)
+    end
+    for _, rare in ipairs(rareCards) do
+        pcall(function()
+            UIMotionKit.PlayAttention(self, rare.widget, {
+                PeakScale = 1.06,
+                RepeatCount = 2,
+                ExtraKey = "rare_res_" .. tostring(rare.idx),
+            })
+        end)
+    end
+    ugcprint("【WBP_PetWheel+ShowResultPopup】展示抽奖结果弹窗与揭晓动效, items=" .. tostring(#results))
 end
 
 function WBP_PetWheel:OnCloseResultPopup()
-    SafeSetVisibility(self:GetW("Panel_ResultPopup"), GetVisEnum("Collapsed"))
-    local pc = GetLocalPC()
-    if pc and type(self._pendingHatches) == "table" then
-        for _, h in ipairs(self._pendingHatches) do
-            CF_FWDRPC.ClientOpenChongWuChouQu(pc, h.modelName, h.petName, false)
+    if self._closingResult or not self._resultPopupVisible then return end
+    self._closingResult = true
+    self._resultPopupVisible = false
+
+    local done = false
+    local function FinishClosePopup()
+        if done then return end
+        done = true
+        self._closingResult = false
+        SafeSetVisibility(self:GetW("Panel_ResultPopup"), GetVisEnum("Collapsed"))
+        local pc = GetLocalPC()
+        if pc and type(self._pendingHatches) == "table" then
+            for _, h in ipairs(self._pendingHatches) do
+                CF_FWDRPC.ClientOpenChongWuChouQu(pc, h.modelName, h.petName, false)
+            end
         end
+        self._pendingHatches = {}
     end
-    self._pendingHatches = {}
+
+    local popup = self:GetW("Panel_ResultPopup")
+    if popup then
+        local ok = pcall(function()
+            UIMotionKit.PlayPanelClose(self, popup, { Duration = 0.16, OnFinished = FinishClosePopup })
+        end)
+        if not ok then
+            FinishClosePopup()
+        end
+    else
+        FinishClosePopup()
+    end
 end
 
 function WBP_PetWheel:OnSandBuyClicked(idx)
@@ -826,12 +1053,28 @@ function WBP_PetWheel:OnBackClicked()
 end
 
 function WBP_PetWheel:OnCloseClicked()
+    if self._isClosing then return end
+    self._isClosing = true
     self:ClearAnimTimers()
     self:ClearSpinGuardTimer()
     self:SetMachineAnimPlaying(false)
-    FullScreenHudGuard.Exit("WBP_PetWheel")
-    UGCWidgetManagerSystem.HideWidget(self)
-    UGCWidgetManagerSystem.DestroyWidget(self)
+
+    local closedOnce = false
+    local function FinishCloseWheel()
+        if closedOnce then return end
+        closedOnce = true
+        pcall(function() UIMotionKit.Release(self) end)
+        FullScreenHudGuard.Exit("WBP_PetWheel")
+        UGCWidgetManagerSystem.HideWidget(self)
+        UGCWidgetManagerSystem.DestroyWidget(self)
+    end
+
+    local ok = pcall(function()
+        UIMotionKit.PlayPanelClose(self, self, { Duration = 0.16, OnFinished = FinishCloseWheel })
+    end)
+    if not ok then
+        FinishCloseWheel()
+    end
 end
 
 function WBP_PetWheel:Destruct()

@@ -122,7 +122,11 @@ local function ApplyVisibility()
         return false
     end
     local show = HasClaimableDailyTask(pawn)
-    local visibility = show and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed
+    if Host then
+        Host._renWuRedDotWantShow = show
+    end
+    local effectiveShow = show and (not Host or Host.bMenuExpanded ~= false)
+    local visibility = effectiveShow and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed
     local setOk, setError = pcall(function() -- 红点不参与点击命中，避免挡住任务按钮。
         widget:SetVisibility(visibility)
     end)
@@ -130,6 +134,11 @@ local function ApplyVisibility()
         ugcprint("【DailyTaskRedDot+ApplyVisibility】错误: " .. tostring(setError))
         RedDotWidget = nil -- 控件可能已失效，下次重新解析
         return false
+    end
+    if Host and Host.RefreshCollapseToggleRedDot then
+        pcall(function()
+            Host:RefreshCollapseToggleRedDot()
+        end)
     end
     return true
 end
@@ -239,6 +248,16 @@ end
 ---@return boolean applied 是否写入成功
 function DailyTaskRedDot.Refresh()
     return ApplyVisibility()
+end
+
+--- 查询当前是否存在已达成且未领取的每日任务（用于折叠开关汇总红点判定）。
+---@return boolean claimable
+function DailyTaskRedDot.HasClaimable()
+    local pawn = GetLocalPawn()
+    if not pawn then
+        return false
+    end
+    return HasClaimableDailyTask(pawn)
 end
 
 return DailyTaskRedDot
