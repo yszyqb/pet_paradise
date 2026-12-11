@@ -1,5 +1,40 @@
 ---@class text1_C:UUserWidget
 ---@field Behavior UTextBlock
+---@field Btn_CloseStarUp UButton
+---@field Btn_ConfirmStarUp UButton
+---@field Btn_ExCancel UButton
+---@field Btn_ExConfirm UButton
+---@field Btn_ExMax UButton
+---@field Btn_ExMinus UButton
+---@field Btn_ExPlus UButton
+---@field Btn_OpenStarUp UButton
+---@field Btn_OpenURExchange UButton
+---@field BuffBtn_CleanCard UButton
+---@field BuffBtn_DoubleWork UButton
+---@field BuffBtn_PerfectCard UButton
+---@field BuffBtn_PerfectState UButton
+---@field BuffBtn_PrivilegeCard UButton
+---@field BuffBtn_TrustCard UButton
+---@field BuffBtn_WorkIncome UButton
+---@field BuffCanvas_CleanCard UCanvasPanel
+---@field BuffCanvas_DoubleWork UCanvasPanel
+---@field BuffCanvas_PerfectCard UCanvasPanel
+---@field BuffCanvas_PerfectState UCanvasPanel
+---@field BuffCanvas_PrivilegeCard UCanvasPanel
+---@field BuffCanvas_TrustCard UCanvasPanel
+---@field BuffCanvas_WorkIncome UCanvasPanel
+---@field BuffDetailBody UTextBlock
+---@field BuffDetailCloseButton UButton
+---@field BuffDetailPanel UCanvasPanel
+---@field BuffDetailTitle UTextBlock
+---@field BuffEntry_CleanCard USizeBox
+---@field BuffEntry_DoubleWork USizeBox
+---@field BuffEntry_PerfectCard USizeBox
+---@field BuffEntry_PerfectState USizeBox
+---@field BuffEntry_PrivilegeCard USizeBox
+---@field BuffEntry_TrustCard USizeBox
+---@field BuffEntry_WorkIncome USizeBox
+---@field BuffStatusPanel UCanvasPanel
 ---@field Button_1 UButton
 ---@field Button_2 UButton
 ---@field Button_3 UButton
@@ -27,8 +62,18 @@
 ---@field Button_25 UButton
 ---@field Button_26 UButton
 ---@field Button_27 UButton
+---@field Button_28 UButton
+---@field Button_29 UButton
+---@field Button_30 UButton
+---@field Button_31 UButton
+---@field Button_32 UButton
+---@field Button_33 UButton
+---@field Button_34 UButton
+---@field Button_35 UButton
+---@field Button_36 UButton
 ---@field Button_80 UButton
 ---@field Button_100 UButton
+---@field Canvas_StarDetails UCanvasPanel
 ---@field Clean UTextBlock
 ---@field CleanTi UProgressBar
 ---@field Close UButton
@@ -72,14 +117,217 @@
 ---@field Image_970 UImage
 ---@field Image_971 UImage
 ---@field Image_972 UImage
+---@field Image_973 UImage
+---@field Image_974 UImage
+---@field Image_975 UImage
+---@field Image_976 UImage
+---@field Image_977 UImage
+---@field Image_978 UImage
+---@field Image_979 UImage
+---@field Image_980 UImage
+---@field Image_981 UImage
 ---@field Image_1018 UImage
+---@field Img_AttrCompareBg UImage
+---@field Img_AttrIcon_Clean UImage
+---@field Img_AttrIcon_HP UImage
+---@field Img_AttrIcon_Hunger UImage
+---@field Img_AttrIcon_Mood UImage
+---@field Img_BuffDetailBg UImage
+---@field Img_BuffDetailBodyBg UImage
+---@field Img_BuffDetailIcon UImage
+---@field Img_BuffDetailMask UImage
+---@field Img_BuffDetailTitleBanner UImage
+---@field Img_BuffHeaderBg UImage
+---@field Img_BuffIcon_CleanCard UImage
+---@field Img_BuffIcon_DoubleWork UImage
+---@field Img_BuffIcon_PerfectCard UImage
+---@field Img_BuffIcon_PerfectState UImage
+---@field Img_BuffIcon_PrivilegeCard UImage
+---@field Img_BuffIcon_TrustCard UImage
+---@field Img_BuffIcon_WorkIncome UImage
+---@field Img_BuffPanelBg UImage
+---@field Img_ExCountBg UImage
+---@field Img_GateCardBg UImage
+---@field Img_PassiveCardBg UImage
+---@field Img_PetListBg UImage
+---@field Img_RateCardBg UImage
+---@field Img_ResonanceCardBg UImage
+---@field Img_StarBarBg UImage
+---@field Img_StarCardBg UImage
+---@field Img_StarMask UImage
+---@field Img_StarSlot_1 UImage
+---@field Img_StarSlot_2 UImage
+---@field Img_StarSlot_3 UImage
+---@field Img_StarSlot_4 UImage
+---@field Img_StarSlot_5 UImage
+---@field Img_StarTitleBanner UImage
+---@field Img_StarUpRedDot UImage
+---@field Img_TierBannerBg UImage
+---@field Img_UnivShardIcon UImage
+---@field Img_UnlockCardBg UImage
+---@field Img_URExchangeBg UImage
+---@field Img_URExInfoBg UImage
+---@field Img_URExTitleBanner UImage
+---@field Img_WalletCardBg UImage
 ---@field Leve UTextBlock
 ---@field Mood UTextBlock
 ---@field MoodTi UProgressBar
 ---@field Name UTextBlock
+---@field Overlay_FollowBtn UOverlay
+---@field Panel_BuffDetailCard UCanvasPanel
+---@field Panel_StarCard UCanvasPanel
+---@field Panel_StarUpOverlay UCanvasPanel
+---@field Panel_URExchangePopup UCanvasPanel
+---@field PassiveDescText UTextBlock
 ---@field PerfectText UTextBlock
+---@field ScrollBox_0 UScrollBox
+---@field ScrollBox_BuffDetailBody UScrollBox
+---@field ScrollBox_BuffList UScrollBox
+---@field ScrollBox_StarDetails UScrollBox
 ---@field Size UTextBlock
+---@field SizeBox_StarDetails USizeBox
+---@field SlotOverlay_1 UOverlay
+---@field SlotOverlay_2 UOverlay
+---@field SlotOverlay_3 UOverlay
+---@field SlotOverlay_4 UOverlay
+---@field SlotOverlay_5 UOverlay
+---@field SlotOverlay_6 UOverlay
+---@field SlotOverlay_7 UOverlay
+---@field SlotOverlay_8 UOverlay
+---@field SlotOverlay_9 UOverlay
+---@field SlotOverlay_10 UOverlay
+---@field SlotOverlay_11 UOverlay
+---@field SlotOverlay_12 UOverlay
+---@field SlotOverlay_13 UOverlay
+---@field SlotOverlay_14 UOverlay
+---@field SlotOverlay_15 UOverlay
+---@field SlotOverlay_16 UOverlay
+---@field SlotOverlay_17 UOverlay
+---@field SlotOverlay_18 UOverlay
+---@field SlotOverlay_19 UOverlay
+---@field SlotOverlay_20 UOverlay
+---@field SlotOverlay_21 UOverlay
+---@field SlotOverlay_22 UOverlay
+---@field SlotOverlay_23 UOverlay
+---@field SlotOverlay_24 UOverlay
+---@field SlotOverlay_25 UOverlay
+---@field SlotOverlay_26 UOverlay
+---@field SlotOverlay_27 UOverlay
+---@field SlotOverlay_28 UOverlay
+---@field SlotOverlay_29 UOverlay
+---@field SlotOverlay_30 UOverlay
+---@field SlotOverlay_31 UOverlay
+---@field SlotOverlay_32 UOverlay
+---@field SlotOverlay_33 UOverlay
+---@field SlotOverlay_34 UOverlay
+---@field SlotOverlay_35 UOverlay
+---@field SlotOverlay_36 UOverlay
+---@field StarBadge_1 UTextBlock
+---@field StarBadge_2 UTextBlock
+---@field StarBadge_3 UTextBlock
+---@field StarBadge_4 UTextBlock
+---@field StarBadge_5 UTextBlock
+---@field StarBadge_6 UTextBlock
+---@field StarBadge_7 UTextBlock
+---@field StarBadge_8 UTextBlock
+---@field StarBadge_9 UTextBlock
+---@field StarBadge_10 UTextBlock
+---@field StarBadge_11 UTextBlock
+---@field StarBadge_12 UTextBlock
+---@field StarBadge_13 UTextBlock
+---@field StarBadge_14 UTextBlock
+---@field StarBadge_15 UTextBlock
+---@field StarBadge_16 UTextBlock
+---@field StarBadge_17 UTextBlock
+---@field StarBadge_18 UTextBlock
+---@field StarBadge_19 UTextBlock
+---@field StarBadge_20 UTextBlock
+---@field StarBadge_21 UTextBlock
+---@field StarBadge_22 UTextBlock
+---@field StarBadge_23 UTextBlock
+---@field StarBadge_24 UTextBlock
+---@field StarBadge_25 UTextBlock
+---@field StarBadge_26 UTextBlock
+---@field StarBadge_27 UTextBlock
+---@field StarBadge_28 UTextBlock
+---@field StarBadge_29 UTextBlock
+---@field StarBadge_30 UTextBlock
+---@field StarBadge_31 UTextBlock
+---@field StarBadge_32 UTextBlock
+---@field StarBadge_33 UTextBlock
+---@field StarBadge_34 UTextBlock
+---@field StarBadge_35 UTextBlock
+---@field StarBadge_36 UTextBlock
+---@field Text_BuffDetailScope UTextBlock
+---@field Text_BuffEmptyHint UTextBlock
+---@field Text_BuffHeader UTextBlock
+---@field Text_BuffName_CleanCard UTextBlock
+---@field Text_BuffName_DoubleWork UTextBlock
+---@field Text_BuffName_PerfectCard UTextBlock
+---@field Text_BuffName_PerfectState UTextBlock
+---@field Text_BuffName_PrivilegeCard UTextBlock
+---@field Text_BuffName_TrustCard UTextBlock
+---@field Text_BuffName_WorkIncome UTextBlock
+---@field Text_BuffScope_CleanCard UTextBlock
+---@field Text_BuffScope_DoubleWork UTextBlock
+---@field Text_BuffScope_PerfectCard UTextBlock
+---@field Text_BuffScope_PerfectState UTextBlock
+---@field Text_BuffScope_PrivilegeCard UTextBlock
+---@field Text_BuffScope_TrustCard UTextBlock
+---@field Text_BuffScope_WorkIncome UTextBlock
+---@field Text_BuffValue_CleanCard UTextBlock
+---@field Text_BuffValue_DoubleWork UTextBlock
+---@field Text_BuffValue_PerfectCard UTextBlock
+---@field Text_BuffValue_PerfectState UTextBlock
+---@field Text_BuffValue_PrivilegeCard UTextBlock
+---@field Text_BuffValue_TrustCard UTextBlock
+---@field Text_BuffValue_WorkIncome UTextBlock
+---@field Text_CharmLabel UTextBlock
+---@field Text_CompareTitle UTextBlock
+---@field Text_ConfirmStarUp UTextBlock
+---@field Text_ExCancel UTextBlock
+---@field Text_ExConfirm UTextBlock
+---@field Text_ExCount UTextBlock
+---@field Text_ExMax UTextBlock
+---@field Text_ExMinus UTextBlock
+---@field Text_ExpLabel UTextBlock
+---@field Text_ExPlus UTextBlock
+---@field Text_FollowBtn UTextBlock
+---@field Text_GateTitle UTextBlock
+---@field Text_Label_Behavior UTextBlock
+---@field Text_Label_Clean UTextBlock
+---@field Text_Label_HP UTextBlock
+---@field Text_Label_Hunger UTextBlock
+---@field Text_Label_Mood UTextBlock
+---@field Text_LevelLabel UTextBlock
+---@field Text_OpenStarUp UTextBlock
+---@field Text_OpenURExchange UTextBlock
+---@field Text_ResonanceTitle UTextBlock
+---@field Text_ShardWallet UTextBlock
+---@field Text_StarCompare UTextBlock
+---@field Text_StarGate UTextBlock
+---@field Text_StarGateBadge UTextBlock
+---@field Text_StarHeader UTextBlock
+---@field Text_StarLevelBadge UTextBlock
+---@field Text_StarResonanceTip UTextBlock
+---@field Text_StatName_1 UTextBlock
+---@field Text_StatName_2 UTextBlock
+---@field Text_StatName_3 UTextBlock
+---@field Text_StatName_4 UTextBlock
+---@field Text_StatName_5 UTextBlock
+---@field Text_StatVal_1 UTextBlock
+---@field Text_StatVal_2 UTextBlock
+---@field Text_StatVal_3 UTextBlock
+---@field Text_StatVal_4 UTextBlock
+---@field Text_StatVal_5 UTextBlock
+---@field Text_UnlockTitle UTextBlock
+---@field Text_URExchangeInfo UTextBlock
+---@field Text_URExchangeTitle UTextBlock
+---@field Text_UseItemBtn UTextBlock
+---@field Text_WalletTitle UTextBlock
+---@field TextBlock_30 UTextBlock
 ---@field TextBlock_91 UTextBlock
+---@field TierBadgeText UTextBlock
 ---@field UI3D UI3D_C
 --Edit Below--
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
@@ -1915,6 +2163,9 @@ end
 -- ==================== 单宠星魂突破与 UR 2.5:1 碎片兑换交互 ====================
 
 local STAR_UP_BUSY_TIMEOUT_SEC = 2.5
+local STAR_CONFIRM_POS_SINGLE = { X = 605, Y = 778 }
+local STAR_CONFIRM_POS_DUAL = { X = 406, Y = 778 }
+local STAR_UREX_POS_DUAL = { X = 804, Y = 778 }
 
 local function StarNowSec()
     if os and os.clock then
@@ -2235,7 +2486,19 @@ function text1:RefreshStarUpPanel()
     end
 
     SafeSetStarText(self:ResolveStarWidget("Text_StarResonanceTip"), "解锁 5 星后，其余在场出战宠共享该宠 15% 基础星魂加成（即 +22.5% 金币/经验，全队共鸣合计上限 +90%）。")
-    SafeSetStarVis(self:ResolveStarWidget("Btn_OpenURExchange"), isUR and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+    local confirmBtn = self:ResolveStarWidget("Btn_ConfirmStarUp")
+    local urBtn = self:ResolveStarWidget("Btn_OpenURExchange")
+    if confirmBtn and confirmBtn.Slot and confirmBtn.Slot.SetPosition then
+        pcall(function()
+            confirmBtn.Slot:SetPosition(isUR and STAR_CONFIRM_POS_DUAL or STAR_CONFIRM_POS_SINGLE)
+        end)
+    end
+    if isUR and urBtn and urBtn.Slot and urBtn.Slot.SetPosition then
+        pcall(function()
+            urBtn.Slot:SetPosition(STAR_UREX_POS_DUAL)
+        end)
+    end
+    SafeSetStarVis(urBtn, isUR and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
     SafeSetStarVis(self:ResolveStarWidget("Text_OpenURExchange"), isUR and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
 end
 
