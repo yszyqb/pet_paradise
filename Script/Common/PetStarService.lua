@@ -25,6 +25,21 @@ PetStarService.STAR_UNLOCK_DESCS = {
     [5] = "激活全队共鸣：其余在场宠共享15%星魂加成（单宠池上限+90%）",
 }
 
+local function SafeReadTableField(obj, field)
+    if type(obj) == "table" then
+        return obj[field]
+    end
+    return nil
+end
+
+local function SafeWriteTableField(obj, field, value)
+    if type(obj) == "table" then
+        obj[field] = value
+        return true
+    end
+    return false
+end
+
 local function SendTip(controller, msg)
     if not controller or not UnrealNetwork or not UnrealNetwork.CallUnrealRPC then
         return
@@ -186,7 +201,11 @@ function PetStarService.SyncAllPetStarAurasToClient(targetController)
                     local pet = item and item.PetActor or nil
                     if pet then
                         local meta = Phase2ArchiveHelper.GetPetRuntimeMeta(ownerPC, pet)
-                        local star = math.max(0, math.min(PetStarService.MAX_STAR, math.floor(tonumber((meta and meta.StarLevel) or item.StarLevel or pet.StarLevel) or 0)))
+                        local fallbackStar = SafeReadTableField(item, "StarLevel")
+                        if fallbackStar == nil then
+                            fallbackStar = SafeReadTableField(pet, "StarLevel")
+                        end
+                        local star = math.max(0, math.min(PetStarService.MAX_STAR, math.floor(tonumber((meta and meta.StarLevel) or fallbackStar) or 0)))
                         if star >= 1 then
                             pcall(function()
                                 UnrealNetwork.CallUnrealRPC(targetController, targetController, "FWDRPC_Call", "ClientSyncPetStarAura", pet, star)
@@ -222,22 +241,29 @@ local function ResolveSlotPetContext(controller, petSlotIndex)
 
     local petActor = item.PetActor
     local runtimeMeta = petActor and Phase2ArchiveHelper.GetPetRuntimeMeta(controller, petActor) or nil
-    local petPath = (runtimeMeta and runtimeMeta.Path) or item.Path or item.PetPath
-    local petKey = (runtimeMeta and runtimeMeta.PetKey) or item.PetKey
+    local isItemTable = (type(item) == "table")
+    local petPath = (runtimeMeta and runtimeMeta.Path) or (isItemTable and item.PetPath) or item.Path
+    local petKey = (runtimeMeta and runtimeMeta.PetKey) or (isItemTable and item.PetKey) or nil
+    local itemUI3D = isItemTable and item.UI3D or nil
     if (not petKey or petKey == "") and petActor then
         pcall(function()
-            if type(petActor.PetKey) == "string" and petActor.PetKey ~= "" then
+            if (not petPath or petPath == "") and type(petActor.PetPath) == "string" and petActor.PetPath ~= "" then
+                petPath = petActor.PetPath
+            end
+            if type(petActor) == "table" and type(petActor.PetKey) == "string" and petActor.PetKey ~= "" then
                 petKey = petActor.PetKey
             end
         end)
     end
-    local cfg = PetMasterConfig.ResolvePetConfig(petPath, petKey, item.UI3D)
+    local cfg = PetMasterConfig.ResolvePetConfig(petPath, petKey, itemUI3D)
     if not cfg or not cfg.PetKey then
         return nil, "未能识别该宠物的配置标识"
     end
 
-    local curStar = math.max(0, math.min(PetStarService.MAX_STAR, math.floor(tonumber((runtimeMeta and runtimeMeta.StarLevel) or item.StarLevel or (petActor and petActor.StarLevel)) or 0)))
-    local rebirthLevel = math.max(0, math.floor(tonumber((runtimeMeta and runtimeMeta.RebirthLevel) or item.RebirthLevel) or 0))
+    local actorStar = SafeReadTableField(petActor, "StarLevel")
+    local rawCurStar = (runtimeMeta and runtimeMeta.StarLevel) or (isItemTable and item.StarLevel) or actorStar
+    local curStar = math.max(0, math.min(PetStarService.MAX_STAR, math.floor(tonumber(rawCurStar) or 0)))
+    local rebirthLevel = math.max(0, math.floor(tonumber((runtimeMeta and runtimeMeta.RebirthLevel) or (isItemTable and item.RebirthLevel)) or 0))
     local level = math.max(1, math.floor(tonumber(item.Level) or 1))
     local okExp, ExpLevelUp = pcall(require, "Script.gamemode.ExpLevelUp")
     if okExp and ExpLevelUp and ExpLevelUp.GetAuthoritativeValues and petActor then
@@ -340,9 +366,11 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
         return false, "deduct_failed"
     end
 
-    ctx.item.StarLevel = nextStar
+    SafeWriteTableField(ctx.item, "StarLevel", nextStar)
     if ctx.petActor then
-        pcall(function() ctx.petActor.StarLevel = nextStar end)
+        if type(ctx.petActor) == "table" then
+            ctx.petActor.StarLevel = nextStar
+        end
         Phase2ArchiveHelper.SetPetRuntimeMeta(controller, ctx.petActor, {
             PetKey = ctx.petKey,
             StarLevel = nextStar,
@@ -350,9 +378,18 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
         })
     end
 
-    local okWheel, PetWheelService = pcall(require, "Script.Common.PetWheelService")
-    if okWheel and PetWheelService and PetWheelService.RecordDexUnlock then
-        PetWheelService.RecordDexUnlock(state, ctx.petKey, nextStar, ctx.rebirthLevel)
+    local okDex, PetDexService = pcall(require, "Script.Common.Service.PetDexService")
+    if okDex and PetDexService and PetDexService.OnPetStarChanged then
+        PetDexService.OnPetStarChanged(controller, ctx.petKey, nextStar, {
+            persist = false,
+            skipCharmRefresh = true,
+            skipSync = true,
+        })
+    else
+        local okWheel, PetWheelService = pcall(require, "Script.Common.PetWheelService")
+        if okWheel and PetWheelService and PetWheelService.RecordDexUnlock then
+            PetWheelService.RecordDexUnlock(state, ctx.petKey, nextStar, ctx.rebirthLevel)
+        end
     end
 
     -- 同步写盘
@@ -377,9 +414,11 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
         else
             state.SoulWallet.PetExclusiveShards[ctx.petKey] = nil
         end
-        ctx.item.StarLevel = prevStar
+        SafeWriteTableField(ctx.item, "StarLevel", prevStar)
         if ctx.petActor then
-            pcall(function() ctx.petActor.StarLevel = prevStar end)
+            if type(ctx.petActor) == "table" then
+                ctx.petActor.StarLevel = prevStar
+            end
             Phase2ArchiveHelper.SetPetRuntimeMeta(controller, ctx.petActor, {
                 PetKey = ctx.petKey,
                 StarLevel = prevStar,
@@ -397,14 +436,19 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
         return false, "save_failed"
     end
 
-    -- 刷新全队打工倍率（让 2 星 -0.2s / 3 星 +0.3x / 5 星全队 15% 共鸣即时生效）与魅力/CP/排行榜
+    -- 刷新全队打工倍率（让 2 星 -0.2s / 3 星 +0.3x / 5 星全队 15% 共鸣即时生效）与魅力/CP/排行榜/图鉴
     pcall(function()
         local structList = controller.PetDataStrct
         if structList then
             for i = 1, #structList do
                 local pet = structList[i] and structList[i].PetActor or nil
-                if pet and pet.CalculateWorkRates then
-                    pet:CalculateWorkRates()
+                if pet then
+                    if PetProgressionCalc.SyncPetStatusMaxAttributes then
+                        PetProgressionCalc.SyncPetStatusMaxAttributes(controller, pet)
+                    end
+                    if pet.CalculateWorkRates then
+                        pet:CalculateWorkRates()
+                    end
                 end
             end
         end
@@ -416,6 +460,9 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
     end)
     if ctx.petActor then
         PetStarService.BroadcastStarAura(ctx.petActor, nextStar)
+    end
+    if okDex and PetDexService and PetDexService.SyncToClient then
+        pcall(PetDexService.SyncToClient, controller)
     end
     SyncPhase2ToClient(controller)
 

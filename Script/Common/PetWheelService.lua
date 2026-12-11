@@ -170,11 +170,10 @@ function PetWheelService.CollectOwnedPetKeys(controller)
             modelName = rec.UI3D or rec.ModelName
             runtimeActor = rec.PetActor
         else
-            -- 真实引擎 PetDataStrct 元素为 UStruct userdata，仅访问已定义字段 Path / UI3D / PetActor，
-            -- 严禁读取不存在的 PetKey / StarLevel / RebirthLevel，避免引擎打印 LuaExtend_GetProp 错误。
+            -- 真实引擎 PetDataStrct 元素为 UStruct userdata，仅访问已定义字段 Path / PetActor，
+            -- 严禁读取不存在的 UI3D / PetKey / StarLevel / RebirthLevel，避免引擎打印 LuaExtend_GetProp 错误。
             pcall(function()
                 petPath = rec.Path
-                modelName = rec.UI3D
                 runtimeActor = rec.PetActor
             end)
         end
