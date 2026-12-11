@@ -15,6 +15,7 @@ local WorkingUIPath = "Asset/Blueprint/Prefabs/UI/AN_DKDGQ.AN_DKDGQ_C" -- 进入
 local TipUIPath = "Asset/UI/WorkingUI/WorkingTip.WorkingTip_c"
 
 function WorkingArea:ReceiveBeginPlay()
+	self.AreaId = "WorkingArea_11" -- v5 3DUI 用：标识所属配置区
 	WorkingAreaDisplayMount.Register(self, 11, 2)
 	PlayerState = UGCGameSystem.GetLocalPlayerState()
 	local DelayDelegate = ObjectExtend.CreateDelegate(self,

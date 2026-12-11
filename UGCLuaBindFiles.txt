@@ -506,6 +506,7 @@ Script/UI/CreateUI/TestButton5.lua
 Script/UI/dengjibuzou.lua
 Script/UI/Dex/WBP_PetDex.lua
 Script/UI/ditu.lua
+Script/UI/Entry/PetEntryUI.lua
 Script/UI/EquipmentCooling.lua
 Script/UI/ItemPadAgain.lua
 Script/UI/KongQiQian.lua

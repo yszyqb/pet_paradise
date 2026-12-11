@@ -6,6 +6,7 @@
 --   RebornSystem.DoReborn(pet)                  -- 仅服务端；等级重置为 1
 --   RebornSystem.GetMultiplier(pet, cat)        -> number  -- cat = "Gold"/"Exp"/"CP"
 --   RebornSystem.RegisterPool()                 -- 向 BonusPool.SetRebornProvider 注册
+--   RebornSystem.RegisterProgressionHook()      -- 向 PetProgressionCalc 注册（战力/打工收益乘区）
 -- 禁止改 WorkGold；加成一律经 BonusPool 生效。
 --
 -- 数据落 PetPersist（字段 "RebornCount"），禁止用引擎属性存转生次数。
@@ -18,6 +19,7 @@ local PetPersist = require("Script.Common.Utils.PetPersist")
 local RebornSystem = {}
 
 local POOL_REGISTERED = false -- BonusPool provider 只注册一次
+local PROGRESSION_HOOKED = false -- PetProgressionCalc 转生钩子只注册一次
 local LOG_PREFIX = "【RebornSystem+"
 
 -- ==================== 引擎安全读写 ====================
@@ -194,30 +196,38 @@ function RebornSystem.GetRebirthMinCharm(pet, level)
     return Num(minimum, 0)
 end
 
---- 转生倍率（0 转 = 1；按三套独立倍率分别取）
---- @param pet userdata 宠物 Actor
+--- 按转生次数直接取倍率（不依赖宠物对象，供钩子用）
+--- @param count number 转生次数
 --- @param cat string 分类 "Gold" / "Exp" / "CP"
 --- @return number
-function RebornSystem.GetMultiplier(pet, cat)
-    local count = RebornSystem.GetRebornCount(pet)
-    if count <= 0 then
+local function MultiplierByCount(count, cat)
+    local times = math.floor(Num(count, 0))
+    if times <= 0 then
         return 1
     end
     local category = tostring(cat or "")
     local multiplier = nil
     if category == "CP" then
-        multiplier = RebornConfig.GetCPMultiplier(count)
+        multiplier = RebornConfig.GetCPMultiplier(times)
     elseif category == "Exp" then
-        multiplier = RebornConfig.GetExpMultiplier(count)
+        multiplier = RebornConfig.GetExpMultiplier(times)
     else
         -- 缺省按金币口径（BonusPool.CAT.Gold 也走这里）
-        multiplier = RebornConfig.GetGoldMultiplier(count)
+        multiplier = RebornConfig.GetGoldMultiplier(times)
     end
     local value = Num(multiplier, 1)
     if value <= 0 then
         return 1
     end
     return value
+end
+
+--- 转生倍率（0 转 = 1；按三套独立倍率分别取）
+--- @param pet userdata 宠物 Actor
+--- @param cat string 分类 "Gold" / "Exp" / "CP"
+--- @return number
+function RebornSystem.GetMultiplier(pet, cat)
+    return MultiplierByCount(RebornSystem.GetRebornCount(pet), cat)
 end
 
 --- 界面/调试用的一次性快照
@@ -901,6 +911,61 @@ function RebornSystem.RegisterPool()
     return true
 end
 
+--- 把转生倍率接进 PetProgressionCalc 的跨期钩子（幂等）
+--- PetProgressionCalc.GetPetPools 会调 GetPetRebirthMultipliers(pc, info)：
+---   goldMul / expMul -> ComputeFinalWorkReward（打工收益）
+---   cpMul            -> ComputeFinalCP（玩家战力，按拥有宠物取平均）
+---   workTimeReduce   -> GetWorkDuration（本文件暂不提供，见文档 16 转「全区打工耗时 -0.3s」未接）
+--- 注：BonusPool.ApplyGold / ApplyExp 目前全工程无调用点，这里不会把金币/经验算两遍。
+--- @return boolean
+function RebornSystem.RegisterProgressionHook()
+    if PROGRESSION_HOOKED then
+        return true
+    end
+    local ok, PetProgressionCalc = pcall(require, "Script.Common.Utils.PetProgressionCalc")
+    if not ok or type(PetProgressionCalc) ~= "table"
+        or type(PetProgressionCalc.RegisterHook) ~= "function" then
+        ugcprint(LOG_PREFIX .. "RegisterProgressionHook】错误: PetProgressionCalc 不可用，转生倍率未接入战力/收益")
+        return false
+    end
+    -- PetProgressionCalc 直接调这个钩子、没有 pcall 包一层，所以这里必须自己兜住异常，
+    -- 否则一次读档异常会把「战力/打工收益」整条链打断。
+    local function resolve(_, info)
+        local pet = nil
+        local count = 0
+        if type(info) == "table" then
+            pet = info.actorRef
+            if pet == nil then
+                count = Num(info.RebirthLevel, 0)
+            end
+        else
+            pet = info
+        end
+        if pet ~= nil then
+            count = RebornSystem.GetRebornCount(pet)
+        end
+        if count <= 0 then
+            return { goldMul = 1.0, expMul = 1.0, cpMul = 1.0, workTimeReduce = 0 }
+        end
+        return {
+            goldMul = MultiplierByCount(count, "Gold"),
+            expMul = MultiplierByCount(count, "Exp"),
+            cpMul = MultiplierByCount(count, "CP"),
+            workTimeReduce = 0,
+        }
+    end
+    PetProgressionCalc.RegisterHook("GetPetRebirthMultipliers", function(pc, info)
+        local okCall, result = pcall(resolve, pc, info)
+        if not okCall or type(result) ~= "table" then
+            return { goldMul = 1.0, expMul = 1.0, cpMul = 1.0, workTimeReduce = 0 }
+        end
+        return result
+    end)
+    PROGRESSION_HOOKED = true
+    ugcprint(LOG_PREFIX .. "RegisterProgressionHook】完成: 转生倍率已接入打工收益与玩家战力")
+    return true
+end
+
 --- 升级钩子（ExpLevelUp 调用）：补注册乘区与 RPC（防止首次加载环境未就绪时没挂上）
 --- @param pet userdata 宠物 Actor
 --- @param oldLevel number 升级前等级
@@ -909,6 +974,9 @@ end
 function RebornSystem.OnLevelUp(pet, oldLevel, newLevel)
     if not POOL_REGISTERED then
         RebornSystem.RegisterPool()
+    end
+    if not PROGRESSION_HOOKED then
+        RebornSystem.RegisterProgressionHook()
     end
     if not RPC_INSTALLED then
         RebornSystem.InstallRPC()
@@ -920,6 +988,7 @@ end
 -- 顶层只碰纯 Lua 表，不做引擎调用；RPC 走 soft 模式（两个分发表已被别人加载时才挂），
 -- 未挂上的由 OnLevelUp / 界面打开 / 请求入口再做一次全量安装。
 pcall(RebornSystem.RegisterPool)
+pcall(RebornSystem.RegisterProgressionHook)
 pcall(RebornSystem.InstallRPC, true)
 
 return RebornSystem
