@@ -530,6 +530,7 @@ Script/UI/PowerCharm/PawnPower.lua
 Script/UI/Reborn/RebornUI.lua
 Script/UI/Temple/WBP_PetTempleMain.lua
 Script/UI/text1.lua
+Script/UI/Title/TitleBook.lua
 Script/UI/Title/TitleUI.lua
 Script/UI/Wheel/WBP_PetSelectBox.lua
 Script/UI/Wheel/WBP_PetWheel.lua
