@@ -84,6 +84,67 @@ BackpackArchiveHelper.PersistItemIDs = {
     [8320032] = true, -- UR 至尊神兽自选箱（(2)期混合存储实体背包白名单）
 }
 
+-- 仅持久化实际掉落配置中的碎片。
+local materials = {}
+for _, rows in ipairs(require("Script.Common.Utils.WorkRewardConfig")) do
+    for _, row in ipairs(rows) do
+        materials[row[1]] = true
+        BackpackArchiveHelper.PersistItemIDs[row[1]] = true
+    end
+end
+
+-- 读取失败不能等同于背包为空。
+local function ReadMaterial(pawn, id)
+    local ok, value = pcall(UGCBackpackSystemV2.GetItemCountV2, pawn, id)
+    if ok and tonumber(value) and tonumber(value) >= 0 then return math.floor(tonumber(value)) end
+    ugcprint("【BackpackArchiveHelper+ReadMaterial】数量不可用 id=" .. tostring(id))
+    return nil
+end
+
+-- 只更新本次独立存档副本，冻结存量加掉落后的绝对目标。
+function BackpackArchiveHelper.PlanOfflineMaterial(payload, pawn, id, qty)
+    if not pawn:HasAuthority() or not materials[id] then return nil end
+    local bag = payload.PlayerBackpack or {}
+    local old = tonumber(bag[id] or bag[tostring(id)]) or 0
+    local current = ReadMaterial(pawn, id)
+    if current == nil and old <= 0 then return nil end
+    local held = current and (current + ((pawn._OfflineMaterialDebt or {})[id] or 0)) or old
+    local target = math.max(old, held) + qty
+    bag[tostring(id)] = nil
+    bag[id] = target
+    payload.PlayerBackpack = bag
+    return target
+end
+
+-- 仅在本次登录恢复或操作确认后调用。未确定到账时保留原目标，不在本局盲重发。
+function BackpackArchiveHelper.ApplyOfflineMaterial(pawn, controller, id, target)
+    if not pawn:HasAuthority() or not controller:HasAuthority() or not materials[id] or not target then return nil end
+    local pending = pawn._OfflineMaterialTargets or {}
+    pawn._OfflineMaterialTargets = pending
+    pending[id] = math.max(target, pending[id] or 0)
+    if BackpackArchiveHelper.GetRestoreState(controller) ~= "Ready" then return nil end
+    if (pawn._OfflineMaterialUnknown or {})[id] then return nil end
+    local current = ReadMaterial(pawn, id)
+    if not current then return nil end
+    local missing = math.max(0, pending[id] - current)
+    local left = missing
+    if missing > 0 then
+        local _, granted, code = BackpackCapacityHelper.TryAddItem(pawn, id, missing, "OfflineTempleDrop")
+        if code == "Uncertain" then
+            pawn._OfflineMaterialUnknown = pawn._OfflineMaterialUnknown or {}
+            pawn._OfflineMaterialUnknown[id] = true
+            ugcprint("【BackpackArchiveHelper+ApplyOfflineMaterial】到账不确定，保留目标 id=" .. tostring(id))
+            return nil
+        end
+        left = math.max(0, missing - (tonumber(granted) or 0))
+    end
+    pending[id] = nil
+    pawn._OfflineMaterialDebt = pawn._OfflineMaterialDebt or {}
+    pawn._OfflineMaterialDebt[id] = left
+    ugcprint("【BackpackArchiveHelper+ApplyOfflineMaterial】id=" .. tostring(id) .. " target=" .. tostring(target) .. " left=" .. tostring(left))
+    return left
+end
+
 --- 判断某个 ItemID 是否需要写入跨局快照
 --- 当前 allowlist 模式由 SnapshotAllowlist 直接遍历白名单，本函数保留供外部查询与后续 all 模式复用。
 ---@param itemID number 配置物品ID
@@ -193,6 +254,19 @@ function BackpackArchiveHelper.MergeBackpackIntoArchive(PlayerData, PlayerPawn, 
     for snapshotItemID, snapshotCount in pairs(snapshot) do
         mergedSnapshot[snapshotItemID] = snapshotCount
     end
+    -- 已发部分允许正常消耗；欠量随实存一起保存，未确认项保留目标。
+    for id in pairs(materials) do
+        if not failedItemSet[id] then
+            local target = (PlayerPawn._OfflineMaterialTargets or {})[id]
+            local count = mergedSnapshot[id] or 0
+            if target then
+                count = math.max(count, target)
+            else
+                count = count + ((PlayerPawn._OfflineMaterialDebt or {})[id] or 0)
+            end
+            if count > 0 then mergedSnapshot[id] = count end
+        end
+    end
     PlayerData[BackpackArchiveHelper.ARCHIVE_KEY] = mergedSnapshot
     local itemCount = 0
     local detailText = "" -- 快照明细，便于回归时直接从日志核对每张卡的数量
@@ -216,7 +290,7 @@ local function RestoreMissingItems(PlayerPawn, Controller, archivedBackpack)
     for itemID, archivedCount in pairs(archivedBackpack) do
         local normalizedItemID = tonumber(itemID) -- 存档键数值化结果
         local normalizedCount = math.floor(tonumber(archivedCount) or 0) -- 存档数量数值化结果
-        if normalizedItemID and normalizedItemID > 0 and normalizedCount > 0 then
+        if normalizedItemID and not materials[normalizedItemID] and normalizedItemID > 0 and normalizedCount > 0 then
             local countOk, currentCount = pcall(function()
                 return UGCBackpackSystemV2.GetItemCountV2(PlayerPawn, normalizedItemID)
             end)
@@ -262,6 +336,14 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
         return false, 0
     end
     local archivedBackpack = archiveData[BackpackArchiveHelper.ARCHIVE_KEY]
+    PlayerPawn._OfflineMaterialTargets = {}
+    PlayerPawn._OfflineMaterialUnknown = {}
+    PlayerPawn._OfflineMaterialDebt = {}
+    for key, count in pairs(type(archivedBackpack) == "table" and archivedBackpack or {}) do
+        local id = tonumber(key)
+        if materials[id] then PlayerPawn._OfflineMaterialTargets[id] = tonumber(count) end
+    end
+    local targets = PlayerPawn._OfflineMaterialTargets -- 旧轮次延迟回调不能给新局发物
     if type(archivedBackpack) ~= "table" then
         ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】分支: 存档无背包快照，跳过恢复")
         SetRestoreState(Controller, RESTORE_STATE_READY)
@@ -279,6 +361,7 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
     SetRestoreState(Controller, RESTORE_STATE_PENDING)
     local attempt = 0
     local function tryRestore()
+        if PlayerPawn._OfflineMaterialTargets ~= targets or Controller._ArchiveExitStarted then return false, 0 end
         attempt = attempt + 1
         local initOk, initCompleted = pcall(function()
             return UGCBackpackSystemV2.CheckInitPersistCompleted(PlayerPawn)
@@ -294,6 +377,13 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
             end
             ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】出口: ok=" .. tostring(ok) .. ", RestoredCount=" .. tostring(restoredCount) .. ", Attempt=" .. tostring(attempt))
             SetRestoreState(Controller, ok == true and RESTORE_STATE_READY or RESTORE_STATE_FAILED)
+            if ok then
+                for id in pairs(materials) do
+                    if targets[id] then
+                        BackpackArchiveHelper.ApplyOfflineMaterial(PlayerPawn, Controller, id, targets[id])
+                    end
+                end
+            end
             return ok, restoredCount
         end
         if attempt < RESTORE_RETRY_MAX_COUNT then

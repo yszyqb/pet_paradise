@@ -2728,7 +2728,11 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 --- @param Index number 仓库数据索引
 --- @param PetStateUI table 宠物状态UI对象
-function CF_KHDRPC.OnItemSelected(self, Index, PetStateUI)
+function CF_KHDRPC.OnItemSelected(self, Index, PetStateUI, selectionToken)
+    if not self or not self:HasAuthority() or type(Index) ~= "number" or Index < 1 or Index ~= math.floor(Index) then
+        ugcprint("【CF_KHDRPC+OnItemSelected】错误：端侧或原槽无效 index=" .. tostring(Index))
+        return
+    end
     -- nil保护：检查 WarehouseData[Index] 和 PetActor 是否有效
     if not self.WarehouseData or not self.WarehouseData[Index] or not self.WarehouseData[Index].PetActor then
         ugcprint(string.format("【CF_KHDRPC+OnItemSelected】警告: WarehouseData[%s] 或 PetActor 无效, 跳过选中", tostring(Index)))
@@ -2741,6 +2745,13 @@ function CF_KHDRPC.OnItemSelected(self, Index, PetStateUI)
 
     local UIPet = self.WarehouseData[Index].PetActor
     self._currentPetActor = UIPet
+    -- 只使用玩家自身仓库原槽内的 Actor，客户端不能提交倍率数值。
+    local okWatch, watchError = pcall(function()
+        if selectionToken and UIPet then
+            require("Script.Function.WorkRateSnapshot").Select(self, UIPet, Index, selectionToken)
+        end
+    end)
+    if not okWatch then ugcprint("【CF_KHDRPC+OnItemSelected】订阅失败 error=" .. tostring(watchError)) end
     local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
     local PetNameCount = UGCAttributeSystem.GetGameAttributeValue(UIPet, "NameCount") or 0
     local PlayerNameCount = PlayerPawn and (UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "NameCount") or 0) or 0
@@ -4050,6 +4061,121 @@ function CF_KHDRPC.ServerRPC_RequestPhase2Sync(self)
     end)
 end
 
+--- 三秒内的多次点击合并。只修改可信最新档内已有宠物的心爱字段，不用显示顺序推测存档位置。
+local function QueueFavoriteSave(controller, changes)
+    local tag = "【CF_KHDRPC+QueueFavoriteSave】"
+    ugcprint(tag .. "入口 self=" .. tostring(controller) .. " HasAuthority=" .. tostring(controller:HasAuthority()))
+    if changes.pending then
+        ugcprint(tag .. "分支: 合并到已排队的心爱更新")
+        return
+    end
+    changes.pending = true
+    local scheduled, scheduleError = pcall(UGCGameSystem.SetTimer, controller, function()
+        changes.pending = nil
+        local ok, submitted, reason = pcall(function()
+            if not controller:HasAuthority() or controller._WarehouseFavoriteByEntry ~= changes
+                or controller._PlayerArchiveLoaded ~= true or controller._PlayerArchiveTrusted ~= true
+                or ControllerExitGame.IsPlayerBusinessBlocked(controller) then
+                return false, "会话已变化、存档未就绪或正在退出"
+            end
+            local original = controller._LoadedPetDataSnapshot -- 只读登录时原始槽，不修改原始快照。
+            if type(original) ~= "table" then return false, "缺少原始宠物快照" end
+            local targets = {} -- 仅选取本次登录时已存在、来源唯一的记录。
+            local seen = {}
+            for _, progress in ipairs(ExpLevelUp.GetProgressEntries(controller) or {}) do
+                local source = progress.OriginIndex
+                if source and original[source] then
+                    if seen[source] then return false, "重复来源槽" end
+                    seen[source] = true
+                    if type(changes[progress]) == "boolean" then
+                        targets[source] = changes[progress]
+                    end
+                end
+            end
+            if not next(targets) then return false, "新增宠物随统一快照保存" end
+            return ControllerExitGame.UpdatePlayerArchive(controller, "WarehouseFavorite", function(latest)
+                local pets = latest.PetData
+                if type(pets) ~= "table" or #pets < #original then return false end
+                local changed = false
+                for source, flag in pairs(targets) do
+                    local row, old = pets[source], original[source]
+                    if type(row) ~= "table" or type(old) ~= "table" or type(old.Path) ~= "string"
+                        or old.Path == "" or row.Path ~= old.Path
+                        or (old.PetKey and row.PetKey and old.PetKey ~= row.PetKey) then
+                        ugcprint(tag .. "拒绝提交: 原始槽身份不一致 slot=" .. tostring(source))
+                        return false
+                    end
+                    if (row.IsFavorite == true) ~= flag then changed = true end
+                end
+                if not changed then return false end
+                for source, flag in pairs(targets) do pets[source].IsFavorite = flag end
+                return true
+            end, true)
+        end)
+        if not ok then
+            ugcprint(tag .. "错误: 保留统一快照路径 error=" .. tostring(submitted))
+        else
+            ugcprint(tag .. "出口: 心爱字段提交=" .. tostring(submitted) .. " 原因=" .. tostring(reason))
+        end
+    end, 3, false)
+    if not scheduled then
+        changes.pending = nil
+        ugcprint(tag .. "定时器失败，保留统一快照路径 error=" .. tostring(scheduleError))
+    end
+end
+
+--- 服务端设置单只仓库宠物的心爱状态，客户端传入原始槽位和点按时的宠物实例。
+function CF_KHDRPC.ServerRPC_SetWarehouseFavorite(self, slot, favorite, expectedActor)
+    local tag = "【CF_KHDRPC+ServerRPC_SetWarehouseFavorite】" -- 本次操作日志前缀
+    local authority = self and self:HasAuthority() == true
+    ugcprint(tag .. "入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(authority)
+        .. ", slot=" .. tostring(slot) .. ", favorite=" .. tostring(favorite) .. ", actor=" .. tostring(expectedActor))
+    if not authority or type(slot) ~= "number" or slot < 1 or slot > 36 or slot ~= math.floor(slot)
+        or type(favorite) ~= "boolean" or not expectedActor then
+        ugcprint(tag .. "错误出口: 端侧或参数无效，拒绝操作")
+        return
+    end
+    -- 只改实例元数据，统一由宠物快照保存，避免快速切换时反复整写玩家存档。
+    local ok, result = pcall(function()
+        if self._PlayerArchiveLoaded ~= true or self._ArchiveExitStarted == true then
+            return "存档未就绪或已退出"
+        end
+        local warehouse = self.WarehouseData -- 服务端实际仓库
+        local entry = warehouse and slot <= #warehouse and warehouse[slot] or nil
+        if not entry or entry.PetActor ~= expectedActor or not IsOwnedPetActor(self, expectedActor) then
+            return "原槽或归属不符"
+        end
+        local helper = require("Script.Common.Utils.Phase2ArchiveHelper")
+        local blocked, reason = ControllerExitGame.IsPlayerBusinessBlocked(self)
+        if blocked then return "存档忙: " .. tostring(reason) end
+        local target = nil -- 原槽可能随仓库变化，按 Actor 找到唯一权威进度条目。
+        for _, progress in ipairs(ExpLevelUp.GetProgressEntries(self) or {}) do
+            if progress.Actor == expectedActor then
+                if target then return "重复宠物进度条目" end
+                target = progress
+            end
+        end
+        if not target then return "宠物进度尚未绑定" end
+        local merged = helper.SetPetRuntimeMeta(self, expectedActor, { IsFavorite = favorite })
+        if not merged or merged.IsFavorite ~= favorite then
+            return "心爱标记回读不符"
+        end
+        self._WarehouseFavoriteByEntry = self._WarehouseFavoriteByEntry or {}
+        self._WarehouseFavoriteByEntry[target] = favorite -- Actor 提前销毁后仍可按权威条目保存。
+        QueueFavoriteSave(self, self._WarehouseFavoriteByEntry)
+        ugcprint(tag .. "关键数据: 原槽=" .. tostring(slot) .. ", IsFavorite=" .. tostring(merged.IsFavorite))
+        local service = require("Script.Common.PetWheelService")
+        local payload = service.BuildClientSyncPayload(self) -- 仅回传本人权威状态。
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+        return true
+    end)
+    if not ok or result ~= true then
+        ugcprint(tag .. "错误出口: slot=" .. tostring(slot) .. ", error=" .. tostring(result))
+        return
+    end
+    ugcprint(tag .. "出口: 已下发仓库状态, slot=" .. tostring(slot) .. ", favorite=" .. tostring(favorite))
+end
+
 --- 服务端RPC：领取 6 大图鉴羁绊首集齐一次性奖励。
 --- @param self UGCPlayerController_C 服务端玩家控制器
 --- @param bondIndex number 1..6
@@ -4148,5 +4274,43 @@ setmetatable(CF_KHDRPC, {
         end
     end
 })
+
+--- 只允许本人刷新当前订阅的原槽宠物，客户端不传入任何结算数据。
+function CF_KHDRPC.ServerRPC_RefreshWorkRateSource(self, token)
+    if not self:HasAuthority() or type(token) ~= "number" or self._rateSourceToken ~= token then
+        ugcprint("【CF_KHDRPC+ServerRPC_RefreshWorkRateSource】忽略无效代次 token=" .. tostring(token))
+        return
+    end
+    local ok, result = pcall(function()
+        local actor = self._rateSourceActor
+        if not actor or not UGCObjectUtility.IsObjectValid(actor) then return "宠物失效" end
+        local watch = actor._workRateWatch
+        if not watch or watch.owner ~= self or watch.token ~= token or not self.WarehouseData
+            or watch.slot < 1 or watch.slot > self.WarehouseData:Num() then return "订阅已变更" end
+        local entry = self.WarehouseData[watch.slot]
+        if not entry or entry.PetActor ~= actor then return "原槽已变更" end
+        local now = TimeUtils.GetCurrentTimeSec()
+        if watch.requestAt == now then return "同秒合并" end
+        watch.requestAt = now
+        watch.last = nil -- 主动请求必须能补收首次丢失的相同快照。
+        actor:CalculateWorkRates()
+        return "已刷新"
+    end)
+    ugcprint("【CF_KHDRPC+ServerRPC_RefreshWorkRateSource】出口 self=" .. tostring(self) .. " HasAuthority=true token="
+        .. tostring(token) .. (ok and " result=" or " error=") .. tostring(result))
+end
+
+--- 只释放当前请求对应的仓库订阅，延迟关闭不能误伤新选择。
+function CF_KHDRPC.ServerRPC_EndWorkRateSource(self, token)
+    if not self or not self:HasAuthority() or type(token) ~= "number" or self._rateSourceToken ~= token then
+        ugcprint("【CF_KHDRPC+ServerRPC_EndWorkRateSource】忽略无效或过时代次 token=" .. tostring(token))
+        return
+    end
+    local ok, err = pcall(function()
+        require("Script.Function.WorkRateSnapshot").Select(self, nil)
+    end)
+    ugcprint("【CF_KHDRPC+ServerRPC_EndWorkRateSource】出口 self=" .. tostring(self) .. " HasAuthority=true token="
+        .. tostring(token) .. " ok=" .. tostring(ok) .. " error=" .. tostring(err))
+end
 
 return CF_KHDRPC

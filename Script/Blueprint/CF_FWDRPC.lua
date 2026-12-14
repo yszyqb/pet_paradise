@@ -3485,4 +3485,19 @@ setmetatable(CF_FWDRPC, {
     end
 })
 
+--- 服务端定向发送的选宠倍率明细，只在本地客户端交给当前仓库。
+function CF_FWDRPC.ClientWorkRateSourceSnapshot(self, petActor, selectionToken, snapshot)
+    local tag = "【CF_FWDRPC+ClientWorkRateSourceSnapshot】"
+    if not self or self:HasAuthority() then
+        ugcprint(tag .. "错误：拒绝非客户端调用")
+        return
+    end
+    ugcprint(tag .. "入口 self=" .. tostring(self) .. " HasAuthority=false token=" .. tostring(selectionToken))
+    local ok, err = pcall(function()
+        require("Script.Function.WorkRateDetail").Receive(self, petActor, selectionToken, snapshot)
+    end)
+    if not ok then ugcprint(tag .. "错误 error=" .. tostring(err)) return end
+    ugcprint(tag .. "出口 token=" .. tostring(selectionToken))
+end
+
 return CF_FWDRPC

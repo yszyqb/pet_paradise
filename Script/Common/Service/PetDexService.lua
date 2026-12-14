@@ -205,6 +205,11 @@ local function RefreshOnlinePetStatusMax(controller, playerPawn)
         local item = controller.PetDataStrct[i]
         local actor = item and item.PetActor or nil
         if actor then
+            -- 图鉴点亮和补登后同步当前仓库，不依赖再次选宠。
+            if actor._workRateWatch and actor:HasAuthority() then
+                local ok, err = pcall(actor.CalculateWorkRates, actor)
+                if not ok then ugcprint("【PetDexService+RefreshOnlinePetStatusMax】倍率刷新错误 error=" .. tostring(err)) end
+            end
             local maxMap = PetProgressionCalc.GetPetStatusMax(controller, actor, pawn)
             for maxAttrName, statusKey in pairs(attrMap) do
                 local targetMax = tonumber(maxMap and maxMap[statusKey]) or 100

@@ -313,6 +313,8 @@ local function ResetRuntimePetState(Controller)
 
     for actorKey, petActor in pairs(uniquePetActors) do -- 遍历并销毁去重后的旧宠物Actor
         local destroyOk, destroyError = pcall(function() -- 当前旧宠物Actor销毁结果与错误信息
+            require("Script.Common.Utils.BonusPool").ClearPet(petActor)
+            require("Script.Common.Utils.PetPersist").Clear(petActor)
             UGCActorComponentUtility.DestroyActor(petActor)
         end)
         if destroyOk then
@@ -646,13 +648,27 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 Actor.PetKey = resolvedPetKey
             end
             Actor.PlayerController = Controller
+            -- 先清同名旧实例缓存，再从本行恢复，登录结算前重建词条池。
+            local persist = require("Script.Common.Utils.PetPersist")
+            persist.Clear(Actor)
+            persist.BindFromArchiveRow(Pet, Actor)
+            require("Script.Common.Utils.PetEntrySystem").RegisterPool(Actor)
             local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
+            -- 四维恢复前先统一实体及仓库记录，真实缩小保留至正常复原。
+            local restoredReducing = PetProgressionCalc.ResolveReducing(Pet.Level, Pet.Size, Pet.Reducing)
+            UGCAttributeSystem.SetGameAttributeValue(Actor, "Level", restoredLevel)
+            UGCAttributeSystem.SetGameAttributeValue(Actor, "Size", Pet.Size or 1)
+            UGCAttributeSystem.SetGameAttributeValue(Actor, "Reducing", restoredReducing)
+            if restoredReducing ~= (tonumber(Pet.Reducing) or 0) then
+                ugcprint("【PetActorDic+恢复体型】纠正缩小标记 Level=" .. restoredLevel .. " Size=" .. tostring(Pet.Size))
+            end
             local restoredStarLevel = math.max(0, math.min(5, math.floor(tonumber(Pet.StarLevel) or 0)))
             local restoredRebirthLevel = math.max(0, math.floor(tonumber(Pet.RebirthLevel) or 0))
             Phase2ArchiveHelper.SetPetRuntimeMeta(Controller, Actor, {
                 PetKey = resolvedPetKey,
                 StarLevel = restoredStarLevel,
                 RebirthLevel = restoredRebirthLevel,
+                IsFavorite = Pet.IsFavorite == true, -- 旧档默认未设为心爱，按本次恢复的宠物实例登记。
                 Path = Pet.Path or "",
                 Behavior = Pet.Behavior or 1,
             })
@@ -726,10 +742,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             local savedCharm = tonumber(Pet.CharmValue) or 0 -- 存档中已有的宠物魅力值
             local minimumCharm = PetCharmConfig.GetMinimumCharm(Pet.Path, restoredLevel, resolvedPetKey) -- 当前等级按新规则应达到的最低魅力
             local restoredCharm = math.max(savedCharm, minimumCharm) -- 保留额外魅力，并将旧宠物补足到新规则最低值
-            UGCAttributeSystem.SetGameAttributeValue(Actor, "Level", restoredLevel)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Experience", Pet.Experience or 0)
-            UGCAttributeSystem.SetGameAttributeValue(Actor, "Size", Pet.Size or 1)
-            UGCAttributeSystem.SetGameAttributeValue(Actor, "Reducing", Pet.Reducing or 0)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "EXPMax", restoredExpMax)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Canwork", Pet.Canwork or 1)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "Behavior", Pet.Behavior or 1)
@@ -823,7 +836,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 Level = restoredLevel,
                 Experience = Pet.Experience or 0,
                 Size = Pet.Size or 1,
-                Reducing = Pet.Reducing or 0,
+                Reducing = restoredReducing,
                 EXPMax = restoredExpMax,
                 Canwork = Pet.Canwork or 1,
                 Behavior = Pet.Behavior or 1,

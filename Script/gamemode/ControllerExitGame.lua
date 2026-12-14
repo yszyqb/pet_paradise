@@ -847,6 +847,15 @@ local function IsArchiveOperationVisible(record, archiveData)
         if not ArchiveValueEquals(actualOffline.OfflineIncomeTime, expectedOffline.OfflineIncomeTime) then
             return false, "offline_hours_mismatch"
         end
+        if not ArchiveValueEquals(actualAttributes.OfflineIncomeTime, expectedAttributes.OfflineIncomeTime) then
+            return false, "attribute_hours_mismatch"
+        end
+        for _, drop in ipairs(record.ApplyPlan and record.ApplyPlan.OfflineDrops or {}) do
+            local bag = archiveData.PlayerBackpack or {} -- 兼容数字及字符串键
+            if drop.target and tonumber(bag[drop.itemId] or bag[tostring(drop.itemId)]) ~= drop.target then
+                return false, "offline_material_mismatch:" .. tostring(drop.itemId)
+            end
+        end
         local expectedPets = expected.PetData
         local actualPets = archiveData.PetData
         if type(expectedPets) ~= "table" or type(actualPets) ~= "table" then
@@ -867,6 +876,9 @@ local function IsArchiveOperationVisible(record, archiveData)
             local actualPet = actualPets[slot]
             if type(expectedPet) ~= "table" or type(actualPet) ~= "table" then
                 return false, "pet_slot_missing:" .. tostring(slot)
+            end
+            if not ArchiveValueEquals(actualPet.PetExtra, expectedPet.PetExtra) then
+                return false, "pet_extra_mismatch:" .. tostring(slot)
             end
             for fieldIndex = 1, #OFFLINE_PET_CHECK_FIELDS do
                 local fieldName = OFFLINE_PET_CHECK_FIELDS[fieldIndex]
@@ -1567,7 +1579,12 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
     if type(archivedPetData) ~= "table" then
         archivedPetData = {}
     end
+    local favorites = Controller and Controller._WarehouseFavoriteByEntry -- 只用同一会话权威条目取值，允许 false。
     if not PetDataStrct then
+        if archiveLoaded and (next(archivedPetData) or (type(originSnapshot) == "table" and next(originSnapshot)) or favorites) then
+            ugcprint("【ControllerExitGame+BuildPetDataSnapshot】错误: 宠物数组缺失，拒绝以空表覆盖已有记录")
+            return nil, false, "missing_pet_array"
+        end
         return {}, true, nil
     end
 
@@ -1597,7 +1614,17 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             or (isSrcLuaTable and srcItem.RebirthLevel)
             or fallback.RebirthLevel
             or 0
+        -- 明确取消的 false 不可回退为旧档 true。仅同一进度条目的原始档案可作兜底。
+        local isFavorite = fallback.IsFavorite == true
+        if favorites and type(favorites[authEntry]) == "boolean" then
+            isFavorite = favorites[authEntry]
+        elseif runtimeMeta and type(runtimeMeta.IsFavorite) == "boolean" then
+            isFavorite = runtimeMeta.IsFavorite
+        elseif isSrcLuaTable and type(srcItem.IsFavorite) == "boolean" then
+            isFavorite = srcItem.IsFavorite
+        end
         local PetItem = { -- 当前宠物的纯 Lua 存档数据
+            IsFavorite = isFavorite or nil, -- 未标记的旧档保持缺省
             Location = { X = locX, Y = locY, Z = locZ },
             Path = (srcItem and srcItem.Path) or (runtimeMeta and runtimeMeta.Path) or fallback.Path or "",
             Name = petName,
@@ -1627,6 +1654,9 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             StarLevel = math.max(0, math.min(5, math.floor(tonumber(resolvedStarLevel) or 0))),
             RebirthLevel = math.max(0, math.floor(tonumber(resolvedRebirthLevel) or 0)),
         }
+        if not isFavorite and (fallback.IsFavorite ~= nil or (favorites and favorites[authEntry] ~= nil)) then
+            PetItem.IsFavorite = false -- 显式取消不能被旧值恢复。
+        end
         local resolvedPetKey = (runtimeMeta and runtimeMeta.PetKey) or (isSrcLuaTable and srcItem.PetKey) or fallback.PetKey
         if not resolvedPetKey and PetActorRef then
             pcall(function()
@@ -1651,6 +1681,9 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             PetItem.HP = ControllerExitGame.GetAttrSafe(PetActorRef, "HP", PetItem.HP)
             PetItem.Size = ControllerExitGame.GetAttrSafe(PetActorRef, "Size", PetItem.Size)
             PetItem.Reducing = ControllerExitGame.GetAttrSafe(PetActorRef, "Reducing", PetItem.Reducing)
+            if authEntry then
+                PetItem.Reducing = require("Script.Common.Utils.PetProgressionCalc").ResolveReducing(authEntry.Level, PetItem.Size, PetItem.Reducing)
+            end
             PetItem.Canwork = ControllerExitGame.GetAttrSafe(PetActorRef, "Canwork", PetItem.Canwork)
             PetItem.Behavior = ControllerExitGame.GetAttrSafe(PetActorRef, "Behavior", PetItem.Behavior)
             PetItem.WorkCount = ControllerExitGame.GetAttrSafe(PetActorRef, "WorkCount", PetItem.WorkCount)
@@ -1664,6 +1697,12 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             PetItem.ExpRate = ControllerExitGame.GetAttrSafe(PetActorRef, "ExpRate", PetItem.ExpRate)
             PetItem.NameCount = ControllerExitGame.GetAttrSafe(PetActorRef, "NameCount", PetItem.NameCount)
         end
+        -- 空表表示主动清空；只有无运行缓存时才沿用同源旧档。
+        local extra = PetActorRef and require("Script.Common.Utils.PetPersist").Export(PetActorRef)
+        if extra == nil and type(fallback.PetExtra) == "table" then
+            extra = ControllerExitGame.DeepCopyArchiveValue(fallback.PetExtra)
+        end
+        PetItem.PetExtra = extra
         return PetItem, nil
     end
 
@@ -1742,6 +1781,9 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
                 -- 数组缺项：保留对应原始槽记录；权威条目存在时只覆盖等级/经验/上限。
                 local preserved = DeepCopyArchiveValue(archivedItem)
                 if entry then
+                    if favorites and type(favorites[entry]) == "boolean" then
+                        preserved.IsFavorite = favorites[entry]
+                    end
                     preserved.Level = math.max(1, math.floor(tonumber(entry.Level) or 1))
                     preserved.Experience = tonumber(entry.Experience) or 0
                     preserved.EXPMax = tonumber(entry.ExpMax) or preserved.EXPMax

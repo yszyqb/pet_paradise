@@ -74,13 +74,16 @@
 ---@field Button_80 UButton
 ---@field Button_100 UButton
 ---@field Canvas_StarDetails UCanvasPanel
+---@field CharmHelpButton UButton
 ---@field Clean UTextBlock
 ---@field CleanTi UProgressBar
 ---@field Close UButton
 ---@field Exc UTextBlock
 ---@field ExcTiao UProgressBar
 ---@field ExpRateBlock UTextBlock
+---@field ExpRateHelpButton UButton
 ---@field GoldRateBlock UTextBlock
+---@field GoldRateHelpButton UButton
 ---@field HP UTextBlock
 ---@field HPTi UProgressBar
 ---@field Hunger UTextBlock
@@ -329,6 +332,90 @@
 ---@field TextBlock_91 UTextBlock
 ---@field TierBadgeText UTextBlock
 ---@field UI3D UI3D_C
+---@field WarehouseFavorite UButton
+---@field WarehouseFavoriteOff UImage
+---@field WarehouseFavoriteOn UImage
+---@field WarehouseLevelOn UImage
+---@field WarehouseLove_1 UImage
+---@field WarehouseLove_2 UImage
+---@field WarehouseLove_3 UImage
+---@field WarehouseLove_4 UImage
+---@field WarehouseLove_5 UImage
+---@field WarehouseLove_6 UImage
+---@field WarehouseLove_7 UImage
+---@field WarehouseLove_8 UImage
+---@field WarehouseLove_9 UImage
+---@field WarehouseLove_10 UImage
+---@field WarehouseLove_11 UImage
+---@field WarehouseLove_12 UImage
+---@field WarehouseLove_13 UImage
+---@field WarehouseLove_14 UImage
+---@field WarehouseLove_15 UImage
+---@field WarehouseLove_16 UImage
+---@field WarehouseLove_17 UImage
+---@field WarehouseLove_18 UImage
+---@field WarehouseLove_19 UImage
+---@field WarehouseLove_20 UImage
+---@field WarehouseLove_21 UImage
+---@field WarehouseLove_22 UImage
+---@field WarehouseLove_23 UImage
+---@field WarehouseLove_24 UImage
+---@field WarehouseLove_25 UImage
+---@field WarehouseLove_26 UImage
+---@field WarehouseLove_27 UImage
+---@field WarehouseLove_28 UImage
+---@field WarehouseLove_29 UImage
+---@field WarehouseLove_30 UImage
+---@field WarehouseLove_31 UImage
+---@field WarehouseLove_32 UImage
+---@field WarehouseLove_33 UImage
+---@field WarehouseLove_34 UImage
+---@field WarehouseLove_35 UImage
+---@field WarehouseLove_36 UImage
+---@field WarehouseSelected_1 UImage
+---@field WarehouseSelected_2 UImage
+---@field WarehouseSelected_3 UImage
+---@field WarehouseSelected_4 UImage
+---@field WarehouseSelected_5 UImage
+---@field WarehouseSelected_6 UImage
+---@field WarehouseSelected_7 UImage
+---@field WarehouseSelected_8 UImage
+---@field WarehouseSelected_9 UImage
+---@field WarehouseSelected_10 UImage
+---@field WarehouseSelected_11 UImage
+---@field WarehouseSelected_12 UImage
+---@field WarehouseSelected_13 UImage
+---@field WarehouseSelected_14 UImage
+---@field WarehouseSelected_15 UImage
+---@field WarehouseSelected_16 UImage
+---@field WarehouseSelected_17 UImage
+---@field WarehouseSelected_18 UImage
+---@field WarehouseSelected_19 UImage
+---@field WarehouseSelected_20 UImage
+---@field WarehouseSelected_21 UImage
+---@field WarehouseSelected_22 UImage
+---@field WarehouseSelected_23 UImage
+---@field WarehouseSelected_24 UImage
+---@field WarehouseSelected_25 UImage
+---@field WarehouseSelected_26 UImage
+---@field WarehouseSelected_27 UImage
+---@field WarehouseSelected_28 UImage
+---@field WarehouseSelected_29 UImage
+---@field WarehouseSelected_30 UImage
+---@field WarehouseSelected_31 UImage
+---@field WarehouseSelected_32 UImage
+---@field WarehouseSelected_33 UImage
+---@field WarehouseSelected_34 UImage
+---@field WarehouseSelected_35 UImage
+---@field WarehouseSelected_36 UImage
+---@field WarehouseSortLevel UButton
+---@field WarehouseSortTier UButton
+---@field WarehouseTierOn UImage
+---@field WorkRateBackdrop UImage
+---@field WorkRateCharmIcon UImage
+---@field WorkRateExpIcon UImage
+---@field WorkRateGoldIcon UImage
+---@field WorkRateSourceCloseButton UButton
 --Edit Below--
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC")
 local text1 = { bInitDoOnce = false }
@@ -339,6 +426,8 @@ local FullScreenHudGuard = require("Script.Common.UI.FullScreenHudGuard")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 统一服务器时间，仅用于Buff剩余时间倒计时显示
 local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
+local WorkRateDetail = require("Script.Function.WorkRateDetail") -- 仓库内的倍率来源面板
+local WarehouseView = require("Script.Function.WarehouseView") -- 显示排序与实例选中
 local PetScrollButtonCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 宠物滚动列表中的按钮总数，对应 Button_1~Button_36
 local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将触摸手势交给滚动列表
 local PlayerControllers = nil -- 当前客户端控制器，必须在属性绑定前初始化
@@ -454,7 +543,6 @@ end
 
 -- 空槽占位纹理：只加载一次，供 36 个格子和每秒刷新复用，避免逐格/逐秒重复 LoadObject。
 local EmptySlotTexture = nil
-local DEFAULT_SLOT_BG_COLOR = { R = 0.957, G = 1.0, B = 0.99, A = 1.0 } -- 空槽默认按钮背景色
 
 --- 获取空槽占位纹理（欧式暖金猫爪空槽 T_Warehouse_EmptySlot）；加载失败再兜底旧 WH2。
 ---@return userdata|nil 占位纹理
@@ -514,6 +602,7 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
     local starLevel = isTable and (tonumber(Entry.StarLevel) or 0) or 0
     local rebirthLevel = isTable and (tonumber(Entry.RebirthLevel) or 0) or 0
     local hasClientStar = false
+    local favorite = false -- 只使用服务端同步的实例心爱标记
 
     local pc = PlayerControllers
     if not pc and UGCGameSystem and UGCGameSystem.GetLocalPlayerController then
@@ -524,8 +613,10 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
         end
     end
     if SlotIndex and pc and type(pc._ClientPetMetaBySlot) == "table" then
-        local slotMeta = pc._ClientPetMetaBySlot[SlotIndex]
+        local slotMeta = pc._ClientPetMetaBySlot[SlotIndex] or pc._ClientPetMetaBySlot[tostring(SlotIndex)]
         if type(slotMeta) == "table" then
+            favorite = slotMeta.isFavorite == true
+            level = tonumber(slotMeta.level) or level
             if (not petKey or petKey == "") and type(slotMeta.petKey) == "string" and slotMeta.petKey ~= "" then
                 petKey = slotMeta.petKey
             end
@@ -581,6 +672,7 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
         end
         info.Level = info.Level or level
         info.RebirthLevel = rebirthLevel
+        info.IsFavorite = favorite
     end
     return info
 end
@@ -588,12 +680,13 @@ end
 --- 生成格子的绘制签名；用于比较数据是否变化，避免每秒重复加载纹理与重绘档次角标。
 ---@param Entry table|nil 仓库条目
 ---@return table 绘制签名
-local function BuildWarehouseSlotSignature(Entry, SlotIndex)
+local function BuildWarehouseSlotSignature(Entry, SlotIndex, cachedInfo)
     if not Entry then
         return { Empty = true }
     end
-    local info = ResolveWarehouseEntryMeta(Entry, SlotIndex)
+    local info = cachedInfo or ResolveWarehouseEntryMeta(Entry, SlotIndex)
     return {
+        Level = info and info.Level or 1,
         Empty = false,
         PetActor = Entry.PetActor,
         Name = Entry.Name,
@@ -618,6 +711,7 @@ local function IsWarehouseSlotSignatureEqual(Left, Right)
         and Left.Name == Right.Name
         and Left.TexturePath == Right.TexturePath
         and Left.TierId == Right.TierId
+        and Left.Level == Right.Level
         and Left.StarLevel == Right.StarLevel
 end
 
@@ -678,24 +772,19 @@ function text1:Construct()
         self.Name:BindingProperty("Text", self.Name_Text, self);
     end
     UIUtils.LoadedUIWidgets["text1"] = self
-    -- 选中索引以点击/回落逻辑维护，供每秒刷新判断旧选择是否失效
-    self._selectedWarehouseIndex = 1
-    self._warehouseSelectedSignature = nil
-    -- 预填充PetStateUI数据，确保BindingProperty首次求值时有正确数据
-    if PlayerControllers and PlayerControllers.PetStateUI and PlayerControllers.WarehouseData and PlayerControllers.WarehouseData[1] then
-        local firstData = PlayerControllers.WarehouseData[1]
-        --[[ output log disabled ]]
-        PlayerControllers.PetStateUI.TexturePath = firstData.TexturePath or ""
-        PlayerControllers.PetStateUI.Name = firstData.Name or ""
-        PlayerControllers.PetStateUI.PetActor = firstData.PetActor
-        self._warehouseSelectedSignature = BuildWarehouseSlotSignature(firstData, 1)
-        self:RefreshSelectedPetTierAndPassive(firstData)
-    else
-        self:RefreshSelectedPetTierAndPassive(nil)
-        ugcprint("[text1+Construct] 警告: WarehouseData为空或没有数据，索引=1")
-    end
-    if PlayerControllers then
-        UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
+    -- 首开预填排序后的第一只，后续同步按实例保持选择。
+    WarehouseView.Init(self)
+    WorkRateDetail.Init(self)
+    local data = PlayerControllers and PlayerControllers.WarehouseData
+    local rows = WarehouseView.Build(self, data, self:GetWarehouseCount(), ResolveWarehouseEntryMeta)
+    local first = rows[1]
+    local firstData = first and data[first.slot]
+    self._selectedWarehouseIndex = first and first.slot
+    self._warehouseSelectedSignature = first and BuildWarehouseSlotSignature(firstData, first.slot, first.info)
+    self:SyncPetStateUI(firstData)
+    self:RefreshSelectedPetTierAndPassive(firstData)
+    if first then
+        UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", first.slot, 0, WorkRateDetail.Select(self, firstData.PetActor))
     end
     -- Buff状态面板：绑定图标点击、立即刷新并按秒本地倒计时（只读展示）
     local buffInitOk, buffInitErr = pcall(function()
@@ -753,13 +842,7 @@ function text1:BindWarehouseSlots()
         if Button and Button.OnClicked then
             local Index = ButtonIndex -- 捕获当次索引，避免闭包共享循环变量导致所有按钮都指向最后一格
             Button.OnClicked:Add(function()
-                local Entry = self:GetWarehouseEntry(Index)
-                -- 点击埋点：用于区分"点击没到控件"与"点击到了但业务没走"
-                ugcprint("[text1+PetButton] 收到点击, 索引=" .. tostring(Index) .. ", PetName=" .. tostring(Entry and Entry.Name))
-                if not Entry then
-                    return
-                end
-                self:OnItemSelected(Index)
+                WarehouseView.Click(self, "select", Index)
             end)
         else
             ugcprint("[text1+Construct] 警告: 仓库按钮或OnClicked无效, 索引=" .. tostring(ButtonIndex))
@@ -840,15 +923,8 @@ end
 ---@param Index number 1 起始的格子索引
 ---@param Entry table|nil 仓库条目；nil 表示空槽
 ---@return boolean 是否成功设置纹理
-function text1:DrawWarehouseSlot(Index, Entry)
-    local info = ResolveWarehouseEntryMeta(Entry, Index)
-    local button = self["Button_" .. tostring(Index)]
-    if button and button.SetBackgroundColor then
-        local targetColor = (info and info.ColorRGBA) or DEFAULT_SLOT_BG_COLOR
-        pcall(function()
-            button:SetBackgroundColor(targetColor)
-        end)
-    end
+function text1:DrawWarehouseSlot(Index, Entry, info)
+    -- info 按原仓库槽解析，Index 仅用于定位显示控件。
     local starBadge = (self.ResolveStarWidget and self:ResolveStarWidget("StarBadge_" .. tostring(Index)))
         or self["StarBadge_" .. tostring(Index)]
     if starBadge then
@@ -904,39 +980,25 @@ end
 ---@param Count number 当前仓库条目数
 ---@param WarehouseData userdata|table|nil 当前仓库数组
 function text1:RefreshWarehouseSelection(Count, WarehouseData)
-    local SelectedIndex = self._selectedWarehouseIndex
-    if not SelectedIndex then
-        return
-    end
-    local SelectedEntry = nil
-    if WarehouseData and SelectedIndex >= 1 and SelectedIndex <= Count then
-        SelectedEntry = WarehouseData[SelectedIndex]
-    end
+    local SelectedIndex = WarehouseView.Selection(self)
+    local SelectedEntry = SelectedIndex and WarehouseData[SelectedIndex]
     if not SelectedEntry then
-        -- 选中的宠物已被移除：有宠物时回落到第一只并同步服务端选择，没有宠物时清空本地展示。
-        if Count > 0 and WarehouseData then
-            self._selectedWarehouseIndex = 1
-            self._warehouseSelectedSignature = BuildWarehouseSlotSignature(WarehouseData[1], 1)
-            self:SyncPetStateUI(WarehouseData[1])
-            self:RefreshSelectedPetTierAndPassive(WarehouseData[1])
-            local Controller = GetPlayerControllerAndPetState()
-            if Controller then
-                UnrealNetwork.CallUnrealRPC(Controller, Controller, "KHDRPC_Call", "OnItemSelected", 1)
-            end
-            if self.RefreshBuffStatus then
-                self:RefreshBuffStatus()
-            end
-            ugcprint("[text1+Warehouse] 分支: 选中宠物已移除, 回落到索引=1")
-        else
+        if self._selectedWarehouseIndex or self._warehouseSelectedSignature then
+            WorkRateDetail.Release(self)
             self._selectedWarehouseIndex = nil
             self._warehouseSelectedSignature = nil
             self:SyncPetStateUI(nil)
             self:RefreshSelectedPetTierAndPassive(nil)
-            if self.RefreshBuffStatus then
-                self:RefreshBuffStatus()
-            end
-            ugcprint("[text1+Warehouse] 分支: 仓库已空, 清空选中展示")
+            self:CollapseBuffDetail()
+            self:RefreshBuffStatus()
+            ugcprint("【text1+RefreshWarehouseSelection】分支 仓库已空，清空选中展示")
         end
+        return
+    end
+    local previous = self._warehouseSelectedSignature
+    if SelectedIndex ~= self._selectedWarehouseIndex or not previous or previous.PetActor ~= SelectedEntry.PetActor then
+        ugcprint("【text1+RefreshWarehouseSelection】分支 实例或原槽变化，原槽=" .. tostring(SelectedIndex))
+        self:OnItemSelected(SelectedIndex)
         return
     end
     local Signature = BuildWarehouseSlotSignature(SelectedEntry, SelectedIndex)
@@ -944,6 +1006,7 @@ function text1:RefreshWarehouseSelection(Count, WarehouseData)
         -- 选中格数据被替换（改名/换模型/升星等）：同步本地展示、档次被动与Buff，不重复发选择RPC。
         self._warehouseSelectedSignature = Signature
         self:SyncPetStateUI(SelectedEntry)
+        self._rateBuffKey = nil -- 同一实例的等级、星级等发生变化。
         self:RefreshSelectedPetTierAndPassive(SelectedEntry)
         if self.RefreshBuffStatus then
             self:RefreshBuffStatus()
@@ -961,19 +1024,19 @@ function text1:RefreshWarehouseGrid(Force)
     local Count = self:GetWarehouseCount()
     self._warehouseSlotSignatures = self._warehouseSlotSignatures or {}
     local RedrawCount = 0
+    local rows = WarehouseView.Build(self, WarehouseData, Count, ResolveWarehouseEntryMeta)
     for Index = 1, PetScrollButtonCount do
-        local Entry = nil
-        if WarehouseData and Index <= Count then
-            Entry = WarehouseData[Index]
-        end
-        local Signature = BuildWarehouseSlotSignature(Entry, Index)
+        local row = rows[Index]
+        local Entry = row and WarehouseData[row.slot]
+        local Signature = BuildWarehouseSlotSignature(Entry, row and row.slot, row and row.info)
         if Force or not IsWarehouseSlotSignatureEqual(self._warehouseSlotSignatures[Index], Signature) then
-            self:DrawWarehouseSlot(Index, Entry)
+            self:DrawWarehouseSlot(Index, Entry, row and row.info)
             self._warehouseSlotSignatures[Index] = Signature
             RedrawCount = RedrawCount + 1
         end
     end
     self:RefreshWarehouseSelection(Count, WarehouseData)
+    WarehouseView.Render(self)
     if self.RefreshFollowButtonText then
         self:RefreshFollowButtonText()
     end
@@ -1001,13 +1064,14 @@ function text1:OnItemSelected(Index)
         self._selectedWarehouseIndex = Index
         self._warehouseSelectedSignature = BuildWarehouseSlotSignature(selectedData, Index)
         self:RefreshSelectedPetTierAndPassive(selectedData)
+        WarehouseView.Render(self)
     else
-        self:RefreshSelectedPetTierAndPassive(nil)
-        ugcprint("[text1+OnItemSelected] 警告: WarehouseData[" .. tostring(Index) .. "]不存在")
+        ugcprint("【text1+OnItemSelected】警告 原槽不存在，取消选择 原槽=" .. tostring(Index))
+        return
     end
     -- 2. 调用RPC同步到服务端
     --[[ output log disabled ]]
-    UnrealNetwork.CallUnrealRPC(Controller, Controller, "KHDRPC_Call", "OnItemSelected", Index)
+    UnrealNetwork.CallUnrealRPC(Controller, Controller, "KHDRPC_Call", "OnItemSelected", Index, 0, WorkRateDetail.Select(self, Controller.WarehouseData[Index].PetActor))
     -- 3. 切换选中宠物后立即刷新Buff状态与跟随按钮文案，并收起上一只宠物的详情说明
     if self.RefreshFollowButtonText then
         self:RefreshFollowButtonText()
@@ -1019,6 +1083,7 @@ end
 -- function text1:Tick(MyGeometry, InDeltaTime)
 -- end
 function text1:Destruct()
+    WorkRateDetail.Release(self)
     --[[ output log disabled ]]
     -- 清理Buff状态面板的本地倒计时与详情，避免实例销毁后定时器残留
     self:CleanupBuffStatusPanel()
@@ -1478,6 +1543,7 @@ end
 --- 刷新 7 项 Buff 卡片的可见性与数值；无任何 Buff 激活时展示优雅空态提示。
 function text1:RefreshBuffStatus()
     local data = self:GetBuffStatusData()
+    WorkRateDetail.Request(self, data)
     local panel = (self.ResolveStarWidget and self:ResolveStarWidget("BuffStatusPanel")) or self.BuffStatusPanel
     local emptyHint = (self.ResolveStarWidget and self:ResolveStarWidget("Text_BuffEmptyHint")) or self.Text_BuffEmptyHint
 
@@ -1702,6 +1768,7 @@ function text1:Name_Text(ReturnValue)
     return PetState and PetState.Name or ""
 end
 function text1:Close_OnClicked()
+    WorkRateDetail.Release(self)
     if self._isClosing then
         return nil
     end
@@ -1900,6 +1967,8 @@ function text1:Leve_Text(ReturnValue)
     return tostring(level)
 end
 function text1:GoldRateBlock_Text(ReturnValue)
+    local snapshot = WorkRateDetail.Current(self)
+    if snapshot then return "金币倍率x" .. string.format("%.2f", snapshot.goldTotal) end
     local _, PetState = GetPlayerControllerAndPetState()
     local PetActor = PetState and PetState.PetActor
     local rate = PetActor and UGCAttributeSystem.GetGameAttributeValue(PetActor, "GoldRate") or 1
@@ -1909,6 +1978,8 @@ function text1:GoldRateBlock_Text(ReturnValue)
     return "金币倍率x1.0"
 end
 function text1:ExpRateBlock_Text(ReturnValue)
+    local snapshot = WorkRateDetail.Current(self)
+    if snapshot then return "经验倍率x" .. string.format("%.2f", snapshot.expTotal) end
     local _, PetState = GetPlayerControllerAndPetState()
     local PetActor = PetState and PetState.PetActor
     local rate = PetActor and UGCAttributeSystem.GetGameAttributeValue(PetActor, "ExpRate") or 1
@@ -2139,6 +2210,8 @@ end
 ---@param ReturnValue string 默认返回值
 ---@return string 魅力值文本
 function text1:TextBlock_91_Text(ReturnValue)
+    local snapshot = WorkRateDetail.Current(self)
+    if snapshot and snapshot.effectiveCharm then return tostring(snapshot.effectiveCharm) end
 	local _, PetState = GetPlayerControllerAndPetState()
 	local PetActor = PetState and PetState.PetActor
 	if not PetActor then
@@ -2663,7 +2736,8 @@ function text1:OnPetStarUpResult(ev)
         end
         local slotIdx = tonumber(ev.slotIndex) or self._selectedWarehouseIndex
         if slotIdx then
-            local badge = self:ResolveStarWidget("StarBadge_" .. tostring(slotIdx))
+            local display = self._warehouseDisplayBySlot and self._warehouseDisplayBySlot[slotIdx]
+            local badge = display and self:ResolveStarWidget("StarBadge_" .. tostring(display))
             if badge then
                 pcall(function() UIMotionKit.PlayNodeUnlock(self, badge, { Overshoot = 1.2 }) end)
             end

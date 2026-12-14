@@ -452,6 +452,10 @@ Script/Function/GameSessionTestService.lua
 Script/Function/MotionConfigLoader.lua
 Script/Function/NewPlayerTutorialPetReward.lua
 Script/Function/NewPlayerTutorialRewardState.lua
+Script/Function/ProfileData.lua
+Script/Function/WarehouseView.lua
+Script/Function/WorkRateDetail.lua
+Script/Function/WorkRateSnapshot.lua
 Script/GameAttribute/game_attribute_type.lua
 Script/gamemode/AutoUseItem.lua
 Script/gamemode/BuyPetFromCoinShop.lua
