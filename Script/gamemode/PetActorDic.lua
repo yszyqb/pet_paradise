@@ -8,6 +8,7 @@ local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 玩家属性
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物等级经验阈值唯一来源，供 100 级及以上旧档恢复重算
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 重连读档前处理上一代退出冻结快照
 local NewPlayerTutorialRewardState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程奖励持久状态（登录恢复入口）
+local PetPersist = require("Script.Common.Utils.PetPersist")
 local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档扩展与混合存储
 local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 数值加算池与四维上限算子
 local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠统一主配置真源
@@ -648,7 +649,9 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             Actor.PlayerController = Controller
             local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
             local restoredStarLevel = math.max(0, math.min(5, math.floor(tonumber(Pet.StarLevel) or 0)))
-            local restoredRebirthLevel = math.max(0, math.floor(tonumber(Pet.RebirthLevel) or 0))
+            -- 此处 Pet 与新建 Actor 的来源槽 i 一一对应；不通过运行时数组位置猜身份。
+            if not PetPersist.BindFromArchiveRow(Pet, Actor) then error("pet_extra_bind_failed:" .. tostring(i)) end
+            local restoredRebirthLevel = PetPersist.ReadRebirth(Pet)
             Phase2ArchiveHelper.SetPetRuntimeMeta(Controller, Actor, {
                 PetKey = resolvedPetKey,
                 StarLevel = restoredStarLevel,

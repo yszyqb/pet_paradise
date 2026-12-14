@@ -1,40 +1,40 @@
 -- PetEntryUI.lua - 宠物词条页（蓝图 PetEntryUI 的绑定脚本）
--- 对应网页稿 entry.html v39，1:1 还原 1920×1080 版式；四态交互：
+-- 基于既有 1920×1080 词条布局；四态交互：
 --   ① 锁定档位高亮（0/1/2/3 条）  ② 行锁定/解锁
 --   ③ 宠物格选中 + 中间换图       ④ 洗练确认弹窗
 -- 数据：有宠物 Actor 时走 PetEntrySystem（真数据）；没有时用预览数据，便于单看界面。
--- 注意：洗练是服务端行为，真数据模式下通过 EntryPresenter.RequestPolish 走外层注入的 RPC。
+-- 有 Actor 时只读服务端快照；当前没有真实扣费通道，禁用提交。预览与真数据隔离。
 ---@class PetEntryUI_C:UUserWidget
 --Edit Below--
 local PetEntryUI = { bInitDoOnce = false }
 
 local PetEntryConfig = require("Script.Common.Utils.PetEntryConfig")
 local PetEntrySystem = require("Script.Common.Utils.PetEntrySystem")
-local EntryPresenter = require("Script.UI.PetEntry.PetEntryUI")
+local PetMasterConfig = require("Script.Common.PetMasterConfig")
+
+
+local PetTargets = require("Script.Common.Utils.PetSkillTargetHelper")
 
 local VIS_COLLAPSED = 1
 
 local TEXTURE_DIR = "/pet_paradise/Asset/UI/Entry/Textures/"
-local TILE_COL_X = { 44, 186 }
-local TILE_ROW_Y = { 158, 296, 434, 572, 710, 848 }
-local TILE_SIZE = 132
-local RING_INSET = 5
+-- 左侧宠物列表 = 滚动框（Scroll_Grid → Size_Grid → Canvas_Grid），下面是内容坐标系（相对 Canvas_Grid）
+local CELL_COL_X = { 8, 150 }
+local CELL_TOP = 6
+local CELL_PITCH_Y = 138
+local CELL_SIZE = 132
+local CELL_MAX = 30
+local RING_DX, RING_DY = -1.5, -1.5
+local RING_SIZE_X, RING_SIZE_Y = 135, 127
 local METER_TRACK_WIDTH = 394
 local METER_TRACK_HEIGHT = 21
 local CHIP_X = { 937.25, 1113.55, 1293.85, 1472.9 }
 local CHIP_Y = 746
-local PREVIEW_BASE_COST = 120000000
+local PREVIEW_BASE_COST = PetEntryConfig.GetBasePolishCost(8)
 
-local NAMES = { "小黑", "云喵", "布丁", "啾咪", "奶啾啾", "奶墩", "小马", "棉花咩", "老马", "小咩", "雪兔", "栗鼠" }
-local NAME_POOL = { "招财进宝", "天资聪颖", "迅捷神行", "幸运加持", "铜墙铁壁", "嗜血狂击",
-    "灵巧闪避", "暴击增幅", "生命涌动", "护盾强化", "财运亨通", "星辉祝福" }
--- 与网页稿一致的三行字段：起始值 / 区间 / 基础战力 / 显示格式
-local FIELDS = {
-    { start = 724, min = 600, max = 800, power = 1520, hex = "#db790e", format = function(v) return "+" .. tostring(v / 10) .. "%" end },
-    { start = 15, min = 10, max = 35, power = 1430, hex = "#4e9457", format = function(v) return "-" .. string.format("%.2f", v / 100) .. "s" end },
-    { start = 5, min = 5, max = 20, power = 1380, hex = "#8b57a5", format = function(v) return "+" .. string.format("%.2f", v / 100) .. "x" end },
-}
-local ROW_VALUE_HEX = { "#8A400C", "#774524", "#774524" }
+-- 宠物名册直接取工程配置（当前 30 只），顺序即左侧列表顺序
+local ROSTER = (PetMasterConfig and PetMasterConfig.Pets) or {}
+local ROW_VALUE_HEX = { "#8A400C", "#774524", "#774524", "#774524" }
 local CHIP_MULTIPLIER_FALLBACK = { 1, 4, 16, 64 }
 
 local TextureCache = {}
@@ -62,6 +62,20 @@ local function SetVisible(widget, visible)
     end
     pcall(function()
         widget:SetVisibility(visible and 0 or VIS_COLLAPSED)
+    end)
+end
+
+--- 显示/隐藏（图片用 SelfHitTestInvisible，避免挡住上层按钮）
+local function SetShown(widget, show, selfHitInvisible)
+    if widget == nil then
+        return
+    end
+    local vis = VIS_COLLAPSED
+    if show then
+        vis = selfHitInvisible and 3 or 0
+    end
+    pcall(function()
+        widget:SetVisibility(vis)
     end)
 end
 
@@ -133,6 +147,42 @@ local function SetImageTexture(widget, textureName)
     end)
 end
 
+--- 游戏内宠物头像：IconPath 走 GetUGCResourcesFullPath 解析（两种前缀都能用）
+--- 缓存 false 表示已查过且失败，避免每次刷新重复加载
+local IconTextureCache = {}
+
+local function LoadIconTexture(iconPath)
+    if iconPath == nil or iconPath == "" then
+        return nil
+    end
+    local cached = IconTextureCache[iconPath]
+    if cached ~= nil then
+        return cached or nil
+    end
+    local ok, texture = pcall(function()
+        local fullPath = UGCGameSystem.GetUGCResourcesFullPath(iconPath)
+        if fullPath == nil then
+            return nil
+        end
+        return UGCObjectUtility.LoadObject(fullPath)
+    end)
+    if ok and texture ~= nil then
+        IconTextureCache[iconPath] = texture
+        return texture
+    end
+    IconTextureCache[iconPath] = false
+    return nil
+end
+
+--- 列表里第 index 只宠物的头像贴图（越界返回 nil）
+local function RosterIcon(index)
+    local cfg = ROSTER[index]
+    if cfg == nil then
+        return nil
+    end
+    return LoadIconTexture(cfg.IconPath)
+end
+
 --- 取 CanvasPanelSlot：两种库名都试一遍，避免宿主版本差异
 local function CanvasSlot(widget)
     if widget == nil then
@@ -200,39 +250,26 @@ local function LockSoulCost(lockCount)
     return tonumber(rule.SoulLockCost) or 0
 end
 
-local function TilePosition(index)
+--- 列表格在内容坐标系里的位置（2 列，行距 138）
+local function CellPosition(index)
     local col = (index - 1) % 2
-    local row = math.floor((index - 1) / 2) + 1
-    return TILE_COL_X[col + 1], TILE_ROW_Y[row] or 158
+    local row = math.floor((index - 1) / 2)
+    return CELL_COL_X[col + 1] or CELL_COL_X[1], CELL_TOP + row * CELL_PITCH_Y
 end
 
 -- ============================ 预览数据 ============================
 
---- 与网页稿同公式：pet 0 用起始值，其余按 pet 递增并夹在区间内
+-- 非 Actor 模式：按 8 转示范四格；始终使用独立、有限的模拟材料。
 local function BuildPreview()
-    local pets = {}
-    for pet = 0, #NAMES - 1 do
-        local rows = {}
-        for row = 1, #FIELDS do
-            local field = FIELDS[row]
-            local value = field.start
-            if pet > 0 then
-                local step = row == 1 and 11 or 1
-                value = math.min(field.min + pet * step, field.max)
-            end
-            rows[row] = {
-                Name = NAME_POOL[(pet * 3 + row - 1) % #NAME_POOL + 1],
-                Value = value,
-                Power = field.power + (pet * 37 + (row - 1) * pet * 11) % 260,
-                Hex = field.hex,
-            }
+    local pets={}
+    for index,cfg in ipairs(ROSTER) do
+        local entries={}
+        for i=1,4 do
+            local id=PetEntryConfig.ENTRY_ORDER[(index+i-2)%#PetEntryConfig.ENTRY_ORDER+1]
+            local q=({5,3,4,2})[i]
+            entries[i]={Id=id,Quality=q,Value=PetEntryConfig.RollTierValue(PetEntryConfig.GetEntry(id),q,function() return .5 end)}
         end
-        pets[pet + 1] = {
-            Name = NAMES[pet + 1],
-            Rows = rows,
-            NormalCount = 20 + pet * 3,
-            MythCount = pet % (PetEntryConfig.PITY.Myth.RedAt or 15),
-        }
+        pets[index]={Name=cfg.DisplayName, Entries=entries, Pity={NormalNoRed=20,NormalNoOrange=0,NormalNoPurple=0,MythNoRed=0}}
     end
     return pets
 end
@@ -240,95 +277,195 @@ end
 -- ============================ 视图装配 ============================
 
 --- 组装统一的渲染视图（真数据 / 预览两条路）
-function PetEntryUI:BuildView()
-    local pet = self.Pet
-    local view = { Rows = {}, PetIndex = self.PetIndex, LockCount = self.LockCount }
-    if pet ~= nil then
-        local model = EntryPresenter.BuildViewModel(pet)
-        if model == nil then
-            pet = nil
-        else
-            view.PetName = model.PetName or ""
-            view.RebornCount = model.RebornCount or 0
-            view.SoulOwned = model.Items and model.Items.SoulLock or 0
-            for row = 1, #FIELDS do
-                local slot = model.Slots and model.Slots[row] or nil
-                local entry = slot and slot.HasEntry and slot or nil
-                view.Rows[row] = {
-                    Name = entry and entry.Name or (slot and slot.Placeholder or ""),
-                    Value = entry and entry.ValueText or "",
-                    Power = entry and entry.Power or 0,
-                    Hex = entry and entry.Hex or FIELDS[row].hex,
-                }
-            end
-            local pity = model.Pity or {}
-            local red = pity.Red or {}
-            local mythRed = pity.MythRed or {}
-            view.NormalCurrent = tonumber(red.Current) or 0
-            view.NormalMax = tonumber(red.Threshold) or 0
-            view.MythLeft = math.max(0, (tonumber(mythRed.Threshold) or 0) - (tonumber(mythRed.Current) or 0))
-            view.MythMax = tonumber(mythRed.Threshold) or 0
-            view.PetCount = model.PetCount or self.PetCount
-        end
-    end
-    if pet == nil then
-        local preview = self.PreviewPets[self.PetIndex] or self.PreviewPets[1]
-        local normalMax = PetEntryConfig.PITY.Normal.RedAt or 200
-        local mythMax = PetEntryConfig.PITY.Myth.RedAt or 15
-        view.PetName = preview.Name
-        view.RebornCount = 8
-        view.SoulOwned = 1
-        view.PetCount = #self.PreviewPets
-        for row = 1, #FIELDS do
-            local source = preview.Rows[row]
-            view.Rows[row] = {
-                Name = source.Name,
-                Value = FIELDS[row].format(source.Value),
-                Power = source.Power,
-                Hex = source.Hex,
-            }
-        end
-        view.NormalCurrent = preview.NormalCount % normalMax
-        view.NormalMax = normalMax
-        view.MythLeft = mythMax - (preview.MythCount % mythMax)
-        view.MythMax = mythMax
-    end
-    return view, pet
+-- UI 只关联本机控制器的有效 Actor，绝不用名册下标猜宠物。
+local function SafeField(object, key)
+    local ok, value = pcall(function() return object[key] end)
+    if ok then return value end
 end
 
---- 单档费用（真数据走 PetEntrySystem，预览按基础价 × 倍率）
-function PetEntryUI:CostOf(lockCount)
-    if self.Pet ~= nil then
-        local ok, cost = pcall(PetEntrySystem.GetPolishCost, self.Pet, lockCount)
-        if ok and cost ~= nil then
-            return tonumber(cost) or 0
+local function NonEmpty(value)
+    if type(value) == "string" and value ~= "" then return value end
+end
+
+local function ValidPet(pet)
+    if not pet then return false end
+    local ok, valid = pcall(function() return UGCObjectUtility.IsObjectValid(pet) end)
+    return ok and valid == true
+end
+
+local function OwnedList(wanted)
+    local rows, byActor = {}, {}
+    local ok, pc = pcall(function() return UGCGameSystem.GetLocalPlayerController() end)
+    if not ok or not pc then return rows end
+    local found, actors = pcall(PetTargets.GetPetActorList, pc)
+    if not found or type(actors) ~= "table" then return rows end
+    local slots = {}
+    pcall(function()
+        for slot, entry in pairs(pc.WarehouseData or {}) do
+            local actor = SafeField(entry, "PetActor")
+            if actor then slots[actor] = { index=slot, entry=entry } end
+        end
+    end)
+    for _, actor in ipairs(actors) do
+        if ValidPet(actor) and not byActor[actor] then
+            local slot = slots[actor] or {}
+            local entry = slot.entry
+            local meta = slot.index and SafeField(SafeField(pc, "_ClientPetMetaBySlot"), slot.index)
+            local key = NonEmpty(SafeField(meta, "petKey")) or NonEmpty(SafeField(entry, "PetKey")) or NonEmpty(SafeField(actor, "PetKey"))
+            local path = NonEmpty(SafeField(actor, "PetPath")) or NonEmpty(SafeField(entry, "Path")) or NonEmpty(SafeField(entry, "PetPath"))
+            local cfg = PetMasterConfig.ResolvePetConfig(path, key, SafeField(entry, "UI3D")) or {}
+            local name = NonEmpty(SafeField(actor, "Name")) or NonEmpty(SafeField(entry, "Name")) or cfg.DisplayName or "未命名宠物"
+            local icon = cfg.IconPath or SafeField(entry,"TexturePath")
+            local data = {actor=actor,name=name,icon=icon,slot=tonumber(slot.index) or math.huge,order=#rows+1}
+            rows[#rows+1], byActor[actor] = data, data
         end
     end
+    table.sort(rows, function(a,b)
+        if a.slot == b.slot then return a.order < b.order end
+        return a.slot < b.slot
+    end)
+    -- 旧树只有 30 格。若打开的是第 31+ 只，至少保证当前目标在可见区。
+    if #rows > CELL_MAX and byActor[wanted] then
+        for i=CELL_MAX+1,#rows do
+            if rows[i].actor == wanted then rows[CELL_MAX] = rows[i]; break end
+        end
+    end
+    while #rows > CELL_MAX do table.remove(rows) end
+    return rows
+end
+
+function PetEntryUI:ReceiveEntryView(pet, ok, err, reborn, entries, pity)
+    if not self.RealMode or self.Pet~=pet or not ValidPet(pet) then return end
+    self.EntrySnapshot=nil
+    if ok==true and type(entries)=="table" and type(pity)=="table" and tonumber(reborn) then
+        self.EntrySnapshot={Entries=entries,Pity=pity,Count=tonumber(reborn)}
+        self.EntryStatus=nil
+    else
+        self.EntryStatus="查询失败"
+    end
+    self:Refresh()
+end
+
+function PetEntryUI:BuildView()
+    local item=self.RealMode and self.RealPets[self.PetIndex] or nil
+    local v={Rows={},PetCount=self.PetCount}
+    local data
+    if self.RealMode then
+        v.PetName=item and item.name or "等待选宠"
+        if item and item.actor==self.Pet and ValidPet(self.Pet) then data=self.EntrySnapshot end
+    else
+        data=self.PreviewPets[self.PetIndex]
+        v.PetName=data.Name
+    end
+    v.Unavailable=not data
+    local turns=data and (data.Count or 8) or -1
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        local need=PetEntryConfig.GetSlotUnlockReborn(i)
+        local open=turns>=need
+        local e=open and (data.Entries[i] or data.Entries[tostring(i)])
+        local kind=e and PetEntryConfig.GetEntry(e.Id)
+        local quality=kind and PetEntryConfig.GetQualityByIndex(e.Quality)
+        local label=not data and "待同步" or (open and "未洗练" or ("第 "..need.." 转解锁"))
+        v.Rows[i]={Name=quality and kind.Name or label,Value=quality and PetEntryConfig.FormatValue(e.Id,e.Value) or "",
+            Power=quality and quality.Power or 0,Unlocked=open,Hex=quality and quality.Index~=1 and quality.Hex or "#856546"}
+    end
+    if data then
+        local pity=data.Pity
+        v.NormalCurrent,v.NormalMax=tonumber(pity.NormalNoRed) or 0,PetEntryConfig.PITY.Normal.RedAt
+        v.MythMax=PetEntryConfig.PITY.Myth.RedAt
+        v.MythLeft=math.max(0,v.MythMax-(tonumber(pity.MythNoRed) or 0))
+        v.SoulOwned=self.RealMode and (tonumber(pity.SoulLock) or 0) or self.PreviewSoul
+    end
+    return v
+end
+--- 单档费用（真数据只读；预览按基础价 × 倍率）
+function PetEntryUI:CostOf(lockCount)
+    if self.RealMode then return 0 end
     return PREVIEW_BASE_COST * LockMultiplier(lockCount)
 end
 
+-- ============================ 列表 ============================
+
+--- 列表可见格数（真数据模式由调用方 SetPetCount 给，预览模式 = 名册条数）
+function PetEntryUI:VisiblePetCount()
+    local count = tonumber(self.PetCount) or #ROSTER
+    if count < 0 then
+        count = 0
+    end
+    if count > CELL_MAX then
+        count = CELL_MAX
+    end
+    return count
+end
+
+--- 把指定格滚进可视区；引擎重载不匹配时退化成按行号算偏移
+function PetEntryUI:ScrollToCell(index)
+    local scroll = Widget(self, "Scroll_Grid")
+    if scroll == nil then
+        return
+    end
+    local cell = Widget(self, string.format("Btn_Cell%02d", index))
+    if cell ~= nil then
+        local ok = pcall(function()
+            scroll:ScrollWidgetIntoView(cell, false)
+        end)
+        if ok then
+            return
+        end
+    end
+    local row = math.floor((index - 1) / 2)
+    local offset = row * CELL_PITCH_Y - CELL_PITCH_Y
+    pcall(function()
+        scroll:SetScrollOffset(offset > 0 and offset or 0)
+    end)
+end
+
 -- ============================ 渲染 ============================
+
+local function PaintIcon(w, item, index, real)
+    if not w then return end
+    local texture
+    if real then
+        local path = item and item.icon
+        if type(path)=="userdata" then texture=path
+        elseif type(path)=="string" then texture=LoadIconTexture(path) end
+    else
+        texture=RosterIcon(index)
+    end
+    local painted = texture and pcall(function() w:SetBrushFromTexture(texture,false) end)
+    SetShown(w,painted==true,true)
+end
+
+-- 未解锁时沿用原锁图；解锁后遮掉烘焙锁图，仅显示这一行的真实值。
+local function Fourth(self,view)
+    local open=view.Rows[4].Unlocked
+    for _,k in ipairs({"Txt_Tilde","Txt_Reborn"}) do SetShown(Widget(self,k),not open,true) end
+    for _,k in ipairs({"Img_Row4Bg","Txt_Slot4","Txt_Name4","Txt_Val4","Txt_Pow4"}) do SetShown(Widget(self,k),open,true) end
+    SetText(Widget(self,"Txt_Reborn"),view.Unavailable and "待同步" or "转生 8 次")
+    SetText(Widget(self,"Txt_Slot4"),"4")
+    SetTextColor(Widget(self,"Txt_Slot4"),"#916641")
+end
 
 function PetEntryUI:Refresh()
     local view = self:BuildView()
 
     SetText(Widget(self, "Txt_PetName"), view.PetName)
     SetText(Widget(self, "Txt_PetCount"), view.PetCount or 0)
-    SetText(Widget(self, "Txt_Reborn"), string.format("转生 %d 次", tonumber(view.RebornCount) or 0))
+    Fourth(self,view)
 
     local total = 0
-    for row = 1, #FIELDS do
+    for row = 1, PetEntryConfig.SLOT_COUNT do
         local data = view.Rows[row] or {}
         SetText(Widget(self, "Txt_Name" .. row), data.Name)
         SetText(Widget(self, "Txt_Val" .. row), data.Value)
         SetText(Widget(self, "Txt_Pow" .. row), data.Power or 0)
-        SetTextColor(Widget(self, "Txt_Name" .. row), data.Hex or FIELDS[row].hex)
+        SetTextColor(Widget(self, "Txt_Name" .. row), data.Hex or "#856546")
         SetTextColor(Widget(self, "Txt_Val" .. row), ROW_VALUE_HEX[row])
         -- 行锁定黄卡：只认「已锁 + 档位内」的行
         SetVisible(Widget(self, "Img_RowLock" .. row), self.Locked[row] == true)
         total = total + (tonumber(data.Power) or 0)
     end
-    SetText(Widget(self, "Txt_TotalPower"), total)
+    SetText(Widget(self, "Txt_TotalPower"), view.Unavailable and "—" or view.Total or total)
 
     SetText(Widget(self, "Txt_NormalPity"), string.format("%d / %d", view.NormalCurrent or 0, view.NormalMax or 0))
     SetText(Widget(self, "Txt_MythPity"), string.format("%d 次", view.MythLeft or 0))
@@ -367,38 +504,64 @@ function PetEntryUI:Refresh()
     SetText(Widget(self, "Txt_Cost"), FormatCost(self:CostOf(effectiveLock)))
     SetText(Widget(self, "Txt_SoulCost"), string.format("×%d", tonumber(view.SoulOwned) or 0))
 
-    -- 宠物格：选中环 + 中间立绘
-    local tile = Widget(self, "Img_PetTile")
-    local tileIcon = Widget(self, "Img_PetTileIcon")
-    if self.PetSelected then
-        local x, y = TilePosition(self.PetIndex)
-        SetVisible(tile, true)
-        SetVisible(tileIcon, true)
-        local tileSlot = CanvasSlot(tile)
-        if tileSlot ~= nil then
-            pcall(function()
-                tileSlot:SetPosition({ X = x, Y = y })
-            end)
+    if self.RealMode then
+        SetText(Widget(self,"Txt_Polish"),"洗练未接通")
+        SetText(Widget(self,"Txt_Cost"),view.Unavailable and (self.EntryStatus or "未同步") or "只读")
+        if not view.NormalMax then
+            SetText(Widget(self,"Txt_NormalPity"),"—");SetText(Widget(self,"Txt_MythPity"),"—")
         end
-        local iconSlot = CanvasSlot(tileIcon)
-        if iconSlot ~= nil then
-            pcall(function()
-                iconSlot:SetPosition({ X = x + RING_INSET, Y = y + RING_INSET })
-                iconSlot:SetSize({ X = TILE_SIZE - RING_INSET * 2, Y = TILE_SIZE - RING_INSET * 2 })
-            end)
-        end
-        SetImageTexture(tileIcon, string.format("T_pet%02d", self.PetIndex))
+        if not view.SoulOwned then SetText(Widget(self,"Txt_SoulCost"),"—") end
     else
-        SetVisible(tile, false)
-        SetVisible(tileIcon, false)
+        SetText(Widget(self,"Txt_Polish"),"模拟洗练")
     end
-    SetImageTexture(Widget(self, "Img_Hero"), string.format("T_pet%02d", self.PetIndex))
+    SetShown(Widget(self,"Btn_Polish"),not self.RealMode,false)
+    for i=0,3 do
+        SetShown(Widget(self,"Btn_Chip"..i),not self.RealMode,false)
+        SetShown(Widget(self,"Btn_Row"..i),not self.RealMode,false)
+    end
+
+    -- 宠物列表：只在可见数量变化时才动控件（首次必刷）
+    local visibleCount = self:VisiblePetCount()
+    local previousCount = self.ShownCellCount or -1
+    if previousCount ~= visibleCount then
+        for i = 1, CELL_MAX do
+            local show = i <= visibleCount
+            SetShown(Widget(self, string.format("Img_Cell%02d_Bg", i)), show, true)
+            local image=Widget(self,string.format("Img_Cell%02d_Av",i))
+            if show then PaintIcon(image,self.RealPets[i],i,self.RealMode) else SetShown(image,false,true) end
+            SetShown(Widget(self, string.format("Btn_Cell%02d", i)), show, false)
+        end
+        self.ShownCellCount = visibleCount
+    end
+
+    local ring = Widget(self, "Img_SelRing")
+    if self.PetSelected then
+        local x, y = CellPosition(self.PetIndex)
+        SetShown(ring, true, true)
+        local ringSlot = CanvasSlot(ring)
+        if ringSlot ~= nil then
+            pcall(function()
+                ringSlot:SetPosition({ X = x + RING_DX, Y = y + RING_DY })
+                ringSlot:SetSize({ X = RING_SIZE_X, Y = RING_SIZE_Y })
+            end)
+        end
+        if self.ScrollTarget ~= nil then
+            self:ScrollToCell(self.ScrollTarget)
+            self.ScrollTarget = nil
+        end
+    else
+        SetShown(ring, false, true)
+    end
+
+    -- 中间展示图：用当前宠物的游戏头像
+    local hero = Widget(self, "Img_Hero")
+    PaintIcon(hero,self.RealPets[self.PetIndex],self.PetIndex,self.RealMode)
 end
 
 -- ============================ 四态交互 ============================
 
 function PetEntryUI:AnyLocked()
-    for row = 1, #FIELDS do
+    for row = 1, PetEntryConfig.SLOT_COUNT do
         if self.Locked[row] then
             return true
         end
@@ -408,23 +571,18 @@ end
 
 --- ① 选档位：多余的行会被解掉（与网页稿一致：只保留前 N 条已锁）
 function PetEntryUI:SelectLockCount(lockCount)
+    if self.RealMode or self.Pet ~= nil then return end
     if self.DialogOpen then
         return
     end
     self.LockCount = lockCount
-    local kept = 0
-    for row = 1, #FIELDS do
-        if self.Locked[row] and kept < lockCount then
-            kept = kept + 1
-        else
-            self.Locked[row] = nil
-        end
-    end
+    while #self.LockOrder>lockCount do self.Locked[table.remove(self.LockOrder)]=nil end
     self:Refresh()
 end
 
 --- ② 行锁定开关
 function PetEntryUI:ToggleRow(row)
+    if self.RealMode or self.Pet ~= nil then return end
     if self.DialogOpen then
         return
     end
@@ -434,11 +592,12 @@ function PetEntryUI:ToggleRow(row)
     end
     if self.Locked[row] then
         self.Locked[row] = nil
+        for pos,key in ipairs(self.LockOrder) do if key==row then table.remove(self.LockOrder,pos);break end end
         self:Refresh()
         return
     end
     local count = 0
-    for r = 1, #FIELDS do
+    for r = 1, PetEntryConfig.SLOT_COUNT do
         if self.Locked[r] then
             count = count + 1
         end
@@ -448,12 +607,17 @@ function PetEntryUI:ToggleRow(row)
         return
     end
     self.Locked[row] = true
+    self.LockOrder[#self.LockOrder+1]=row
     self:Refresh()
 end
 
 --- ③ 选宠物：换宠时清掉档位与锁定（与网页稿一致）
 function PetEntryUI:SelectPet(index)
-    if self.DialogOpen then
+    if self.DialogOpen or index < 1 or index > self:VisiblePetCount() then return end
+    if self.RealMode then
+        local candidate=self.RealPets[index]
+        if not candidate then return end
+        self:SetPet(candidate.actor)
         return
     end
     if index == self.PetIndex then
@@ -463,8 +627,9 @@ function PetEntryUI:SelectPet(index)
     end
     self.PetIndex = index
     self.PetSelected = true
+    self.ScrollTarget = index
     self.LockCount = -1
-    self.Locked = {}
+    self.Locked = {}; self.LockOrder = {}
     self:Refresh()
 end
 
@@ -484,6 +649,7 @@ end
 
 --- ④ 打开洗练确认弹窗
 function PetEntryUI:OpenPolishDialog()
+    if self.RealMode or self.Pet ~= nil then return end
     if self.DialogOpen then
         return
     end
@@ -496,7 +662,7 @@ function PetEntryUI:OpenPolishDialog()
         return
     end
     local lockedCount = 0
-    for row = 1, #FIELDS do
+    for row = 1, PetEntryConfig.SLOT_COUNT do
         if self.Locked[row] then
             lockedCount = lockedCount + 1
         end
@@ -506,8 +672,11 @@ function PetEntryUI:OpenPolishDialog()
         return
     end
 
-    local costText = string.format("金币 %s", FormatCost(self:CostOf(self.LockCount)))
-    local soul = LockSoulCost(self.LockCount)
+    local soul=LockSoulCost(self.LockCount)
+    if self.PreviewSoul<soul then SetText(Widget(self,"Txt_Polish"),"定魂锁不足");return end
+    if self.PreviewGold<self:CostOf(self.LockCount) then SetText(Widget(self,"Txt_Polish"),"模拟金不足");return end
+    SetText(Widget(self,"Txt_DlgTitle"),"模拟洗练 · 不影响游戏")
+    local costText=string.format("模拟金币 %s",FormatCost(self:CostOf(self.LockCount)))
     if soul > 0 then
         costText = costText .. string.format(" · 定魂锁 ×%d", soul)
     end
@@ -527,56 +696,21 @@ function PetEntryUI:OpenPolishDialog()
 end
 
 --- 预览模式的本地重摇（只动未锁定行，保底 +1；公式与网页稿一致）
-function PetEntryUI:RollPreview()
-    local preview = self.PreviewPets[self.PetIndex]
-    if preview == nil then
-        return
-    end
-    for row = 1, #FIELDS do
-        if not self.Locked[row] then
-            local field = FIELDS[row]
-            local entry = preview.Rows[row]
-            local count = field.max - field.min + 1
-            local old = entry.Value
-            local step = math.floor(math.random() * (count - 1))
-            entry.Value = field.min + (old - field.min + 1 + step) % count
-            entry.Power = math.max(1, entry.Power + (entry.Value - old))
-        end
-    end
-    preview.NormalCount = preview.NormalCount + 1
-    preview.MythCount = preview.MythCount + 1
-end
-
---- 确认洗练
 function PetEntryUI:ConfirmPolish()
-    if not self.DialogOpen then
-        return
-    end
+    if not self.DialogOpen or self.RealMode or self.Pet then return end
     HideDialog(self)
-    local lockCount = self.LockCount
-    local lockedSlots = {}
-    for row = 1, #FIELDS do
-        if self.Locked[row] then
-            lockedSlots[#lockedSlots + 1] = row
-        end
-    end
-
-    if self.Pet ~= nil then
-        local requested = EntryPresenter.RequestPolish(self.Pet, lockCount, false, function(ok, err)
-            if not ok then
-                ugcprint("[PetEntryUI] 洗练失败: " .. tostring(err))
-            end
-            self:Refresh()
-        end, lockedSlots)
-        if not requested then
-            -- 未注入 RPC 时只提示，不改数据
-            ugcprint("[PetEntryUI] 洗练需要外层注入 RPC（PetEntryUI.SetPolishHandler）")
-        end
-        return
-    end
-    self:RollPreview()
+    local preview=self.PreviewPets[self.PetIndex]
+    local locks=self.LockCount
+    if locks<0 or locks>3 or #self.LockOrder~=locks or not preview then return end
+    local fee,soul=self:CostOf(locks),LockSoulCost(locks)
+    if fee>self.PreviewGold or soul>self.PreviewSoul then return end
+    local rolled=PetEntrySystem.PreviewNormalRoll(preview.Pity,self.Locked)
+    for n,e in pairs(rolled) do preview.Entries[n]=e end
+    self.PreviewGold=self.PreviewGold-fee
+    self.PreviewSoul=self.PreviewSoul-soul
     self:Refresh()
 end
+
 
 -- ============================ 绑定 ============================
 
@@ -601,24 +735,28 @@ function PetEntryUI:LuaInit()
     end
     self.bInitDoOnce = true
 
+    self.PreviewGold=10000000000
+    self.PreviewSoul=4
+    self.RealMode=false
+    self.RealPets={}
     self.PreviewPets = BuildPreview()
     self.PetIndex = 1
     self.PetSelected = false
     self.LockCount = -1
-    self.Locked = {}
+    self.Locked = {}; self.LockOrder = {}
     self.DialogOpen = false
     self.Pet = nil
     self.PetCount = #self.PreviewPets
 
     HideDialog(self)
 
-    for i = 1, #self.PreviewPets do
+    for i = 1, CELL_MAX do
         local index = i
-        BindButton(self, string.format("Btn_Pet%02d", index - 1), function(widget)
+        BindButton(self, string.format("Btn_Cell%02d", i), function(widget)
             widget:SelectPet(index)
         end)
     end
-    for row = 1, #FIELDS do
+    for row = 1, PetEntryConfig.SLOT_COUNT do
         local rowIndex = row
         BindButton(self, "Btn_Row" .. (rowIndex - 1), function(widget)
             widget:ToggleRow(rowIndex)
@@ -637,6 +775,7 @@ function PetEntryUI:LuaInit()
         if widget.DialogOpen then
             return
         end
+        PetEntrySystem.DetachEntryView(widget)
         UGCWidgetManagerSystem:HideWidget(widget)
         UGCWidgetManagerSystem:DestroyWidget(widget)
     end)
@@ -653,19 +792,43 @@ end
 --- 外部打开时注入宠物 Actor（不传则用预览数据）
 --- @param pet userdata|nil
 function PetEntryUI:SetPet(pet)
-    self.Pet = pet
-    self.PetIndex = 1
-    self.PetSelected = false
+    PetEntrySystem.DetachEntryView(self)
+    self.EntrySnapshot=nil
+    self.EntryStatus=nil
+    self.RealMode = pet ~= nil
+    self.RealPets = self.RealMode and OwnedList(pet) or {}
+    self.Pet=nil
+    self.ShownCellCount=-1
+    self.PetCount=self.RealMode and #self.RealPets or #self.PreviewPets
+    self.PetIndex=self.RealMode and 0 or 1
+    self.PetSelected=false
+    self.ScrollTarget=nil
+    for i,item in ipairs(self.RealPets) do
+        if item.actor==pet then
+            self.Pet=pet;self.PetIndex=i;self.PetSelected=true;self.ScrollTarget=i
+            break
+        end
+    end
     self.LockCount = -1
-    self.Locked = {}
+    self.Locked = {}; self.LockOrder = {}
     if self.DialogOpen then
         HideDialog(self)
     end
     self:Refresh()
+    if self.Pet then
+        local ok,pc=pcall(UGCGameSystem.GetLocalPlayerController)
+        if not ok or not PetEntrySystem.QueryEntryView(self,pc,self.Pet) then self.EntryStatus="查询失败";self:Refresh() end
+    end
+end
+
+function PetEntryUI:Destruct()
+    PetEntrySystem.DetachEntryView(self)
+    self.EntrySnapshot=nil
 end
 
 --- 外部设置宠物数量（真数据模式下由调用方给）
 function PetEntryUI:SetPetCount(count)
+    if self.RealMode then return end
     self.PetCount = tonumber(count) or self.PetCount
     self:Refresh()
 end
@@ -698,6 +861,7 @@ function PetEntryUI.Close(widget)
     if widget == nil then
         return
     end
+    PetEntrySystem.DetachEntryView(widget)
     pcall(function()
         UGCWidgetManagerSystem:HideWidget(widget)
         UGCWidgetManagerSystem:DestroyWidget(widget)

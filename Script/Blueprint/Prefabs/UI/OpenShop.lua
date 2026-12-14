@@ -819,7 +819,8 @@ function OpenShop:Button_0_OnClicked()
 	UIMotionKit.PlayButtonTap(self, self.ChenHao, "entry-ch")
 	-- ugcprint("[OpenShop+Button_0_OnClicked] === 开始[打开称号选择界面] ===")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self);
-	local ChenHaoUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/GeRenXingXi/GeRenXinXi.GeRenXinXi_C'));
+	local ChenHaoUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/Title/TitleUI.TitleUI_C'))
+		or UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/GeRenXingXi/GeRenXinXi.GeRenXinXi_C'))
 	if not ChenHaoUIClass then
 		-- ugcprint("[OpenShop+Button_0_OnClicked] 错误: 无法加载ChenHaoXuanZhe类")
 		return nil;

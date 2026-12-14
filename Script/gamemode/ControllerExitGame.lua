@@ -7,6 +7,7 @@ local RideOccupancyManager = require("Script.Common.Ride.RideOccupancyManager") 
 local TimeUtils = require("Script.Common.Utils.TimeUtils") -- 服务器时间工具，用于在 Pawn 已失效时仍记录退出时间
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物等级/经验唯一权威来源
 local NewPlayerTutorialRewardState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程奖励持久状态（退出存档同次合并）
+local PetPersist = require("Script.Common.Utils.PetPersist")
 local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档扩展与混合存储助手
 local ArchiveSaveStates = {} -- UID 级存档状态表，值为 Updating、Saving 或 Saved
 local ConnectedControllers = {} -- 服务端当前有效玩家控制器列表，供持久 GameState 在 DS 关闭前统一保存
@@ -1568,6 +1569,9 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
         archivedPetData = {}
     end
     if not PetDataStrct then
+        if next(archivedPetData) ~= nil or (type(originSnapshot) == "table" and next(originSnapshot) ~= nil) then
+            return nil, false, "ambiguous_pet_origin:missing_runtime_records"
+        end
         return {}, true, nil
     end
 
@@ -1664,6 +1668,15 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             PetItem.ExpRate = ControllerExitGame.GetAttrSafe(PetActorRef, "ExpRate", PetItem.ExpRate)
             PetItem.NameCount = ControllerExitGame.GetAttrSafe(PetActorRef, "NameCount", PetItem.NameCount)
         end
+        -- 只有本期权威来源槽才能继承历史扩展；未认证的运行时顺序不能移植别只宠物的进度。
+        if not (authEntry and authEntry.OriginIndex) and (fallback.PetExtra ~= nil or PetPersist.ReadRebirth(fallback) > 0) then
+            return nil, "unverified_pet_extra_origin"
+        end
+        local boundActor = authEntry and authEntry.Actor or PetActorRef
+        if (boundActor and PetActorRef and boundActor ~= PetActorRef)
+            or not PetPersist.ProjectRow(PetItem, fallback, boundActor, authEntry) then
+            return nil, "pet_extra_identity_or_shape_mismatch"
+        end
         return PetItem, nil
     end
 
@@ -1732,6 +1745,27 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
         for origin = 1, maxOrigin do
             local entry = entryByOrigin[origin]
             local archivedItem = originSnapshot[origin] or archivedPetData[origin]
+            -- 本局内其他可信保存可能已补充扩展字段；旧快照不能把这些字段覆盖掉。
+            local latest = archivedPetData[origin]
+            if type(latest) == "table" and type(archivedItem) == "table" and latest ~= archivedItem
+                and (latest.PetExtra ~= nil or PetPersist.ReadRebirth(latest) > PetPersist.ReadRebirth(archivedItem)) then
+                if (latest.PetKey and archivedItem.PetKey and latest.PetKey ~= archivedItem.PetKey)
+                    or (latest.Path and archivedItem.Path and latest.Path ~= archivedItem.Path) then
+                    return nil, false, "ambiguous_pet_origin:changed_pet_extra:" .. tostring(origin)
+                end
+                local high = math.max(PetPersist.ReadRebirth(latest), PetPersist.ReadRebirth(archivedItem))
+                archivedItem = DeepCopyArchiveValue(archivedItem)
+                if latest.PetExtra ~= nil then
+                    if type(archivedItem.PetExtra) == "table" and type(latest.PetExtra) == "table" then
+                        for k,v in pairs(latest.PetExtra) do archivedItem.PetExtra[k] = DeepCopyArchiveValue(v) end
+                    elseif archivedItem.PetExtra == nil then
+                        archivedItem.PetExtra = DeepCopyArchiveValue(latest.PetExtra)
+                    elseif not ArchiveValueEquals(latest.PetExtra, archivedItem.PetExtra) then
+                        return nil, false, "ambiguous_pet_origin:unknown_pet_extra:" .. tostring(origin)
+                    end
+                end
+                if high > PetPersist.ReadRebirth(archivedItem) then archivedItem.RebirthLevel = high end
+            end
             if entry and entry.Record then
                 local petItem, buildError = BuildPetItem(entry.Record, archivedItem, entry)
                 if not petItem then
@@ -1745,6 +1779,9 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
                     preserved.Level = math.max(1, math.floor(tonumber(entry.Level) or 1))
                     preserved.Experience = tonumber(entry.Experience) or 0
                     preserved.EXPMax = tonumber(entry.ExpMax) or preserved.EXPMax
+                    if not PetPersist.ProjectRow(preserved, archivedItem, entry.Actor, entry) then
+                        return nil, false, "ambiguous_pet_origin:pet_extra:" .. tostring(origin)
+                    end
                 end
                 PetDataSave[#PetDataSave + 1] = preserved
             end

@@ -2809,6 +2809,34 @@ function CF_FWDRPC.ClientSyncRankPrivacyState(self, uid, state)
     ugcprint("【CF_FWDRPC+ClientSyncRankPrivacyState】出口: UID=" .. tostring(effectiveUID) .. ", State=" .. tostring(effectiveState) .. ", Saved=" .. tostring(saved))
 end
 
+function CF_FWDRPC.ClientTitleBook(self, key, ok, action, ownedKeys)
+    if self:HasAuthority() then return end
+    local titles = require("Script.Common.Utils.TitleSystem")
+    local config = require("Script.Common.Utils.TitleConfig")
+    local unlocked, held = {}, {}
+    for name in string.gmatch(ownedKeys or "", "[^,]+") do
+        local entry = config.Get(name)
+        if entry then
+            if entry.Dynamic then held[name]=true else unlocked[name]=true end
+        end
+    end
+    titles.ApplySnapshot(self,{Unlocked=unlocked,Wearing=key},held)
+    local view = self.TitleBookView
+    if view then view:ReceiveTitle(titles.GetWearing(self), ok, action) end
+end
+
+-- 与服务端显式白名单对应，冷启动时即能接收查询回执。
+function CF_FWDRPC.ClientRebornResult(self, pet, code, errText, count, level)
+    return require("Script.Common.Utils.RebornSystem").ClientRebornResult(self, pet, code, errText, count, level)
+end
+
+function CF_FWDRPC.ClientPetEntryState(self, pet, ok, errText, reborn, data, pity, seq)
+    local entries = require("Script.Common.Utils.PetEntrySystem")
+    if type(entries.ClientPetEntryState) == "function" then
+        return entries.ClientPetEntryState(self, pet, ok, errText, reborn, data, pity, seq)
+    end
+end
+
 setmetatable(CF_FWDRPC, {
     __call = function(t, funcName, ...)
         local fn = t[funcName]

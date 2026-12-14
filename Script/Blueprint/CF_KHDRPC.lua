@@ -760,7 +760,8 @@ local function StartAreaCareTimer(self, areaCareType, areaRideType, petActor)
 
         if isAutoCompleteCare then
             self._AreaCareTimer = nil
-            local restoreOk = ApplyAreaCareStatusDelta(self, petActor, careAttribute, AREA_CARE_STATUS_DELTA, areaCareType .. " 3秒完成") -- 喂食/清洁完成时恢复30点
+            local extra = require("Script.Common.Utils.TitleSystem").GetProgressionBonuses(self).effects.CareRestoreAdd or 0
+            local restoreOk = ApplyAreaCareStatusDelta(self, petActor, careAttribute, AREA_CARE_STATUS_DELTA + extra, areaCareType .. " 3秒完成")
             --[[ output log disabled ]]
             CF_KHDRPC.ServerRPC_StopAreaCare(self, areaCareType, areaRideType)
         else
@@ -1654,6 +1655,15 @@ function CF_KHDRPC.Server_SendLoad(self)
             --[[ output log disabled ]]
         end
         if resetOk then
+            CF_KHDRPC.ServerRPC_TitleBook(self, "sync", "")
+            local title = require("Script.Common.Utils.TitleSystem").GetProgressionBonuses(self)
+            if title.effects.GlobalBroadcast and PlayerPawn and not self.TitleArrivalSent then
+                self.TitleArrivalSent = true
+                local name = TryCall(function() return UGCPawnAttrSystem.GetPlayerName(PlayerPawn) end, "宠物训练师")
+                for _,pc in pairs(UGCGameSystem.GetAllPlayerController() or {}) do
+                    UnrealNetwork.CallUnrealRPC(pc,pc,"FWDRPC_Call","ClientShowTiShi","欢迎「星海大亨」"..tostring(name).." 来到宠物乐园")
+                end
+            end
             --[[ output log disabled ]]
         else
             ugcprint("【CF_KHDRPC+Server_SendLoad】分支: UID仍未就绪，未创建0键；后续保存失败日志将暴露该问题")
@@ -2532,6 +2542,9 @@ function CF_KHDRPC.OnGoldChanged(self, DeltaGold)
     local TargetUID = UID
     UGCGameSystem.SetTimer(self, function()
         local ExclusiveTitleText = BuildExclusiveTitleTextByUID(GlobalActor, TargetUID)
+        local wearing = require("Script.Common.Utils.TitleSystem").GetWearing(self)
+        local chosen = require("Script.Common.Utils.TitleConfig").Get(wearing)
+        if chosen then ExclusiveTitleText = chosen.Name end
         BroadcastExclusiveTitleTextToClients(TargetUID, ExclusiveTitleText)
     end, 1.0, false)
     self:CheckPlayerRankingFirstPlace()
@@ -3554,6 +3567,8 @@ function CF_KHDRPC.ServerRPC_BoostPet(self, PetActor)
     local goldRate = UGCAttributeSystem.GetGameAttributeValue(PetActor, "GoldRate") or 1.0
     local baseGold = UGCAttributeSystem.GetGameAttributeValue(PetActor, "BaseWorkGold") or 0
     local boosterGoldRate = PowerCharmManager.GetBoosterGoldRate() -- 助力方金币比例
+    local bonuses = require("Script.Common.Utils.TitleSystem").GetProgressionBonuses(self)
+    boosterGoldRate = boosterGoldRate * (1 + (bonuses.effects.AssistGold or 0))
     ugcprint("[助力] 助力方金币结算: GoldRate=" .. tostring(goldRate) .. ", BaseWorkGold=" .. tostring(baseGold) .. ", BoosterGoldRate=" .. tostring(boosterGoldRate))
     local boosterGold = math.floor(goldRate * baseGold * boosterGoldRate)
     if boosterGold > 0 then
@@ -3633,6 +3648,58 @@ function CF_KHDRPC.ServerRPC_SetRankPrivacyState(self, state)
     end
     RankPrivacyHelper.SyncToAllClients(self) -- 把控权后的状态同步给所有榜单查看客户端
     ugcprint("【CF_KHDRPC+ServerRPC_SetRankPrivacyState】出口: State=" .. tostring(state) .. ", EngineWriteOk=" .. tostring(writeOk) .. ", EngineReadBack=" .. tostring(readBack) .. ", Broadcast=true")
+end
+
+-- 只允许操作发送者自己的佩戴位，所有属性和可用性由服务端决定。
+function CF_KHDRPC.ServerRPC_TitleBook(self, action, key)
+    if not self:HasAuthority() or (action ~= "sync" and action ~= "wear") then return end
+    local config = require("Script.Common.Utils.TitleConfig")
+    local titles = require("Script.Common.Utils.TitleSystem")
+    local uid = UGCGameSystem.GetUIDByPlayerController(self)
+    if not uid or tonumber(uid) == 0 then return end
+    -- 三个榜独立校验，客户端不能提交称号归属或名次。
+    local actor = TryCall(GetGlobalActor, nil)
+    local held, confirmed = {}, {}
+    for _,entry in ipairs(config.DYNAMIC_LIST) do
+        local rank = TryCall(function()
+            local data = actor and actor:GetPlayerRankData(uid, entry.RankSlot, 0)
+            return data and tonumber(data.Rank)
+        end, nil)
+        if type(rank)=="number" then confirmed[entry.Key]=true end
+        if rank == 1 then held[entry.Key] = true end
+    end
+    local before = titles.GetWearing(self)
+    local ok = titles.RefreshDynamic(self, held, confirmed)
+    if action == "wear" then
+        ok = ok and type(key) == "string" and (key == "" or config.Has(key)) and titles.SetWearing(self, key)
+    end
+    local current = titles.GetWearing(self) or ""
+    local item = config.Get(current)
+    local owned = {}
+    for _,entry in ipairs(config.LIST) do
+        if titles.IsUnlocked(self,entry.Key) then owned[#owned+1] = entry.Key end
+    end
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTitleBook", current, ok == true, action, table.concat(owned,","))
+    if before ~= current or (ok and (item or action == "wear")) then
+        BroadcastExclusiveTitleTextToClients(uid, item and item.Name or "")
+    end
+end
+
+-- 启动期即声明允许的精确键，首次请求再加载模块，避免依赖客户端触发服务端初始化。
+-- 不注册旧宠跃迁；词条只查询，正式洗练扣费不在此路径。
+function CF_KHDRPC.ServerRPC_QueryReborn(self, pet)
+    return require("Script.Common.Utils.RebornSystem").ServerRPC_QueryReborn(self, pet)
+end
+
+function CF_KHDRPC.ServerRPC_Reborn(self, pet, keep, expected)
+    return require("Script.Common.Utils.RebornSystem").ServerRPC_Reborn(self, pet, keep, expected)
+end
+
+function CF_KHDRPC.ServerRPC_QueryPetEntry(self, pet, seq)
+    local entries = require("Script.Common.Utils.PetEntrySystem")
+    if type(entries.ServerRPC_QueryPetEntry) == "function" then
+        return entries.ServerRPC_QueryPetEntry(self, pet, seq)
+    end
 end
 
 setmetatable(CF_KHDRPC, {

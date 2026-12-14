@@ -1,0 +1,402 @@
+-- 称号图鉴，界面状态只在服务端确认后更新。
+local C = require("Script.Common.Utils.TitleConfig")
+local Motion = require("Script.Common.UI.UIMotionKit")
+local Book = {}
+local rows = C.LIST
+local Titles = require("Script.Common.Utils.TitleSystem")
+local labels = {Gold="打工金币",Exp="经验",Charm="魅力",BoxDamage="礼盒伤害",Offline="离线收益",
+    PolishCostReduce="洗练消耗",BoostLimitAdd="每日助力上限",AttrCapAdd="四维上限",DropRate="材料掉率",
+    WorkTimeReduce="打工耗时",PerfectMul="完美倍率",BoxDoubleChance="礼盒双倍概率",CareRestoreAdd="免费护理恢复",
+    AssistGold="助力金币",GlobalBroadcast="全服进场播报",BoxGold="礼盒金币"}
+local order = {"Gold","Exp","Charm","BoxDamage","Offline","PolishCostReduce","BoostLimitAdd","AttrCapAdd",
+    "DropRate","WorkTimeReduce","PerfectMul","BoxDoubleChance","CareRestoreAdd","AssistGold","GlobalBroadcast","BoxGold"}
+local cats, index, ids = {}, {}, {}
+for i,t in ipairs(rows) do
+    ids[t.Key] = i
+    if not index[t.Category] then
+        cats[#cats+1] = t.Category
+        index[t.Category] = #cats
+    end
+end
+
+local function format(k,v)
+    if k=="GlobalBroadcast" then return "开启" end
+    if k=="WorkTimeReduce" then return "-"..v.." 秒" end
+    if k=="PerfectMul" then return "+"..v.."×" end
+    if k=="BoostLimitAdd" or k=="AttrCapAdd" then return "+"..v end
+    return (k=="PolishCostReduce" and "-" or "+")..tonumber(string.format("%.2f",100*v)).."%"
+end
+
+local function add(out,values)
+    for k,v in pairs(values or {}) do out[k]=(out[k] or 0)+v end
+end
+
+local function effects(t,wear)
+    local out={}
+    if wear then
+        add(out,t.Wear)
+        add(out,t.WearSpecial)
+        if t.Key=="PaiHangBan" then out.BoxGold,out.Gold=out.Gold,nil end
+    else
+        add(out,t.Collect)
+        add(out,t.Special)
+    end
+    return out
+end
+
+local function lines(values)
+    local list={}
+    for _,k in ipairs(order) do
+        if values[k] then list[#list+1]={k,labels[k].." "..format(k,values[k])} end
+    end
+    return list
+end
+
+local function display(w,visible,button)
+    w:SetVisibility(visible and (button and ESlateVisibility.Visible or ESlateVisibility.HitTestInvisible) or ESlateVisibility.Collapsed)
+end
+
+local function place(w,x,y,width,height)
+    w.Slot:SetPosition({X=x,Y=y})
+    if width then w.Slot:SetSize({X=width,Y=height}) end
+end
+
+-- 从原图集切出的五个图标带有相邻图案的边线，沿用网页裁边后的资源。
+local cropped = {[5]=true,[6]=true,[8]=true,[9]=true,[10]=true}
+local function art(i) return string.format(cropped[i] and "Clean%02d" or "A%02d",i) end
+local function pet(i) return string.format("P%02d",i or 12) end
+
+local function image(self,w,name)
+    if not self.textures[name] then
+        local path="Asset/PhotoUI/TitleBook/TB_"..name..".TB_"..name
+        self.textures[name]=UGCObjectUtility.LoadObject(UGCGameSystem.GetUGCResourcesFullPath(path))
+    end
+    if self.textures[name] then w:SetBrushFromTexture(self.textures[name],false) end
+end
+
+function Book:Notify(message)
+    self.TBToast:SetText(message)
+    display(self.TBToast,true)
+    display(self.TBToastBg,true)
+    display(self.TBToastPaw,true)
+    Motion.PlayButtonTap(self,self.TBToast,"notice")
+    self.noticeId=self.noticeId+1
+    local id=self.noticeId
+    UGCGameSystem.SetTimer(self,function()
+        if self.open and self.noticeId==id then
+            display(self.TBToast,false)
+            display(self.TBToastBg,false)
+            display(self.TBToastPaw,false)
+        end
+    end,1.65,false)
+end
+
+local function describe(self,t,wear)
+    local list=lines(effects(t,wear))
+    for j=1,3 do
+        local q=(wear and 3 or 0)+j-1
+        local icon,text=self["TBEffect"..q],self["TBValue"..q]
+        local e=list[j]
+        display(icon,e)
+        display(text,e)
+        if e then
+            local width=#list==1 and 389 or 217
+            local x=73+((j-1)%2)*width
+            local y=(wear and 650 or 561)+math.floor((j-1)/2)*39
+            place(icon,x,y,40,40)
+            place(text,x+36,y,#list==1 and 246 or 181,40)
+            image(self,icon,e[1])
+            text:SetText(e[2])
+        end
+    end
+    if not wear then
+        local shift=#list>2 and 39 or 0
+        place(self.TBSection1,68,618+shift)
+        place(self.TBLine1,173,621+shift)
+        self.effectShift=shift
+    else
+        for j=1,#list do
+            local x=73+(j-1)*217
+            place(self["TBEffect"..(j+2)],x,650+self.effectShift)
+            place(self["TBValue"..(j+2)],x+36,650+self.effectShift)
+        end
+    end
+end
+
+local function summary(t,wear)
+    local words={}
+    for _,e in ipairs(lines(effects(t,wear))) do words[#words+1]=e[2] end
+    return table.concat(words,"\n")
+end
+
+local function card(self,i,id,count)
+    local t=rows[id]
+    local frame,icon,label,button=self["TBFrame"..i],self["TBArt"..i],self["TBLabel"..i],self["TBChoose"..i]
+    display(frame,t)
+    display(icon,t)
+    display(label,t)
+    display(button,t,true)
+    local large=count<=4 and t
+    if i<=4 then
+        for j=1,5 do display(self["TBDetail"..i.."Row"..j],large) end
+    end
+    if not t then return end
+    local x,y,w,h=({602,855,1107,1360,1613})[(i-1)%5+1],({162,343,524,706})[math.floor((i-1)/5)+1],234,166
+    local skin=id==self.selected and "Pick" or "Card"
+    if large then
+        local wide=count==4
+        w=({1236,604,391,604})[count]
+        h=wide and 333 or 690
+        x=610+((i-1)%math.min(count,3))*(w+26)
+        y=169
+        if wide then x=610+(i-1)%2*627 y=169+math.floor((i-1)/2)*358 end
+        skin=({"Solo","Pair","Tall","Wide"})[count]..(id==self.selected and "Pick" or "")
+        local title=t.Dynamic and (t.Obtain:gsub("（.-）.*"," · 第 1 名")) or t.Category.." · "..t.Duration
+        local values={title,"收集加成",summary(t,false),"佩戴专属",summary(t,true)}
+        local center=x+(wide and 108 or w/2)
+        place(icon,center-80,y+(wide and 48 or 91),160,160)
+        place(label,center-106,y+(wide and 216 or 262),212,54)
+        for j,v in ipairs(values) do
+            local line=self["TBDetail"..i.."Row"..j]
+            local off=wide and ({35,82,118,199,232})[j] or ({326,384,417,512,553})[j]
+            place(line,wide and x+218 or x+8,y+off,wide and 370 or w-16,(j==3 or j==5) and 90 or 40)
+            line:SetText(v)
+        end
+    else
+        place(icon,x+62,y+8,109,109)
+        place(label,x,y+117,234,41)
+    end
+    place(frame,x-12,y-12,w+24,h+24)
+    place(button,x,y,w,h)
+    image(self,frame,skin)
+    image(self,icon,art(id))
+    label:SetText(t.Name)
+    if id==self.worn then
+        display(self.TBBadge,true)
+        display(self.TBBadgeText,true)
+        place(self.TBBadge,x-10,y+3)
+        place(self.TBBadgeText,x+2,y+15)
+    end
+end
+
+function Book:Refresh()
+    self.visibleIds,self.counts,self.options,self.totals={},{},{},{}
+    local owned,dynamic=0,0
+    for i,t in ipairs(rows) do
+        if Titles.IsUnlocked(self.pc,t.Key) then
+            owned=owned+1
+            if t.Dynamic then dynamic=dynamic+1 end
+            self.counts[t.Category]=(self.counts[t.Category] or 0)+1
+            add(self.totals,effects(t,false))
+            if (self.category and self.category==t.Category) or
+               (not self.category and (self.tab==0 or t.Dynamic==(self.tab==2))) then
+                table.insert(self.visibleIds,i)
+            end
+        end
+    end
+    for _,c in ipairs(cats) do
+        if self.counts[c] then table.insert(self.options,c) end
+    end
+    self.owned=owned
+    self.worn=ids[Titles.GetWearing(self.pc)]
+    if self.worn and not Titles.IsUnlocked(self.pc,rows[self.worn].Key) then self.worn=nil end
+    self.TBProgress:SetText("已收集 "..owned.." / "..#rows)
+    display(self.TBFill,owned>0)
+    if owned>0 then place(self.TBFill,808,62,182*owned/#rows,18) end
+    self.TBNav0:SetText("全部 "..owned)
+    self.TBNav1:SetText("永久 "..(owned-dynamic))
+    self.TBNav2:SetText("动态 "..dynamic)
+    local found=false
+    for _,i in ipairs(self.visibleIds) do if i==self.selected then found=true end end
+    if not found then self.selected=self.visibleIds[1] end
+    local t=rows[self.selected]
+    self.TBCatName:SetText(self.category or "称号分类")
+    image(self,self.TBCatPet,pet(index[self.category]))
+    display(self.TBTab,not self.category)
+    place(self.TBTab,1365+135*self.tab,28)
+    display(self.TBBadge,false)
+    display(self.TBBadgeText,false)
+    for i=1,#rows do card(self,i,self.visibleIds[i],#self.visibleIds) end
+    for _,n in ipairs({"Tag","Kind","Life","Duration","Obtain","Section0","Line0","Section1","Line1","Action","ActionText","Wear"}) do
+        display(self["TB"..n],t,n=="Wear")
+    end
+    for _,n in ipairs({"Hint","EmptyPet","EmptyTitle","EmptyTip"}) do display(self["TB"..n],not t) end
+    if not t then
+        self.TBName:SetText("暂无称号")
+        image(self,self.TBHero,"P03")
+        image(self,self.TBFriend,"P01")
+        self.TBEmptyTitle:SetText(owned==0 and "还没有获得称号" or "此分类暂无称号")
+        self.TBEmptyTip:SetText(owned==0 and "完成转生、收集宠物或参与排行，获得你的第一个称号" or "点击「全部」查看已获得的称号")
+        for i=0,5 do
+            display(self["TBEffect"..i],false)
+            display(self["TBValue"..i],false)
+        end
+    else
+        self.TBName:SetText(t.Name)
+        self.TBKind:SetText(t.Category)
+        self.TBDuration:SetText(t.Duration)
+        self.TBObtain:SetText((t.Obtain:gsub("（沿用旧逻辑）","")))
+        image(self,self.TBHero,art(self.selected))
+        image(self,self.TBFriend,pet(index[t.Category]))
+        describe(self,t,false)
+        describe(self,t,true)
+        local remove=self.selected==self.worn
+        image(self,self.TBAction,remove and "Off" or "Wear")
+        self.TBActionText:SetText(remove and "取下" or self.worn and "更换佩戴" or "佩戴")
+    end
+    self.TBNow:SetText(self.worn and rows[self.worn].Name or "未佩戴")
+    image(self,self.TBNowIcon,self.worn and art(self.worn) or "PerfectMul")
+    if self.worn then add(self.totals,effects(rows[self.worn],true)) end
+    for i=1,5 do
+        local k=order[i]
+        self["TBSum"..(i-1)]:SetText(format(k,self.totals[k] or 0))
+    end
+end
+
+function Book:Popup(mode)
+    self.mode=mode
+    self.armed=nil
+    for _,n in ipairs({"Shade","Panel","Dialog","Cross","Close","Dismiss","Shield"}) do
+        display(self["TB"..n],mode,n=="Close" or n=="Dismiss" or n=="Shield")
+    end
+    display(self.TBInfo,mode=="help")
+    local data={}
+    if mode=="help" then
+        self.TBDialog:SetText("称号规则")
+        self.TBInfo:SetText("收集加成\n拥有后自动生效，多个称号的加成可以叠加。\n\n佩戴专属\n同时只能佩戴一个称号。点击卡片查看详情，\n双击卡片或点击下方按钮即可佩戴或取下。\n\n动态称号\n通常由实时排行榜榜首持有。\n掉榜后自动失效，已佩戴的称号也会取下。")
+    elseif mode=="cats" then
+        self.TBDialog:SetText("称号分类")
+        data[1]={"P12","全部称号   "..self.owned}
+        for i,c in ipairs(self.options) do data[i+1]={pet(index[c]),c.."   "..self.counts[c]} end
+    elseif mode=="sum" then
+        self.TBDialog:SetText("总加成明细")
+        data=lines(self.totals)
+        if #data==0 then display(self.TBInfo,true) self.TBInfo:SetText("获得称号后可查看加成明细") end
+    end
+    for i=1,#order do
+        local e=data[i]
+        for _,n in ipairs({"OptionBg","OptionPet","OptionText","Option"}) do
+            display(self["TB"..n..i],e,n=="Option")
+        end
+        if e then
+            local x=620+(i-1)%2*345
+            local y=306+math.floor((i-1)/2)*(#data>12 and 68 or 86)
+            place(self["TBOptionBg"..i],x-16,y-5)
+            place(self["TBOptionPet"..i],x+12,y+2)
+            place(self["TBOptionText"..i],x+68,y)
+            place(self["TBOption"..i],x,y)
+            image(self,self["TBOptionPet"..i],e[1])
+            self["TBOptionText"..i]:SetText(e[2])
+        end
+    end
+    if mode then Motion.PlayPanelOpen(self,self.TBPanel) end
+end
+
+function Book:ReceiveTitle(key,ok,action)
+    if not self.open then return end
+    self:Refresh()
+    if self.mode then self:Popup(self.mode) end
+    if action=="wear" then
+        self.pending=nil
+        self:Notify(not ok and "保存失败，请重试" or self.worn and ("已佩戴 · "..rows[self.worn].Name) or "已取下称号")
+        if ok then Motion.PlayNodeUnlock(self,self.TBHero) end
+    end
+end
+
+function Book:RequestWear()
+    if not self.selected or not Titles.IsUnlocked(self.pc,rows[self.selected].Key) then return end
+    if self.pending then self:Notify("正在同步称号") return end
+    self.armed=nil
+    self.serial=self.serial+1
+    local id=self.serial
+    self.pending=id
+    local key=self.selected==self.worn and "" or rows[self.selected].Key
+    UnrealNetwork.CallUnrealRPC(self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","wear",key)
+    UGCGameSystem.SetTimer(self,function()
+        if self.open and self.pending==id then
+            self.pending=nil
+            self:Notify("同步超时，正在重新读取")
+            UnrealNetwork.CallUnrealRPC(self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","sync","")
+        end
+    end,5,false)
+end
+
+local function bind(self,name,target,action)
+    local button=self["TB"..name]
+    local callback=function()
+        if not self.open then return end
+        if target then Motion.PlayButtonTap(self,self["TB"..target],name) end
+        action()
+    end
+    self.handlers[button]=callback
+    button.OnClicked:Add(callback,self)
+end
+
+function Book:Construct()
+    if self.open then return end
+    self.pc=UGCGameSystem.GetLocalPlayerController()
+    self.pc.TitleBookView=self
+    self.open=true
+    self.handlers,self.textures={},{}
+    self.serial,self.noticeId,self.tab,self.selected=0,0,0,1
+    self.category,self.armed,self.pending=nil,nil,nil
+    self.selected=ids[Titles.GetWearing(self.pc)]
+    bind(self,"Exit",nil,function() self:RemoveFromParent() end)
+    bind(self,"Category","CatPet",function() self:Popup("cats") end)
+    bind(self,"More","MoreLabel",function() self:Popup("sum") end)
+    bind(self,"Help","HelpLabel",function() self:Popup("help") end)
+    bind(self,"Close",nil,function() self:Popup(nil) end)
+    bind(self,"Dismiss",nil,function() self:Popup(nil) end)
+    bind(self,"Wear","Action",function() self:RequestWear() end)
+    bind(self,"Current","NowIcon",function()
+        if not self.worn then self:Notify(self.owned==0 and "暂未获得称号" or "选择称号后点击佩戴") return end
+        self.selected,self.tab,self.category,self.armed=self.worn,0,nil,nil
+        self:Refresh()
+        self:Notify("已定位当前佩戴的称号")
+    end)
+    for i=0,2 do
+        bind(self,"Filter"..i,"Nav"..i,function()
+            self.category,self.tab,self.armed=nil,i,nil
+            self:Refresh()
+        end)
+    end
+    for i=1,#order do
+        bind(self,"Option"..i,"OptionPet"..i,function()
+            if self.mode=="cats" then
+                self.category,self.tab=self.options[i-1],0
+                self:Popup(nil)
+                self:Refresh()
+            end
+        end)
+    end
+    for i=1,#rows do
+        bind(self,"Choose"..i,"Art"..i,function()
+            local id=self.visibleIds[i]
+            if not id then return end
+            local now=UGCGameSystem.GetTimeSeconds(self)
+            if self.armed==id and now-self.lastTap<0.36 then self:RequestWear() return end
+            self.selected,self.armed,self.lastTap=id,id,now
+            self:Refresh()
+            Motion.PlayButtonTap(self,self.TBHero,"hero")
+        end)
+    end
+    self:Popup(nil)
+    display(self.TBToast,false)
+    display(self.TBToastBg,false)
+    display(self.TBToastPaw,false)
+    self:Refresh()
+    Motion.PlayPanelOpen(self,self.TitleMain)
+    Motion.PlayAttention(self,self.TBFriend,{PeakScale=1.04})
+    Motion.PlayAttention(self,self.TBFrog,{PeakScale=1.05})
+    UnrealNetwork.CallUnrealRPC(self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","sync","")
+end
+
+function Book:Destruct()
+    self.open=false
+    if self.pc and self.pc.TitleBookView==self then self.pc.TitleBookView=nil end
+    for button,fn in pairs(self.handlers or {}) do button.OnClicked:Remove(fn,self) end
+    self.handlers,self.textures={},{}
+    Motion.Release(self)
+end
+
+return Book
