@@ -1,9 +1,10 @@
--- RebornUI · v5 / P2。正式界面只发查询和普通转生请求，实际验证与扣除在服务端。
+-- RebornUI · v5 / 双栏交接稿。正式界面只发查询和普通转生请求，实际验证与扣除在服务端。
 -- 入口 Script/Blueprint/Prefabs/UI/Reborn/RebornUI.lua；不得向此处加入网页体验数据。
 local RebornSystem = require("Script.Common.Utils.RebornSystem")
 local RebornConfig = require("Script.Common.Utils.RebornConfig")
 
 local RebornUI = {}
+local MenuRouter = require("Script.Common.UI.PetMenuRouter")
 
 local LOG_PREFIX = "【RebornUI+"
 
@@ -13,119 +14,119 @@ local okCurrency, CurrencyFormatter = pcall(require, "Script.Common.Utils.Curren
 RebornUI.CONTROLS = {}
 for i,r in ipairs({
     {"Img_Frame","Image",0,0,1920,1080,0},
-    {"Txt_Title","TextBlock",868,103,238,81,39},
-    {"Btn_Close","Button",1689,145,68,67,0},
-    {"Txt_Mode","TextBlock",191,158,530,44,18},
-    {"Btn_Refresh","Button",1562,145,66,67,0},
-    {"Btn_Help","Button",1626,145,65,67,0},
-    {"Txt_Roster","TextBlock",237,257,216,43,19},
-    {"Txt_PetCount","TextBlock",474,261,94,32,14},
-    {"Txt_PetName","TextBlock",716,252,422,46,23},
-    {"Txt_Quality","TextBlock",647,262,120,32,14},
-    {"Img_PetPortrait","Image",778,306,300,300,0},
-    {"Btn_Prev","Button",625,433,64,69,0},
-    {"Btn_Next","Button",1165,433,64,69,0},
-    {"Txt_Level","TextBlock",669,634,133,37,17},
-    {"Txt_RebornCount","TextBlock",801,635,77,35,16},
-    {"Txt_Experience","TextBlock",877,638,44,31,13},
-    {"Img_LevelBarFill","Image",928,645,247,11,0},
-    {"Txt_BoostTitle","TextBlock",680,734,245,44,19},
-    {"Txt_BoostInfo","TextBlock",952,739,257,34,14},
-    {"Txt_CaptionGold","TextBlock",734,791,88,35,16},
-    {"Txt_MultGold","TextBlock",639,832,81,36,15},
-    {"Txt_NextGold","TextBlock",744,829,86,40,17},
-    {"Txt_CaptionExp","TextBlock",927,791,88,35,16},
-    {"Txt_MultExp","TextBlock",832,832,81,36,15},
-    {"Txt_NextExp","TextBlock",937,829,86,40,17},
-    {"Txt_CaptionCP","TextBlock",1120,791,88,35,16},
-    {"Txt_MultCP","TextBlock",1025,832,81,36,15},
-    {"Txt_NextCP","TextBlock",1130,829,86,40,17},
-    {"Txt_NextUnlock","TextBlock",689,889,518,38,14},
-    {"Txt_Requirements","TextBlock",1335,258,268,46,19},
-    {"Txt_NextTag","TextBlock",1615,263,117,39,15},
-    {"Txt_LabelLevel","TextBlock",1358,335,183,37,16},
-    {"Txt_HaveLevel","TextBlock",1358,369,202,33,13},
-    {"Txt_RequiredLevel","TextBlock",1544,334,183,39,18},
-    {"Txt_CheckLevel","TextBlock",1559,369,168,33,13},
-    {"Txt_LabelGold","TextBlock",1358,433,183,37,16},
-    {"Txt_HaveGold","TextBlock",1358,467,202,33,13},
-    {"Txt_GoldCost","TextBlock",1544,432,183,39,18},
-    {"Txt_CheckGold","TextBlock",1559,467,168,33,13},
-    {"Txt_LabelCrystal","TextBlock",1358,531,183,37,16},
-    {"Txt_HaveCrystal","TextBlock",1358,565,202,33,13},
-    {"Txt_CrystalCost","TextBlock",1544,530,183,39,18},
-    {"Txt_CheckCrystal","TextBlock",1559,565,168,33,13},
-    {"Txt_KeepTalisman","TextBlock",1375,641,237,40,17},
-    {"Txt_KeepHint","TextBlock",1375,680,247,32,13},
-    {"Img_KeepOff","Image",1624,652,86,44,0},
-    {"Img_KeepOn","Image",1624,652,86,44,0},
-    {"Btn_Keep","Button",1289,625,442,98,0},
-    {"Txt_LevelLabel","TextBlock",1291,745,153,42,16},
-    {"Txt_BeforeLv","TextBlock",1441,746,141,39,16},
-    {"Txt_AfterLv","TextBlock",1603,743,131,44,18},
-    {"Btn_Reborn","Button",1290,804,440,86,0},
-    {"Txt_RebornBtn","TextBlock",1469,818,190,54,23},
-    {"Txt_Tips","TextBlock",1284,901,448,41,13},
-    {"Img_Select01","Image",187,312,119,145,0},
-    {"Img_Pet01","Image",196,320,101,101,0},
-    {"Txt_Pet01","TextBlock",189,423,115,32,13},
-    {"Img_Tick01","Image",273,309,36,36,0},
-    {"Btn_Cell01","Button",187,312,119,145,0},
-    {"Img_Select02","Image",318,312,119,145,0},
-    {"Img_Pet02","Image",327,320,101,101,0},
-    {"Txt_Pet02","TextBlock",320,423,115,32,13},
-    {"Img_Tick02","Image",404,309,36,36,0},
-    {"Btn_Cell02","Button",318,312,119,145,0},
-    {"Img_Select03","Image",449,312,119,145,0},
-    {"Img_Pet03","Image",458,320,101,101,0},
-    {"Txt_Pet03","TextBlock",451,423,115,32,13},
-    {"Img_Tick03","Image",535,309,36,36,0},
-    {"Btn_Cell03","Button",449,312,119,145,0},
-    {"Img_Select04","Image",187,470,119,145,0},
-    {"Img_Pet04","Image",196,478,101,101,0},
-    {"Txt_Pet04","TextBlock",189,581,115,32,13},
-    {"Img_Tick04","Image",273,467,36,36,0},
-    {"Btn_Cell04","Button",187,470,119,145,0},
-    {"Img_Select05","Image",318,470,119,145,0},
-    {"Img_Pet05","Image",327,478,101,101,0},
-    {"Txt_Pet05","TextBlock",320,581,115,32,13},
-    {"Img_Tick05","Image",404,467,36,36,0},
-    {"Btn_Cell05","Button",318,470,119,145,0},
-    {"Img_Select06","Image",449,470,119,145,0},
-    {"Img_Pet06","Image",458,478,101,101,0},
-    {"Txt_Pet06","TextBlock",451,581,115,32,13},
-    {"Img_Tick06","Image",535,467,36,36,0},
-    {"Btn_Cell06","Button",449,470,119,145,0},
-    {"Img_Select07","Image",187,627,119,145,0},
-    {"Img_Pet07","Image",196,635,101,101,0},
-    {"Txt_Pet07","TextBlock",189,738,115,32,13},
-    {"Img_Tick07","Image",273,624,36,36,0},
-    {"Btn_Cell07","Button",187,627,119,145,0},
-    {"Img_Select08","Image",318,627,119,145,0},
-    {"Img_Pet08","Image",327,635,101,101,0},
-    {"Txt_Pet08","TextBlock",320,738,115,32,13},
-    {"Img_Tick08","Image",404,624,36,36,0},
-    {"Btn_Cell08","Button",318,627,119,145,0},
-    {"Img_Select09","Image",449,627,119,145,0},
-    {"Img_Pet09","Image",458,635,101,101,0},
-    {"Txt_Pet09","TextBlock",451,738,115,32,13},
-    {"Img_Tick09","Image",535,624,36,36,0},
-    {"Btn_Cell09","Button",449,627,119,145,0},
-    {"Img_Select10","Image",187,784,119,145,0},
-    {"Img_Pet10","Image",196,792,101,101,0},
-    {"Txt_Pet10","TextBlock",189,895,115,32,13},
-    {"Img_Tick10","Image",273,781,36,36,0},
-    {"Btn_Cell10","Button",187,784,119,145,0},
-    {"Img_Select11","Image",318,784,119,145,0},
-    {"Img_Pet11","Image",327,792,101,101,0},
-    {"Txt_Pet11","TextBlock",320,895,115,32,13},
-    {"Img_Tick11","Image",404,781,36,36,0},
-    {"Btn_Cell11","Button",318,784,119,145,0},
-    {"Img_Select12","Image",449,784,119,145,0},
-    {"Img_Pet12","Image",458,792,101,101,0},
-    {"Txt_Pet12","TextBlock",451,895,115,32,13},
-    {"Img_Tick12","Image",535,781,36,36,0},
-    {"Btn_Cell12","Button",449,784,119,145,0},
+    {"Txt_Title","TextBlock",821,29,392,92,42},
+    {"Btn_Close","Button",1772,15,135,132,0},
+    {"Txt_Mode","TextBlock",55,30,155,55,23},
+    {"Btn_Refresh","Button",55,23,158,70,0},
+    {"Btn_Help","Button",1555,614,290,161,0},
+    {"Txt_Roster","TextBlock",365,280,97,65,19},
+    {"Txt_PetCount","TextBlock",396,341,167,77,28},
+    {"Txt_PetName","TextBlock",358,198,222,77,27},
+    {"Txt_Quality","TextBlock",467,280,97,65,19},
+    {"Img_PetPortrait","Image",115,165,240,240,0},
+    {"Btn_Prev","Button",360,274,102,73,0},
+    {"Btn_Next","Button",462,274,112,73,0},
+    {"Txt_Level","TextBlock",602,183,298,65,26},
+    {"Txt_RebornCount","TextBlock",1515,172,306,87,34},
+    {"Txt_Experience","TextBlock",0,0,1,1,0},
+    {"Img_LevelBarFill","Image",624.7,250,244.6,18,0},
+    {"Txt_BoostTitle","TextBlock",913,461,253,74,33},
+    {"Txt_BoostInfo","TextBlock",1598,530,217,59,25},
+    {"Txt_CaptionGold","TextBlock",0,0,1,1,0},
+    {"Txt_MultGold","TextBlock",725,547,166,79,30},
+    {"Txt_NextGold","TextBlock",0,0,1,1,0},
+    {"Txt_CaptionExp","TextBlock",0,0,1,1,0},
+    {"Txt_MultExp","TextBlock",1012,547,166,79,30},
+    {"Txt_NextExp","TextBlock",0,0,1,1,0},
+    {"Txt_CaptionCP","TextBlock",0,0,1,1,0},
+    {"Txt_MultCP","TextBlock",1323,547,159,79,30},
+    {"Txt_NextCP","TextBlock",0,0,1,1,0},
+    {"Txt_NextUnlock","TextBlock",1542,803,319,55,20},
+    {"Txt_Requirements","TextBlock",617,287,204,60,28},
+    {"Txt_NextTag","TextBlock",1208,685,257,71,33},
+    {"Txt_LabelLevel","TextBlock",1665,399,154,68,32},
+    {"Txt_HaveLevel","TextBlock",0,0,1,1,0},
+    {"Txt_RequiredLevel","TextBlock",630,354,274,75,35},
+    {"Txt_CheckLevel","TextBlock",0,0,1,1,0},
+    {"Txt_LabelGold","TextBlock",1659,632,167,69,31},
+    {"Txt_HaveGold","TextBlock",0,0,1,1,0},
+    {"Txt_GoldCost","TextBlock",1061,342,163,83,29},
+    {"Txt_CheckGold","TextBlock",0,0,1,1,0},
+    {"Txt_LabelCrystal","TextBlock",1649,700,191,54,24},
+    {"Txt_HaveCrystal","TextBlock",0,0,1,1,0},
+    {"Txt_CrystalCost","TextBlock",1360,342,119,83,35},
+    {"Txt_CheckCrystal","TextBlock",0,0,1,1,0},
+    {"Txt_KeepTalisman","TextBlock",1553,293,274,81,34},
+    {"Txt_KeepHint","TextBlock",1584,466,234,66,26},
+    {"Img_KeepOff","Image",1588,633,72,72,0},
+    {"Img_KeepOn","Image",1588,397,72,72,0},
+    {"Btn_Keep","Button",1555,382,290,230,0},
+    {"Txt_LevelLabel","TextBlock",670,685,255,71,33},
+    {"Txt_BeforeLv","TextBlock",626,758,347,87,35},
+    {"Txt_AfterLv","TextBlock",1170,758,341,87,37},
+    {"Btn_Reborn","Button",777,887,621,157,0},
+    {"Txt_RebornBtn","TextBlock",996,915,325,91,43},
+    {"Txt_Tips","TextBlock",626,852,880,42,18},
+    {"Img_Select01","Image",79.2,455.6,156.2,133,0},
+    {"Img_Pet01","Image",102.30000000000001,464.6,110,110,0},
+    {"Txt_Pet01","TextBlock",0,0,1,1,0},
+    {"Img_Tick01","Image",0,0,1920,1080,0},
+    {"Btn_Cell01","Button",79.2,455.6,156.2,130,0},
+    {"Img_Select02","Image",243.4,455.6,156.2,133,0},
+    {"Img_Pet02","Image",266.5,464.6,110,110,0},
+    {"Txt_Pet02","TextBlock",0,0,1,1,0},
+    {"Img_Tick02","Image",923,196,561,40,0},
+    {"Btn_Cell02","Button",243.4,455.6,156.2,130,0},
+    {"Img_Select03","Image",407.6,455.6,156.2,133,0},
+    {"Img_Pet03","Image",430.70000000000005,464.6,110,110,0},
+    {"Txt_Pet03","TextBlock",0,0,1,1,0},
+    {"Img_Tick03","Image",0,0,1,1,0},
+    {"Btn_Cell03","Button",407.6,455.6,156.2,130,0},
+    {"Img_Select04","Image",79.2,588.6,156.2,133,0},
+    {"Img_Pet04","Image",102.30000000000001,597.6,110,110,0},
+    {"Txt_Pet04","TextBlock",0,0,1,1,0},
+    {"Img_Tick04","Image",0,0,1,1,0},
+    {"Btn_Cell04","Button",79.2,588.6,156.2,130,0},
+    {"Img_Select05","Image",243.4,588.6,156.2,133,0},
+    {"Img_Pet05","Image",266.5,597.6,110,110,0},
+    {"Txt_Pet05","TextBlock",0,0,1,1,0},
+    {"Img_Tick05","Image",0,0,1,1,0},
+    {"Btn_Cell05","Button",243.4,588.6,156.2,130,0},
+    {"Img_Select06","Image",407.6,588.6,156.2,133,0},
+    {"Img_Pet06","Image",430.70000000000005,597.6,110,110,0},
+    {"Txt_Pet06","TextBlock",0,0,1,1,0},
+    {"Img_Tick06","Image",0,0,1,1,0},
+    {"Btn_Cell06","Button",407.6,588.6,156.2,130,0},
+    {"Img_Select07","Image",79.2,721.6,156.2,133,0},
+    {"Img_Pet07","Image",102.30000000000001,730.6,110,110,0},
+    {"Txt_Pet07","TextBlock",0,0,1,1,0},
+    {"Img_Tick07","Image",0,0,1,1,0},
+    {"Btn_Cell07","Button",79.2,721.6,156.2,130,0},
+    {"Img_Select08","Image",243.4,721.6,156.2,133,0},
+    {"Img_Pet08","Image",266.5,730.6,110,110,0},
+    {"Txt_Pet08","TextBlock",0,0,1,1,0},
+    {"Img_Tick08","Image",0,0,1,1,0},
+    {"Btn_Cell08","Button",243.4,721.6,156.2,130,0},
+    {"Img_Select09","Image",407.6,721.6,156.2,133,0},
+    {"Img_Pet09","Image",430.70000000000005,730.6,110,110,0},
+    {"Txt_Pet09","TextBlock",0,0,1,1,0},
+    {"Img_Tick09","Image",0,0,1,1,0},
+    {"Btn_Cell09","Button",407.6,721.6,156.2,130,0},
+    {"Img_Select10","Image",79.2,854.6,156.2,133,0},
+    {"Img_Pet10","Image",102.30000000000001,863.6,110,110,0},
+    {"Txt_Pet10","TextBlock",0,0,1,1,0},
+    {"Img_Tick10","Image",0,0,1,1,0},
+    {"Btn_Cell10","Button",79.2,854.6,156.2,130,0},
+    {"Img_Select11","Image",243.4,854.6,156.2,133,0},
+    {"Img_Pet11","Image",266.5,863.6,110,110,0},
+    {"Txt_Pet11","TextBlock",0,0,1,1,0},
+    {"Img_Tick11","Image",0,0,1,1,0},
+    {"Btn_Cell11","Button",243.4,854.6,156.2,130,0},
+    {"Img_Select12","Image",407.6,854.6,156.2,133,0},
+    {"Img_Pet12","Image",430.70000000000005,863.6,110,110,0},
+    {"Txt_Pet12","TextBlock",0,0,1,1,0},
+    {"Img_Tick12","Image",0,0,1,1,0},
+    {"Btn_Cell12","Button",407.6,854.6,156.2,130,0},
     {"Btn_ModalMask","Button",0,0,1920,1080,0},
     {"Img_Modal","Image",580,270,760,540,0},
     {"Btn_ModalBody","Button",580,270,760,540,0},
@@ -336,7 +337,7 @@ function RebornUI.OnClickBatchRebirth(widget)
 end
 
 
--- P2 正式界面：只显示客户端可见数据。次数先向服务端同步；界面没有任何本地结算路径。
+-- 双栏正式界面：只显示客户端可见数据。次数先向服务端同步；界面没有任何本地结算路径。
 local function trace(s)
     if ugcprint then ugcprint("[RebornUI] " .. tostring(s)) end
 end
@@ -380,9 +381,16 @@ local function expBar(widget, ratio)
         or field(bar, "Slot")
     local visible = false
     if bar and slot and ratio > 0 then
-        visible = pcall(function() slot:SetSize({X=247*math.min(1, ratio),Y=11}) end)
+        visible = pcall(function() slot:SetSize({X=244.6*math.min(1, ratio),Y=18}) end)
     end
     shown(widget, "Img_LevelBarFill", visible)
+end
+
+local function turnBar(widget, count)
+    local b=FindWidget(widget,"Img_Tick02")
+    local slot=try(field(WidgetLayoutLibrary,"SlotAsCanvasSlot"),b) or field(b,"Slot")
+    local x=math.max(0,math.min(1,(count or 0)/RebornConfig.MAX_TIMES))
+    shown(widget,"Img_Tick02",x>0 and slot and pcall(function() slot:SetSize({X=561*x,Y=40}) end))
 end
 
 local function attr(obj, key)
@@ -459,25 +467,29 @@ local function image(widget, name, d)
             end
         end
     end
-    shown(widget,name,texture and pcall(function() im:SetBrushFromTexture(texture,false) end))
+    widget.RBImages=widget.RBImages or {}
+    if texture and widget.RBImages[name]~=texture then
+        if pcall(function() im:SetBrushFromTexture(texture,false) end) then widget.RBImages[name]=texture
+        else texture=nil end
+    end
+    shown(widget,name,texture~=nil)
 end
 
 local function roster(widget)
     local pets=widget.RBPets or {}
     local selected=widget.RBIndex or 1
     local start=math.floor((selected-1)/12)*12
-    set(widget,"PetCount",#pets.." 只")
     local it=pets[selected]
-    set(widget,"PetName",it and it.name or "暂无可选宠物")
-    set(widget,"Quality",it and it.quality or "")
+    local many=#pets>12
+    for _,n in ipairs({"Btn_Prev","Btn_Next","Txt_Roster","Txt_Quality"}) do shown(widget,n,many) end
+    set(widget,"PetName",it and it.name or "暂无宠物")
+    set(widget,"PetCount",many and ((start/12+1).." / "..math.ceil(#pets/12)) or #pets.." 只")
     image(widget,"Img_PetPortrait",it)
     for n=1,12 do
         local suffix=string.format("%02d",n)
         local d=pets[start+n]
-        set(widget,"Pet"..suffix,d and d.name or "")
         image(widget,"Img_Pet"..suffix,d)
         shown(widget,"Img_Select"..suffix,d and start+n==selected)
-        shown(widget,"Img_Tick"..suffix,d and start+n==selected)
         shown(widget,"Btn_Cell"..suffix,d~=nil)
     end
 end
@@ -511,57 +523,46 @@ end
 
 local function level(n) return n and ("Lv."..tostring(math.floor(n))) or "—" end
 local function shownNumber(n,fmt) return n~=nil and fmt(n) or "—" end
-local function row(widget,key,target,have,need,fmt,maxed)
-    local ok=have~=nil and have>=need
-    set(widget, "Have"..key,(key=="Level" and "当前 " or "持有 ")..shownNumber(have,fmt))
-    set(widget, target,maxed and "—" or fmt(need))
-    local diff=(key=="Level" and tostring or fmt)(math.max(0,need-(have or 0)))
-    local label=maxed and "已满转" or (have==nil and "待同步" or (ok and "已满足" or "差 "..diff..(key=="Level" and " 级" or "")))
-    set(widget,"Check"..key,label)
-    tone(widget,target,maxed or ok)
-    tone(widget,"Check"..key,maxed or ok)
+-- 交接稿的勾选框是两个独立选项，不在客户端推测角色资源。
+local function keepLabels(widget,v)
+    local ratio=RebornConfig.KEEP_LEVEL_RATIO
+    set(widget,"KeepHint","保留 "..math.floor(100*ratio).."%")
+    set(widget,"BoostInfo",(v and not v.IsMax) and level(math.max(1,math.floor(v.RequiredLevel*ratio))) or "—")
+    set(widget,"NextUnlock",v and ("保级符持有 "..shownNumber(v.KeepCount,tostring)) or "")
+    shown(widget,"Img_KeepOn",v and v.Keep)
+    shown(widget,"Img_KeepOff",not (v and v.Keep))
 end
 
 function RebornUI.ApplyView(widget,view)
     if not widget then return 0 end
     local v=view
     if v and not v.After then v=quote(widget,v.Pet) end
+    keepLabels(widget,v)
+    turnBar(widget,v and v.Count)
     if not v then
-        for _,s in ipairs({"RebornCount","Level","NextTag","RequiredLevel","GoldCost","CrystalCost","BeforeLv","AfterLv",
-            "HaveLevel","HaveGold","HaveCrystal","CheckLevel","CheckGold","CheckCrystal","NextUnlock","MultGold","MultExp","MultCP","NextGold","NextExp","NextCP"}) do
-            set(widget,s,"—")
-        end
+        for _,s in ipairs({"RebornCount","Level","RequiredLevel","GoldCost","CrystalCost","BeforeLv","AfterLv","MultGold","MultExp","MultCP"}) do set(widget,s,"—") end
         set(widget,"Tips","暂无可用宠物，可尝试刷新")
-        set(widget,"KeepHint","未选择宠物")
         set(widget,"RebornBtn","转生预览")
-        shown(widget,"Img_KeepOn",false)
-        shown(widget,"Img_KeepOff",true)
         expBar(widget,0)
         return 0
     end
-    local nextCount=v.Count+1
-    set(widget,"Level",level(v.Level))
-    set(widget,"RebornCount",v.Count.." 转")
-    set(widget,"NextTag",v.IsMax and "已满转" or "第 "..nextCount.." 转")
+    set(widget,"Level","当前 "..level(v.Level))
+    set(widget,"RebornCount","转 "..v.Count.." / "..RebornConfig.MAX_TIMES)
     expBar(widget,v.ExperiencePercent)
-    row(widget,"Level","RequiredLevel",v.Level,v.RequiredLevel,level,v.IsMax)
-    row(widget,"Gold","GoldCost",v.Gold,v.GoldCost,RebornUI.FormatGold,v.IsMax)
-    row(widget,"Crystal","CrystalCost",v.Crystal,v.CrystalCost,tostring,v.IsMax)
+    set(widget,"RequiredLevel",v.IsMax and "已满转" or level(v.RequiredLevel))
+    set(widget,"GoldCost",v.IsMax and "—" or RebornUI.FormatGold(v.GoldCost))
+    set(widget,"CrystalCost",v.IsMax and "—" or tostring(v.CrystalCost))
+    tone(widget,"RequiredLevel",v.IsMax or v.Level>=v.RequiredLevel)
+    tone(widget,"GoldCost",v.IsMax or (v.Gold~=nil and v.Gold>=v.GoldCost))
+    tone(widget,"CrystalCost",v.IsMax or ((v.Crystal or 0)>=v.CrystalCost))
     for _,k in ipairs({"Gold","Exp","CP"}) do
-        local mul=RebornConfig["Get"..k.."Multiplier"](nextCount)
         set(widget,"Mult"..k,RebornUI.FormatMultiplier(v[k.."Multiplier"]))
-        set(widget,"Next"..k,v.IsMax and "已满" or RebornUI.FormatMultiplier(mul))
     end
-    set(widget,"NextUnlock",v.IsMax and "已达转生上限" or "转生保留图鉴、改名、星级与词条")
     set(widget,"BeforeLv",level(v.Level))
     set(widget,"AfterLv",level(v.After))
-    shown(widget,"Img_KeepOn",v.Keep)
-    shown(widget,"Img_KeepOff",not v.Keep)
-    set(widget,"KeepHint",v.IsMax and "已达转生上限" or v.Keep and ("保留需求等级的 "..math.floor(RebornConfig.KEEP_LEVEL_RATIO*100).."%")
-        or "不使用，转生后回到 Lv.1")
-    set(widget,"Mode","单宠转生   ·   保级符持有 "..shownNumber(v.KeepCount,tostring))
-    set(widget,"RebornBtn",v.IsMax and "已达上限" or widget.RBPending and "处理中" or v.Reason and "转生预览" or "立即转生")
+    set(widget,"RebornBtn",v.IsMax and "已达上限" or widget.RBPending and "处理中" or v.Reason and "转生预览" or "确认转生")
     set(widget,"Tips",v.Reason or "确认后扣除材料，当前经验清零")
+
     return #RebornUI.CONTROLS
 end
 
@@ -700,7 +701,7 @@ function RebornUI.OnRebornResult(widget,pet,code,errText,count,levelValue)
     RebornUI.Refresh(widget)
     if code==RebornSystem.RESULT_OK then
         set(widget,"Tips","转生成功 · 第 "..tostring(count).." 转")
-        set(widget,"Level",level(levelValue))
+        set(widget,"Level","当前 "..level(levelValue))
         expBar(widget,0)
     end
     trace("Result code="..tostring(code)..", count="..tostring(count))
@@ -752,7 +753,10 @@ local function controls(widget)
     widget.RBHandlers=widget.RBHandlers or {}
     local function shift(w,n)
         local size=#(w.RBPets or {})
-        if size>0 then choose(w,((w.RBIndex or 1)-1+n)%size+1) end
+        if size>12 then
+            local page=(math.floor(((w.RBIndex or 1)-1)/12)+n)%math.ceil(size/12)
+            choose(w,page*12+1)
+        end
     end
     for i=1,12 do
         local cell=i
@@ -762,7 +766,7 @@ local function controls(widget)
     end
     bind(widget,"Prev",function(w) shift(w,-1) end)
     bind(widget,"Next",function(w) shift(w,1) end)
-    bind(widget,"Keep",function(w) RebornUI.OnToggleKeepTalisman(w) end)
+    bind(widget,"Keep",function(w) RebornUI.OnToggleKeepTalisman(w,true) end)
     bind(widget,"Reborn",preview)
     bind(widget,"Confirm",function(w) RebornUI.OnClickReborn(w) end)
     bind(widget,"Cancel",dismiss)
@@ -772,23 +776,15 @@ local function controls(widget)
     bind(widget,"Refresh",function(w)
         if not w.RBPending and not w.RBDialog then RebornUI.Open(w,w.RebornPet) end
     end)
-    bind(widget,"Help",function(w)
-        if w.RBPending or w.RBDialog then return end
-        modal(w,"转生说明",{
-            "选择自己的宠物，达到所需等级并备齐材料。",
-            "转生后等级回到 Lv.1，当前经验清零。",
-            "使用保级符可保留本次需求等级的 "..math.floor(100*RebornConfig.KEEP_LEVEL_RATIO).."%，向下取整。",
-            "最高 "..RebornConfig.MAX_TIMES.." 转。点击刷新可同步宠物与材料。"
-        })
-    end)
+    -- 保留蓝图字段名，原帮助热区现在对应下方“不使用”。
+    bind(widget,"Help",function(w) RebornUI.OnToggleKeepTalisman(w,false) end)
     bind(widget,"Close",function(w)
         if w.RBDialog then dismiss(w);return end
-        RebornUI.Close(w)
-        if UGCWidgetManagerSystem then
-            pcall(function() UGCWidgetManagerSystem:HideWidget(w) end)
-            pcall(function() UGCWidgetManagerSystem:DestroyWidget(w) end)
-        end
-        pcall(function() w:RemoveFromParent() end)
+        local ok=pcall(function() w:RemoveFromParent() end)
+        if not ok then return end
+        local stillHere=try(function() return w:IsInViewport() end)
+        if stillHere~=true and w.RBActive then RebornUI.Close(w) end
+
     end)
 end
 
@@ -814,7 +810,6 @@ function RebornUI.Open(widget,pet)
         widget.RBReady=nil
         roster(widget)
         RebornUI.ApplyView(widget,nil)
-        set(widget,"Mode","单宠转生  ·  最高 "..RebornConfig.MAX_TIMES.." 转")
         return nil
     end
     return choose(widget,i)
@@ -832,6 +827,8 @@ function RebornUI.Close(widget)
     widget.RBPending=nil
     widget.RBReady=nil
     widget.RebornPet=nil
+    widget.RBImages=nil
+    MenuRouter.Returned(widget)
     trace("Close")
 end
 
@@ -840,7 +837,7 @@ function RebornUI:Construct()
 end
 
 function RebornUI:Destruct()
-    if self.RBActive then RebornUI.Close(self) end
+    if self.RBActive then RebornUI.Close(self) else MenuRouter.Returned(self) end
     for key,fn in pairs(self.RBHandlers or {}) do
         local b=FindWidget(self,"Btn_"..key)
         if b and pcall(function() b.OnClicked:Remove(fn,self) end) then self.RBHandlers[key]=nil end

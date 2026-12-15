@@ -2837,6 +2837,14 @@ function CF_FWDRPC.ClientPetEntryState(self, pet, ok, errText, reborn, data, pit
     end
 end
 
+function CF_FWDRPC.ClientResumeTutorialAfterAdopt(self, step, income)
+    if self and not self:HasAuthority() then NewPlayerTutorial.ResumeAfterAdopt(self, step, income) end
+end
+
+function CF_FWDRPC.ClientTutorialRewardResult(self, success, reason, pet, gold)
+    if self and not self:HasAuthority() then NewPlayerTutorial.OnRewardResult(self, success, reason, pet, gold) end
+end
+
 setmetatable(CF_FWDRPC, {
     __call = function(t, funcName, ...)
         local fn = t[funcName]

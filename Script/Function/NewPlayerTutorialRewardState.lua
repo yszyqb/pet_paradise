@@ -119,6 +119,8 @@ function NewPlayerTutorialRewardState.Normalize(raw)
     for key, value in pairs(raw) do
         state[key] = value
     end
+    state.GuideStep = math.max(0, math.min(7, math.floor(tonumber(raw.GuideStep) or 0)))
+    state.GuideIncome = math.max(0, math.floor(tonumber(raw.GuideIncome) or 0))
     state.Version = VERSION
     state.Stage = stage
     state.ClaimReason = claimReason
@@ -216,6 +218,7 @@ function NewPlayerTutorialRewardState.Mutate(Controller, reason, mutator)
         if type(latestData) ~= "table" then
             return false
         end
+        if not NewPlayerTutorialRewardState.IncludeFirstPet(Controller, latestData) then return false end
         local current = NewPlayerTutorialRewardState.Normalize(latestData[ARCHIVE_KEY]) or finalState
         local mutateResult = mutator(current, latestData)
         if mutateResult == false then
@@ -251,11 +254,14 @@ function NewPlayerTutorialRewardState.Mutate(Controller, reason, mutator)
         return false, "VerifyMissing", nil
     end
     if persisted.Stage ~= finalState.Stage
+        or persisted.GuideStep ~= finalState.GuideStep
+        or persisted.GuideIncome ~= finalState.GuideIncome
         or tostring(persisted.ClaimReason or "") ~= tostring(finalState.ClaimReason or "")
         or persisted.PetStatus ~= finalState.PetStatus
         or persisted.GoldStatus ~= finalState.GoldStatus then
         return false, "VerifyMismatch", persisted
     end
+    Controller._TutorialFirstPetPath = nil
     NewPlayerTutorialRewardState.SetControllerState(Controller, persisted)
     return true, nil, persisted
 end
@@ -430,6 +436,19 @@ local function ApplyTutorialGoldRuntime(Controller, applyPlan, token)
         return false, "GoldApplyFailed:" .. tostring(setError)
     end
     return true, "applied"
+end
+
+-- 在收入检查点和手动领奖时保存服务端实时余额。重登恢复沿用已确认的存档余额。
+local function SnapshotTutorialGold(pc, data)
+    local ok, value = pcall(function()
+        local pawn = UGCGameSystem.GetPlayerPawnByPlayerController(pc)
+        if pawn then return UGCAttributeSystem.GetGameAttributeValue(pawn, "Gold") end
+    end)
+    local gold = ok and tonumber(value)
+    if not gold or not (gold >= 0 and gold < math.huge) then return false end
+    data.PlayerAttributes = data.PlayerAttributes or {}
+    data.PlayerAttributes.Gold = gold
+    return true
 end
 
 --- 发放一次性教程金币；GoldAfter 与 GoldStatus 同档确认后绝对投影，不再运行时 Add 后只写状态。
@@ -610,7 +629,16 @@ function NewPlayerTutorialRewardState.Claim(Controller, claimReason, source)
         state.GoldStatus = "pending"
     end
     if not hasPendingGoldOperation then
-        local prepareOk, prepareError = NewPlayerTutorialRewardState.Write(Controller, state, "TutorialClaimPrepare")
+        local prepareOk, prepareError = NewPlayerTutorialRewardState.Mutate(Controller, "TutorialClaimPrepare", function(_, data)
+            if state.GoldStatus == "pending" then
+                if sourceText == "TutorialPanel" then
+                    if not SnapshotTutorialGold(Controller, data) then return false end
+                elseif not tonumber(data.PlayerAttributes and data.PlayerAttributes.Gold) then
+                    return false
+                end
+            end
+            return state
+        end)
         if not prepareOk then
             ugcprint("【NewPlayerTutorialRewardState+Claim】错误: 领奖前状态持久化失败，拒绝发奖, Error=" .. tostring(prepareError))
             return false, "PrepareWriteFailed:" .. tostring(prepareError), state.PetStatus, state.GoldStatus
@@ -645,16 +673,18 @@ function NewPlayerTutorialRewardState.Claim(Controller, claimReason, source)
     else
         finalState.Stage = "pending"
     end
+    local finalized = false
     local unresolvedAfter = ControllerExitGame and ControllerExitGame.GetUnresolvedArchiveOperation(GetControllerUID(Controller)) or nil
     if unresolvedAfter == nil then
         local finalOk, finalError = NewPlayerTutorialRewardState.Write(Controller, finalState, "TutorialClaimFinalize")
+        finalized = finalOk
         if not finalOk then
             ugcprint("【NewPlayerTutorialRewardState+Claim】错误: 最终状态保存失败，下次请求继续收敛, Error=" .. tostring(finalError))
         end
     else
         ugcprint("【NewPlayerTutorialRewardState+Claim】分支: 金币操作仍未完成，跳过最终整档写, OperationID=" .. tostring(unresolvedAfter.OperationID) .. ", State=" .. tostring(unresolvedAfter.State))
     end
-    local resultOk = petSatisfied and goldSatisfied
+    local resultOk = finalized and petSatisfied and goldSatisfied
     local resultReason = resultOk and "granted" or "partial"
     ugcprint("【NewPlayerTutorialRewardState+Claim】出口: Ok=" .. tostring(resultOk) .. ", Reason=" .. resultReason .. ", Pet=" .. tostring(finalState.PetStatus) .. ", Gold=" .. tostring(finalState.GoldStatus) .. ", Source=" .. sourceText)
     return resultOk, resultReason, finalState.PetStatus, finalState.GoldStatus
@@ -663,9 +693,57 @@ end
 --- 通知客户端恢复教程入口（已领养、未结束）。
 --- @param Controller userdata 玩家控制器
 --- @return boolean sent 是否已发出
+-- 首宠和已领养标记同时提交；首次写入失败时保留路径，在下一次进度写入时补齐。
+function NewPlayerTutorialRewardState.IncludeFirstPet(pc, data)
+    local path = pc._TutorialFirstPetPath
+    if not path then return true end
+    local snapshot, ok = GetControllerExitGame().BuildPetDataSnapshot(pc, data.PetData)
+    if not ok or type(snapshot) ~= "table" then return false end
+    for _, item in pairs(snapshot) do
+        if item.Path == path then
+            data.PetData = snapshot
+            return true
+        end
+    end
+    return false
+end
+
+-- 只从服务端已确认的行为推进，旧档缺少 GuideStep 时从欢迎页开始。
+local transitions = {
+    Feed = {1,2}, Clean = {2,3}, Play = {3,4}, WorkChoice = {4,5},
+    Work = {4,6}, Income = {6,7}, Start = {0,1},
+}
+function NewPlayerTutorialRewardState.Checkpoint(pc, event, amount)
+    if not pc or not pc:HasAuthority() or not pc._PlayerArchiveLoaded or pc._ArchiveExitStarted then return false end
+    local edge = transitions[event]
+    local current = pc._NewPlayerTutorialRewardState
+    if not edge or not current or current.Stage ~= "adopted" then return false end
+    local step = tonumber(current.GuideStep) or 0
+    if step < edge[1] or step >= edge[2] then return false end
+    if event == "Income" and (tonumber(amount) or 0) <= 0 then return false end
+    local function advance(state, data)
+        if state.Stage ~= "adopted" or state.GuideStep >= edge[2] then return false end
+        state.GuideStep = edge[2]
+        if event == "Income" then
+            state.GuideIncome = amount
+            if data then SnapshotTutorialGold(pc, data) end
+        end
+        return state
+    end
+    local called, ok, err = pcall(NewPlayerTutorialRewardState.Mutate, pc, "TutorialStep" .. event, advance)
+    if not called then err, ok = ok, false end
+    if not ok then
+        -- 只更新内存进度，沿用退出整档合并兜底，不覆盖已进入领奖流程的记录。
+        if current == pc._NewPlayerTutorialRewardState then advance(current) end
+        ugcprint("【Tutorial+Checkpoint】即时存档未确认 " .. event .. " " .. tostring(err))
+    end
+    return ok
+end
+
 local function SendResumeTutorial(Controller)
+    local progress = NewPlayerTutorialRewardState.Get(Controller)
     local ok = pcall(function()
-        UnrealNetwork.CallUnrealRPC(Controller, Controller, "FWDRPC_Call", "ClientResumeTutorialAfterAdopt")
+        UnrealNetwork.CallUnrealRPC(Controller, Controller, "FWDRPC_Call", "ClientResumeTutorialAfterAdopt", progress.GuideStep, progress.GuideIncome)
     end)
     return ok
 end

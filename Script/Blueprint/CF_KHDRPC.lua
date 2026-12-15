@@ -14,7 +14,7 @@ local RankExclusiveTitle = require("Script.Common.Utils.RankExclusiveTitle")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 最终存档幂等状态与在线控制器管理模块
 local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig") -- 背包批量使用道具共享配置
-local NewPlayerTutorialPetReward = require("Script.Function.NewPlayerTutorialPetReward") -- 新手教程完成后的固定宠物奖励模块
+local TutorialState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程完成后的固定宠物奖励模块
 local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper") -- 打工收益卡/宠物清理卡等限时卡的存档续期模块
 local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 【项5】背包容量统一守卫
 local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
@@ -39,7 +39,6 @@ local TUTORIAL_TELEPORT_POSITIONS = { -- 新手引导任务区域的服务端目
 local TUTORIAL_TELEPORT_GRID_SIZE = 3 -- 多人传送偏移网格边长
 local TUTORIAL_TELEPORT_SPACING = 20.0 -- 多人传送偏移间距
 local TUTORIAL_TELEPORT_MAX_OFFSET = 20.0 -- 多人传送偏移上限，必须小于区域触发盒半长，否则落点出盒
-local TUTORIAL_COMPLETION_REWARD = 10000 -- 完成或跳过新手教程时发放的金币奖励
 local AREA_CARE_BEHAVIOR_MAP = {
     Feed = 4,
     Clean = 5,
@@ -1144,7 +1143,10 @@ function CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
             end
             -- 只有玩家点击停止行为或自动计时完成后，才推进新手引导并传送到下一区域
             if AreaCareType == "Feed" or AreaCareType == "Clean" or AreaCareType == "Play" then
-                UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTutorialCareCompleted", AreaCareType)
+                if self.CurrentAreaCareType == AreaCareType and self._AreaCarePetActor then
+                    TutorialState.Checkpoint(self, AreaCareType)
+                    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTutorialCareCompleted", AreaCareType)
+                end
                 --[[ output log disabled ]]
             else
                 ugcprint("【CF_KHDRPC+ServerRPC_StopAreaCare】警告: 非新手引导护理类型，不同步新手引导，AreaCareType=" .. tostring(AreaCareType))
@@ -2118,6 +2120,7 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
         ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】错误: UGCPlayerControllerSystem.TeleportTo调用失败")
         return false
     end
+    if areaName == "Feed" then TutorialState.Checkpoint(self, "Start") end
     local playerPawnAfterTeleport = GetCareZonePlayerPawn(self)
     local playerLocationAfterTeleport = nil
     if playerPawnAfterTeleport then
@@ -2229,7 +2232,12 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
         ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 无法获取PlayerState")
         return
     end
-    PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 }, petName, iconTexture, charmValue, modelName)
+    local firstPet = PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 }, petName, iconTexture, charmValue, modelName)
+    if not firstPet then
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "领养未成功，请重新领养。")
+        return false
+    end
+    self._TutorialFirstPetPath = petPath
     --[[ output log disabled ]]
 
     -- 将Id加入已拥有列表
@@ -2238,13 +2246,17 @@ function CF_KHDRPC.ServerRPC_FirstAdoptPet(self)
 
     -- 设置FirstAdoptPet=false并立即存档
     self.FirstAdoptPet = false
-    self._NewPlayerTutorialRewardEligible = true -- 首次领养成功后获得本局新手教程奖励资格
+    local adopted = TutorialState.NewAdopted(nil)
+    TutorialState.SetControllerState(self, adopted)
     self._NewPlayerTutorialRewardGranted = false -- 本局新手教程奖励是否已经发放
     local archiveUpdateOk, archiveUpdateReason = ControllerExitGame.UpdatePlayerArchive(self, "FirstAdoptPet", function(PlayerData, playerUID)
         PlayerData["FirstAdoptPet"] = false
+        if not TutorialState.IncludeFirstPet(self, PlayerData) then return false end
+        if not PlayerData.NewPlayerTutorialState then PlayerData.NewPlayerTutorialState = adopted end
         ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】关键数据: UID=" .. tostring(playerUID) .. ", FirstAdoptPet=false")
         return true
     end) -- 首次领养状态的串行存档更新结果
+    if archiveUpdateOk then self._TutorialFirstPetPath = nil end
     if not archiveUpdateOk then
         ugcprint("【CF_KHDRPC+ServerRPC_FirstAdoptPet】错误: 首次领养状态存档失败, reason=" .. tostring(archiveUpdateReason))
     end
@@ -2262,75 +2274,23 @@ end
 --- @param claimReason string 领奖原因，支持complete或skip
 --- @return boolean granted 是否成功发放奖励
 function CF_KHDRPC.ServerRPC_ClaimTutorialReward(self, claimReason)
-    local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否具有服务端权限
-    local normalizedReason = tostring(claimReason or "") -- 归一化后的领奖原因
-    ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]开始 ===")
-    ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】数据: claimReason=" .. tostring(normalizedReason) .. ", rewardGold=" .. tostring(TUTORIAL_COMPLETION_REWARD) .. ", self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", eligible=" .. tostring(self and self._NewPlayerTutorialRewardEligible) .. ", granted=" .. tostring(self and self._NewPlayerTutorialRewardGranted))
-    if hasAuthority then
-        if normalizedReason ~= "complete" and normalizedReason ~= "skip" then
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 非法领奖原因，拒绝发奖, claimReason=" .. tostring(normalizedReason))
-            return false
-        end
-        if self._NewPlayerTutorialRewardGranted == true then
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】分支: 新手教程奖励已发放，拒绝重复发奖")
-            return false
-        end
-        if self._NewPlayerTutorialRewardEligible ~= true then
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】分支: 当前玩家没有新手教程奖励资格，拒绝发奖")
-            return false
-        end
-
-        local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 接收新手教程金币奖励的玩家Pawn
-        if not playerPawn then
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 无法获取玩家Pawn，未发放奖励")
-            return false
-        end
-
-        self._NewPlayerTutorialRewardEligible = false
-        self._NewPlayerTutorialRewardGranted = true
-        if normalizedReason == "complete" or normalizedReason == "skip" then
-            local petGrantOk, petGrantResult, petGrantReason = pcall(function() -- 新手教程完成宠物奖励保护
-                return NewPlayerTutorialPetReward.Grant(self)
-            end)
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】关键数据: petGrantOk=" .. tostring(petGrantOk) .. ", petGrantResult=" .. tostring(petGrantResult) .. ", petGrantReason=" .. tostring(petGrantReason))
-            if not petGrantOk or petGrantResult ~= true then
-                self._NewPlayerTutorialRewardEligible = true
-                self._NewPlayerTutorialRewardGranted = false
-                ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 新手教程宠物奖励失败，已恢复领奖资格, error=" .. tostring(petGrantReason or petGrantResult))
-                return false
-            end
-        end
-        local addOk, addError = pcall(function() -- 新手教程金币奖励发放结果
-            UGCAttributeSystem.AddGameAttributeValue(playerPawn, "Gold", TUTORIAL_COMPLETION_REWARD)
-        end)
-        if not addOk then
-            self._NewPlayerTutorialRewardEligible = true
-            self._NewPlayerTutorialRewardGranted = false
-            ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 金币奖励发放失败，已恢复领奖资格, error=" .. tostring(addError))
-            return false
-        end
-
-        local rewardTip = "新手教程奖励已到账：金币 +10000" -- 本次教程奖励客户端提示
-        if normalizedReason == "complete" or normalizedReason == "skip" then
-            rewardTip = "新手教程奖励已到账：金币 +10000，宠物牛来已加入仓库"
-        end
-        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", rewardTip)
-        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】数据: PlayerPawn=" .. tostring(playerPawn) .. ", claimReason=" .. tostring(normalizedReason) .. ", grantedGold=" .. tostring(TUTORIAL_COMPLETION_REWARD) .. ", rewardTip=" .. rewardTip)
-        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]完毕：成功 ===")
-        return true
-    else
-        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】错误: 非服务端权威端调用，拒绝发奖")
-        ugcprint("【CF_KHDRPC+ServerRPC_ClaimTutorialReward】=== [发放新手教程奖励]完毕：端侧错误 ===")
-        return false
+    if not self or not self:HasAuthority() or self._TutorialClaimBusy then return false end
+    self._TutorialClaimBusy = true
+    local called, ok, reason, pet, gold = pcall(TutorialState.Claim, self, claimReason, "TutorialPanel")
+    self._TutorialClaimBusy = nil
+    if not called then
+        ugcprint("【Tutorial+Claim】" .. tostring(ok))
+        ok, reason = false, "ClaimError"
     end
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTutorialRewardResult",
+        ok == true, tostring(reason or ""), tostring(pet or ""), tostring(gold or ""))
+    return ok == true
 end
 
---- 服务端RPC：从金币商城购买物品
---- 金币校验 → 扣除金币 → 添加物品到背包
---- @param self UGCPlayerController_C 玩家控制器
---- @param ItemID number 物品ID
---- @param Count number 购买数量
---- @param TotalPrice number 总价
+function CF_KHDRPC.ServerRPC_TutorialWorkChoice(self)
+    if self and self:HasAuthority() then TutorialState.Checkpoint(self, "WorkChoice") end
+end
+
 function CF_KHDRPC.ServerRPC_BuyItemFromCoinShop(self, ItemID, Count, TotalPrice)
     --[[ output log disabled ]]
     if not self:HasAuthority() then
@@ -2798,6 +2758,7 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
         end
         --[[ output log disabled ]]
         self:SetCurrentWorkingPet(WorkArea, requestedWorkCount, resolvedPetActor)
+        TutorialState.Checkpoint(self, "Work")
         UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTutorialWorkStarted")
         --[[ output log disabled ]]
         ugcprint("【CF_KHDRPC+StartWork】出口: result=true, PetActor=" .. tostring(resolvedPetActor) .. ", WorkCount=" .. tostring(requestedWorkCount))

@@ -128,7 +128,9 @@ function PetChoice:GetPetBehavior(PetData)
     return tonumber(BehaviorValue) or 0
 end
 
+local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function PetChoice:Construct()
+    GuideTargets.Choice("Work", self)
 	self:InitMotion()
     --[[ output log disabled ]]
     LastSelected = 1
@@ -222,6 +224,7 @@ function PetChoice:Construct()
                 local BoundSourceIndex = SourceIndex
                 button.OnClicked:Add(function()
                     --[[ output log disabled ]]
+                    GuideTargets.Pick(self)
                     self:OnItemSelected(BoundSourceIndex, BoundDisplayIndex)
                 end)
                 --[[ output log disabled ]]
@@ -576,6 +579,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function PetChoice:Destruct()
+    GuideTargets.CloseChoice(self)
 	UIMotionKit.Release(self)
 end
 

@@ -19,31 +19,6 @@ local NewPlayerTutorialPanelMCP = { -- 新手引导面板脚本实例
 }
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 
-local VISIBLE = 0 -- Slate可见状态
-local COLLAPSED = 2 -- Slate折叠状态
-
---- 复位面板与背景的渲染透明度，避免动效残留把引导面板压成半透明。
---- @param widget NewPlayerTutorialPanelMCP_C 当前引导面板
---- @return boolean reset 是否完成复位
-local function ResetPanelRender(widget)
-    if not widget then
-        return false
-    end
-    pcall(function()
-        if widget.SetRenderOpacity then
-            widget:SetRenderOpacity(1.0)
-        end
-        if widget.background and widget.background.SetRenderOpacity then
-            widget.background:SetRenderOpacity(1.0)
-        end
-    end)
-    return true
-end
-
---- 校验控件所属控制器是否为客户端。
---- @param widget NewPlayerTutorialPanelMCP_C 当前引导面板
---- @param functionName string 当前函数名
---- @return boolean isClient 是否允许执行客户端UI逻辑
 local function IsClientWidget(widget, functionName)
     local funcName = tostring(functionName or "IsClientWidget") -- 当前函数名
     --[[ output log disabled ]]
@@ -114,7 +89,6 @@ end
 --- 控件构造时初始化面板并默认隐藏。
 --- @return boolean constructed 是否完成构造
 function NewPlayerTutorialPanelMCP:Construct()
-	self:InitMotion()
     local funcName = "Construct" -- 当前函数名
     --[[ output log disabled ]]
     if not IsClientWidget(self, funcName) then
@@ -123,8 +97,8 @@ function NewPlayerTutorialPanelMCP:Construct()
     end
     local initOk, initError = pcall(function() -- 面板初始化保护结果及错误信息
         self:LuaInit()
-        self:UpdateStep("宠物乐园新手指南", "第 1 / 8 步", "欢迎来到宠物乐园！", 1, 8)
-        self:SetVisibility(COLLAPSED)
+
+        self:SetVisibility(ESlateVisibility.Collapsed)
     end)
     ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: initOk=" .. tostring(initOk) .. ", error=" .. tostring(initError))
     if not initOk then
@@ -162,90 +136,192 @@ end
 --- @param currentStep number 当前步骤序号
 --- @param totalSteps number 总步骤数
 --- @return boolean updated 是否完成更新
-function NewPlayerTutorialPanelMCP:UpdateStep(title, stepText, description, currentStep, totalSteps)
-    local funcName = "UpdateStep" -- 当前函数名
-    local safeTitle = tostring(title or "宠物乐园新手指南") -- 归一化后的标题
-    local safeStepText = tostring(stepText or "") -- 归一化后的步骤文本
-    local safeDescription = tostring(description or "") -- 归一化后的任务说明
-    local safeCurrentStep = math.max(math.floor(tonumber(currentStep) or 1), 1) -- 归一化后的当前步骤
-    local safeTotalSteps = math.max(math.floor(tonumber(totalSteps) or self.TotalSteps or 8), 1) -- 归一化后的总步骤
-    local percent = math.min(safeCurrentStep / safeTotalSteps, 1.0) -- 归一化后的进度百分比
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
-    if not IsClientWidget(self, funcName) then
-        ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未更新面板")
-        return false
+local Tracker = require("Script.Common.Utils.TutorialMissionTracker")
+local Scene = require("Script.Common.Utils.TutorialSceneGuide")
+local function part(self, name)
+    local w = self[name]
+    if not w and self.GetWidgetFromName then w=self:GetWidgetFromName(name) end
+    if not w and self.WidgetTree and self.WidgetTree.FindWidget then w=self.WidgetTree:FindWidget(name) end
+    assert(w, name)
+    return w
+end
+
+local function show(self, name, on, clickable)
+    local w = part(self, name)
+    w:SetVisibility(on and (clickable and ESlateVisibility.Visible or ESlateVisibility.HitTestInvisible) or ESlateVisibility.Collapsed)
+    return w
+end
+
+local function rect(w, x, y, width, height)
+    w.Slot:SetPosition({X=x, Y=y})
+    w.Slot:SetSize({X=width, Y=height})
+end
+
+local function shade(self, x, y, r, b)
+    local regions = x and {{0,0,1920,y},{0,b,1920,1080-b},{0,y,x,b-y},{r,y,1920-r,b-y}} or {}
+    for i=1,4 do
+        local a = regions[i]
+        local w = show(self, "GuideShade"..(i-1), a ~= nil)
+        if a then rect(w,a[1],a[2],a[3],a[4]) end
     end
-    local updateOk, updateError = pcall(function() -- 控件更新保护结果及错误信息
-        if self.TutorialTitle and self.TutorialTitle.SetText then
-            self.TutorialTitle:SetText(safeTitle)
-        else
-            ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: TutorialTitle不可用")
+end
+
+local function cue(self,x,y)
+    local paw = show(self,"GuidePaw",x ~= nil)
+    local ring = show(self,"GuideRing",x ~= nil)
+    if not x then
+        UIMotionKit.StopAll(self)
+        self.PawRunning = nil
+        return
+    end
+    paw.Slot:SetPosition({X=x-112,Y=y-99})
+    ring.Slot:SetPosition({X=x-96,Y=y-56})
+    if self.PawRunning then return end
+    ring:SetRenderOpacity(0)
+    paw:SetRenderTransformPivot({X=.5,Y=.70})
+    local keys={{0,-15,1,1,-8},{.30,-24,1,1,-10},{.45,0,1.12,.83,0},
+        {.60,0,1.03,.97,0},{.728,-21,.96,1.06,-6},{.85,-15,1,1,-8},{1.4,-15,1,1,-8}}
+    self.PawRunning = UIMotionKit.GuideLoop(self,1.4,function(t)
+        local sec=t*1.4
+        for i=2,#keys do
+            local a,b=keys[i-1],keys[i]
+            if sec<=b[1] then
+                local f=(sec-a[1])/(b[1]-a[1])
+                f=f*f*(3-2*f)
+                local function lerp(j) return a[j]+(b[j]-a[j])*f end
+                paw:SetRenderTranslation({X=0,Y=lerp(2)})
+                paw:SetRenderScale({X=lerp(3),Y=lerp(4)})
+                paw:SetRenderAngle(lerp(5))
+                break
+            end
         end
-        if self.TutorialStep and self.TutorialStep.SetText then
-            self.TutorialStep:SetText(safeStepText)
-        else
-            ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: TutorialStep不可用")
-        end
-        if self.text and self.text.SetText then
-            self.text:SetText(safeDescription)
-        else
-            ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: text不可用")
-        end
-        if self.TutorialProgress and self.TutorialProgress.SetPercent then
-            self.TutorialProgress:SetPercent(percent)
-        else
-            ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: TutorialProgress不可用")
-        end
-        self.CurrentStep = safeCurrentStep -- 记录当前步骤
-        self.TotalSteps = safeTotalSteps -- 记录总步骤数
+        local p=math.max(0,math.min(1,(sec-.45)/.4))
+        local size=.25+.87*p
+        ring:SetRenderScale({X=size,Y=size})
+        ring:SetRenderOpacity(p>0 and math.min(1,p*16,(1-p)*1.6) or 0)
     end)
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: updateOk=" .. tostring(updateOk) .. ", error=" .. tostring(updateError))
-    if not updateOk then
-        ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 面板控件更新失败")
-        return false
+end
+
+-- 转到教程的 1920×1080 画布，避免不同 ScaleBox 下直接套用 Slot 坐标。
+local function bounds(self,button)
+    local m=UGCWidgetManagerSystem
+    local canvas=part(self,"CanvasPanel_0"):GetCachedGeometry()
+    local g=button:GetCachedGeometry()
+    local pos=m.GetAbsolutePosition(g)
+    local size=m.GetAbsoluteSize(g)
+    if size.X<2 or size.Y<2 then return end
+    local a=m.AbsoluteToLocal(canvas,pos)
+    local b=m.AbsoluteToLocal(canvas,{X=pos.X+size.X,Y=pos.Y+size.Y})
+    if b.X<=0 or b.Y<=0 or a.X>=1920 or a.Y>=1080 then return end
+    return math.max(0,a.X-6),math.max(0,a.Y-6),math.min(1920,b.X+6),math.min(1080,b.Y+6)
+end
+
+local function refresh(self)
+    local pc=self.GuideOwner
+    local state=pc._NewPlayerTutorialState
+    local area=state.guideArea
+    local button,selecting=Tracker.Target(area)
+    local step=self.CurrentStep
+    local text=self.GuideMessage
+    if selecting ~= nil then
+        if area=="Work" then
+            step=5
+            if state.guideStep==4 then
+                state.guideStep=5
+                UnrealNetwork.CallUnrealRPC(pc,pc,"KHDRPC_Call","ServerRPC_TutorialWorkChoice")
+            end
+        end
+        text=selecting and "选择一只宠物" or (area=="Work" and "点击【开始打工】" or "确认本次照料")
+    elseif area=="Work" then
+        step=4
+        text="前往初级打工区，挑选打工宠物"
     end
-    --[[ output log disabled ]]
+    if pc.CurrentAreaStopButtonWidget and area~="Work" and area~="SurpriseBox" then
+        button=nil
+        text="照料中，完成后自动进入下一步"
+    end
+    local hint=step.." / 8    "..text
+    if self.LastHint~=hint then
+        part(self,"GuideHint"):SetText(hint)
+        self.LastHint=hint
+    end
+    local arrow=not button and not pc.CurrentAreaStopButtonWidget and area or nil
+    if self.ArrowArea~=arrow and (not arrow or not self.ArrowRetry or self.ArrowRetry<=0) then
+        Scene.Hide(pc)
+        self.ArrowArea=nil
+        if arrow and Scene.ShowStep(pc,arrow) then
+            self.ArrowArea=arrow
+        else
+            self.ArrowRetry=arrow and 16 or nil
+        end
+    elseif self.ArrowRetry then
+        self.ArrowRetry=self.ArrowRetry-1
+    end
+    local ok,x,y,r,b=false,nil,nil,nil,nil
+    if button then ok,x,y,r,b=pcall(bounds,self,button) end
+    if ok and x and r>x and b>y then
+        if self.LastX==x and self.LastY==y and self.LastR==r and self.LastB==b then return end
+        self.LastX,self.LastY,self.LastR,self.LastB=x,y,r,b
+        shade(self,x,y,r,b)
+        cue(self,math.max(56,math.min(1860,r-math.min(49,(r-x)*.28))),math.max(110,math.min(1030,b-18)))
+    elseif self.LastX then
+        self.LastX=nil
+        shade(self)
+        cue(self)
+    end
+end
+
+local function stop(self)
+    if self.GuideTimer then UGCGameSystem.ClearTimer(self,self.GuideTimer) end
+    self.GuideTimer=nil
+    self.ArrowRetry=nil
+    self.LastHint,self.LastX,self.ArrowArea,self.PawRunning=nil,nil,nil,nil
+    UIMotionKit.StopAll(self)
+    if self.GuideOwner then Scene.Hide(self.GuideOwner) end
+end
+
+function NewPlayerTutorialPanelMCP:UpdateStep(title, stepText, description, currentStep, totalSteps)
+    stop(self)
+    self.CurrentStep=currentStep
+    self.TotalSteps=totalSteps
+    self.GuideMessage=description
+    local modal=not self.GuideCompact
+    local go=modal and not self.GuidePending and not self.GuideSkipRetry
+    local exit=(currentStep<7 or self.GuideSkipRetry) and not self.GuidePending
+    shade(self)
+    if modal then rect(show(self,"GuideShade0",true,true),0,0,1920,1080) end
+    show(self,"GuideCard",modal)
+    show(self,"GuideTitle",modal):SetText(title)
+    show(self,"GuideBody",modal):SetText(description)
+    show(self,"GuideNext",go)
+    show(self,"GuideGo",go):SetText(currentStep==1 and "出发" or "继续")
+    show(self,"NextButton",go,true)
+    show(self,"SkipButton",exit,true)
+    show(self,"GuideExit",exit):SetText(self.GuideSkipRetry and "重试跳过" or "跳过引导 »")
+    show(self,"GuideSkip",exit)
+    show(self,"GuideTask",not modal)
+    show(self,"GuideHint",not modal):SetText(currentStep.." / 8    "..description)
+    cue(self,go and 1094 or (exit and modal and 1812 or nil),go and 718 or 115)
     return true
 end
 
---- 显示新手引导面板。
---- @return boolean shown 是否完成显示
 function NewPlayerTutorialPanelMCP:ShowTutorial()
-    local funcName = "ShowTutorial" -- 当前函数名
-    --[[ output log disabled ]]
-    if not IsClientWidget(self, funcName) then
-        ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未显示面板")
-        return false
+    self:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+    if self.GuideCompact then
+        self.GuideTimer=UGCGameSystem.SetTimer(self,function()
+            if self.GuideTimer then refresh(self) end
+        end,.12,true)
     end
-    local showOk, showError = pcall(function() -- 显示控件保护结果及错误信息
-        ResetPanelRender(self)
-        self:SetVisibility(VISIBLE)
-    end)
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: showOk=" .. tostring(showOk) .. ", error=" .. tostring(showError))
-    return showOk
+    return true
 end
 
---- 隐藏新手引导面板。
---- @return boolean hidden 是否完成隐藏
 function NewPlayerTutorialPanelMCP:HideTutorial()
-    local funcName = "HideTutorial" -- 当前函数名
-    --[[ output log disabled ]]
-    if not IsClientWidget(self, funcName) then
-        ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】错误: 端侧校验未通过，未隐藏面板")
-        return false
-    end
-    local hideOk, hideError = pcall(function() -- 隐藏控件保护结果及错误信息
-        self:SetVisibility(COLLAPSED)
-    end)
-    ugcprint("【NewPlayerTutorialPanelMCP+" .. funcName .. "】数据: hideOk=" .. tostring(hideOk) .. ", error=" .. tostring(hideError))
-    return hideOk
+    stop(self)
+    self:SetVisibility(ESlateVisibility.Collapsed)
+    return true
 end
 
---- 处理继续按钮点击并调用业务回调。
---- 强引导：先询问 CanProceedCallback 当前步骤是否允许推进；返回 false 时只弹提示、不隐藏面板。
---- 顺序保持「校验 → 隐藏 → 执行回调」，避免业务回调里显示的新面板又被隐藏掉。
---- @return boolean handled 是否完成处理
+
 function NewPlayerTutorialPanelMCP:NextButton_OnClicked()
     local funcName = "NextButton_OnClicked" -- 当前函数名
     --[[ output log disabled ]]
@@ -313,24 +389,10 @@ end
 --- 动效初始化：面板入场缓动 + 交互反馈绑定。
 --- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
 --- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
-function NewPlayerTutorialPanelMCP:InitMotion()
-	UIMotionKit.PlayPanelOpen(self, self)
-	if self.NextButton then
-		UIMotionKit.BindButton(self, self.NextButton, { ExtraKey = "nextbutton" })
-	end
-	if self.SkipButton then
-		UIMotionKit.BindButton(self, self.SkipButton, { ExtraKey = "skipbutton" })
-	end
-	-- 引导光圈呼吸：不能把面板背景当遮罩（会把整个面板压成半透明），只保留光圈呼吸
-	UIMotionKit.PlayGuideSpotlight(self, self.Image_55)
-	-- 步骤文本与进度条完全由 UpdateStep 的业务数据驱动：
-	-- 禁止用 PlayLoadingProgress 覆盖 TutorialStep（PlayNumberRoll 会把「第 x / 8 步」改写成「0%」）
-	ResetPanelRender(self)
-end
-
---- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function NewPlayerTutorialPanelMCP:Destruct()
-	UIMotionKit.Release(self)
+    stop(self)
+    self.GuideOwner=nil
+UIMotionKit.Release(self)
 end
 
 return NewPlayerTutorialPanelMCP

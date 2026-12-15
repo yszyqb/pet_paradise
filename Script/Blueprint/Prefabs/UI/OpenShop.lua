@@ -55,6 +55,7 @@
 ---@field TextBlock_79 UTextBlock
 ---@field TextBlock_125 UTextBlock
 local OpenShop = { bInitDoOnce = false }
+local PetMenuRouter = require("Script.Common.UI.PetMenuRouter")
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
 local UIUtils = require("Script.Common.UI.UIUtils") -- 【项9】仓库UI实例缓存，用于防重复打开
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
@@ -330,6 +331,32 @@ function OpenShop:ScheduleAvatarInitRetry()
 end
 --- 初始化 OpenShop 界面，并在头像平台数据未就绪时执行有上限的延迟重试。
 --- @return nil 无返回值
+-- 第二行三个独立入口；保留旧成就按钮的图标和原有兼容回退。
+local function BindPetMenu(owner, name, fn, animate)
+	local w = ResolveOpenShopWidget(owner, name)
+	if not w or not w.OnClicked then return end
+	local bindings = owner._PetMenuBindings
+	if bindings[name] then return end
+	local ok = pcall(function() w.OnClicked:Add(fn, owner) end)
+	if ok then
+		bindings[name] = {button = w, fn = fn}
+		if animate then pcall(UIMotionKit.BindButton, owner, w, { ExtraKey = name }) end
+	end
+end
+
+function OpenShop:OnMenuPetEntry()
+	return PetMenuRouter.Open(self, "entry", ResolveOpenShopWidget(self, "Button_MenuPetEntry"))
+end
+
+function OpenShop:OnMenuTitle()
+	return PetMenuRouter.Open(self, "title", ResolveOpenShopWidget(self, "Button_MenuTitle"))
+end
+
+function OpenShop:OnMenuPetReborn()
+	-- 沿用已注册的按钮变量名，图标和页面均为转生。
+	return PetMenuRouter.Open(self, "reborn", ResolveOpenShopWidget(self, "Button_MenuPetPolish"))
+end
+
 function OpenShop:Construct()
 	_G._OpenShopWidget = self
 	self:InitMotion()
@@ -343,9 +370,11 @@ function OpenShop:Construct()
 		--[[ output log disabled ]]
 		self:ScheduleAvatarInitRetry()
 	end
-	if self.ChenHao and self.ChenHao.OnClicked then
-		self.ChenHao.OnClicked:Add(self.Button_0_OnClicked, self);
-	end
+	self._PetMenuBindings = self._PetMenuBindings or {}
+	BindPetMenu(self, "ChenHao", self.Button_0_OnClicked, false)
+	BindPetMenu(self, "Button_MenuPetEntry", self.OnMenuPetEntry, true)
+	BindPetMenu(self, "Button_MenuTitle", self.OnMenuTitle, true)
+	BindPetMenu(self, "Button_MenuPetPolish", self.OnMenuPetReborn, true)
 	if self.Button_23 and self.Button_23.OnClicked then
 		self.Button_23.OnClicked:Add(self.Button_23_OnClicked, self);
 	end
@@ -399,6 +428,9 @@ function OpenShop:PlayEntryEntrance()
 		ResolveOpenShopWidget(self, "Button_PetWheel"),
 		ResolveOpenShopWidget(self, "Button_PetTemple"),
 		ResolveOpenShopWidget(self, "Button_PetDex"),
+		ResolveOpenShopWidget(self, "Button_MenuPetEntry"),
+		ResolveOpenShopWidget(self, "Button_MenuTitle"),
+		ResolveOpenShopWidget(self, "Button_MenuPetPolish"),
 	}
 	local Count = UIMotionKit.PlayListStagger(self, Entries)
 	ugcprint("【OpenShop+PlayEntryEntrance】数据: 入场项数=" .. tostring(Count))
@@ -417,6 +449,11 @@ function OpenShop:Destruct()
 	if _G._OpenShopWidget == self then
 		_G._OpenShopWidget = nil
 	end
+	PetMenuRouter.OwnerRemoved(self)
+	for _, binding in pairs(self._PetMenuBindings or {}) do
+		pcall(function() binding.button.OnClicked:Remove(binding.fn, self) end)
+	end
+	self._PetMenuBindings = nil
 	--[[ output log disabled ]]
 	--[[ output log disabled ]]
 	if self._AvatarInitRetryTimer then
@@ -504,6 +541,7 @@ function OpenShop:SetMenuExpanded(bExpanded)
 	local WidgetNames = {
 		"Image_69", "DiTu", "ChenHao", "RenWu", "PaiHangBan",
 		"Button_PetTemple", "Button_PetDex", "Button_PetWheel",
+		"Button_MenuPetEntry", "Button_MenuTitle", "Button_MenuPetPolish",
 		"GKBG",
 	}
 	for _, WidgetName in ipairs(WidgetNames) do
@@ -817,22 +855,7 @@ end
 --- 打开称号选择界面 ChenHaoXuanZhe
 function OpenShop:Button_0_OnClicked()
 	UIMotionKit.PlayButtonTap(self, self.ChenHao, "entry-ch")
-	-- ugcprint("[OpenShop+Button_0_OnClicked] === 开始[打开称号选择界面] ===")
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self);
-	local ChenHaoUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/Title/TitleUI.TitleUI_C'))
-		or UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/GeRenXingXi/GeRenXinXi.GeRenXinXi_C'))
-	if not ChenHaoUIClass then
-		-- ugcprint("[OpenShop+Button_0_OnClicked] 错误: 无法加载ChenHaoXuanZhe类")
-		return nil;
-	end
-	local ChenHaoUI = UserWidget.NewWidgetObjectBP(PlayerController, ChenHaoUIClass);
-	if not ChenHaoUI then
-		-- ugcprint("[OpenShop+Button_0_OnClicked] 错误: 无法创建ChenHaoXuanZhe实例")
-		return nil;
-	end
-	ChenHaoUI:AddToViewport(1000);
-	-- ugcprint("[OpenShop+Button_0_OnClicked] === [打开称号选择界面]完毕 ===")
-	return nil;
+	return PetMenuRouter.Open(self, "legacy", self.ChenHao)
 end
 --- 打开商店页面 ShanDian_CW
 function OpenShop:Shangcheng_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)

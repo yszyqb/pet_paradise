@@ -110,7 +110,9 @@ local DefaultAreaRideType = "" -- 默认游乐设施类型，非娱乐区为空
 local StopButtonUIPath = 'Asset/Blueprint/Prefabs/UI/AN_TZ.AN_TZ_C' -- 停止按钮UI资源路径，用于护理行为中显示停止按钮
 local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
 local MaxPetSlotCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 36 槽上限
+local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function PetChoiceDining:Construct()
+    GuideTargets.Choice("Feed", self)
 	self:InitMotion()
     --[[ output log disabled ]]
     --[[ output log disabled ]]
@@ -194,7 +196,8 @@ function PetChoiceDining:Construct()
         end
         if button then
             button.OnClicked:Add(function()
-                self:OnItemSelected(i)
+                GuideTargets.Pick(self)
+                    self:OnItemSelected(i)
             end)
             --[[ output log disabled ]]
         else
@@ -621,6 +624,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function PetChoiceDining:Destruct()
+    GuideTargets.CloseChoice(self)
 	UIMotionKit.Release(self)
 end
 

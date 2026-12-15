@@ -111,6 +111,9 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
             end
             if AttackerController then
                 local rpcOk, rpcError = pcall(function() -- 服务端通知客户端播放金币特效并处理惊喜礼盒收益引导的RPC结果
+                    if AttackerController._NewPlayerTutorialRewardState then
+                        require("Script.Function.NewPlayerTutorialRewardState").Checkpoint(AttackerController, "Income", GoldCount)
+                    end
                     UnrealNetwork.CallUnrealRPC(AttackerController, AttackerController, "FWDRPC_Call", "ClientTutorialSurpriseBoxReward", GoldCount)
                 end)
                 ugcprint("【TargetDummy+PostTakeDamageEvent】数据: rpcOk=" .. tostring(rpcOk) .. ", rpcError=" .. tostring(rpcError) .. ", AttackerController=" .. tostring(AttackerController))

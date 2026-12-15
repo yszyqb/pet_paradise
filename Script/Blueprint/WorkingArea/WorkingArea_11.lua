@@ -9,20 +9,32 @@
 --Edit Below--
 local WorkingAreaDisplayMount = require("Script.Common.Utils.WorkingAreaDisplayMount")
 local CareZoneSkillHelper = require("Script.Common.Utils.CareZoneSkillHelper")
+local WorkAreaSystem = require("Script.Common.Utils.WorkAreaSystem")
 local WorkingArea = {}
 local PlayerState = nil
 local WorkingUIPath = "Asset/Blueprint/Prefabs/UI/AN_DKDGQ.AN_DKDGQ_C" -- 进入打工区后弹出的DKDGQ提示UI资源路径
 local TipUIPath = "Asset/UI/WorkingUI/WorkingTip.WorkingTip_c"
 
 function WorkingArea:ReceiveBeginPlay()
-	self.AreaId = "WorkingArea_11" -- v5 3DUI 用：标识所属配置区
+	local cfg = WorkAreaSystem.GetAreaConfig("WorkingArea_11")
+	self.AreaId = cfg.AreaId
+	self.Level = cfg.WorkingLevelReq
+	self.WorkingLevel = cfg.WorkingLevelReq
+	self.BaseWorkGold = cfg.BaseGold
+	self.BaseWorkExp = cfg.BaseExp
+	self.IsSupremeArea = cfg.IsSupremeArea == true
+	if self:HasAuthority() then
+		UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", cfg.WorkingLevelReq)
+	end
 	WorkingAreaDisplayMount.Register(self, 11, 2)
 	PlayerState = UGCGameSystem.GetLocalPlayerState()
 	local DelayDelegate = ObjectExtend.CreateDelegate(self,
 		function()
 			if self:HasAuthority() == true then
-				UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", 1)
-				self:SetActorHiddenInGame(true)
+				UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", cfg.WorkingLevelReq)
+				if self.Sphere then
+					self.Sphere:SetHiddenInGame(true, true)
+				end
 			end
 		end
 	)

@@ -23,8 +23,9 @@ local function format(k,v)
     if k=="GlobalBroadcast" then return "开启" end
     if k=="WorkTimeReduce" then return "-"..v.." 秒" end
     if k=="PerfectMul" then return "+"..v.."×" end
-    if k=="BoostLimitAdd" or k=="AttrCapAdd" then return "+"..v end
-    return (k=="PolishCostReduce" and "-" or "+")..tonumber(string.format("%.2f",100*v)).."%"
+    if k=="BoostLimitAdd" or k=="AttrCapAdd" or k=="CareRestoreAdd" then return "+"..v end
+    local value=string.format("%.2f",100*v):gsub("0+$",""):gsub("%.$","")
+    return (k=="PolishCostReduce" and "-" or "+")..value.."%"
 end
 
 local function add(out,values)
@@ -53,6 +54,7 @@ local function lines(values)
 end
 
 local function display(w,visible,button)
+    if not w then return end
     w:SetVisibility(visible and (button and ESlateVisibility.Visible or ESlateVisibility.HitTestInvisible) or ESlateVisibility.Collapsed)
 end
 
@@ -79,7 +81,6 @@ function Book:Notify(message)
     display(self.TBToast,true)
     display(self.TBToastBg,true)
     display(self.TBToastPaw,true)
-    Motion.PlayButtonTap(self,self.TBToast,"notice")
     self.noticeId=self.noticeId+1
     local id=self.noticeId
     UGCGameSystem.SetTimer(self,function()
@@ -151,7 +152,7 @@ local function card(self,i,id,count)
         y=169
         if wide then x=610+(i-1)%2*627 y=169+math.floor((i-1)/2)*358 end
         skin=({"Solo","Pair","Tall","Wide"})[count]..(id==self.selected and "Pick" or "")
-        local title=t.Dynamic and (t.Obtain:gsub("（.-）.*"," · 第 1 名")) or t.Category.." · "..t.Duration
+        local title=t.Dynamic and t.Obtain or t.Category.." · "..t.Duration
         local values={title,"收集加成",summary(t,false),"佩戴专属",summary(t,true)}
         local center=x+(wide and 108 or w/2)
         place(icon,center-80,y+(wide and 48 or 91),160,160)
@@ -180,14 +181,13 @@ local function card(self,i,id,count)
 end
 
 function Book:Refresh()
-    self.visibleIds,self.counts,self.options,self.totals={},{},{},{}
+    self.visibleIds,self.counts,self.options={},{},{}
     local owned,dynamic=0,0
     for i,t in ipairs(rows) do
         if Titles.IsUnlocked(self.pc,t.Key) then
             owned=owned+1
             if t.Dynamic then dynamic=dynamic+1 end
             self.counts[t.Category]=(self.counts[t.Category] or 0)+1
-            add(self.totals,effects(t,false))
             if (self.category and self.category==t.Category) or
                (not self.category and (self.tab==0 or t.Dynamic==(self.tab==2))) then
                 table.insert(self.visibleIds,i)
@@ -210,7 +210,7 @@ function Book:Refresh()
     for _,i in ipairs(self.visibleIds) do if i==self.selected then found=true end end
     if not found then self.selected=self.visibleIds[1] end
     local t=rows[self.selected]
-    self.TBCatName:SetText(self.category or "称号分类")
+    self.TBCatName:SetText(self.category or "全部分类")
     image(self,self.TBCatPet,pet(index[self.category]))
     display(self.TBTab,not self.category)
     place(self.TBTab,1365+135*self.tab,28)
@@ -246,27 +246,32 @@ function Book:Refresh()
     end
     self.TBNow:SetText(self.worn and rows[self.worn].Name or "未佩戴")
     image(self,self.TBNowIcon,self.worn and art(self.worn) or "PerfectMul")
-    if self.worn then add(self.totals,effects(rows[self.worn],true)) end
+    -- 明细和底栏共用当前玩家的称号生效值，避免把礼盒金币算成打工金币。
+    local pool=Titles.GetProgressionBonuses and Titles.GetProgressionBonuses(self.pc)
+    self.totals=pool and pool.effects or {}
     for i=1,5 do
         local k=order[i]
+        self["TBKey"..(i-1)]:SetText(labels[k])
         self["TBSum"..(i-1)]:SetText(format(k,self.totals[k] or 0))
     end
 end
 
 function Book:Popup(mode)
+    if mode and not self.TBClose and not self.TBDismiss then return end
     self.mode=mode
     self.armed=nil
     for _,n in ipairs({"Shade","Panel","Dialog","Cross","Close","Dismiss","Shield"}) do
         display(self["TB"..n],mode,n=="Close" or n=="Dismiss" or n=="Shield")
     end
+    display(self.TBCross,mode and self.TBClose)
     display(self.TBInfo,mode=="help")
     local data={}
     if mode=="help" then
         self.TBDialog:SetText("称号规则")
         self.TBInfo:SetText("收集加成\n拥有后自动生效，多个称号的加成可以叠加。\n\n佩戴专属\n同时只能佩戴一个称号。点击卡片查看详情，\n双击卡片或点击下方按钮即可佩戴或取下。\n\n动态称号\n通常由实时排行榜榜首持有。\n掉榜后自动失效，已佩戴的称号也会取下。")
     elseif mode=="cats" then
-        self.TBDialog:SetText("称号分类")
-        data[1]={"P12","全部称号   "..self.owned}
+        self.TBDialog:SetText("全部分类")
+        data[1]={"P12","全部分类   "..self.owned}
         for i,c in ipairs(self.options) do data[i+1]={pet(index[c]),c.."   "..self.counts[c]} end
     elseif mode=="sum" then
         self.TBDialog:SetText("总加成明细")
@@ -289,7 +294,6 @@ function Book:Popup(mode)
             self["TBOptionText"..i]:SetText(e[2])
         end
     end
-    if mode then Motion.PlayPanelOpen(self,self.TBPanel) end
 end
 
 function Book:ReceiveTitle(key,ok,action)
@@ -299,7 +303,6 @@ function Book:ReceiveTitle(key,ok,action)
     if action=="wear" then
         self.pending=nil
         self:Notify(not ok and "保存失败，请重试" or self.worn and ("已佩戴 · "..rows[self.worn].Name) or "已取下称号")
-        if ok then Motion.PlayNodeUnlock(self,self.TBHero) end
     end
 end
 
@@ -323,6 +326,7 @@ end
 
 local function bind(self,name,target,action)
     local button=self["TB"..name]
+    if not button or not button.OnClicked then return end
     local callback=function()
         if not self.open then return end
         if target then Motion.PlayButtonTap(self,self["TB"..target],name) end
@@ -332,19 +336,109 @@ local function bind(self,name,target,action)
     button.OnClicked:Add(callback,self)
 end
 
+-- 退出键与外部销毁可能在同一帧触发；只向原路由归还一次。
+local function ReturnToPetMenu(widget)
+    if widget._PetPageNotified then return end
+    widget._PetPageNotified=true
+    local ok=pcall(function() require("Script.Common.UI.PetMenuRouter").Returned(widget) end)
+    if not ok then ugcprint("[PetMenu] 返回路由不可用") end
+end
+
+-- 保持纸张及点击区的 1920×1080 等比排版。用原有隐藏的纹理引用控件作衬底，
+-- 仅在纸张外露出暖色，不缩放文字、不拦截输入。整个窗口纵横比改变时无须重进。
+local function FitBook(self)
+    local bg=self.TBSourceOff
+    if not bg then return end
+    local ok=pcall(function()
+        local white=UGCObjectUtility.LoadObject(UGCGameSystem.GetUGCResourcesFullPath(
+            "Asset/UI/Entry/Textures/T_white1.T_white1"))
+        if not white then return end
+        local s=bg.Slot
+        s:SetZOrder(-1)
+        place(bg,-2880,-1620,7680,4320)
+        if self.TBShade then place(self.TBShade,-2880,-1620,7680,4320) end
+        bg:SetBrushFromTexture(white,false)
+        bg:SetColorAndOpacity({R=1,G=0.856,B=0.665,A=1})
+        display(bg,true)
+    end)
+    if not ok then display(bg,false) end
+end
+
+-- 不替换字库或字号，仅移除标题类字形上叠着的同色粗描边。
+local function ThinText(w)
+    if not w then return end
+    pcall(function()
+        local f=w.Font or w:GetFont()
+        local outline=f.OutlineSettings
+        if not outline or outline.OutlineSize==0 then return end
+        outline.OutlineSize=0
+        f.OutlineSettings=outline
+        w:SetFont(f)
+    end)
+end
+
+local function ClearOutlines(self)
+    for _,n in ipairs({"ActionText","CatName","Cross","Dialog","ExitLabel","Go","Heading",
+        "HelpLabel","Info","MoreLabel","Name","Now","Progress","Section0","Section1",
+        "Toast","TotalLabel"}) do ThinText(self["TB"..n]) end
+    for i=1,#rows do ThinText(self["TBLabel"..i]) end
+    for i=0,2 do ThinText(self["TBNav"..i]) end
+    for i=0,4 do ThinText(self["TBSum"..i]) end
+end
+
+-- 纸张右侧原有圆环的中心为 (1841,71)，只放整页退出，不与帮助混用。
+-- 帮助靠近收集进度；按钮与字形用同一矩形；弹层的 × 只消掉弹层。
+local function LayoutActions(self)
+    local function box(widget,x,y,w,h)
+        if widget and widget.Slot then place(widget,x,y,w,h) end
+    end
+    local exit=self.TBExit or self.TBHelp
+    local label=self.TBExitLabel or self.TBHelpLabel
+    if label then label:SetText("×") end
+    box(exit,1799,29,84,84)
+    box(label,1799,29,84,84)
+    if self.TBHelp and self.TBHelpLabel and self.TBHelp~=exit and self.TBHelpLabel~=label then
+        box(self.TBHelp,1000,33,76,76)
+        box(self.TBHelpLabel,1000,33,76,76)
+    else
+        if self.TBHelpLabel~=label then display(self.TBHelpLabel,false) end
+        if self.TBHelp~=exit then display(self.TBHelp,false) end
+    end
+    box(self.TBArrow,1290,48,47,47)
+    for i=0,2 do
+        box(self["TBFilter"..i],1377+135*i,40,135,62)
+        box(self["TBNav"..i],1377+135*i,40,135,62)
+    end
+    box(self.TBDialog,710,225,500,62)
+    box(self.TBClose,1236,216,78,78)
+    box(self.TBCross,1236,216,78,78)
+    box(self.TBDismiss,-2880,-1620,7680,4320)
+end
+
 function Book:Construct()
     if self.open then return end
+    self._PetPageLeaving,self._PetPageNotified=false,false
     self.pc=UGCGameSystem.GetLocalPlayerController()
     self.pc.TitleBookView=self
+    FitBook(self)
+    ClearOutlines(self)
+    LayoutActions(self)
     self.open=true
     self.handlers,self.textures={},{}
     self.serial,self.noticeId,self.tab,self.selected=0,0,0,1
     self.category,self.armed,self.pending=nil,nil,nil
     self.selected=ids[Titles.GetWearing(self.pc)]
-    bind(self,"Exit",nil,function() self:RemoveFromParent() end)
-    bind(self,"Category","CatPet",function() self:Popup("cats") end)
-    bind(self,"More","MoreLabel",function() self:Popup("sum") end)
-    bind(self,"Help","HelpLabel",function() self:Popup("help") end)
+    bind(self,self.TBExit and "Exit" or "Help",nil,function()
+        if self._PetPageLeaving then return end
+        if self.mode then self:Popup(nil); return end
+        self._PetPageLeaving=true
+        local ok,result=pcall(function() return self:RemoveFromParent() end)
+        if not ok or result==false then self._PetPageLeaving=false;return end
+        ReturnToPetMenu(self)
+    end)
+    bind(self,"Category",nil,function() self:Popup("cats") end)
+    bind(self,"More",nil,function() self:Popup("sum") end)
+    if self.TBExit and self.TBExitLabel then bind(self,"Help",nil,function() self:Popup("help") end) end
     bind(self,"Close",nil,function() self:Popup(nil) end)
     bind(self,"Dismiss",nil,function() self:Popup(nil) end)
     bind(self,"Wear","Action",function() self:RequestWear() end)
@@ -385,18 +479,17 @@ function Book:Construct()
     display(self.TBToastBg,false)
     display(self.TBToastPaw,false)
     self:Refresh()
-    Motion.PlayPanelOpen(self,self.TitleMain)
-    Motion.PlayAttention(self,self.TBFriend,{PeakScale=1.04})
-    Motion.PlayAttention(self,self.TBFrog,{PeakScale=1.05})
     UnrealNetwork.CallUnrealRPC(self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","sync","")
 end
 
 function Book:Destruct()
     self.open=false
+    self._PetPageLeaving=true
     if self.pc and self.pc.TitleBookView==self then self.pc.TitleBookView=nil end
     for button,fn in pairs(self.handlers or {}) do button.OnClicked:Remove(fn,self) end
     self.handlers,self.textures={},{}
     Motion.Release(self)
+    ReturnToPetMenu(self)
 end
 
 return Book
