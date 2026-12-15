@@ -1,0 +1,5 @@
+pet_paradise/Script/Blueprint/Prefabs/UI/ShanDian/ShanDian_FL.lua
+pet_paradise/Script/Blueprint/Prefabs/UI/ShanDian/ShanDian_DJLZB_2.lua
+pet_paradise/Script/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWLZB.lua
+pet_paradise/Script/Blueprint/Prefabs/UI/ShanDian/ShanDian_DJJB.lua
+pet_paradise/Script/Blueprint/Prefabs/UI/ShanDian/ShanDian_DJLZB.lua
