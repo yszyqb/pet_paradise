@@ -83,7 +83,7 @@ RebornConfig.UNLOCK = {
 -- ==================== 道具 / 存档键 / 属性名 ====================
 
 RebornConfig.ITEM_CRYSTAL = 8320045       -- 转生晶石
-RebornConfig.ITEM_KEEP_LEVEL = 8320009    -- 转生保级符
+RebornConfig.ITEM_KEEP_LEVEL = 8310085    -- 转生保级符
 RebornConfig.KEEP_LEVEL_RATIO = 0.30      -- 保级符保留比例：max(1, floor(需求等级 × 0.30))
 
 -- 10 万级老宠一键跃迁：免晶石、金币减免 80%（实付 20%）

@@ -15,6 +15,7 @@ Phase2ArchiveHelper.TOP_LEVEL_KEYS = {
 
 -- 预留给后续期数透传的顶层表键，避免旧运行态写回时丢失已存在数据
 Phase2ArchiveHelper.PASSTHROUGH_KEYS = {
+    "ShopBenefits", -- 限时权益、使用上限与领取日期
     "AutoCareEndTime",
     "EquippedTitle",
     "TaskProgressV2",

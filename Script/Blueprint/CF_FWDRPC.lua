@@ -1219,7 +1219,7 @@ function CF_FWDRPC.ClientSyncOasisPetPurchaseFlags(self, flags)
 end
 
 --- 客户端：打开绿洲币宠物自选券页面。
---- 先关闭背包与控制器上已有的商城宠物页，再创建全新的 ShanDian_CWLZB 实例并设为券模式；
+--- 先关闭背包与控制器上已有的商城宠物页，再创建全新的 ShanDian_CWJB 实例并设为券模式；
 --- 不使用 UIUtils 缓存，避免复用到已销毁或已设为金币模式的历史实例。
 --- @param self UGCPlayerController_C 客户端控制器实例
 --- @return nil 无返回值
@@ -1248,14 +1248,14 @@ function CF_FWDRPC.ClientOpenOasisPetVoucherPage(self)
     end
     self._oasisPetShopPage = nil
 
-    local PageClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWLZB.ShanDian_CWLZB_C'))
+    local PageClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWJB.ShanDian_CWJB_C'))
     if not PageClass then
-        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 无法加载 ShanDian_CWLZB 类")
+        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 无法加载 ShanDian_CWJB 类")
         return nil
     end
     local page = UserWidget.NewWidgetObjectBP(self, PageClass)
     if not page then
-        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 无法创建 ShanDian_CWLZB 实例")
+        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 无法创建 ShanDian_CWJB 实例")
         return nil
     end
     local modeOk = page.SetPaymentMode and page:SetPaymentMode("voucher") or false -- 券模式设置结果
@@ -3498,6 +3498,27 @@ function CF_FWDRPC.ClientWorkRateSourceSnapshot(self, petActor, selectionToken, 
     end)
     if not ok then ugcprint(tag .. "错误 error=" .. tostring(err)) return end
     ugcprint(tag .. "出口 token=" .. tostring(selectionToken))
+end
+
+--- 客户端展示推荐，关闭后不自动支付。
+function CF_FWDRPC.ClientStarShopOffer(self,id,missing)
+    local tag="【CF_FWDRPC+ClientStarShopOffer】"
+    if not self or self:HasAuthority() then ugcprint(tag.."错误 端侧异常") return end
+    local ok,err=pcall(function()
+        ugcprint(tag.."入口 self="..tostring(self).." HasAuthority=false ID="..tostring(id))
+        self._shopMissingSSR=missing==true
+        if not id or id==0 then return end
+        local page=_G._ShanDianCWJB
+        if page and UGCObjectUtility.IsObjectValid(page) and page._shopState then
+            require("Script.Common.ShopController").Offer(page,id)
+            return
+        end
+        local path="Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWJB.ShanDian_CWJB_C"
+        page=assert(UserWidget.NewWidgetObjectBP(self,UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(path))))
+        page._offerID=id
+        page:AddToViewport(1500)
+    end)
+    ugcprint(tag..(ok and "出口" or "错误 error="..tostring(err)))
 end
 
 return CF_FWDRPC

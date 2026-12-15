@@ -827,8 +827,12 @@ function PetWheelService.HandleSpinRequest(controller, drawCount)
         end
 
         for i = 1, count do
+            local previousUR=state.WheelPity.ur or 0
             local singleResult = PetWheelService.ExecuteSingleSpin(state, ownedSet, GrantPetCb, GrantItemCb)
             results[#results + 1] = singleResult
+            if previousUR<40 and state.WheelPity.ur>=40 then
+                require("Script.Common.PetShopRecommendation").Push(controller,{Kind="Wheel",Previous=previousUR,Current=state.WheelPity.ur,Committed=true})
+            end
         end
 
         SaveArchiveNow(controller, "SpinPetWheel_" .. tostring(count))
@@ -1080,4 +1084,5 @@ function PetWheelService.HandleOpenPetSelectBox(controller, boxItemId, targetPet
     end
 end
 
+PetWheelService.GrantShopPet=GrantNewPetByKeyServer
 return PetWheelService

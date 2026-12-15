@@ -1,0 +1,566 @@
+--- 单宿主商城。展示数据不能直接发货，交易只转交既有确认页或官方二次确认。
+local Shop = {} -- 宿主回调
+local Catalog = require("Script.Common.PetShopCatalog") -- 策划目录
+local Events = require("Script.Common.Utils.UGCEventSystem") -- 限购同步
+local Layout = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局
+local Wheel = require("Script.Common.PetWheelService") -- 已接入轮盘商品
+local Capacity = require("Script.Common.Utils.BackpackCapacityHelper") -- 背包前置校验
+local Commodity = require("Script.Common.Utils.CommodityIconHelper") -- 官方购买确认
+local Motion = require("Script.Common.UI.UIMotionKit") -- 统一商店过渡
+local visibility = ESlateVisibility -- 可见性枚举
+local filters = {"全部货币", "金币", "绿洲币"} -- 当前筛选项
+local giftIcons = {0,1,28,29,30,31,40,41,42,43,44,45} -- 礼包详情小图
+local coinNames = {"宠物急救包","基础干粮","便捷毛刷","精制罐头","柔顺喷雾","宠物清理卡","低级经验卡"} -- 金币道具
+local coinIcons = {8,9,10,11,35,37,12} -- 金币道具图
+local eggNames = {"低级随机宠物蛋","中级随机宠物蛋","高级随机宠物蛋"} -- 金币宠物
+local paid = { -- 仅复用已核对的 Shop 行与商品映射
+    [9000012]={"JCTGK","基础托管卡",13}, [9000013]={"GJTGK","高级托管卡",13},
+    [9000014]={"YJTGK","永久托管特权",13}, [9000009]={"QNYYJ","全能营养剂",14},
+    [9000011]={"CWJJB","宠物急救包",8}, [9000002]={"DGFBK","打工翻倍卡",15},
+    [9000003]={"WMDGK","完美打工卡",39}, [9000007]={"EWSYK","打工收益卡",39},
+    [9000050]={"HS","花束",36}, [9000051]={"SDK","扫荡卡",38},
+    [9000004]={"JYKX","等级经验卡·小",12}, [9000005]={"JYKZ","等级经验卡·中",12},
+    [9000006]={"JYKD","等级经验卡·大",12},
+    [9000047]={"QLCWD","小青龙",32,1}, [9000048]={"BHCWD","白虎",33,2},
+    [9000049]={"HLCWD","绯月",34,4},
+    [9000053]={"NWCWD","奶泡蛙",48,8}, [9000054]={"WLCWD","啸月狼",49,16},
+    [9000055]={"XWCWD","玄武",50,32}, [9000056]={"KFCWD","翠小羽",51,64},
+    [9000057]={"SYCWD","潮流鲨",52,128}, [9000058]={"XHCWD","香蕉猴",53,256}
+}
+local passes = { -- 会员商品仅使用已上线的两条购买链
+    [9000017]={"打工月卡",300,require("Script.Common.MonthCardBenefitConfig")},
+    [9000018]={"打工季卡",880,require("Script.Common.SeasonCardBenefitConfig")}
+}
+
+--- 记录宿主、客户端端侧和操作结果。
+local function log(self, name, value)
+    ugcprint("【ShopController+" .. name .. "】self=" .. tostring(self) .. " HasAuthority=客户端UI " .. tostring(value))
+end
+
+--- 所有按钮和事件使用同一异常边界，失败时不回退其他支付路径。
+local function guard(self, name, fn)
+    log(self, name, "入口")
+    local ok, result = pcall(fn) -- 捕获依赖失效
+    log(self, name, (ok and "出口 " or "错误 error=") .. tostring(result))
+    return ok
+end
+
+--- 动效失败立即恢复控件，不影响支付、切页与关闭。
+local function animate(self,widget,mode)
+    if not widget or not UGCTweenSystem then return end
+    local ok,group=pcall(function()
+        if mode=="open" then return Motion.PlayPanelOpen(self,widget,{StartScale=.96}) end
+        return Motion.PlaySlide(self,widget,0,20,0,0,"Base")
+    end)
+    if not ok then log(self,"animate","错误 error="..tostring(group)) end
+    if not ok or not group then pcall(Motion.ResetWidgetRender,widget) end
+end
+
+--- 根据动态状态切换显示；文本与图标不拦截点击。
+local function show(self, name, on, mode)
+    self[name]:SetVisibility(on and (mode or visibility.HitTestInvisible) or visibility.Collapsed)
+end
+
+--- 每个宿主只缓存当前会话使用的贴图。
+local function art(self, widget, key)
+    local cache = self._shopState.textures -- 限定在宿主生命周期
+    if not cache[key] then
+        cache[key] = UGCObjectUtility.LoadObject("/pet_paradise/Asset/UI/ShopFull/" .. key .. "." .. key)
+    end
+    if cache[key] then
+        self[widget]:SetBrushFromTexture(cache[key], false)
+    else
+        log(self, "art", "错误 贴图缺失 " .. key)
+    end
+    show(self, widget, cache[key] ~= nil)
+end
+
+--- 汇总策划和已上线商品，禁止用 ItemID 推算 ProductID。
+local function listing(tab, filter)
+    local result = {} -- 当前分类结果
+    local function add(entry) -- 货币筛选
+        if filter == 1 or filter == (entry.coin and 2 or 3) then
+            result[#result+1] = entry
+        end
+    end
+    if tab == 1 or tab == 2 then
+        for i, cfg in ipairs(tab == 1 and Catalog.Gifts or Catalog.NewItems) do
+            local hint = cfg.Reason or "" -- 推荐和限购分开展示
+            if cfg.Limit then
+                hint = (cfg.Period == "Day" and "每日" or "每周") .. "限购 " .. cfg.Limit .. " 次"
+            end
+            add({name=cfg.Name, desc=cfg.Description, price=cfg.PreviewPrice, hint=hint,
+                icon=tab == 1 and giftIcons[i] or nil, card=tab == 1 and cfg.Art or nil,
+                art=tab == 2 and cfg.Art or nil, id=cfg.ProductID, direct=true, reason=cfg.Reason, limit=cfg.Limit, physical=cfg.ItemID})
+        end
+    end
+    if tab == 2 or tab == 3 then
+        local pets = tab == 3 -- 宠物专用弹窗
+        for i, row in ipairs(pets and Catalog.PetEggs or Catalog.CoinRows) do
+            add({name=pets and eggNames[i] or coinNames[i], row=row, coin=true, icon=pets and i+3 or coinIcons[i],
+                egg=pets, bit=pets and i < 3 and i or nil, dialog=pets and "QueRenCWJB" or "QueRenDJJB"})
+        end
+        for _, id in ipairs(pets and Catalog.PetProducts or Catalog.ItemProducts) do
+            local spec, wheel = paid[id], Wheel.VOUCHER_PRODUCTS[id] -- 已知白名单
+            if spec then
+                add({name=spec[2], row=spec[1], id=id, icon=spec[3], bit=spec[4], pet=pets,
+                    dialog=pets and "QueRenCWLZB" or "QueRen"})
+            elseif wheel then
+                add({name=wheel.name, id=id, wheel=true, limit=wheel.isDailyDiscount and 1 or nil, desc=wheel.desc, price=wheel.price,
+                    hint=wheel.isDailyDiscount and "每日限购 1 次" or "", icon=id == 9000233 and 47 or 46})
+            end
+        end
+    elseif tab == 4 then
+        for _, id in ipairs(Catalog.PassProducts) do
+            local pass = assert(passes[id]) -- 仅接入月卡季卡
+            add({name=pass[1], id=id, price=pass[2], desc=id == 9000017 and "30天金币+20%、经验+30%、助力上限+5，每日营养剂，赠翻倍卡、基础托管卡及永久称号" or "90天金币+50%、经验+60%、完美倍率2.5，赠收益卡和高级托管卡，每日完美卡、离线托管+8小时", icon=3, pass=true})
+        end
+    end
+    return result
+end
+
+--- 每次打开及提交前重新获取库存和价格，券数异常不能切换币购。
+local function quote(self, item)
+    local s = self._shopState -- 入口方式固定
+    local pc = assert(STExtraGameplayStatics.GetFirstPlayerController(self)) -- 本地购买人
+    local q = {hint=item.hint or "", desc=item.desc or "", price=item.price, mode="coin"} -- 最新快照
+    if item.direct then
+        q.mode = "oasis"
+        if item.id == 9000113 then
+            q.desc="皇冠×3、时空聚宝令×2。按图鉴顺序补齐缺一只的 SSR 羁绊。暂无目标时保留资格，满足后自动发放。"
+        end
+    elseif item.row then
+        local tableName = item.coin and "CoinShop" or "Shop" -- 项目既有表
+        local path = UGCGameSystem.GetUGCResourcesFullPath("Asset/Data/Table/Customized/" .. tableName .. "." .. tableName)
+        local row = UGCGameSystem.GetTableDataByRowName(path, item.row) -- 与确认页相同的数据源
+        if not row or (item.id and tonumber(row.ItemID) ~= item.id) then
+            q.block = "商品信息异常"
+        else
+            q.rowID=tonumber(item.coin and row.ID or row.ItemID)
+            q.daily=item.coin and tonumber(row.DailyPurchaseLimit) or nil
+            q.price, q.desc = tonumber(row.Price), tostring(row.Introduction or "")
+            if item.bit then
+                local flags = tonumber(pc._oasisPetPurchaseFlags) or 0 -- 永久购买位
+                if item.egg then
+                    flags = tonumber(pc._petEggPurchaseFlags) or (pc.CoinShop and tonumber(pc.CoinShop.DJJYK)) or 0
+                end
+                q.hint = "永久限购 1 次"
+                if math.floor(flags / item.bit) % 2 == 1 then q.block = "已售罄" end
+            elseif item.coin and (tonumber(row.DailyPurchaseLimit) or 0) > 0 then
+                q.hint = "每日限购 " .. row.DailyPurchaseLimit .. " 次"
+            end
+            if item.pet and not q.block then
+                local ok, raw = pcall(function() return UGCBackpackSystemV2.GetItemCountV2(pc, 8310078) end)
+                local count = ok and tonumber(raw) or nil -- 绿洲币宠物自选券库存
+                if not count or count < 0 or count % 1 ~= 0 then
+                    q.block = "券库存未知"
+                elseif count > 0 then
+                    q.mode = "voucher"
+                elseif s.voucher then
+                    q.block = "自选券不足"
+                end
+            end
+        end
+    end
+    if not q.price or q.price <= 0 then q.block = q.block or "价格不可用" end
+    q.label = q.mode == "voucher" and "自选券 ×1" or ((q.price and string.format("%.0f",q.price) or "—"):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","") .. (item.coin and " 金币" or " 绿洲币"))
+    if q.block and not item.direct then q.label = q.block end
+    return q
+end
+
+--- 单条商品无法读取时禁售，其他商品仍可浏览。
+local function snapshot(self, item)
+    local ok, q = pcall(quote, self, item) -- 商品隔离
+    if ok then return q end
+    log(self, "snapshot", "商品=" .. tostring(item.name) .. " error=" .. tostring(q))
+    return {block="暂不可购", label="暂不可购", hint="", desc=""}
+end
+
+--- 还原详情图标名称。
+local function icon(item)
+    return item.art or string.format("T_ShopIcon%02d", item.icon)
+end
+
+--- 详情层显示期间禁用后层按钮。
+local function modal(self, enabled)
+    local s = self._shopState -- 当前控制器状态
+    for _, control in ipairs(s.background) do
+        control:SetIsEnabled(not enabled)
+    end
+    show(self, "ShopDetail", enabled and s.promo, visibility.Visible)
+    show(self, "ShopStandard", enabled and not s.promo, visibility.Visible)
+    if not enabled then s.selected, s.last = nil, nil end
+end
+
+--- 复用原确认页的余额、折扣价与官方限购查询，提交前再次计算。
+local BuyMax = require("Script.Blueprint.Prefabs.UI.ShanDian.QueRen.QueRen").BuyMax
+local steps = {Min="min", Down10=-10, Down1=-1, Up1=1, Up10=10, Max="max"} -- 数量按钮
+local function quantity(self,item,q,wanted)
+    local s=self._shopState -- 仅属于当前报价
+    local voucher=q.mode=="voucher"
+    local unit,maxCount,reason=tonumber(q.price) or 0,1,q.block
+    log(self,"quantity","入口 商品="..item.name.." 目标="..tostring(wanted))
+    if not reason and not voucher then
+        local probe={_productPrice=unit,_productItemID=item.id or q.rowID,
+            _currencyKind=item.coin and BuyMax.CURRENCY_GOLD or BuyMax.CURRENCY_TICKET,
+            _productPurchaseLimit=q.daily}
+        local balance,err=BuyMax.GetCurrencyBalance(probe)
+        unit=BuyMax.GetPayableUnitPrice(probe)
+        local limit=BuyMax.GetLimitRemain(probe)
+        local roomID=item.physical or (item.coin and not item.egg and q.rowID)
+        local room=roomID and BuyMax.GetBackpackRoomUnits({_productItemID=roomID})
+        if err or unit<=0 then
+            reason="报价不可用"
+            log(self,"quantity","错误 error="..tostring(err or unit))
+        else
+            maxCount=math.min(math.floor(balance/unit),2147483647)
+            if item.pet or item.egg or item.pass then maxCount=math.min(maxCount,1) end
+            if item.limit then maxCount=math.min(maxCount,item.limit) end
+            if limit then maxCount=math.min(maxCount,limit) end
+            if room then maxCount=math.min(maxCount,room) end
+            if maxCount<1 then
+                reason=limit==0 and "已售罄" or (room==0 and "背包已满" or "余额不足")
+            end
+        end
+    end
+    if reason then maxCount=0 end
+    local n=math.min(maxCount, math.max(1,math.floor(wanted=="max" and maxCount or tonumber(wanted) or 1)))
+    local currency=item.coin and "金币" or "绿洲币" -- 付款单位
+    s.quantity,s.unit=n,unit
+    self.ShopQtyValue:SetText(tostring(n))
+    self.ShopQtyInfo:SetText(voucher and "自选券兑换 · 限 1 份" or
+        string.format("单价 %.0f %s · %s",unit,currency,maxCount>0 and ("可购 1～"..maxCount.." 份") or "当前不可购"))
+    self.ShopStandardPrice:SetText(voucher and q.label or string.format("合计 %.0f %s",unit*n,currency))
+    for key,step in pairs(steps) do
+        local up=step=="max" or (type(step)=="number" and step>0)
+        self["ShopQty"..key]:SetIsEnabled((up and n<maxCount) or (not up and n>1))
+    end
+    self.ShopStandardBuyText:SetText(reason or (voucher and "兑换确认" or "购买确认"))
+    self.ShopStandardBuy:SetIsEnabled(not reason)
+    log(self,"quantity","出口 数量="..n.." 上限="..maxCount.." 单价="..unit.." 状态="..tostring(reason))
+    return n,unit
+end
+
+--- 查看详情，只产生报价快照，不提交订单。
+local function detail(self, item)
+    local s = self._shopState -- 当前详情选中项
+    local q = snapshot(self, item) -- 最新可用价格
+    local refresh=s.refreshing -- 限购同步时保留详情，避免重播入场
+    s.selected, s.last = item, q
+    local prefix=s.promo and "ShopDetail" or "ShopStandard"
+    art(self,prefix.."Art",icon(item))
+    self[prefix.."Name"]:SetText(item.name)
+    self[prefix.."Desc"]:SetText(q.desc)
+    self[prefix.."Hint"]:SetText(s.promo and item.reason or (item.reason==q.hint and "可随时在礼包商店购买" or q.hint))
+    self[prefix.."Price"]:SetText(q.label)
+    if not s.promo then
+        quantity(self,item,q,refresh and s.quantity or 1)
+    end
+    modal(self,true)
+    if not refresh then animate(self,self[prefix],"open") end
+    log(self, "detail", item.name .. " " .. q.label .. " " .. tostring(q.block))
+end
+
+--- 每次最多查询当前页的六条商品，分页不创建新商城。
+local function render(self)
+    local s = self._shopState -- 当前分类与筛选
+    local items = listing(s.tab, s.filter) -- 筛选后货架
+    local gift, pass = s.tab == 1, s.tab == 4 -- 不同展示形态
+    s.pages = math.max(1, math.ceil(#items / 6))
+    s.page = math.min(s.pages, math.max(1, s.page))
+    s.visible = {}
+    modal(self, false)
+    for i = 1, 4 do
+        show(self,"ShopTabActive"..i,s.tab==i)
+        show(self,"ShopTabSelected"..i,s.tab==i)
+        show(self,"ShopTab"..i.."Text",s.tab~=i)
+    end
+    for i = 1, 2 do
+        local key="ShopGiftPage"..i -- 礼包固定分组，独立于普通商品分页
+        show(self,key,gift,visibility.Visible)
+        show(self,key.."Active",gift and s.page==i)
+        show(self,key.."Selected",gift and s.page==i)
+        show(self,key.."Label",gift and s.page~=i)
+    end
+    show(self, "ShopGrid", not pass, visibility.SelfHitTestInvisible)
+    show(self, "ShopPasses", pass, visibility.SelfHitTestInvisible)
+    show(self, "ShopFilter", not gift and not pass, visibility.Visible)
+    show(self, "ShopFilterText", not gift and not pass)
+    self.ShopFilterText:SetText(filters[s.filter])
+    for _, key in ipairs({"Prev","Next"}) do
+        show(self, "Shop" .. key, not gift and s.pages > 1, visibility.Visible)
+        show(self, "Shop" .. key .. "Text", not gift and s.pages > 1)
+    end
+    self.ShopPrev:SetIsEnabled(s.page>1)
+    self.ShopNext:SetIsEnabled(s.page<s.pages)
+    show(self,"ShopPagePlate",not pass and not gift)
+    show(self, "ShopPage", not pass and not gift)
+    self.ShopPage:SetText(s.page .. " / " .. s.pages)
+    if pass then
+        s.visible = items
+    else
+        for i = 1, 6 do
+            local item = items[(s.page-1)*6+i] -- 稳定槽位
+            s.visible[i] = item
+            show(self, "ShopCard" .. i, item ~= nil, visibility.Visible)
+            for _, key in ipairs({"Name","Price","PricePlate","NamePlate"}) do show(self, "Shop" .. key .. i, item ~= nil) end
+            show(self,"ShopHintPlate"..i,false)
+            show(self,"ShopHint"..i,false)
+            show(self, "ShopArt" .. i, false)
+            show(self, "ShopIcon" .. i, false)
+            if item then
+                local q = snapshot(self, item) -- 动态价格和库存
+                art(self, (gift and "ShopArt" or "ShopIcon") .. i, item.card or icon(item))
+                self["ShopName" .. i]:SetText(item.name)
+                local hint=q.hint==item.reason and "" or q.hint
+                self["ShopHint"..i]:SetText(hint)
+                show(self,"ShopHintPlate"..i,hint~="")
+                show(self,"ShopHint"..i,hint~="")
+                self["ShopPrice" .. i]:SetText(q.label)
+            end
+        end
+    end
+    local key=table.concat({s.tab,s.page,s.filter},"/")
+    if s.rendered and s.rendered~=key then animate(self,pass and self.ShopPasses or self.ShopGrid,"slide") end
+    s.rendered=key
+    log(self, "render", "分类=" .. s.tab .. " 货币=" .. s.filter .. " 页=" .. s.page .. "/" .. s.pages)
+end
+
+--- 只清理由本宿主打开且仍有效的二级确认页。
+local function dismiss(self)
+    local s = self._shopState -- 隔离其他界面
+    local dialog = s and s.dialog
+    if s then s.dialog = nil end
+    if dialog and UGCObjectUtility.IsObjectValid(dialog) then
+        if dialog.CloseFromParent then
+            dialog:CloseFromParent("ShopClosed")
+        else
+            UGCWidgetManagerSystem.HideWidget(dialog)
+            UGCWidgetManagerSystem.DestroyWidget(dialog)
+        end
+    end
+end
+
+--- 二次确认前重新验证显示的商品；任何变化都回到详情。
+local function buy(self)
+    local s = self._shopState -- 详情和确认页共同宿主
+    local item, last = s.selected, s.last -- 用户刚确认的商品
+    if not item or not last or last.block then return "拒绝未开放商品" end
+    local q = snapshot(self, item) -- 防止库存变化造成支付切换
+    if q.block or q.mode ~= last.mode or q.price ~= last.price or q.desc ~= last.desc then
+        detail(self, item)
+        return "信息已变化，请重新确认"
+    end
+    local wanted,unit=s.quantity,s.unit -- 提交前核对用户实际选中的份数与单价
+    local count,current=quantity(self,item,q,wanted)
+    if count<1 or count~=wanted or unit~=current then return "数量或价格变化，请重新确认" end
+    local pc = assert(STExtraGameplayStatics.GetFirstPlayerController(self)) -- 当前购买人
+    modal(self, false)
+    s.popup=false
+    if item.dialog then
+        dismiss(self)
+        local path = "Asset/Blueprint/Prefabs/UI/ShanDian/QueRen/" .. item.dialog .. "." .. item.dialog .. "_C"
+        local cls = assert(UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(path))) -- 已有确认页
+        local dialog = assert(UserWidget.NewWidgetObjectBP(pc, cls)) -- 复用原限购、数量、支付与发放检查
+        s.dialog = dialog
+        local ok, err = pcall(function()
+            dialog:AddToViewport(2000)
+            if item.pet then dialog:LoadProductData(item.row, q.mode, self)
+            else dialog:LoadProductData(item.row) end
+            assert(dialog._productRowName == item.row and not dialog._loadFailed, "确认页商品载入失败")
+            if not item.pet and not item.egg then
+                BuyMax.RefreshCountDisplay(dialog,count)
+                assert(dialog._productCount==count,"确认页份数不同步")
+            end
+            if q.mode ~= "voucher" then
+                assert(tonumber(dialog._productPrice) == q.price, "确认页价格变化")
+                if item.id then assert(tonumber(dialog._productItemID) == item.id, "确认页商品编号变化") end
+            end
+        end)
+        if not ok then dismiss(self) error(err) end
+        return "转交确认页 " .. item.row .. " " .. q.mode
+    end
+    if item.pass and passes[item.id] then
+        local blocked, tip = Capacity.CheckGrantBlocked(pc, item.id) -- 月季卡随附物品
+        if blocked then Capacity.NotifyTip(pc, tip) return "背包容量不足或未知" end
+    elseif not item.direct and not (item.wheel and Wheel.VOUCHER_PRODUCTS[item.id]) then
+        return "拒绝未知商品"
+    end
+    local key = icon(item) -- 统一商城图标
+    Commodity.Buy(item.id, "/pet_paradise/Asset/UI/ShopFull/" .. key .. "." .. key, q.desc, count, "ShopController")
+    return "转交官方二次确认 " .. item.id
+end
+
+--- 原宠物确认页关闭后刷新可购买状态。
+function Shop.ConfirmClosed(self, dialog)
+    local s = self._shopState -- 防止旧弹窗回调覆盖新实例
+    if s and s.dialog == dialog then
+        s.dialog = nil
+        guard(self, "ConfirmClosed", function() render(self) end)
+    end
+end
+
+--- 购买标记同步，保留用户正在浏览的详情。
+local function sync(self)
+    if self._shopState then
+        guard(self, "sync", function()
+            local item = self._shopState.selected -- 先保留当前选择
+            render(self)
+            if item then s.refreshing=true detail(self, item) s.refreshing=false end
+        end)
+    end
+end
+
+--- 销毁时只解绑本实例注册的监听。
+function Shop.Unbind(self)
+    local s = self._shopState -- 生命周期保护
+    if not s then return end
+    guard(self, "dismiss", function() dismiss(self) end)
+    pcall(Motion.Release,self)
+    for _,widget in ipairs({self.ShopStage,self.ShopGrid,self.ShopPasses,self.ShopStandard,self.ShopDetail}) do
+        pcall(Motion.ResetWidgetRender,widget)
+    end
+    self._shopState = nil
+    if _G._ShanDianCWJB == self then _G._ShanDianCWJB = nil end
+    guard(self, "Unbind", function()
+        for _, name in ipairs({"PetEggPurchaseFlagsUpdated","OasisPetPurchaseFlagsUpdated"}) do
+            Events:RemoveListener(name, sync, self)
+        end
+        local pc = STExtraGameplayStatics.GetFirstPlayerController(self) -- 只清理当前宿主
+        if pc and pc._oasisPetShopPage == self then pc._oasisPetShopPage = nil end
+        for _, binding in ipairs(s.bindings) do
+            binding.control.OnClicked:Remove(binding.callback,self)
+            if binding.down then
+                binding.control.OnPressed:Remove(binding.down,self)
+                binding.control.OnReleased:Remove(binding.up,self)
+            end
+        end
+    end)
+end
+
+--- 关闭整个商城，恢复原主界面布局。
+function Shop.Close(self, reason)
+    local s=self._shopState
+    if not s then return end
+    log(self,"Close",reason)
+    local function finish()
+        if self._shopState~=s then return end
+        Shop.Unbind(self)
+        guard(self,"Close",function()
+            Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C"))
+            UGCWidgetManagerSystem.HideWidget(self)
+            UGCWidgetManagerSystem.DestroyWidget(self)
+        end)
+    end
+    if reason=="VoucherEntry" or not UGCTweenSystem then finish() return end
+    if s.closing then return end
+    s.closing=true
+    local ok,group=pcall(Motion.PlayPanelClose,self,self.ShopStage,{Duration=.16,OnFinished=finish})
+    if not ok or not group then finish() end
+end
+
+--- 蓝图宿主唯一入口；返回 false 时调用方可保持旧页面。
+function Shop.Bind(self, voucherMode)
+    if self._shopState then return true end
+    local s = {tab=voucherMode and 3 or 1, page=1, filter=voucherMode and 3 or 1, voucher=voucherMode,
+        textures={}, bindings={}, background={}} -- 页面状态仅属于当前实例
+    self._shopState = s
+    local ok = guard(self, "Bind", function()
+        local function bind(name, action, foreground) -- 保留回调以便精确解绑
+            local control = assert(self[name], "缺少按钮 " .. name)
+            local function callback()
+                if self._shopState == s and not s.busy and not s.closing then
+                    s.busy = true
+                    guard(self, name, action)
+                    s.busy = false
+                end
+            end
+            pcall(Motion.BindButton,self,control,{ExtraKey=name,PressScale=.96,HoverScale=1.018})
+            control.OnClicked:Add(callback, self)
+            local binding={control=control,callback=callback}
+            s.bindings[#s.bindings+1]=binding
+            local slot=name:match("^ShopCard(%d+)$")
+            if slot then
+                -- 商品画面在按钮上方，按压时让实际可见的图像也产生反馈。
+                local function press(down)
+                    if self._shopState~=s or s.closing or not UGCTweenSystem or Motion.ReducedMotion then return end
+                    local target=self[(s.tab==1 and "ShopArt" or "ShopIcon")..slot]
+                    local ok,group=pcall(Motion.PlayScale,self,target,down and .955 or 1,down and "Instant" or "Fast","ShopPress",nil,down and 1 or .955)
+                    if not ok or (not group and not down) then pcall(Motion.ResetWidgetRender,target) end
+                end
+                binding.down=function() press(true) end
+                binding.up=function() press(false) end
+                control.OnPressed:Add(binding.down,self)
+                control.OnReleased:Add(binding.up,self)
+            end
+            if not foreground then s.background[#s.background+1] = control end
+        end
+        bind("ShopClose", function() Shop.Close(self,"Back") end)
+        for i = 1, 4 do
+            bind("ShopTab" .. i, function()
+                s.tab, s.page, s.filter = i, 1, 1
+                render(self)
+            end)
+        end
+        for i = 1, 6 do
+            local function selectCard() -- 读取此刻槽位，不使用旧商品
+                if s.visible[i] then detail(self, s.visible[i]) end
+            end
+            bind("ShopCard" .. i, selectCard)
+            if i <= 2 then bind("ShopPass" .. i, selectCard) end
+        end
+        bind("ShopGiftPage1",function() s.page=1 render(self) end)
+        bind("ShopGiftPage2",function() s.page=2 render(self) end)
+        bind("ShopPrev", function() s.page = s.tab==1 and 1 or s.page - 1 render(self) end)
+        bind("ShopNext", function() s.page = s.tab==1 and 2 or s.page + 1 render(self) end)
+        bind("ShopFilter", function() s.filter, s.page = s.filter % 3 + 1, 1 render(self) end)
+        local function back()
+            s.promo=false
+            if s.popup then Shop.Close(self,"DismissOffer") else render(self) end
+        end
+        bind("ShopBack",back,true)
+        bind("ShopStandardBack",back,true)
+        bind("ShopBuy",function()
+            local item=s.selected
+            if item then s.promo=false detail(self,item) end
+        end,true)
+        for key,step in pairs(steps) do
+            local change=step -- 独立保存按钮步长
+            bind("ShopQty"..key,function()
+                if not s.selected or s.promo then return "无商品" end
+                local target=change
+                if type(change)=="number" then target=(s.quantity or 1)+change end
+                return quantity(self,s.selected,s.last,target)
+            end,true)
+        end
+        bind("ShopStandardBuy",function() return buy(self) end,true)
+        render(self)
+        animate(self,self.ShopStage,"open")
+        Events:AddListener("PetEggPurchaseFlagsUpdated", sync, self)
+        Events:AddListener("OasisPetPurchaseFlagsUpdated", sync, self)
+        Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C"))
+        return "入场券模式=" .. tostring(voucherMode)
+    end)
+    if not ok then Shop.Unbind(self) end
+    return ok
+end
+
+--- 只在空闲时展示服务端已匹配的推荐，每次只展示一个。
+function Shop.Offer(self, id)
+    return guard(self,"Offer",function()
+        local s = assert(self._shopState)
+        if s.selected or s.dialog or s.busy or s.closing or s.voucher then return "跳过正在操作的页面" end
+        for i,item in ipairs(listing(1,1)) do
+            if item.id == id and item.reason then
+                s.promo=true
+                s.tab,s.page,s.filter = 1,math.ceil(i/6),1
+                render(self)
+                detail(self,item)
+                return id
+            end
+        end
+        return "找不到推荐项"
+    end)
+end
+
+return Shop

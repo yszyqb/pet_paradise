@@ -217,6 +217,14 @@ Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/OasisPetVoucher.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/PetSelectBoxSSR.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/PetSelectBoxUR.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/SDK.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem1.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem11.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem12.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem2.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem3.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem4.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem5.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem6.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WheelTicketSingle.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WheelTicketTen.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WorkMult.lua
@@ -382,6 +390,8 @@ Script/Common/Attribute/AttributeHelper.lua
 Script/Common/BatchUseItemConfig.lua
 Script/Common/MonthCardBenefitConfig.lua
 Script/Common/PetMasterConfig.lua
+Script/Common/PetShopCatalog.lua
+Script/Common/PetShopRecommendation.lua
 Script/Common/PetStarService.lua
 Script/Common/PetTempleService.lua
 Script/Common/PetWheelService.lua
@@ -391,6 +401,10 @@ Script/Common/Ride/RideOccupancyManager.lua
 Script/Common/Ride/RidePetSelector.lua
 Script/Common/SeasonCardBenefitConfig.lua
 Script/Common/Service/PetDexService.lua
+Script/Common/ShopController.lua
+Script/Common/ShopDelivery.lua
+Script/Common/ShopFulfillment.lua
+Script/Common/ShopItemService.lua
 Script/Common/ue_enum_custom.lua
 Script/Common/ue_struct_custom.lua
 Script/Common/UI/BoostFeedback.lua

@@ -1738,7 +1738,7 @@ function Pet:StatusChange(value, Attribute)
         local ownerPawnForCalc = UGCActorComponentUtility.GetOwner(self)
         local ownerCtrlForCalc = self.PlayerController or (ownerPawnForCalc and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawnForCalc)) or nil
         if numericValue < 0 then
-            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrlForCalc, self)
+            local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrlForCalc) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrlForCalc, self)
             if decayMul <= 0 then
                 return true
             end
@@ -3474,7 +3474,7 @@ function Pet:CalculateWorkRates()
     -- B2. 完美打工（圣殿 6 永恒保姆契约强制视为完美打工）
     local ownerCtrlForWork = self.PlayerController or (player and UGCGameSystem and UGCGameSystem.GetPlayerControllerByPlayerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(player)) or nil
     local accPoolsForWork = PetProgressionCalc.GetAccountPools(ownerCtrlForWork)
-    local isPerfect = (accPoolsForWork and accPoolsForWork.autoCarePermanent == true)
+    local isPerfect = require("Script.Common.ShopItemService").Care(ownerCtrlForWork) or (accPoolsForWork and accPoolsForWork.autoCarePermanent == true)
         or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
     -- ugcprint("isPerfect=")
     if isPerfect then
@@ -3572,8 +3572,9 @@ function Pet:CalculateWorkRates()
     end
     -- ugcprint("[Pet+CalculateWorkRates] 乘区B结束: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
 
-    local finalGoldRate = permGoldRate + otherGoldRate - 1
-    local finalExpRate = permExpRate + otherExpRate - 1
+    local incense = require("Script.Common.ShopItemService").Rate(ownerCtrlForWork) -- 香炉只在最终收益乘一次
+    local finalGoldRate = (permGoldRate + otherGoldRate - 1)*incense
+    local finalExpRate = (permExpRate + otherExpRate - 1)*incense
     --ugcprint("【Pet+CalculateWorkRates】数据: player=" .. tostring(player) .. ", IsSupremeArea=" .. tostring(isSupremeArea) .. ", PermGoldRate=" .. tostring(permGoldRate) .. ", OtherGoldRate=" .. tostring(otherGoldRate) .. ", PermExpRate=" .. tostring(permExpRate) .. ", OtherExpRate=" .. tostring(otherExpRate) .. ", FinalGoldRate=" .. tostring(finalGoldRate) .. ", FinalExpRate=" .. tostring(finalExpRate))
 
     UGCAttributeSystem.SetGameAttributeValue(self, "GoldRate", finalGoldRate)
@@ -3683,7 +3684,7 @@ function Pet:Timer()
         --[[ output log disabled ]]
         if (workCountAfter <= 0 or not statusAllowsContinue) and self.IsWorking == true then
             local autoCarePools = timerOwnerController and PetProgressionCalc.GetAccountPools(timerOwnerController) or nil
-            if autoCarePools and autoCarePools.autoCarePermanent == true and self._ManualRecalledFromWork ~= true then
+            if (require("Script.Common.ShopItemService").Care(timerOwnerController) or (autoCarePools and autoCarePools.autoCarePermanent == true)) and self._ManualRecalledFromWork ~= true then
                 -- 永恒保姆契约：若某项状态偶发波动则补满并按最新上限原地续派，不中断打工、不瞬移、不刷屏
                 local statusMaxMap = PetProgressionCalc.GetPetStatusMax(timerOwnerController, self)
                 for _, attr in ipairs({ "HP", "Hunger", "Cleanliness", "Mood" }) do
@@ -3880,7 +3881,7 @@ function Pet:PreHealth(condition)
             local curHP = UGCAttributeSystem.GetGameAttributeValue(self, "HP") -- 健康衰减前的当前HP
             local ownerPawn = UGCActorComponentUtility.GetOwner(self)
             local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
-            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+            local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrl) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
             local hpChangeOk, hpChangeResult = pcall(function()
                 return self:StatusChange(-0.2 * decayMul, "HP")
             end)
@@ -3980,7 +3981,7 @@ function Pet:StatusKeep(Attribute, Condition)
         StatusTimer = UGCGameSystem.SetTimer(self, function()
             local ownerPawn = UGCActorComponentUtility.GetOwner(self)
             local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
-            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+            local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrl) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
             self:StatusChange(-5 * decayMul, Attribute)
         end, interval, true)
         self.TimeDic[Attribute] = StatusTimer
@@ -4048,7 +4049,7 @@ function Pet:ReceiveBeginPlay()
                 self.HungerTimer = UGCGameSystem.SetTimer(self, function()
                     local ownerPawn = UGCActorComponentUtility.GetOwner(self)
                     local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
-                    local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+                    local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrl) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
                     self:StatusChange(-0.14 * decayMul, "Hunger")
                 end, 10, true)
                 if self.RuntimeTimerHandles then
@@ -4063,7 +4064,7 @@ function Pet:ReceiveBeginPlay()
                 self.CleanTimer = UGCGameSystem.SetTimer(self, function()
                     local ownerPawn = UGCActorComponentUtility.GetOwner(self)
                     local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
-                    local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+                    local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrl) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
                     self:StatusChange(-0.1 * decayMul, "Cleanliness")
                 end, 10, true)
                 if self.RuntimeTimerHandles then

@@ -824,6 +824,10 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
         funcName, PetLabel(pet), detail.CostDetail.RebornCount, unlocked, count, tostring(myth),
         tostring(cost), #rolls, maxQuality))
 
+    if maxQuality and maxQuality>=5 and ReadItemCount(player,8310083)<1 then
+        local pc=require("Script.Common.Utils.PetSkillTargetHelper").ResolveOwnerController(player)
+        require("Script.Common.PetShopRecommendation").Push(pc,{Kind="Polish",Quality=maxQuality,ShortOfLocks=true,Committed=true})
+    end
     return true, nil, result
 end
 

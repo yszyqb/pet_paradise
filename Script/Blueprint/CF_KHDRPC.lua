@@ -1770,6 +1770,12 @@ function CF_KHDRPC.Server_SendLoad(self)
             local payload = PetWheelService.BuildClientSyncPayload(self)
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
         end)
+        pcall(function()
+            local offers=require("Script.Common.PetShopRecommendation")
+            offers.Push(self,{Kind="Init",Committed=true})
+            offers.Area(self)
+            require("Script.Common.ShopItemService").Login(self)
+        end)
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
@@ -4311,6 +4317,26 @@ function CF_KHDRPC.ServerRPC_EndWorkRateSource(self, token)
     end)
     ugcprint("【CF_KHDRPC+ServerRPC_EndWorkRateSource】出口 self=" .. tostring(self) .. " HasAuthority=true token="
         .. tostring(token) .. " ok=" .. tostring(ok) .. " error=" .. tostring(err))
+end
+
+--- 背包每次请求仅打开一个已登记的商城实体礼包，奖励与库存由服务端判定。
+function CF_KHDRPC.ServerRPC_OpenShopGift(self, itemID)
+    local authority = self and self:HasAuthority() == true
+    local prefix = "【CF_KHDRPC+ServerRPC_OpenShopGift】self=" .. tostring(self) .. " HasAuthority=" .. tostring(authority) .. " ItemID=" .. tostring(itemID)
+    ugcprint(prefix .. " 入口")
+    if not authority or type(itemID) ~= "number" or itemID <= 0 or itemID % 1 ~= 0 then
+        ugcprint(prefix .. " 错误退出 error=非权威端或编号非法")
+        return
+    end
+    local ok, result, reason = pcall(function()
+        for _, physicalID in pairs(require("Script.Common.ShopGiftIDs")) do
+            if physicalID == itemID then
+                return require("Script.Common.ShopDelivery").Open(self, itemID)
+            end
+        end
+        return false, "未登记的商城礼包"
+    end)
+    ugcprint(prefix .. (ok and " 出口 result=" or " 错误退出 error=") .. tostring(result) .. " reason=" .. tostring(reason))
 end
 
 return CF_KHDRPC

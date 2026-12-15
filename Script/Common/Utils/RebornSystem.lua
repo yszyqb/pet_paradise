@@ -693,8 +693,10 @@ function RebornSystem.ServerRPC_Reborn(pc, pet, useKeepTalisman)
         return
     end
 
+    local beforeShopReborn=RebornSystem.GetRebornCount(pet) -- 批量转生只触发一次
     local ok, err, info = RebornSystem.DoReborn(pet, useKeepTalisman == true)
     if ok then
+        require("Script.Common.PetShopRecommendation").Push(pc,{Kind="Rebirth",Previous=beforeShopReborn,Current=info and info.Count or RebornSystem.GetRebornCount(pet),Committed=true})
         RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_OK, "",
             info and info.Count or RebornSystem.GetRebornCount(pet),
             info and info.Level or RebornSystem.GetLevel(pet))
@@ -723,8 +725,10 @@ function RebornSystem.ServerRPC_BatchRebirth(pc, pet)
             RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet))
         return
     end
+    local beforeShopReborn=RebornSystem.GetRebornCount(pet) -- 批量转生只触发一次
     local ok, err, info = RebornSystem.BatchRebirth(pet)
     if ok then
+        require("Script.Common.PetShopRecommendation").Push(pc,{Kind="Rebirth",Previous=beforeShopReborn,Current=info and info.Count or RebornSystem.GetRebornCount(pet),Committed=true})
         RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_OK, "",
             info and info.Count or RebornSystem.GetRebornCount(pet),
             info and info.Level or RebornSystem.GetLevel(pet))
