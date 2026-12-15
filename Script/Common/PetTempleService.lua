@@ -631,7 +631,7 @@ function PetTempleService.RunAutoCarePatrolTick(controller)
         return false
     end
     local levels = PetTempleService.GetTempleLevels(controller)
-    if (levels[6] or 0) < 1 then
+    if (levels[6] or 0) < 1 and not require("Script.Common.ShopItemService").Care(controller) then
         PetTempleService.StopAutoCarePatrol(controller)
         return false
     end
@@ -642,6 +642,7 @@ function PetTempleService.RunAutoCarePatrolTick(controller)
         end
     end
 
+    require("Script.Common.ShopItemService").Daily(controller)
     local changedAny = false
     local statusNames = { "HP", "Hunger", "Cleanliness", "Mood" }
     local okStruct, structList = pcall(function() return controller.PetDataStrct end)
@@ -719,7 +720,7 @@ function PetTempleService.StartAutoCarePatrol(controller)
         return false
     end
     local levels = PetTempleService.GetTempleLevels(controller)
-    if (levels[6] or 0) < 1 then
+    if (levels[6] or 0) < 1 and not require("Script.Common.ShopItemService").Care(controller) then
         return false
     end
     if controller._TempleAutoCareTimer then

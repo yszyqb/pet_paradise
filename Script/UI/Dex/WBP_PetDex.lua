@@ -708,10 +708,10 @@ function WBP_PetDex:RefreshBoard(bonuses)
         string.format("图鉴积分：%d", bonuses.totalScore),
         string.format("里程碑：%d/15", bonuses.milestoneLevel),
         string.format("激活羁绊：%d/6", activeCount),
-        string.format("金币收益：+%.0f%%", bonuses.goldAdd * 100),
-        string.format("经验收益：+%.0f%%", bonuses.expAdd * 100),
-        string.format("礼盒伤害：+%.0f%%", bonuses.boxDmgAdd * 100),
-        string.format("魅力加成：+%.0f%%", bonuses.charmAdd * 100),
+        string.format("金币收益：+%.1f%%", bonuses.goldAdd * 100),
+        string.format("经验收益：+%.1f%%", bonuses.expAdd * 100),
+        string.format("礼盒伤害：+%.1f%%", bonuses.boxDmgAdd * 100),
+        string.format("魅力：+%d / +%.1f%%", bonuses.nrFlatCharm or 0, bonuses.charmAdd * 100),
         string.format("战力加成：+%d", bonuses.milestoneCP),
     }
     SafeSetText(ResolveWidget(self, "Text_Board"), table.concat(lines, "\n"))

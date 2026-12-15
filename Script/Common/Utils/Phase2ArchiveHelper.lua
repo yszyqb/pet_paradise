@@ -15,6 +15,7 @@ Phase2ArchiveHelper.TOP_LEVEL_KEYS = {
 
 -- 预留给后续期数透传的顶层表键，避免旧运行态写回时丢失已存在数据
 Phase2ArchiveHelper.PASSTHROUGH_KEYS = {
+    "ShopBenefits", -- 限时权益、使用上限与领取日期
     "AutoCareEndTime",
     "EquippedTitle",
     "TaskProgressV2",
@@ -461,13 +462,14 @@ function Phase2ArchiveHelper.ClearPetRuntimeMeta(controller)
     end
     pcall(function()
         controller._PetRuntimeMeta = {}
+        controller._WarehouseFavoriteByEntry = nil -- 换档时清除上一会话的标记及待提交批次。
     end)
 end
 
 --- 写入或合并单只宠物运行时元数据，并尽力同步到 PetActor.PetKey
 --- @param controller userdata|table|nil
 --- @param petActor any
---- @param meta table|nil `{ PetKey, StarLevel, RebirthLevel, Path, Behavior }`
+--- @param meta table|nil `{ PetKey, StarLevel, RebirthLevel, Path, Behavior, IsFavorite }`
 --- @return table|nil
 function Phase2ArchiveHelper.SetPetRuntimeMeta(controller, petActor, meta)
     if not controller or not petActor or type(meta) ~= "table" then
@@ -484,6 +486,11 @@ function Phase2ArchiveHelper.SetPetRuntimeMeta(controller, petActor, meta)
         return nil
     end
     local existing = type(store[petActor]) == "table" and store[petActor] or {}
+    -- 仅显式布尔值改变心爱标记，升星等局部合并保留已有状态。
+    local isFavorite = existing.IsFavorite == true
+    if type(meta.IsFavorite) == "boolean" then
+        isFavorite = meta.IsFavorite
+    end
     local resolvedKey = meta.PetKey
     if type(resolvedKey) ~= "string" or resolvedKey == "" then
         resolvedKey = existing.PetKey
@@ -500,6 +507,7 @@ function Phase2ArchiveHelper.SetPetRuntimeMeta(controller, petActor, meta)
         PetKey = (type(resolvedKey) == "string" and resolvedKey ~= "") and resolvedKey or nil,
         StarLevel = star,
         RebirthLevel = rebirth,
+        IsFavorite = isFavorite,
         Path = path,
         Behavior = behavior,
     }

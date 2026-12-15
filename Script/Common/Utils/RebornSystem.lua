@@ -761,6 +761,14 @@ function RebornSystem.ServerRPC_Reborn(pc, pet, useKeepTalisman, expected)
         ok, err = false, RebornConfig.ERR.INTERNAL
     end
     if ok then
+        -- 推荐失败不能打断已提交转生的结果回包。
+        local sent, reason = pcall(function()
+            require("Script.Common.PetShopRecommendation").Push(pc, {
+                Kind = "Rebirth", Previous = current,
+                Current = info and info.Count or RebornSystem.GetRebornCount(pet), Committed = true,
+            })
+        end)
+        if not sent then ugcprint(LOG_PREFIX .. funcName .. "】商城推荐失败: " .. tostring(reason)) end
         RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_OK, "",
             info and info.Count or RebornSystem.GetRebornCount(pet),
             info and info.Level or RebornSystem.GetLevel(pet))
@@ -790,8 +798,17 @@ function RebornSystem.ServerRPC_BatchRebirth(pc, pet)
             RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet))
         return
     end
+    local beforeShopReborn=RebornSystem.GetRebornCount(pet) -- 批量转生只触发一次
     local ok, err, info = RebornSystem.BatchRebirth(pet)
     if ok then
+        -- 推荐失败不能打断已提交转生的结果回包。
+        local sent, reason = pcall(function()
+            require("Script.Common.PetShopRecommendation").Push(pc, {
+                Kind = "Rebirth", Previous = beforeShopReborn,
+                Current = info and info.Count or RebornSystem.GetRebornCount(pet), Committed = true,
+            })
+        end)
+        if not sent then ugcprint(LOG_PREFIX .. funcName .. "】商城推荐失败: " .. tostring(reason)) end
         RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_OK, "",
             info and info.Count or RebornSystem.GetRebornCount(pet),
             info and info.Level or RebornSystem.GetLevel(pet))

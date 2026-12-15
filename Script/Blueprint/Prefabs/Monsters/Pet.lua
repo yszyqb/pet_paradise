@@ -22,6 +22,7 @@ local PowerCharmManager = require("Script.Common.Utils.PowerCharmManager")
 local SeasonCardBenefitConfig = require("Script.Common.SeasonCardBenefitConfig")
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物 EndPlay 权威进度解绑入口
 local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
+local WorkRateSnapshot = require("Script.Function.WorkRateSnapshot") -- 只记录当前仓库选中宠物的倍率变化
 local Pet = {}
 local PET_STAGE_BASE_SCALE_MAP = { -- 五个宠物阶段对应的基础模型缩放值
     [1] = 1.0, -- 第一阶段基础模型缩放
@@ -1628,7 +1629,8 @@ function Pet:TryRestoreReducedSize(reason)
     local reducing = 0 -- 当前是否处于缩小状态
     local hunger, cleanliness, health, mood = 0, 0, 0, 0 -- 四项核心状态
     local readOk, readErr = pcall(function()
-        reducing = UGCAttributeSystem.GetGameAttributeValue(self, "Reducing") or 0
+        reducing = PetProgressionCalc.ResolveReducing(UGCAttributeSystem.GetGameAttributeValue(self, "Level"),
+            UGCAttributeSystem.GetGameAttributeValue(self, "Size"), UGCAttributeSystem.GetGameAttributeValue(self, "Reducing"))
         hunger = UGCAttributeSystem.GetGameAttributeValue(self, "Hunger") or 0
         cleanliness = UGCAttributeSystem.GetGameAttributeValue(self, "Cleanliness") or 0
         health = UGCAttributeSystem.GetGameAttributeValue(self, "HP") or 0
@@ -1651,8 +1653,13 @@ function Pet:TryRestoreReducedSize(reason)
     local level = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Level")) or 1 -- 宠物等级
     local newSize = (math.floor((level - 1) / 20) + 1) / 1.0 -- 按等级计算的体型
     local scaleOk, scaleErr = pcall(function()
+        UGCAttributeSystem.SetGameAttributeValue(self, "Size", newSize)
         self:ApplyPetScale(newSize)
     end)
+    if self._workRateWatch then
+        local ok, err = pcall(self.CalculateWorkRates, self)
+        if not ok then ugcprint("【Pet+TryRestoreReducedSize】倍率刷新失败 error=" .. tostring(err)) end
+    end
     if scaleOk then
         ugcprint("【Pet+TryRestoreReducedSize】出口: 体型已复原, Reason=" .. callReason .. ", Level=" .. tostring(level) .. ", NewSize=" .. tostring(newSize))
     else
@@ -1731,7 +1738,7 @@ function Pet:StatusChange(value, Attribute)
         local ownerPawnForCalc = UGCActorComponentUtility.GetOwner(self)
         local ownerCtrlForCalc = self.PlayerController or (ownerPawnForCalc and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawnForCalc)) or nil
         if numericValue < 0 then
-            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrlForCalc, self)
+            local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrlForCalc) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrlForCalc, self)
             if decayMul <= 0 then
                 return true
             end
@@ -1887,7 +1894,8 @@ function Pet:StatusChange(value, Attribute)
         -- 缩小状态复原判定
         local reducing = 0 -- 是否处于缩小中
         local getReducingOk, getReducingErr = pcall(function()
-            reducing = UGCAttributeSystem.GetGameAttributeValue(self, "Reducing") or 0
+            reducing = PetProgressionCalc.ResolveReducing(UGCAttributeSystem.GetGameAttributeValue(self, "Level"),
+                UGCAttributeSystem.GetGameAttributeValue(self, "Size"), UGCAttributeSystem.GetGameAttributeValue(self, "Reducing"))
         end)
         if not getReducingOk then
             ugcprint("【Pet+StatusChange】错误: 读取Reducing失败 err=" .. tostring(getReducingErr))
@@ -1918,7 +1926,7 @@ function Pet:StatusChange(value, Attribute)
         if ownerPlayer then
             --[[ output log disabled ]]
             local playerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPlayer) -- 归属玩家Controller
-            if playerController and playerController.PetStateUI and playerController.PetStateUI.PetActor == self then
+            if playerController and ((playerController.PetStateUI and playerController.PetStateUI.PetActor == self) or playerController._rateSourceActor == self) then
                 --[[ output log disabled ]]
                 self:CalculateWorkRates()
             else
@@ -2947,21 +2955,9 @@ end
 
 -- 检查并重置体型（公共方法，避免重复代码）
 function Pet:CheckResetSize()
-    local hunger = UGCAttributeSystem.GetGameAttributeValue(self, "Hunger")
-    local cleanliness = UGCAttributeSystem.GetGameAttributeValue(self, "Cleanliness")
-    local health = UGCAttributeSystem.GetGameAttributeValue(self, "HP")
-    local mood = UGCAttributeSystem.GetGameAttributeValue(self, "Mood")
-    local reducing = UGCAttributeSystem.GetGameAttributeValue(self, "Reducing")
-    local Reset = (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90 and reducing == 1)
-    if Reset then
-        -- ugcprint("[Pet+CheckResetSize] 体型复原触发")
-        UGCAttributeSystem.SetGameAttributeValue(self, "Reducing", 0)
-        local level = UGCAttributeSystem.GetGameAttributeValue(self, "Level")
-        local newSize = (math.floor((level - 1) / 20) + 1) / 1.0
-        pcall(function()
-            self:ApplyPetScale(newSize)
-        end)
-        -- ugcprint("[Pet+CheckResetSize] 体型已复原至 " .. tostring(newSize))
+    -- 定时检查与结算后使用同一复原条件，避免结算前提前消除惩罚。
+    if self:HasAuthority() and self.WorkCompletedAfterReduce and UGCAttributeSystem.GetGameAttributeValue(self, "Reducing") == 1 then
+        self:TryRestoreReducedSize("CheckResetSize")
     end
 end
 
@@ -3408,7 +3404,7 @@ function Pet:CalculateWorkRates()
     local mood = UGCAttributeSystem.GetGameAttributeValue(self, "Mood") or 0
     local size = UGCAttributeSystem.GetGameAttributeValue(self, "Size") or 1
     local level = UGCAttributeSystem.GetGameAttributeValue(self, "Level") or 1
-    local reducing = UGCAttributeSystem.GetGameAttributeValue(self, "Reducing") or 0
+    local reducing = PetProgressionCalc.ResolveReducing(level, size, UGCAttributeSystem.GetGameAttributeValue(self, "Reducing"))
     local isSupremeAreaValue = UGCAttributeSystem.GetGameAttributeValue(self, "IsSupremeArea") or 0 -- 宠物离线前所在打工区的至尊区数值标记
     local isSupremeArea = tonumber(isSupremeAreaValue) == 1 -- 归一化后的至尊区布尔状态，避免Lua将数值0视为真
     -- ugcprint("[Pet+CalculateWorkRates] 宠物属性: hunger=" .. hunger .. ", clean=" .. cleanliness .. ", hp=" .. health .. ", mood=" .. mood .. ", size=" .. size .. ", level=" .. level .. ", reducing=" .. reducing .. ", isSupremeArea=" .. tostring(isSupremeArea))
@@ -3429,29 +3425,37 @@ function Pet:CalculateWorkRates()
     local permExpRate = 1.0
     local otherGoldRate = 1.0
     local otherExpRate = 1.0
+    -- 永久组与其他组各自从 1 起算，记录每个生效分支的实际增减。
+    local trace = self._workRateWatch and { watch = self._workRateWatch, rows = {}, perm = {1, 1}, other = {1, 1} }
+
 
     -- 乘区A：永久特权加成；各种礼包卡
     if monthlyCard ~= 0 then
         permGoldRate = permGoldRate + 0.2
         permExpRate = permExpRate + 0.3
+        if trace then WorkRateSnapshot.Record(trace, "perm", "月卡", permGoldRate, permExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 月卡加成: permGoldRate=" .. permGoldRate .. ", permExpRate=" .. permExpRate)
     end
     if seasonalCard ~= 0 then
         permGoldRate = permGoldRate + 0.5
         permExpRate = permExpRate + 0.6
+        if trace then WorkRateSnapshot.Record(trace, "perm", "季卡", permGoldRate, permExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 季卡加成: permGoldRate=" .. permGoldRate .. ", permExpRate=" .. permExpRate)
     end
     if luxuryGiftBag == 1 then
         permGoldRate = permGoldRate + 0.3
+        if trace then WorkRateSnapshot.Record(trace, "perm", "豪华礼包", permGoldRate, permExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 豪华礼包加成: permGoldRate=" .. permGoldRate)
     end
     if permTrust == 1 then
         permGoldRate = permGoldRate + 0.2
+        if trace then WorkRateSnapshot.Record(trace, "perm", "永久托管", permGoldRate, permExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 永久信任加成: permGoldRate=" .. permGoldRate)
     end
     if topGiftBag == 1 and isSupremeArea then
         -- 顶级礼包+至尊区：对齐离线 WorkIncomeCalculator 的 goldMultiplier * 2.0，等价于金币倍率 +1.0
         permGoldRate = permGoldRate + 1.0
+        if trace then WorkRateSnapshot.Record(trace, "perm", "顶级礼包·至尊区", permGoldRate, permExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 顶级礼包+至尊区加成: permGoldRate=" .. permGoldRate)
     end
     -- ugcprint("[Pet+CalculateWorkRates] 乘区A结束: permGoldRate=" .. permGoldRate .. ", permExpRate=" .. permExpRate)
@@ -3464,12 +3468,13 @@ function Pet:CalculateWorkRates()
     local levelExpBonus = (level - 1) * LEVEL_EXP_BONUS_PER_LEVEL -- 等级带来的经验加成
     otherGoldRate = otherGoldRate + levelGoldBonus
     otherExpRate = otherExpRate + levelExpBonus
+    if trace then WorkRateSnapshot.Record(trace, "other", "宠物等级", otherGoldRate, otherExpRate) end
     -- ugcprint("[Pet+CalculateWorkRates] 等级加成: levelBonus=" .. levelBonus .. ", otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     
     -- B2. 完美打工（圣殿 6 永恒保姆契约强制视为完美打工）
     local ownerCtrlForWork = self.PlayerController or (player and UGCGameSystem and UGCGameSystem.GetPlayerControllerByPlayerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(player)) or nil
     local accPoolsForWork = PetProgressionCalc.GetAccountPools(ownerCtrlForWork)
-    local isPerfect = (accPoolsForWork and accPoolsForWork.autoCarePermanent == true)
+    local isPerfect = require("Script.Common.ShopItemService").Care(ownerCtrlForWork) or (accPoolsForWork and accPoolsForWork.autoCarePermanent == true)
         or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
     -- ugcprint("isPerfect=")
     if isPerfect then
@@ -3498,22 +3503,31 @@ function Pet:CalculateWorkRates()
             perfectGoldMul = math.max(perfectGoldMul, 2.0) -- 体型5：2.0倍
         end
         local ownerCtrl = self.PlayerController or (player and UGCGameSystem and UGCGameSystem.GetPlayerControllerByPlayerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(player)) or nil
+        local winningTier = perfectGoldMul -- 取最高基础档，额外星级与词缀独立显示。
         local petPools = PetProgressionCalc.GetPetPools(ownerCtrl, self)
         if petPools and (petPools.perfectMulAdd or 0) > 0 then
             perfectGoldMul = perfectGoldMul + petPools.perfectMulAdd
         end
         -- 在线侧按「倍率相加」累加进 otherGoldRate，需先换算为相对 1.0 的加成量
         otherGoldRate = otherGoldRate + (perfectGoldMul - 1)
+        if trace then
+            local source = ({[1.5]="完美打工", [2]="完美打工·体型 5", [2.5]="完美打工·季卡", [3]="完美打工·至尊区"})[winningTier] or "完美打工"
+            local extra = perfectGoldMul - winningTier
+            WorkRateSnapshot.Record(trace, "other", source, otherGoldRate - extra, otherExpRate)
+            if extra > 0 then WorkRateSnapshot.Record(trace, "other", "完美加成·星级与词缀", otherGoldRate, otherExpRate) end
+        end
         -- ugcprint("[Pet+CalculateWorkRates] 完美打工加成: perfectGoldMul=" .. perfectGoldMul .. ", otherGoldRate=" .. otherGoldRate)
     end
 
     -- B3. 体型加成
     if size == 4 then
         otherExpRate = otherExpRate + 0.2
+        if trace then WorkRateSnapshot.Record(trace, "other", "体型 4", otherGoldRate, otherExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 体型4加成: otherExpRate=" .. otherExpRate)
     end
     if size == 5 then
         otherGoldRate = otherGoldRate + 0.3
+        if trace then WorkRateSnapshot.Record(trace, "other", "体型 5", otherGoldRate, otherExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 体型5加成: otherGoldRate=" .. otherGoldRate)
     end
     local nowSec = TimeUtils.GetCurrentTimeSec()
@@ -3522,12 +3536,14 @@ function Pet:CalculateWorkRates()
     if nowSec <= incomeDeadline then
         otherGoldRate = otherGoldRate + 0.5
         otherExpRate = otherExpRate + 0.5
+        if trace then WorkRateSnapshot.Record(trace, "other", "打工收益卡", otherGoldRate, otherExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 打工收益卡加成: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     end
 
     -- B5. 高级托管卡
     if advTrust ~= 0 then
         otherExpRate = otherExpRate + 0.3
+        if trace then WorkRateSnapshot.Record(trace, "other", "高级托管卡", otherGoldRate, otherExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 高级托管卡加成: otherExpRate=" .. otherExpRate)
     end
 
@@ -3535,6 +3551,7 @@ function Pet:CalculateWorkRates()
     if workDouble and workDouble > 0 then
         otherGoldRate = otherGoldRate + 1
         otherExpRate = otherExpRate + 1
+        if trace then WorkRateSnapshot.Record(trace, "other", "打工翻倍卡", otherGoldRate, otherExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 翻倍卡加成: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     end
 
@@ -3542,6 +3559,7 @@ function Pet:CalculateWorkRates()
     if reducing == 1 then
         otherGoldRate = otherGoldRate - 0.5
         otherExpRate = otherExpRate - 0.5
+        if trace then WorkRateSnapshot.Record(trace, "other", "缩小状态", otherGoldRate, otherExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 缩小惩罚: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     end
 
@@ -3549,16 +3567,22 @@ function Pet:CalculateWorkRates()
     if petWorkIncomeRateAdd ~= 0 then
         otherGoldRate = otherGoldRate + petWorkIncomeRateAdd
         otherExpRate = otherExpRate + petWorkIncomeRateAdd
+        if trace then WorkRateSnapshot.Record(trace, "other", "打工收益加成", otherGoldRate, otherExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 打工收益倍率加成: petWorkIncomeRateAdd=" .. tostring(petWorkIncomeRateAdd) .. ", otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     end
     -- ugcprint("[Pet+CalculateWorkRates] 乘区B结束: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
 
-    local finalGoldRate = permGoldRate + otherGoldRate - 1
-    local finalExpRate = permExpRate + otherExpRate - 1
+    local incense = require("Script.Common.ShopItemService").Rate(ownerCtrlForWork) -- 香炉只在最终收益乘一次
+    local finalGoldRate = (permGoldRate + otherGoldRate - 1)*incense
+    local finalExpRate = (permExpRate + otherExpRate - 1)*incense
     --ugcprint("【Pet+CalculateWorkRates】数据: player=" .. tostring(player) .. ", IsSupremeArea=" .. tostring(isSupremeArea) .. ", PermGoldRate=" .. tostring(permGoldRate) .. ", OtherGoldRate=" .. tostring(otherGoldRate) .. ", PermExpRate=" .. tostring(permExpRate) .. ", OtherExpRate=" .. tostring(otherExpRate) .. ", FinalGoldRate=" .. tostring(finalGoldRate) .. ", FinalExpRate=" .. tostring(finalExpRate))
 
     UGCAttributeSystem.SetGameAttributeValue(self, "GoldRate", finalGoldRate)
     UGCAttributeSystem.SetGameAttributeValue(self, "ExpRate", finalExpRate)
+    if trace then
+        local sent, sendError = pcall(WorkRateSnapshot.Send, self, ownerCtrlForWork, trace, finalGoldRate, finalExpRate, level, accPoolsForWork)
+        if not sent then ugcprint("【Pet+CalculateWorkRates】倍率明细同步失败 error=" .. tostring(sendError)) end
+    end
     --ugcprint("【Pet+CalculateWorkRates】分支: GoldRate与ExpRate属性写入成功")
     --ugcprint("【Pet+CalculateWorkRates】=== [计算宠物打工倍率]完毕：成功 ===")
     else
@@ -3617,6 +3641,9 @@ function Pet:Timer()
         -- 检查体型复原
         self:CheckResetSize()
 
+        -- 结算前读取当前道具、缩小和完美状态，避免依赖仓库是否选中过。
+        local rateOK, rateErr = pcall(self.CalculateWorkRates, self)
+        if not rateOK then ugcprint("【Pet+Timer】刷新倍率失败 self=" .. tostring(self) .. " error=" .. tostring(rateErr)) end
         -- 结算本轮打工
         UGCGameSystem.SendModeCustomEvent("WorkGold", self)
         self:BroadcastPetParticleEffect("Work")
@@ -3657,7 +3684,7 @@ function Pet:Timer()
         --[[ output log disabled ]]
         if (workCountAfter <= 0 or not statusAllowsContinue) and self.IsWorking == true then
             local autoCarePools = timerOwnerController and PetProgressionCalc.GetAccountPools(timerOwnerController) or nil
-            if autoCarePools and autoCarePools.autoCarePermanent == true and self._ManualRecalledFromWork ~= true then
+            if (require("Script.Common.ShopItemService").Care(timerOwnerController) or (autoCarePools and autoCarePools.autoCarePermanent == true)) and self._ManualRecalledFromWork ~= true then
                 -- 永恒保姆契约：若某项状态偶发波动则补满并按最新上限原地续派，不中断打工、不瞬移、不刷屏
                 local statusMaxMap = PetProgressionCalc.GetPetStatusMax(timerOwnerController, self)
                 for _, attr in ipairs({ "HP", "Hunger", "Cleanliness", "Mood" }) do
@@ -3854,7 +3881,7 @@ function Pet:PreHealth(condition)
             local curHP = UGCAttributeSystem.GetGameAttributeValue(self, "HP") -- 健康衰减前的当前HP
             local ownerPawn = UGCActorComponentUtility.GetOwner(self)
             local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
-            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+            local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrl) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
             local hpChangeOk, hpChangeResult = pcall(function()
                 return self:StatusChange(-0.2 * decayMul, "HP")
             end)
@@ -3902,12 +3929,16 @@ function Pet:PreReduce(condition)
             end
         end)
         self.ReduceTimer = UGCGameSystem.SetTimer(self, function()
-            -- ugcprint("[Pet+ReduceTimer] 缩小触发")
-            local Size = UGCAttributeSystem.GetGameAttributeValue(self, "Size")
-            local NewSize = Size - 1
-            if NewSize <= 0 then
-                NewSize = 1
+            self.ReduceTimer = nil
+            if not self:HasAuthority() then return end
+            local Size = tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Size")) or 1
+            -- 计时期间可能已护理或升级，只有真实降档才允许写惩罚。
+            if Size <= 1 then return end
+            for _, key in ipairs({"Hunger", "Cleanliness", "HP", "Mood"}) do
+                if (tonumber(UGCAttributeSystem.GetGameAttributeValue(self, key)) or 100) >= 30 then return end
             end
+            local NewSize = Size - 1
+            ugcprint("【Pet+PreReduce】实际降档 self=" .. tostring(self) .. " HasAuthority=true Size=" .. Size .. " -> " .. NewSize)
             -- ugcprint("[Pet+ReduceTimer] Size=" .. tostring(Size) .. ", NewSize=" .. tostring(NewSize))
             pcall(function()
                 self:ApplyPetScale(NewSize)
@@ -3917,6 +3948,10 @@ function Pet:PreReduce(condition)
             UGCAttributeSystem.SetGameAttributeValue(self, "Reducing", 1)
             -- 商业化测试用例「宠物体型倒退」：缩小后必须完成1次打工才允许恢复体型，此处重置打工标记
             self.WorkCompletedAfterReduce = false
+            if self._workRateWatch then
+                local ok, err = pcall(self.CalculateWorkRates, self)
+                if not ok then ugcprint("【Pet+PreReduce】倍率刷新失败 error=" .. tostring(err)) end
+            end
         end, 3, false)
         pcall(function() table.insert(self.RuntimeTimerHandles, self.ReduceTimer) end)
         -- ugcprint("[Pet+PreReduce] ReduceTimer已创建")
@@ -3946,7 +3981,7 @@ function Pet:StatusKeep(Attribute, Condition)
         StatusTimer = UGCGameSystem.SetTimer(self, function()
             local ownerPawn = UGCActorComponentUtility.GetOwner(self)
             local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
-            local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+            local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrl) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
             self:StatusChange(-5 * decayMul, Attribute)
         end, interval, true)
         self.TimeDic[Attribute] = StatusTimer
@@ -4014,7 +4049,7 @@ function Pet:ReceiveBeginPlay()
                 self.HungerTimer = UGCGameSystem.SetTimer(self, function()
                     local ownerPawn = UGCActorComponentUtility.GetOwner(self)
                     local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
-                    local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+                    local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrl) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
                     self:StatusChange(-0.14 * decayMul, "Hunger")
                 end, 10, true)
                 if self.RuntimeTimerHandles then
@@ -4029,7 +4064,7 @@ function Pet:ReceiveBeginPlay()
                 self.CleanTimer = UGCGameSystem.SetTimer(self, function()
                     local ownerPawn = UGCActorComponentUtility.GetOwner(self)
                     local ownerCtrl = self.PlayerController or (ownerPawn and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)) or nil
-                    local decayMul = PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
+                    local decayMul = require("Script.Common.ShopItemService").Care(ownerCtrl) and 0 or PetProgressionCalc.GetStatusDecayMultiplier(ownerCtrl, self)
                     self:StatusChange(-0.1 * decayMul, "Cleanliness")
                 end, 10, true)
                 if self.RuntimeTimerHandles then

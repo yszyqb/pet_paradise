@@ -853,6 +853,16 @@ function UGCPlayerController:OnBuyPet(bSucceeded, PlayerKey, CommodityID, Count,
     if tonumber(selfPlayerKey) ~= tonumber(PlayerKey) then
         return
     end
+    -- 仅接收官方成功回调，玩家校验沿用上方逻辑。
+    local pid = tonumber(ProductID)
+    if pid and ((pid>=9000101 and pid<=9000106) or (pid>=9000111 and pid<=9000116) or (pid>=9000121 and pid<=9000132)) then
+        local ok,handled=pcall(function() return require("Script.Common.ShopDelivery").Handle(self,pid,Count) end)
+        if not ok or not handled then
+            ugcprint("【UGCPlayerController+OnBuyPet】商城异常 error="..tostring(handled))
+            ControllerExitGame.MarkExternalTransactionUnresolved(self,"StarShopCallback_"..pid)
+        end
+        return
+    end
     local wheelOk, wheelHandled = pcall(function()
         local PetWheelService = require("Script.Common.PetWheelService")
         return PetWheelService.HandleVoucherPurchaseCallback(self, ProductID, Count)
@@ -1007,6 +1017,9 @@ function UGCPlayerController:CheckPlayerRankingFirstPlace()
             local isFirstPlace = false -- 当前缓存中是否至少有一个榜单排名第一
             for _, rankID in ipairs(checkRankIDs) do
                 local queryOk, playerRankData = pcall(globalActor.GetPlayerRankData, globalActor, uid, rankID, 0) -- 单个当期榜单查询结果或错误信息
+                if queryOk and playerRankData then
+                    pcall(function() require("Script.Common.PetShopRecommendation").Rank(self,globalActor,rankID,playerRankData) end)
+                end
                 local rank = queryOk and playerRankData and tonumber(playerRankData.Rank) or -1 -- 当前榜单缓存中的玩家名次
                 ugcprint("【UGCPlayerController+CheckPlayerRankingFirstPlace】关键数据: UID=" .. tostring(uid) .. ", RankID=" .. tostring(rankID) .. ", QueryOk=" .. tostring(queryOk) .. ", Rank=" .. tostring(rank))
                 if not queryOk then

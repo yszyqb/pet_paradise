@@ -129,7 +129,7 @@ function WorkIncomeCalculator.Calculate(ownerPawn, targetPet, options)
     local mood = GetAttr(targetPet, "Mood", 0)
     local size = GetAttr(targetPet, "Size", 1)
     local level = GetAttr(targetPet, "Level", 1)
-    local reducing = GetAttr(targetPet, "Reducing", 0)
+    local reducing = require("Script.Common.Utils.PetProgressionCalc").ResolveReducing(level, size, GetAttr(targetPet, "Reducing", 0))
 
     local isPerfect = (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
     if not isPerfect and workPerfectCard == 1 then

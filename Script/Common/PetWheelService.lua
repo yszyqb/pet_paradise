@@ -280,6 +280,18 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
     PetWheelService.RefreshWeeklyResetIfNeeded(state, nowSec)
     local sec = SafeNowSec(nowSec)
     local petMetaBySlot = {}
+    -- 业务槽来自仓库，不能以宠物结构数组顺序推断同种宠物的身份。
+    local warehouse = controller and controller.WarehouseData
+    local slotByActor = {}
+    if warehouse then
+        for slot = 1, #warehouse do
+            local entry = warehouse[slot]
+            if entry and entry.PetActor then
+                slotByActor[entry.PetActor] = slot
+            end
+        end
+    end
+    local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 仅读服务端权威等级与稳定记录。
     local okStruct, structList = pcall(function() return controller.PetDataStrct end)
     if okStruct and structList then
         local count = 0
@@ -316,11 +328,20 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
                     end
                 end
                 local cfg = PetMasterConfig.ResolvePetConfig(petPath, petKey, ui3d)
-                petMetaBySlot[i] = {
-                    petKey = (cfg and cfg.PetKey) or petKey or "",
-                    starLevel = math.max(0, math.min(5, math.floor(tonumber(starLevel) or 0))),
-                    rebirthLevel = math.max(0, math.floor(tonumber(rebirthLevel) or 0)),
-                }
+                local slot = petActor and slotByActor[petActor] or nil -- 目标仓库原槽
+                if not next(slotByActor) then
+                    slot = i -- 仓库尚未初始化时兼容原有同步顺序。
+                end
+                if slot then
+                    local level = ExpLevelUp.GetAuthoritativeValues(controller, item, petActor)
+                    petMetaBySlot[slot] = {
+                        isFavorite = runtimeMeta ~= nil and runtimeMeta.IsFavorite == true,
+                        level = math.max(1, math.floor(tonumber(level) or 1)),
+                        petKey = (cfg and cfg.PetKey) or petKey or "",
+                        starLevel = math.max(0, math.min(5, math.floor(tonumber(starLevel) or 0))),
+                        rebirthLevel = math.max(0, math.floor(tonumber(rebirthLevel) or 0)),
+                    }
+                end
             end
         end
     end
@@ -806,8 +827,12 @@ function PetWheelService.HandleSpinRequest(controller, drawCount)
         end
 
         for i = 1, count do
+            local previousUR=state.WheelPity.ur or 0
             local singleResult = PetWheelService.ExecuteSingleSpin(state, ownedSet, GrantPetCb, GrantItemCb)
             results[#results + 1] = singleResult
+            if previousUR<40 and state.WheelPity.ur>=40 then
+                require("Script.Common.PetShopRecommendation").Push(controller,{Kind="Wheel",Previous=previousUR,Current=state.WheelPity.ur,Committed=true})
+            end
         end
 
         SaveArchiveNow(controller, "SpinPetWheel_" .. tostring(count))
@@ -1059,4 +1084,5 @@ function PetWheelService.HandleOpenPetSelectBox(controller, boxItemId, targetPet
     end
 end
 
+PetWheelService.GrantShopPet=GrantNewPetByKeyServer
 return PetWheelService

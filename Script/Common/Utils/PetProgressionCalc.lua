@@ -532,8 +532,13 @@ function PetProgressionCalc.GetAccountPools(pc, context)
     local affixScoreSum = affixAccountHook and SafeNumber(affixAccountHook.affixScoreSum, 0) or 0
 
     return {
+        -- 暴露结算的实际分项，展示端不复制配置或重新加算。
+        templeGold = temple1Gold, templeExp = temple2Exp,
+        titleGold = titleGold, titleExp = titleExp,
+        auraGold = urAuraGold, auraExp = urAuraExp,
         accountGoldPool = 1.0 + dex.goldAdd + temple1Gold + titleGold + urAuraGold,
         accountExpPool = 1.0 + dex.expAdd + temple2Exp + titleExp + urAuraExp,
+        templeCharm = temple4Attr, titleCharm = titleCharm,
         accountCharmMul = 1.0 + temple4Attr + dex.charmAdd + titleCharm,
         accountBoxDmgAdd = temple4Attr + dex.boxDmgAdd + urAuraBoxDmg + ssr03BoxDmg + titleBoxDmg + affixBoxDmg,
         nrFlatCharm = dex.nrFlatCharm,
@@ -654,6 +659,10 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
         tier = tier,
         isActiveOnField = isActiveOnField,
         tierRebirthExtraMul = info.rebirthExtraMul or 1.0,
+        tierGold = tierGold, tierExp = tierExp,
+        passiveGold = passiveGold, passiveExp = passiveExp,
+        starGold = starGoldEffective, starExp = starExpEffective,
+        affixGold = affixGold, affixExp = affixExp,
         petGoldPool = 1.0 + tierGold + passiveGold + starGoldEffective + affixGold,
         petExpPool = 1.0 + tierExp + passiveExp + starExpEffective + affixExp,
         starCharmAdd = starCharmAdd,
@@ -710,7 +719,11 @@ function PetProgressionCalc.ComputeFinalWorkReward(pc, pet, baseGold, baseExp, o
 
     local offlineMul = 1.0
     if opts.isOffline then
-        offlineMul = math.max(1.0, acc.offlineTempleMul) * (1.0 + petPools.passiveOfflineAdd + acc.titleOfflineAdd)
+        local entryAdd = require("Script.Common.Utils.BonusPool").PetGet(pet, "Offline") -- 本宠 AF_08 已为小数
+        if entryAdd > 0 then
+            entryAdd = entryAdd * PetProgressionCalc.GetPetStarAffixAmplify(pc, pet, context)
+        end
+        offlineMul = math.max(1.0, acc.offlineTempleMul) * (1.0 + petPools.passiveOfflineAdd + acc.titleOfflineAdd + entryAdd)
     end
 
     local finalGold = SafeFloorClamp(oldOnlineGold * petPools.rebirthGoldMul * acc.accountGoldPool * petPools.petGoldPool * buffMul * offlineMul)
@@ -787,15 +800,32 @@ function PetProgressionCalc.GetPetStatusMax(pc, pet, playerPawn, context)
 end
 
 --- 计算单宠有效魅力值
-function PetProgressionCalc.GetPetEffectiveCharm(pc, pet, savedCharm, level, context)
-    local acc = PetProgressionCalc.GetAccountPools(pc, context)
-    local petPools = PetProgressionCalc.GetPetPools(pc, pet, { ownedPets = acc.ownedPets })
+function PetProgressionCalc.GetPetEffectiveCharm(pc, pet, savedCharm, level, context, accountPools, singlePools, sources)
+    local acc = accountPools or PetProgressionCalc.GetAccountPools(pc, context)
+    local petPools = singlePools or PetProgressionCalc.GetPetPools(pc, pet, { ownedPets = acc.ownedPets })
     local info = petPools.info
     local lv = math.max(1, math.floor(SafeNumber(level, info.level)))
     local baseCharm, perLevel = PetMasterConfig.GetCharmRule(info.petPath, info.petKey)
     local minCharm = (baseCharm or 100) + (lv - 1) * (perLevel or 100)
     local baseEffective = math.max(SafeNumber(savedCharm, 0), minCharm) + acc.nrFlatCharm
     local charmMul = math.max(1.0, acc.accountCharmMul + petPools.starCharmAdd + petPools.affixCharmAdd)
+    -- 仅仓库订阅时收集来源，其他调用的返回值与计算顺序保持不变。
+    if sources then
+        local function record(name, value, mode)
+            if value and value ~= 0 then
+                sources[#sources + 1] = { source = name, value = value, mode = mode or "flat" }
+            end
+        end
+        record("基础魅力", baseCharm or 100, "base")
+        record("等级成长", (lv - 1) * (perLevel or 100))
+        record("额外魅力", math.max(0, SafeNumber(savedCharm, 0) - minCharm))
+        record("图鉴点亮", acc.nrFlatCharm)
+        record("神殿·战神图腾", acc.templeCharm, "percent")
+        record("图鉴加成", acc.dex.charmAdd, "percent")
+        record("称号加成", acc.titleCharm, "percent")
+        record("星魂加成", petPools.starCharmAdd, "percent")
+        record("词缀加成", petPools.affixCharmAdd, "percent")
+    end
     return SafeFloorClamp(baseEffective * charmMul)
 end
 
@@ -924,6 +954,15 @@ function PetProgressionCalc.GetPetStarAffixAmplify(pc, pet, context)
         return 1.10
     end
     return 1.00
+end
+
+--- 仅纠正有等级和体型实证的假缩小，缺失字段不推断。
+function PetProgressionCalc.ResolveReducing(level, size, flag)
+    local lv, stage = tonumber(level), tonumber(size)
+    if tonumber(flag) == 1 and lv and lv >= 1 and stage and stage >= math.floor((lv - 1) / 20) + 1 then
+        return 0
+    end
+    return tonumber(flag) or 0
 end
 
 return PetProgressionCalc

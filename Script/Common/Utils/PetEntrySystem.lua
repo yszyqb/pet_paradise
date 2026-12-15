@@ -831,6 +831,17 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
         funcName, PetLabel(pet), detail.CostDetail.RebornCount, unlocked, count, tostring(myth),
         tostring(cost), #rolls, maxQuality))
 
+    if maxQuality and maxQuality >= 5 then
+        local sent, reason = pcall(function()
+            if ReadItemCount(player, PetEntryConfig.ITEMS.SoulLock) < 1 then
+                local pc = require("Script.Common.Utils.PetSkillTargetHelper").ResolveOwnerController(player)
+                require("Script.Common.PetShopRecommendation").Push(pc, {
+                    Kind = "Polish", Quality = maxQuality, ShortOfLocks = true, Committed = true,
+                })
+            end
+        end)
+        if not sent then ugcprint("【PetEntrySystem+Polish】商城推荐失败: " .. tostring(reason)) end
+    end
     return true, nil, result
 end
 

@@ -450,6 +450,9 @@ local function SettleEntry(entry, amount)
         ugcprint("[ExpLevelUp+SettleEntry] 升级: " .. tostring(oldLevel) .. " -> " .. tostring(entry.Level)
             .. ", Experience=" .. tostring(entry.Experience) .. ", EXPMax=" .. tostring(entry.ExpMax))
     end
+    if entry.Level>oldLevel and entry.Controller then
+        pcall(function() require("Script.Common.PetShopRecommendation").Area(entry.Controller) end)
+    end
     return true, "settled"
 end
 

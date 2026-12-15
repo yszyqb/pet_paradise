@@ -9,8 +9,7 @@ local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物经验唯一�
 local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 无 Capture/无 ExitTime 改写的属性合并
 local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 防崩坏统一数值加算池算子
 local PetTempleService = require("Script.Common.PetTempleService") -- 神宠圣殿：离线倍增仪 5 阶掉落材料计算
-local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档待补发队列管理
-local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelper") -- 背包发奖与满包保护
+local BackpackArchiveHelper = require("Script.Common.Utils.BackpackArchiveHelper") -- 材料目标随收益同批保存
 
 local OFFLINE_WORK_GOLD_TIPS_RPC = "FWDRPC_Call" -- 客户端离线收益提示 RPC 分发器名称
 local BASE_WORK_DURATION_SECONDS = 15 -- 单次打工基础耗时，单位为秒
@@ -140,7 +139,7 @@ end
 --- @param playerController userdata 玩家控制器
 --- @return table|nil 计划
 --- @return string|nil 失败原因
-local function PlanPetOfflineWork(playerPawn, petActor, availableHours, workDurationSeconds, playerController)
+local function PlanPetOfflineWork(playerPawn, petActor, availableHours, workDurationSeconds, playerController, snapshot)
   local workCount = math.max(math.floor(GetNumberAttr(petActor, "WorkCount", 0)), 0) -- 宠物剩余打工次数
   local behavior = math.floor(GetNumberAttr(petActor, "Behavior", 0)) -- 宠物行为，3表示打工
   local normalizedAvailableHours = math.max(tonumber(availableHours) or 0, 0) -- 当前可消耗的离线收益小时数
@@ -161,7 +160,8 @@ local function PlanPetOfflineWork(playerPawn, petActor, availableHours, workDura
   if behavior ~= 3 or workCount <= 0 then
     return nil
   end
-  if not RefreshPetWorkRates(petActor) then
+  snapshot = type(snapshot) == "table" and snapshot or {} -- 退出时保存的基础值和倍率
+  if (not tonumber(snapshot.GoldRate) or not tonumber(snapshot.ExpRate)) and not RefreshPetWorkRates(petActor) then
     return nil, "rate_refresh_failed"
   end
   local totalRequiredHours = workCount * normalizedWorkDurationSeconds / SECONDS_PER_HOUR -- 完成全部剩余次数需要的总小时数
@@ -175,10 +175,10 @@ local function PlanPetOfflineWork(playerPawn, petActor, availableHours, workDura
     return nil
   end
   local usedHours = settledCount * normalizedWorkDurationSeconds / SECONDS_PER_HOUR -- 本次消耗的小时数
-  local baseWorkGold = math.max(GetNumberAttr(petActor, "BaseWorkGold", 0), 0) -- 离线前打工区基础金币存档值
-  local baseWorkExp = math.max(GetNumberAttr(petActor, "BaseWorkExp", 0), 0) -- 离线前打工区基础经验存档值
-  local goldRate = math.max(GetNumberAttr(petActor, "GoldRate", 1), 0) -- 当前宠物金币倍率
-  local expRate = math.max(GetNumberAttr(petActor, "ExpRate", 1), 0) -- 当前宠物经验倍率
+  local baseWorkGold = math.max(tonumber(snapshot.BaseWorkGold) or GetNumberAttr(petActor, "BaseWorkGold", 0), 0) -- 离线前打工区基础金币存档值
+  local baseWorkExp = math.max(tonumber(snapshot.BaseWorkExp) or GetNumberAttr(petActor, "BaseWorkExp", 0), 0) -- 离线前打工区基础经验存档值
+  local goldRate = math.max(tonumber(snapshot.GoldRate) or GetNumberAttr(petActor, "GoldRate", 1), 0) -- 优先退出倍率
+  local expRate = math.max(tonumber(snapshot.ExpRate) or GetNumberAttr(petActor, "ExpRate", 1), 0) -- 当前宠物经验倍率
   local goldEarned, expEarned = PetProgressionCalc.ComputeFinalWorkReward(
     playerController,
     petActor,
@@ -228,7 +228,7 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
   local offlineIncomeHours = math.max(GetNumberAttr(playerPawn, "OfflineIncomeTime", 0), 0) -- 玩家当前托管剩余时长，单位为小时
   local elapsedOfflineHours = GetElapsedOfflineHours(playerPawn, preciseExitTime) -- 本次登录距上次退出的精确离线时长
   local settlementHours = math.min(offlineIncomeHours, elapsedOfflineHours) -- 非永久托管可用于打工结算的真实时长上限
-  local remainingOfflineHours = hasPermanentPrivilege and offlineIncomeHours or math.max(offlineIncomeHours - elapsedOfflineHours, 0) -- 登录后剩余托管时长
+  local remainingOfflineHours = offlineIncomeHours -- 只扣已完成的打工时长
   local remainingSettlementHours = hasPermanentPrivilege and elapsedOfflineHours or settlementHours -- 多只宠物依次结算时可继续消耗的时长
   local petStruct = playerController.PetDataStrct or {} -- 运行时宠物结构数组
   local archivedPets = latestData.PetData
@@ -237,32 +237,51 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
   end
   local totalGoldEarned = 0 -- 全部宠物累计金币
   local totalExpEarned = 0 -- 全部宠物累计经验
+  local settledPets = 0 -- 至少完成一次打工的宠物数
   local totalSettledCount = 0 -- 全部宠物累计结算次数
   local hasWorkingPet = false -- 是否存在打工宠物
   local petPlans = {} -- 冻结的逐宠绝对结果
   local offlineDropTotals = {} -- 圣殿 5 阶 5 离线掉落材料聚合 { [itemId] = { itemId, count, name } }
   local accPoolsForDrops = PetProgressionCalc.GetAccountPools(playerController)
+  local highestArea = 1 -- 按退出时全体宠物等级取最高解锁区，避免本轮升级影响掉落
+  if accPoolsForDrops and accPoolsForDrops.offlineDropUnlocked == true then
+    for _, row in ipairs(archivedPets) do
+      if type(row) == "table" then
+        local level = tonumber(row.Level) or 0 -- 旧档缺等级时沿用打工等级
+        local area = level > 0 and (math.floor(level / 10) + 1) or math.floor(tonumber(row.WorkingLevel) or 1)
+        highestArea = math.min(10, math.max(highestArea, area))
+      end
+    end
+  end
+  local origins = {} -- 运行槽在恢复失败或跳槽后可能与存档序号不同
+  for _, entry in ipairs(ExpLevelUp.GetProgressEntries(playerController) or {}) do
+    if entry.Actor and entry.OriginIndex then origins[entry.Actor] = entry.OriginIndex end
+  end
   local slotCount = math.max(#petStruct, #archivedPets) -- 需要检查的槽位数量
   for slot = 1, slotCount do
     local structItem = petStruct[slot]
     local petActor = structItem and structItem.PetActor or nil
     if petActor then
+      local origin = origins[petActor] -- 服务端登记的原始存档序号
       local behavior = math.floor(GetNumberAttr(petActor, "Behavior", 0))
       local workCount = math.max(math.floor(GetNumberAttr(petActor, "WorkCount", 0)), 0)
       if behavior == 3 and workCount > 0 then
         hasWorkingPet = true
       end
+      if behavior == 3 and (not origin or type(archivedPets[origin]) ~= "table") then
+        return nil, nil, "pet_origin_missing:" .. tostring(slot)
+      end
       local workDurationSeconds = GetWorkDurationSeconds(playerPawn, playerController, petActor) -- 当前宠物单次打工耗时
-      local plan, planReason = PlanPetOfflineWork(playerPawn, petActor, remainingSettlementHours, workDurationSeconds, playerController)
+      local plan, planReason = PlanPetOfflineWork(playerPawn, petActor, remainingSettlementHours, workDurationSeconds, playerController, archivedPets[origin])
       if plan == nil and planReason ~= nil then
         return nil, nil, "pet_plan_failed:" .. tostring(slot) .. ":" .. tostring(planReason)
       end
       if plan ~= nil then
         plan.Slot = slot
-        plan.Path = petActor.PetPath or (type(archivedPets[slot]) == "table" and archivedPets[slot].Path) or ""
+        plan.Path = petActor.PetPath or (type(archivedPets[origin]) == "table" and archivedPets[origin].Path) or ""
         local expPlan = plan.ExpPlan
         if expPlan then
-          plan.OriginIndex = expPlan.OriginIndex
+          plan.OriginIndex = origin
           plan.OldLevel = expPlan.OldLevel
           plan.Level = expPlan.Level
           plan.Experience = expPlan.Experience
@@ -272,7 +291,7 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
           plan.Size = expPlan.Size
           plan.Reducing = expPlan.Reducing
         else
-          local archivedPet = archivedPets[slot]
+          local archivedPet = archivedPets[origin]
           if type(archivedPet) ~= "table" then
             return nil, nil, "pet_slot_missing:" .. tostring(slot)
           end
@@ -284,7 +303,7 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
           plan.WorkingLevel = archivedPet.WorkingLevel
           plan.Size = archivedPet.Size
           plan.Reducing = archivedPet.Reducing
-          plan.OriginIndex = nil
+          plan.OriginIndex = origin
         end
         plan.WorkCount = plan.RemainingWorkCount
         plan.Behavior = plan.Behavior or 2
@@ -293,9 +312,14 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
         totalExpEarned = totalExpEarned + (plan.ExpEarned or 0)
         totalSettledCount = totalSettledCount + (plan.SettledCount or 0)
         remainingSettlementHours = math.max(remainingSettlementHours - (plan.UsedHours or 0), 0)
+        if plan.SettledCount > 0 then
+          settledPets = settledPets + 1
+          if not hasPermanentPrivilege then
+            remainingOfflineHours = math.max(remainingOfflineHours - plan.UsedHours, 0)
+          end
+        end
         if accPoolsForDrops and accPoolsForDrops.offlineDropUnlocked == true and (plan.SettledCount or 0) > 0 then
-          local workLevel = math.max(1, math.min(10, math.floor(GetNumberAttr(petActor, "WorkingLevel", 1))))
-          local petDrops = PetTempleService.RollOfflineDrops(workLevel, plan.SettledCount, accPoolsForDrops.dropRateAdd)
+          local petDrops = PetTempleService.RollOfflineDrops(highestArea, plan.SettledCount, accPoolsForDrops.dropRateAdd)
           for _, d in ipairs(petDrops) do
             local entry = offlineDropTotals[d.itemId]
             if entry then
@@ -327,7 +351,7 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
   payload.OfflineIncome = offlineIncomeData
   for planIndex = 1, #petPlans do
     local plan = petPlans[planIndex]
-    local archivedPet = payload.PetData[plan.Slot]
+    local archivedPet = payload.PetData[plan.OriginIndex]
     if type(archivedPet) ~= "table" then
       return nil, nil, "pet_slot_missing:" .. tostring(plan.Slot)
     end
@@ -344,6 +368,9 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
   local offlineDropsList = {}
   for _, d in pairs(offlineDropTotals) do
     if d.count > 0 then
+      local target = BackpackArchiveHelper.PlanOfflineMaterial(payload, playerPawn, d.itemId, d.count)
+      if not target then return nil, nil, "material_count_unavailable:" .. tostring(d.itemId) end
+      d.target = target -- 只在冻结副本写入，不提前发物
       offlineDropsList[#offlineDropsList + 1] = d
     end
   end
@@ -358,55 +385,25 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
     TotalExp = totalExpEarned,
     TotalSettledCount = totalSettledCount,
     HasWorkingPet = hasWorkingPet,
-    PetCount = #archivedPets,
+    PetCount = settledPets,
     OfflineDrops = offlineDropsList,
   }
+  ugcprint("【PlayerLogin+BuildOfflineOperationPayload】计划 pets=" .. tostring(settledPets) .. " count=" .. tostring(totalSettledCount) .. " remainingHours=" .. tostring(remainingOfflineHours))
   return payload, applyPlan, nil
 end
 
---- 离线结算确认提交后发放圣殿 5（5 阶）离线掉落材料（背包满则入 PendingRewardItems 队列并写盘）
+--- 只补确认档与实际背包之间的差额，满包保留欠量。
 local function FlushOfflineTempleDrops(playerController, playerPawn, drops)
-  if type(drops) ~= "table" or #drops == 0 or not playerController or not playerPawn then
-    return 0, 0
-  end
-  local state = Phase2ArchiveHelper.GetControllerState(playerController)
-  local grantedTotal = 0
-  local queuedTotal = 0
-  local nameParts = {}
+  if not drops or #drops == 0 then return end
+  local parts = {} -- 按实际状态提示
   for _, d in ipairs(drops) do
-    local id = tonumber(d.itemId) or 0
-    local qty = math.max(0, math.floor(tonumber(d.count) or 0))
-    if id > 0 and qty > 0 then
-      local ok, actualGranted = BackpackCapacityHelper.TryAddItem(playerPawn, id, qty, "OfflineTempleDrop")
-      local granted = tonumber(actualGranted) or 0
-      if ok and granted == 0 then
-        granted = qty
-      end
-      granted = math.max(0, math.min(qty, math.floor(granted)))
-      local left = qty - granted
-      grantedTotal = grantedTotal + granted
-      if left > 0 then
-        Phase2ArchiveHelper.EnqueuePendingReward(state, id, left, "OfflineTempleDrop")
-        queuedTotal = queuedTotal + left
-      end
-      nameParts[#nameParts + 1] = string.format("%s×%d", tostring(d.name or id), qty)
-    end
+    local left = BackpackArchiveHelper.ApplyOfflineMaterial(playerPawn, playerController, d.itemId, d.target)
+    parts[#parts + 1] = tostring(d.name or d.itemId) .. "×" .. tostring(d.count)
+      .. (left == 0 and "（已到账）" or "（待核对或补发）")
   end
-  if queuedTotal > 0 then
-    local ControllerExitGame = require("Script.gamemode.ControllerExitGame")
-    ControllerExitGame.UpdatePlayerArchive(playerController, "OfflineTempleDropQueue", function(latestData)
-      Phase2ArchiveHelper.MergeIntoArchive(latestData, playerController)
-      return true
-    end, true)
-  end
-  local summary = table.concat(nameParts, "、")
-  local tip = queuedTotal > 0
-    and string.format("离线倍增仪5阶掉落：%s（%d件已进背包，%d件因满包存入待补发）", summary, grantedTotal, queuedTotal)
-    or string.format("离线倍增仪5阶掉落：%s（已发放至背包）", summary)
   pcall(function()
-    UnrealNetwork.CallUnrealRPC(playerController, playerController, OFFLINE_WORK_GOLD_TIPS_RPC, "ClientShowTiShi", tip)
+    UnrealNetwork.CallUnrealRPC(playerController, playerController, OFFLINE_WORK_GOLD_TIPS_RPC, "ClientShowTiShi", "离线倍增仪掉落：" .. table.concat(parts, "、"))
   end)
-  return grantedTotal, queuedTotal
 end
 
 --- 按冻结绝对结果投影运行时金币、宠物等级/经验/次数/派生属性；重复调用幂等，不叠加增量。
@@ -494,30 +491,10 @@ local function RunOfflineOperation(playerController, playerPawn, preciseExitTime
   end
   local operationID = OFFLINE_OPERATION_PREFIX .. exitTimeText
   local existing = ControllerExitGame.GetArchiveOperation(playerController, operationID)
-  if existing then
-    local confirmed, advanceCode = ControllerExitGame.AdvanceArchiveOperation(playerController, operationID, token, nil)
-    if not confirmed then
-      NotifyOfflineWorkGoldTips(playerController, 0, 0, 0, 0, 0, false, true)
-      return false, "processing:" .. tostring(advanceCode)
-    end
-    local applyOk, applyReason = ApplyOfflineOperationPlan(playerController, playerPawn, existing.ApplyPlan, token, existing.UID)
-    if not applyOk then
-      NotifyOfflineWorkGoldTips(playerController, 0, 0, 0, 0, 0, false, true)
-      return false, "apply_pending:" .. tostring(applyReason)
-    end
-    local marked, markReason = ControllerExitGame.MarkArchiveOperationApplied(playerController, operationID, token)
-    if not marked then
-      return false, "mark_failed:" .. tostring(markReason)
-    end
-    playerController._LoadedArchiveExitTime = nil
-    FlushOfflineTempleDrops(playerController, playerPawn, existing.ApplyPlan.OfflineDrops)
-    NotifyOfflineWorkGoldTips(playerController, existing.ApplyPlan.TotalGold, existing.ApplyPlan.TotalExp, existing.ApplyPlan.TotalSettledCount, existing.ApplyPlan.OfflineIncomeTime, existing.ApplyPlan.PetCount, existing.ApplyPlan.HasWorkingPet, false)
-    return true, "applied"
-  end
-  if ControllerExitGame.GetUnresolvedArchiveOperation(playerUID) ~= nil then
+  if not existing and ControllerExitGame.GetUnresolvedArchiveOperation(playerUID) ~= nil then
     return false, "operation_busy"
   end
-  if isManualTest then
+  if not existing and isManualTest then
     local latestData, readCode, readContext = ControllerExitGame.ReadTrustedPlayerArchive(playerController, "OfflineIncomeManualTest", {
       UID = playerUID,
       SessionToken = token,
@@ -538,23 +515,44 @@ local function RunOfflineOperation(playerController, playerPawn, preciseExitTime
     NotifyOfflineWorkGoldTips(playerController, applyPlan.TotalGold, applyPlan.TotalExp, applyPlan.TotalSettledCount, applyPlan.OfflineIncomeTime, applyPlan.PetCount, applyPlan.HasWorkingPet, false)
     return true, "manual_applied"
   end
-  local record, prepareCode = ControllerExitGame.PrepareArchiveOperation(playerController, operationID, OFFLINE_OPERATION_KIND, function(latestData, readContext)
-    return BuildOfflineOperationPayload(playerController, playerPawn, preciseExitTime, latestData, readContext)
-  end, token)
+  -- 首次与重入共用一条确认、投影、发放路径，重入不重新抽取材料。
+  local record, prepareCode = existing, nil
+  if not record then
+    record, prepareCode = ControllerExitGame.PrepareArchiveOperation(playerController, operationID, OFFLINE_OPERATION_KIND, function(latestData, readContext)
+      local offline = latestData.OfflineIncome or {} -- 以最新可信档兜住过期的登录上下文
+      if (tonumber(offline.LastSettledExitTime) or 0) >= preciseExitTime then
+        return nil, nil, "already_settled"
+      end
+      local latestExit = tonumber(offline.ExitTime) or 0 -- 与 PetActorDic 的精确时间优先级一致
+      if latestExit <= 0 then latestExit = tonumber((latestData.PlayerAttributes or {}).ExitTime) end
+      if latestExit ~= preciseExitTime then
+        return nil, nil, "exit_changed"
+      end
+      return BuildOfflineOperationPayload(playerController, playerPawn, preciseExitTime, latestData, readContext)
+    end, token)
+  end
   if record == nil then
+    if prepareCode == "BuildRejected:already_settled" then return true, "already_settled" end
     return false, "prepare_failed:" .. tostring(prepareCode)
   end
+  if record.State == "Applied" then return true, "already_applied" end
+  if record.Projecting then return false, "projection_in_progress" end
   local confirmed, advanceCode = ControllerExitGame.AdvanceArchiveOperation(playerController, operationID, token, nil)
   if not confirmed then
     NotifyOfflineWorkGoldTips(playerController, 0, 0, 0, 0, 0, false, true)
     return false, "processing:" .. tostring(advanceCode)
   end
-  local applyOk, applyReason = ApplyOfflineOperationPlan(playerController, playerPawn, record.ApplyPlan, token, record.UID)
+  if record.State == "Applied" then return true, "already_applied" end
+  record.Projecting = true
+  local called, applyOk, applyReason = pcall(ApplyOfflineOperationPlan, playerController, playerPawn, record.ApplyPlan, token, record.UID)
+  record.Projecting = nil
+  if not called then return false, "projection_error:" .. tostring(applyOk) end
   if not applyOk then
     NotifyOfflineWorkGoldTips(playerController, 0, 0, 0, 0, 0, false, true)
     return false, "apply_pending:" .. tostring(applyReason)
   end
   local marked, markReason = ControllerExitGame.MarkArchiveOperationApplied(playerController, operationID, token)
+  if markReason == "AlreadyApplied" then return true, "already_applied" end
   if not marked then
     return false, "mark_failed:" .. tostring(markReason)
   end

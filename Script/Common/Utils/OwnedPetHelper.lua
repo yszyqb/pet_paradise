@@ -331,6 +331,13 @@ function OwnedPetHelper.SpawnOwnedPet(playerController, options)
     end
 
     SyncPetOwnerFields(petActor, ownerPawn)
+    -- 四维初始化可能先触发状态检查，先写入新宠体型。
+    if petActor:HasAuthority() then
+        local attrs = options.initialAttributes or {}
+        UGCAttributeSystem.SetGameAttributeValue(petActor, "Level", attrs.Level or 1)
+        UGCAttributeSystem.SetGameAttributeValue(petActor, "Size", attrs.Size or 1)
+        UGCAttributeSystem.SetGameAttributeValue(petActor, "Reducing", attrs.Reducing or 0)
+    end
     ApplyInitialAttributes(petActor, options.initialAttributes)
 
     local petIndex = OwnedPetHelper.RegisterOwnedPet(playerController, petActor, options)

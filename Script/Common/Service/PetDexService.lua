@@ -205,6 +205,11 @@ local function RefreshOnlinePetStatusMax(controller, playerPawn)
         local item = controller.PetDataStrct[i]
         local actor = item and item.PetActor or nil
         if actor then
+            -- 图鉴点亮和补登后同步当前仓库，不依赖再次选宠。
+            if actor._workRateWatch and actor:HasAuthority() then
+                local ok, err = pcall(actor.CalculateWorkRates, actor)
+                if not ok then ugcprint("【PetDexService+RefreshOnlinePetStatusMax】倍率刷新错误 error=" .. tostring(err)) end
+            end
             local maxMap = PetProgressionCalc.GetPetStatusMax(controller, actor, pawn)
             for maxAttrName, statusKey in pairs(attrMap) do
                 local targetMax = tonumber(maxMap and maxMap[statusKey]) or 100
@@ -339,7 +344,15 @@ function PetDexService.RecordPetProgress(controller, petPathOrKey, starLevel, re
         return false, cfg.PetKey
     end
 
+    local previousOptions={} -- 已解锁宠物更新星级时不重新计算羁绊推荐
+    if not options.skipSync and not (dex.pets[cfg.PetKey] and dex.pets[cfg.PetKey].unlocked) then
+        local ok,choices=pcall(function() return require("Script.Common.ShopFulfillment").Options(dex.pets or {}) end)
+        if ok then previousOptions=choices end
+    end
     local changed, newlyUnlocked = ApplyPetEntryProgress(dex, cfg.PetKey, starLevel, rebirthLevel)
+    if newlyUnlocked and not options.skipSync and not controller._shopRedeeming then
+        pcall(function() require("Script.Common.ShopDelivery").Redeem(controller) end)
+    end
     if changed then
         if not options.skipCharmRefresh then
             RefreshOnlinePetStatusMax(controller, options.playerPawn)
@@ -357,6 +370,15 @@ function PetDexService.RecordPetProgress(controller, petPathOrKey, starLevel, re
         if not options.skipSync then
             PetDexService.SyncToClient(controller)
         end
+    end
+    if newlyUnlocked and not options.skipSync and not controller._shopRedeeming then
+        local old={} -- 只推荐新出现的缺一羁绊
+        for _,choice in ipairs(previousOptions) do old[choice.BondKey]=true end
+        local fresh=false
+        for _,choice in ipairs(require("Script.Common.ShopFulfillment").Options(dex.pets or {})) do
+            if not old[choice.BondKey] then fresh=true break end
+        end
+        require("Script.Common.PetShopRecommendation").Push(controller,{Kind="Bond",Previous=2,Current=1,MissingSSR=fresh,Committed=true})
     end
     return changed, cfg.PetKey
 end

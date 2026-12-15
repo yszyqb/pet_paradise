@@ -22,6 +22,172 @@
 ---@field JiaGe_JingBi_167 JiaGe_JingBi_C
 ---@field JinBi UTextBlock
 ---@field LvZhuoBi UTextBlock
+---@field ShopArt1 UImage
+---@field ShopArt2 UImage
+---@field ShopArt3 UImage
+---@field ShopArt4 UImage
+---@field ShopArt5 UImage
+---@field ShopArt6 UImage
+---@field ShopBack UButton
+---@field ShopBackText UTextBlock
+---@field ShopBenefit0Line0 UTextBlock
+---@field ShopBenefit0Line1 UTextBlock
+---@field ShopBenefit0Line2 UTextBlock
+---@field ShopBenefit0Line3 UTextBlock
+---@field ShopBenefit0Line4 UTextBlock
+---@field ShopBenefit0Line5 UTextBlock
+---@field ShopBenefit0Line6 UTextBlock
+---@field ShopBenefit0Line7 UTextBlock
+---@field ShopBenefit1Line0 UTextBlock
+---@field ShopBenefit1Line1 UTextBlock
+---@field ShopBenefit1Line2 UTextBlock
+---@field ShopBenefit1Line3 UTextBlock
+---@field ShopBenefit1Line4 UTextBlock
+---@field ShopBenefit1Line5 UTextBlock
+---@field ShopBenefit1Line6 UTextBlock
+---@field ShopBenefit1Line7 UTextBlock
+---@field ShopBenefitPlate0 UImage
+---@field ShopBenefitPlate1 UImage
+---@field ShopBuy UButton
+---@field ShopBuyText UTextBlock
+---@field ShopCard1 UButton
+---@field ShopCard2 UButton
+---@field ShopCard3 UButton
+---@field ShopCard4 UButton
+---@field ShopCard5 UButton
+---@field ShopCard6 UButton
+---@field ShopClose UButton
+---@field ShopCloseText UTextBlock
+---@field ShopDailyNote UTextBlock
+---@field ShopDetail UCanvasPanel
+---@field ShopDetailArt UImage
+---@field ShopDetailDesc UTextBlock
+---@field ShopDetailHint UTextBlock
+---@field ShopDetailName UTextBlock
+---@field ShopDetailPlate UImage
+---@field ShopDetailPrice UTextBlock
+---@field ShopFilter UButton
+---@field ShopFilterText UTextBlock
+---@field ShopGiftPage1 UButton
+---@field ShopGiftPage1Active UImage
+---@field ShopGiftPage1Label UTextBlock
+---@field ShopGiftPage1Selected UTextBlock
+---@field ShopGiftPage2 UButton
+---@field ShopGiftPage2Active UImage
+---@field ShopGiftPage2Label UTextBlock
+---@field ShopGiftPage2Selected UTextBlock
+---@field ShopGrid UCanvasPanel
+---@field ShopHint1 UTextBlock
+---@field ShopHint2 UTextBlock
+---@field ShopHint3 UTextBlock
+---@field ShopHint4 UTextBlock
+---@field ShopHint5 UTextBlock
+---@field ShopHint6 UTextBlock
+---@field ShopHintPlate1 UImage
+---@field ShopHintPlate2 UImage
+---@field ShopHintPlate3 UImage
+---@field ShopHintPlate4 UImage
+---@field ShopHintPlate5 UImage
+---@field ShopHintPlate6 UImage
+---@field ShopIcon1 UImage
+---@field ShopIcon2 UImage
+---@field ShopIcon3 UImage
+---@field ShopIcon4 UImage
+---@field ShopIcon5 UImage
+---@field ShopIcon6 UImage
+---@field ShopMember0 UImage
+---@field ShopMember1 UImage
+---@field ShopName1 UTextBlock
+---@field ShopName2 UTextBlock
+---@field ShopName3 UTextBlock
+---@field ShopName4 UTextBlock
+---@field ShopName5 UTextBlock
+---@field ShopName6 UTextBlock
+---@field ShopNamePlate1 UImage
+---@field ShopNamePlate2 UImage
+---@field ShopNamePlate3 UImage
+---@field ShopNamePlate4 UImage
+---@field ShopNamePlate5 UImage
+---@field ShopNamePlate6 UImage
+---@field ShopNext UButton
+---@field ShopNextText UTextBlock
+---@field ShopNotePlate UImage
+---@field ShopOffer UImage
+---@field ShopPage UTextBlock
+---@field ShopPagePlate UImage
+---@field ShopPass1 UButton
+---@field ShopPass2 UButton
+---@field ShopPasses UCanvasPanel
+---@field ShopPrev UButton
+---@field ShopPrevText UTextBlock
+---@field ShopPrice1 UTextBlock
+---@field ShopPrice2 UTextBlock
+---@field ShopPrice3 UTextBlock
+---@field ShopPrice4 UTextBlock
+---@field ShopPrice5 UTextBlock
+---@field ShopPrice6 UTextBlock
+---@field ShopPricePlate1 UImage
+---@field ShopPricePlate2 UImage
+---@field ShopPricePlate3 UImage
+---@field ShopPricePlate4 UImage
+---@field ShopPricePlate5 UImage
+---@field ShopPricePlate6 UImage
+---@field ShopQtyDown1 UButton
+---@field ShopQtyDown10 UButton
+---@field ShopQtyDown10Text UTextBlock
+---@field ShopQtyDown1Text UTextBlock
+---@field ShopQtyInfo UTextBlock
+---@field ShopQtyMax UButton
+---@field ShopQtyMaxText UTextBlock
+---@field ShopQtyMin UButton
+---@field ShopQtyMinText UTextBlock
+---@field ShopQtyPlate UImage
+---@field ShopQtyUp1 UButton
+---@field ShopQtyUp10 UButton
+---@field ShopQtyUp10Text UTextBlock
+---@field ShopQtyUp1Text UTextBlock
+---@field ShopQtyValue UTextBlock
+---@field ShopRule0 UTextBlock
+---@field ShopRule1 UTextBlock
+---@field ShopRule2 UTextBlock
+---@field ShopRule3 UTextBlock
+---@field ShopRule4 UTextBlock
+---@field ShopRule5 UTextBlock
+---@field ShopRule6 UTextBlock
+---@field ShopRules UImage
+---@field ShopScale UScaleBox
+---@field ShopSize USizeBox
+---@field ShopStage UCanvasPanel
+---@field ShopStandard UCanvasPanel
+---@field ShopStandardArt UImage
+---@field ShopStandardBack UButton
+---@field ShopStandardBackText UTextBlock
+---@field ShopStandardBuy UButton
+---@field ShopStandardBuyText UTextBlock
+---@field ShopStandardDesc UTextBlock
+---@field ShopStandardHeading UTextBlock
+---@field ShopStandardHint UTextBlock
+---@field ShopStandardName UTextBlock
+---@field ShopStandardPlate UImage
+---@field ShopStandardPrice UTextBlock
+---@field ShopTab1 UButton
+---@field ShopTab1Text UTextBlock
+---@field ShopTab2 UButton
+---@field ShopTab2Text UTextBlock
+---@field ShopTab3 UButton
+---@field ShopTab3Text UTextBlock
+---@field ShopTab4 UButton
+---@field ShopTab4Text UTextBlock
+---@field ShopTabActive1 UImage
+---@field ShopTabActive2 UImage
+---@field ShopTabActive3 UImage
+---@field ShopTabActive4 UImage
+---@field ShopTabSelected1 UTextBlock
+---@field ShopTabSelected2 UTextBlock
+---@field ShopTabSelected3 UTextBlock
+---@field ShopTabSelected4 UTextBlock
+---@field ShopTitle UTextBlock
+---@field ShopTitlePlate UImage
 ---@field TextBlock_112 UTextBlock
 ---@field TextBlock_114 UTextBlock
 ---@field ZJCWD UImage
@@ -57,349 +223,29 @@ local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 
 ---@field TextBlock_114 UTextBlock
 ---@field ZJCWD UImage
 local ShanDian_CWJB = { bInitDoOnce = false }
-local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
-local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
-local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
-local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
-
-local function GetPetEggPurchaseFlags(self)
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if not PlayerController then
-		return 0
-	end
-	return tonumber(PlayerController._petEggPurchaseFlags)
-		or (PlayerController.CoinShop and tonumber(PlayerController.CoinShop.DJJYK))
-		or 0
-end
-
+local Shop = require("Script.Common.ShopController") -- 统一商城宿主
+--- 绑定统一商品页，保留背包自选券入口。
 function ShanDian_CWJB:Construct()
-	self:InitMotion()
-    self.ChonWuButton_69.OnClicked:Add(self.ChonWuButton_69_OnClicked, self);
-	self.DaoJuButton_172.OnClicked:Add(self.DaoJuButton_172_OnClicked, self);
-	self.FuLiButton_173.OnClicked:Add(self.FuLiButton_173_OnClicked, self);
-	self.Button_201.OnReleased:Add(self.Button_201_OnReleased, self);
-	-- 切换到商店主界面布局
-	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
-	self:LuaInit();
+    if Shop.Bind(self,self._paymentMode=="voucher") then
+        _G._ShanDianCWJB = self
+        local pc = STExtraGameplayStatics.GetFirstPlayerController(self)
+        if pc then pc._oasisPetShopPage=self end
+        if self._offerID then
+            self._shopState.popup=true
+            Shop.Offer(self,self._offerID)
+        end
+    else
+        self:RemoveFromParent()
+    end
 end
-function ShanDian_CWJB:LuaInit()
-	if self.bInitDoOnce then
-		return;
-	end
-	self.bInitDoOnce = true;
-	-- [Editor Generated Lua] BindingProperty Begin:
-	self.JinBi:BindingProperty("Text", self.JinBi_Text, self);
-	self.LvZhuoBi:BindingProperty("Text", self.LvZhuoBi_Text, self);
-    self.Image_686.OnMouseButtonDownEvent:Bind(self.Image_686_OnMouseButtonDownEvent, self);
-	self.DJCWD.OnMouseButtonDownEvent:Bind(self.DJCWD_OnMouseButtonDownEvent, self);
-	self.ZJCWD.OnMouseButtonDownEvent:Bind(self.ZJCWD_OnMouseButtonDownEvent, self);
-	self.GJCWD.OnMouseButtonDownEvent:Bind(self.GJCWD_OnMouseButtonDownEvent, self);
-	-- CSCWD is not present in the current coin-pet blueprint; keep this optional for older layouts.
-	if self.CSCWD then
-		self.CSCWD.OnMouseButtonDownEvent:Bind(self.CSCWD_OnMouseButtonDownEvent, self);
-	end
-	self.Image_206.OnMouseButtonDownEvent:Bind(self.Image_206_OnMouseButtonDownEvent, self);
-	self.Image_207.OnMouseButtonDownEvent:Bind(self.Image_207_OnMouseButtonDownEvent, self);
-	self.TextBlock_112:BindingProperty("Text", self.TextBlock_112_Text, self);
-	self.TextBlock_114:BindingProperty("Text", self.TextBlock_114_Text, self);
-	-- [Editor Generated Lua] BindingProperty End;
-
-	UGCEventSystem:AddListener("PetEggPurchaseFlagsUpdated", self.OnPetEggPurchaseFlagsUpdated, self);
-	
-	-- [Editor Generated Lua] BindingEvent Begin:
-	
-	
-	-- [Editor Generated Lua] BindingEvent End;
+--- 仅支持显式券模式。
+function ShanDian_CWJB:SetPaymentMode(mode)
+    if self._shopState or mode~="voucher" then return false end
+    self._paymentMode=mode
+    return true
 end
-
---- 购买标记同步后刷新宠物蛋限购价格文本。
----@param purchaseFlags number 客户端最新购买标记位
-function ShanDian_CWJB:OnPetEggPurchaseFlagsUpdated(purchaseFlags)
-	local refreshOk, refreshError = pcall(function()
-		if self.TextBlock_112 then
-			self.TextBlock_112:SetText(self:TextBlock_112_Text(nil))
-		end
-		if self.TextBlock_114 then
-			self.TextBlock_114:SetText(self:TextBlock_114_Text(nil))
-		end
-	end)
-	if not refreshOk then
-		ugcprint("【ShanDian_CWJB+OnPetEggPurchaseFlagsUpdated】错误: 刷新宠物蛋限购文本失败, Error=" .. tostring(refreshError))
-	end
-end
-
-function ShanDian_CWJB:Destruct()
-	UIMotionKit.Release(self)
-	UGCEventSystem:RemoveListener("PetEggPurchaseFlagsUpdated", self.OnPetEggPurchaseFlagsUpdated, self)
-end
--- 获取玩家金币属性值
-function ShanDian_CWJB:JinBi_Text(ReturnValue)
-	local ugcprint = LimitedLog.CreatePrinter(self, "JinBi_Text") -- 当前文本返回日志共计最多输出三条
-	-- ugcprint("【ShanDian_CWJB+JinBi_Text】=== 开始[读取金币属性] ===")
-	local Gold = 0
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if PlayerController then
-		local PlayerPawn = PlayerController:K2_GetPawn()
-		if PlayerPawn then
-			Gold = UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "Gold") or 0
-		end
-	end
-	-- ugcprint("【ShanDian_CWJB+JinBi_Text】Gold=" .. tostring(Gold))
-	local GoldText = CurrencyFormatter.FormatGold(Gold)
-	--[[ output log disabled ]]
-	-- ugcprint("【ShanDian_CWJB+JinBi_Text】=== [读取金币属性]完毕 ===")
-	return GoldText
-end
--- 获取玩家绿洲币数量（UGCCommoditySystem.GetTicket）
-function ShanDian_CWJB:LvZhuoBi_Text(ReturnValue)
-	local ugcprint = LimitedLog.CreatePrinter(self, "LvZhuoBi_Text") -- 当前文本返回日志共计最多输出三条
-	-- ugcprint("【ShanDian_CWJB+LvZhuoBi_Text】=== 开始[读取绿洲币] ===")
-	local Ticket = 0
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if PlayerController then
-		local PlayerKey = PlayerController.PlayerKey
-		if PlayerKey then
-			Ticket = UGCCommoditySystem.GetTicket(PlayerKey) or 0
-			-- ugcprint("【ShanDian_CWJB+LvZhuoBi_Text】PlayerKey=" .. tostring(PlayerKey) .. ", 绿洲币=" .. tostring(Ticket))
-		else
-			ugcprint("【ShanDian_CWJB+LvZhuoBi_Text】警告: PlayerKey为空")
-		end
-	else
-		ugcprint("【ShanDian_CWJB+LvZhuoBi_Text】警告: PlayerController为空")
-	end
-	-- ugcprint("【ShanDian_CWJB+LvZhuoBi_Text】=== [读取绿洲币]完毕 ===")
-	return tostring(Ticket)
-end
--- 宠物按钮（已在当前页，不跳转）
-function ShanDian_CWJB:ChonWuButton_69_OnClicked()
-	--[[ output log disabled ]]
-	return nil
-end
--- 道具按钮 → 跳转道具页 ShanDian_CWJB
-function ShanDian_CWJB:DaoJuButton_172_OnClicked()
-	--[[ output log disabled ]]
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if not PlayerController then
-		ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】错误: PlayerController为空")
-		return nil
-	end
-	local DJClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_DJJB.ShanDian_DJJB_C'))
-	if not DJClass then
-		ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】错误: 无法加载ShanDian_DJJB类")
-		return nil
-	end
-	local DJUI = UserWidget.NewWidgetObjectBP(PlayerController, DJClass)
-	if not DJUI then
-		ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】错误: 无法创建ShanDian_DJJB实例")
-		return nil  
-	end
-	DJUI:AddToViewport(500)
-	--[[ output log disabled ]]
-	UGCWidgetManagerSystem.HideWidget(self)
-	UGCWidgetManagerSystem.DestroyWidget(self)
-	--[[ output log disabled ]]
-	return nil
-end
--- 福利按钮 → 跳转福利页 ShanDian_FL
-function ShanDian_CWJB:FuLiButton_173_OnClicked()
-	--[[ output log disabled ]]
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if not PlayerController then
-		ugcprint("【ShanDian_CWJB+FuLiButton_173_OnClicked】错误: PlayerController为空")
-		return nil
-	end
-	local FLClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_FL.ShanDian_FL_C'))
-	if not FLClass then
-		ugcprint("【ShanDian_CWJB+FuLiButton_173_OnClicked】错误: 无法加载ShanDian_FL类")
-		return nil
-	end
-	local FLUI = UserWidget.NewWidgetObjectBP(PlayerController, FLClass)
-	if not FLUI then
-		ugcprint("【ShanDian_CWJB+FuLiButton_173_OnClicked】错误: 无法创建ShanDian_FL实例")
-		return nil
-	end
-	FLUI:AddToViewport(500)
-	--[[ output log disabled ]]
-	UGCWidgetManagerSystem.HideWidget(self)
-	UGCWidgetManagerSystem.DestroyWidget(self)
-	--[[ output log disabled ]]
-	return nil
-end
---- 关闭按钮 → 隐藏并销毁当前UI，恢复默认主界面布局
-function ShanDian_CWJB:Image_686_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWJB+Image_686_OnMouseButtonDownEvent】=== 开始[关闭当前UI] ===")
-	-- 恢复默认主界面布局
-	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
-	UGCWidgetManagerSystem.HideWidget(self)
-	UGCWidgetManagerSystem.DestroyWidget(self)
-	ugcprint("【ShanDian_CWJB+Image_686_OnMouseButtonDownEvent】=== [关闭当前UI]完毕 ===")
-	return nil
-end
--- function ShanDian_CWJB:Tick(MyGeometry, InDeltaTime)
--- end
--- function ShanDian_CWJB:Destruct()
--- end
--- [Editor Generated Lua] function define Begin:
---- Button_201 → 跳转到下一页 ShanDian_DJ_2
-function ShanDian_CWJB:Button_201_OnReleased()
-	--[[ output log disabled ]]
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if not PlayerController then
-		ugcprint("【ShanDian_CWJB+Button_201_OnReleased】错误: PlayerController为空")
-		return nil
-	end
-	local NextClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_DJ_2.ShanDian_DJ_2_C'))
-	if not NextClass then
-		ugcprint("【ShanDian_CWJB+Button_201_OnReleased】错误: 无法加载ShanDian_DJ_2类")
-		return nil
-	end
-	local NextUI = UserWidget.NewWidgetObjectBP(PlayerController, NextClass)
-	if not NextUI then
-		ugcprint("【ShanDian_CWJB+Button_201_OnReleased】错误: 无法创建ShanDian_DJ_2实例")
-		return nil
-	end
-	NextUI:AddToViewport(500)
-	--[[ output log disabled ]]
-	UGCWidgetManagerSystem.HideWidget(self)
-	UGCWidgetManagerSystem.DestroyWidget(self)
-	--[[ output log disabled ]]
-	return nil
-end
---- 打开确认购买UI并加载商品数据（作为DJLZB的子UI）
----@param RowName string 商品行名
-local function OpenQueRenUI(self, RowName)
-	--[[ output log disabled ]]
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	--[[ output log disabled ]]
-	if not PlayerController then
-		ugcprint("【ShanDian_CWJB+OpenQueRenUI】错误: PlayerController为空")
-		return
-	end
-	local QueRenClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/QueRen/QueRenCWJB.QueRenCWJB_C'))
-	if not QueRenClass then
-		ugcprint("【ShanDian_CWJB+OpenQueRenUI】错误: 无法加载QueRenCWJB类")
-		return
-	end
-	local QueRenUI = UserWidget.NewWidgetObjectBP(PlayerController, QueRenClass)
-	if not QueRenUI then
-		ugcprint("【ShanDian_CWJB+OpenQueRenUI】错误: 无法创建QueRenCWJB实例")
-		return
-	end
-	QueRenUI:AddToViewport(2000)
-	-- 传入商品行名并加载数据
-	QueRenUI:LoadProductData(RowName)
-	-- 将QueRen叠加到DJLZB上面（ZOrder 2000 > DJLZB的500）
-	
-	--[[ output log disabled ]]
-	--[[ output log disabled ]]
-end
-function ShanDian_CWJB:DJCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	--[[ output log disabled ]]
-	-- 客户端预检：DJCWD限购已购买则直接拦截
-	local purchaseFlags = GetPetEggPurchaseFlags(self)
-	if purchaseFlags % 2 == 1 then
-		--[[ output log disabled ]]
-		--[[ output log disabled ]]
-		return nil;
-	end
-	OpenQueRenUI(self, "DJCWD")
-	--[[ output log disabled ]]
-	return nil;
-end
-function ShanDian_CWJB:ZJCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	--[[ output log disabled ]]
-	-- 客户端预检：ZJCWD限购已购买则直接拦截
-	local purchaseFlags = GetPetEggPurchaseFlags(self)
-	if math.floor(purchaseFlags / 2) % 2 == 1 then
-		--[[ output log disabled ]]
-		--[[ output log disabled ]]
-		return nil;
-	end
-	OpenQueRenUI(self, "ZJCWD")
-	--[[ output log disabled ]]
-	return nil;
-end
-function ShanDian_CWJB:GJCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWJB+GJCWD_OnMouseButtonDownEvent】=== 开始[打开确认购买UI] ===")
-	OpenQueRenUI(self, "GJCWD")
-	ugcprint("【ShanDian_CWJB+GJCWD_OnMouseButtonDownEvent】=== [打开确认购买UI]完毕 ===")
-	return nil;
-end
-function ShanDian_CWJB:CSCWD_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	ugcprint("【ShanDian_CWJB+CSCWD_OnMouseButtonDownEvent】=== 开始[打开确认购买UI] ===")
-	OpenQueRenUI(self, "CSCWD")
-	ugcprint("【ShanDian_CWJB+CSCWD_OnMouseButtonDownEvent】=== [打开确认购买UI]完毕 ===")	
-	return nil;
-end
-function ShanDian_CWJB:Image_206_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	return nil;
-end
-function ShanDian_CWJB:Image_207_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	--[[ output log disabled ]]
-	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
-	if not PlayerController then
-		ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】错误: PlayerController为空")
-		return nil
-	end
-	local DJClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWLZB.ShanDian_CWLZB_C'))
-	if not DJClass then
-		ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】错误: 无法加载ShanDian_CWLZB类")
-		return nil
-	end
-	local DJUI = UserWidget.NewWidgetObjectBP(PlayerController, DJClass)
-	if not DJUI then
-		ugcprint("【ShanDian_CWJB+DaoJuButton_172_OnClicked】错误: 无法创建ShanDian_CWLZB实例")
-		return nil  
-	end
-	DJUI:AddToViewport(500)
-	--[[ output log disabled ]]
-	UGCWidgetManagerSystem.HideWidget(self)
-	UGCWidgetManagerSystem.DestroyWidget(self)
-	--[[ output log disabled ]]
-	return nil;
-end
---- DJCWD文本绑定：检查是否已购买（CoinShop.DJJYK bit0=1），已购买则显示"已售罄"
-function ShanDian_CWJB:TextBlock_112_Text(ReturnValue)
-	local ugcprint = LimitedLog.CreatePrinter(self, "TextBlock_112_Text") -- 当前文本返回日志共计最多输出三条
-	-- 检查DJCWD（低级宠物蛋）是否已购买限购
-	local purchaseFlags = GetPetEggPurchaseFlags(self)
-	if purchaseFlags % 2 == 1 then
-		--[[ output log disabled ]]
-		return "已售罄";
-	end
-	return "5000";
-end
-
---- ZJCWD文本绑定：检查是否已购买（CoinShop.DJJYK bit1=2），已购买则显示"已售罄"
-function ShanDian_CWJB:TextBlock_114_Text(ReturnValue)
-	local ugcprint = LimitedLog.CreatePrinter(self, "TextBlock_114_Text") -- 当前文本返回日志共计最多输出三条
-	-- 检查ZJCWD（中级宠物蛋）是否已购买限购
-	local purchaseFlags = GetPetEggPurchaseFlags(self)
-	if math.floor(purchaseFlags / 2) % 2 == 1 then
-		--[[ output log disabled ]]
-		return "已售罄";
-	end
-	return "50000";
-end
-
--- [Editor Generated Lua] function define End;
---- 动效初始化：面板入场缓动 + 交互反馈绑定。
---- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
---- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
-function ShanDian_CWJB:InitMotion()
-	-- 商店面板淡入（不用缩放，避免商品列表一起被拉伸）
-	UIMotionKit.PlayFade(self, self, 0, 1, "Base")
-	if self.ChonWuButton_69 then
-		UIMotionKit.BindButton(self, self.ChonWuButton_69, { ExtraKey = "chonwubutton_69" })
-	end
-	if self.DaoJuButton_172 then
-		UIMotionKit.BindButton(self, self.DaoJuButton_172, { ExtraKey = "daojubutton_172" })
-	end
-	if self.FuLiButton_173 then
-		UIMotionKit.BindButton(self, self.FuLiButton_173, { ExtraKey = "fulibutton_173" })
-	end
-end
-
+--- 统一关闭和销毁，解除事件。
+function ShanDian_CWJB:ClosePage(reason) Shop.Close(self,reason) end
+function ShanDian_CWJB:Destruct() Shop.Unbind(self) end
+function ShanDian_CWJB:OnConfirmClosed(dialog) Shop.ConfirmClosed(self,dialog) end
 return ShanDian_CWJB

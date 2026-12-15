@@ -153,6 +153,11 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 						StarLevel = 0,
 						RebirthLevel = 0,
 					}, ownerPawn)
+					-- 在第一次 StatusChange 之前初始化，避免继承蓝图的缩小标记。
+					UGCAttributeSystem.SetGameAttributeValue(PetActor, "Level", 1)
+					UGCAttributeSystem.SetGameAttributeValue(PetActor, "Size", 1)
+					UGCAttributeSystem.SetGameAttributeValue(PetActor, "Reducing", 0)
+					ugcprint("【UGCPlayerState+SpawnPet】新宠初始化 self=" .. tostring(self) .. " HasAuthority=true Reducing=" .. tostring(UGCAttributeSystem.GetGameAttributeValue(PetActor, "Reducing")))
 					local petMaxAttributeMap = { -- 玩家四项宠物上限属性到宠物当前状态属性的映射表
 						PetHealthMaxAdd = "HP",
 						PetHungerMaxAdd = "Hunger",
@@ -244,7 +249,6 @@ function UGCPlayerState:SpawnPet(Path, Rotation, Scale, Name, Texture, CharmValu
 					end
 					local minimumCharm = PetCharmConfig.GetMinimumCharm(Path, 1, resolvedPetKey) -- 新宠物1级时按档次计算的基础魅力
 					local resolvedCharm = math.max(tonumber(CharmValue) or 0, minimumCharm) -- 兼容旧参数且不低于新基础魅力的最终魅力
-					UGCAttributeSystem.SetGameAttributeValue(PetActor, "Level", 1) -- 新领养宠物显式写入 1 级，不依赖属性默认值，避免 Level=0 被战力公式放大成「纯魅力」
 					UGCAttributeSystem.SetGameAttributeValue(PetActor, "CharmValue", resolvedCharm)
 
 					local texturePathStr = "" -- 用于存档和网络复制的纹理资源相对路径

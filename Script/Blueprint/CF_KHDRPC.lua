@@ -13,6 +13,7 @@ local PaidCareSkillHelper = require("Script.Blueprint.Prefabs.Skills.Advanced.Pa
 local RankExclusiveTitle = require("Script.Common.Utils.RankExclusiveTitle")
 local UGCEventSystem = require("Script.Common.Utils.UGCEventSystem")
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 最终存档幂等状态与在线控制器管理模块
+local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物经验唯一同端权威结算入口
 local BatchUseItemConfig = require("Script.Common.BatchUseItemConfig") -- 背包批量使用道具共享配置
 local TutorialState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程完成后的固定宠物奖励模块
 local WorkTimedCardHelper = require("Script.Common.Utils.WorkTimedCardHelper") -- 打工收益卡/宠物清理卡等限时卡的存档续期模块
@@ -20,6 +21,75 @@ local BackpackCapacityHelper = require("Script.Common.Utils.BackpackCapacityHelp
 local GamePartAccessor = require("Script.Common.Utils.GamePartAccessor") -- 排行榜 GamePart 与安全调用公共入口
 
 -- 模块级变量
+local PlayerCompensationCatalog = require("Script.Common.PlayerCompensationCatalog") -- 商品目录：虚拟物品与实体背包的唯一映射来源
+
+local SHOP_RECEIPT_ADD_SOURCE_BUY = 1 -- EVirtualItemAddItemSource.Buy：商业化购买触发的虚拟物品到账
+local _shopReceiptMap = nil -- 购买回执展示映射缓存（虚拟ID集合/金币实体集合，两套编号不互转）
+
+--- 构建购买回执展示映射：两个来源各用各自编号域，不互相转换、不调用任何执行器。
+--- 虚拟事件只认目录原 VirtualItemID；金币实体只认 Executor=BackpackItem 的 7 个 BackpackItemID。
+--- @return table 映射 { VirtualSet = table, BackpackSet = table }
+local function GetShopReceiptMap()
+    if _shopReceiptMap then
+        return _shopReceiptMap
+    end
+    local map = { VirtualSet = {}, BackpackSet = {} }
+    for _, compensationID in ipairs(PlayerCompensationCatalog.AllIDs()) do
+        local definition = PlayerCompensationCatalog.Get(compensationID) -- 单个商品的稳定定义
+        if definition and definition.Executor == PlayerCompensationCatalog.EXECUTOR_VIRTUAL then
+            local virtualItemID = tonumber(definition.VirtualItemID) -- 官方虚拟物品ID（到账事件的原键，保持原编号域）
+            if virtualItemID then
+                map.VirtualSet[virtualItemID] = true
+            end
+        elseif definition and definition.Executor == PlayerCompensationCatalog.EXECUTOR_BACKPACK then
+            local backpackItemID = tonumber(definition.BackpackItemID) -- 金币商店实体背包物品ID
+            if backpackItemID then
+                map.BackpackSet[backpackItemID] = true
+            end
+        end
+    end
+    _shopReceiptMap = map
+    return map
+end
+
+--- 将官方虚拟物品到账结果转为获得弹窗条目：只接原虚拟ID与原实收数量，不转实体、不再乘份数。
+--- @param itemList table 官方结果 ItemList（key=虚拟物品ID，value=实收数量）
+--- @return table 展示条目列表，每项 { ItemID = 虚拟物品ID, Count = 实收数量 }
+local function BuildShopReceiptItems(itemList)
+    local items = {}
+    if type(itemList) ~= "table" then
+        return items
+    end
+    local map = GetShopReceiptMap()
+    for rawItemID, rawCount in pairs(itemList) do
+        local itemID = tonumber(rawItemID) -- 官方结果中的物品ID（虚拟物品ID）
+        local count = tonumber(rawCount) -- 本次官方实收数量
+        if itemID and map.VirtualSet[itemID] and count and count > 0 and count == math.floor(count) then
+            items[#items + 1] = { ItemID = itemID, Count = math.floor(count) }
+        end
+    end
+    table.sort(items, function(a, b) return a.ItemID < b.ItemID end)
+    return items
+end
+
+--- 发送一次纯展示购买回执；服务端序号只用于丢弃乱序重复的客户端载荷。
+--- @param self UGCPlayerController_C 服务端控制器
+--- @param items table 展示条目列表
+--- @return nil 无返回值
+local function SendShopPurchaseReceipt(self, items)
+    if type(items) ~= "table" or #items == 0 then
+        return
+    end
+    local itemIDs = {} -- 物品ID平行数组（按来源为官方虚拟ID或金币实体ID；只传标量，避免嵌套表序列化差异）
+    local counts = {} -- 实收数量平行数组
+    for index, entry in ipairs(items) do
+        itemIDs[index] = entry.ItemID
+        counts[index] = entry.Count
+    end
+    self._ShopReceiptSequence = (tonumber(self._ShopReceiptSequence) or 0) + 1 -- 本控制器回执序号
+    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowShopPurchaseReceipt", itemIDs, counts, self._ShopReceiptSequence)
+end
+
 local _connectedControllers = {}
 local _dsListenerRegistered = false
 local TUTORIAL_TELEPORT_POSITIONS = { -- 新手引导任务区域的服务端目标坐标与可选旋转
@@ -1649,7 +1719,29 @@ function CF_KHDRPC.Server_SendLoad(self)
         --[[ output log disabled ]]
         UGCGameSystem.SendModeCustomEvent("PlayerMSEvent", selfPlayerKey)
         UGCGameSystem.SendModeCustomEvent("PlayerComeBack", selfPlayerKey)
-        UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyPet, self)
+        if not self._OnBuyPetDelegateBound then
+            UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(self.OnBuyPet, self)
+            self._OnBuyPetDelegateBound = true
+        end
+        -- 购买到账回执：每个控制器只绑定一次官方虚拟物品结果委托，重复 Server_SendLoad 不重绑。
+        if not self._ShopReceiptDelegateBound then
+            local virtualItemManager = UGCGamePartSystem.GetGamePartGlobalActor("VirtualItemManager") -- 官方虚拟物品全局管理器
+            local delegateBound = false -- 本次绑定是否成功
+            if virtualItemManager and virtualItemManager.AddItemResultDelegate then
+                local bindOk, bindError = pcall(function()
+                    virtualItemManager.AddItemResultDelegate:Add(CF_KHDRPC.OnShopPurchaseVirtualItemResult, self)
+                end)
+                if bindOk then
+                    delegateBound = true
+                    self._ShopReceiptManager = virtualItemManager
+                else
+                    ugcprint("【CF_KHDRPC+Server_SendLoad】错误: 绑定购买到账委托失败, Error=" .. tostring(bindError))
+                end
+            else
+                ugcprint("【CF_KHDRPC+Server_SendLoad】分支: VirtualItemManager 未就绪，购买回执暂不可用")
+            end
+            self._ShopReceiptDelegateBound = delegateBound
+        end
         if PlayerPawn then
             UGCPlayerPawnSystem.SetIsInvincible(PlayerPawn, true)
             --[[ output log disabled ]]
@@ -1670,6 +1762,17 @@ function CF_KHDRPC.Server_SendLoad(self)
         else
             ugcprint("【CF_KHDRPC+Server_SendLoad】分支: UID仍未就绪，未创建0键；后续保存失败日志将暴露该问题")
         end
+        pcall(function()
+            local PetWheelService = require("Script.Common.PetWheelService")
+            local payload = PetWheelService.BuildClientSyncPayload(self)
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+        end)
+        pcall(function()
+            local offers=require("Script.Common.PetShopRecommendation")
+            offers.Push(self,{Kind="Init",Committed=true})
+            offers.Area(self)
+            require("Script.Common.ShopItemService").Login(self)
+        end)
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
@@ -2514,7 +2617,11 @@ end
 --- @param self UGCPlayerController_C 玩家控制器
 --- @param Index number 仓库数据索引
 --- @param PetStateUI table 宠物状态UI对象
-function CF_KHDRPC.OnItemSelected(self, Index, PetStateUI)
+function CF_KHDRPC.OnItemSelected(self, Index, PetStateUI, selectionToken)
+    if not self or not self:HasAuthority() or type(Index) ~= "number" or Index < 1 or Index ~= math.floor(Index) then
+        ugcprint("【CF_KHDRPC+OnItemSelected】错误：端侧或原槽无效 index=" .. tostring(Index))
+        return
+    end
     -- nil保护：检查 WarehouseData[Index] 和 PetActor 是否有效
     if not self.WarehouseData or not self.WarehouseData[Index] or not self.WarehouseData[Index].PetActor then
         ugcprint(string.format("【CF_KHDRPC+OnItemSelected】警告: WarehouseData[%s] 或 PetActor 无效, 跳过选中", tostring(Index)))
@@ -2527,6 +2634,13 @@ function CF_KHDRPC.OnItemSelected(self, Index, PetStateUI)
 
     local UIPet = self.WarehouseData[Index].PetActor
     self._currentPetActor = UIPet
+    -- 只使用玩家自身仓库原槽内的 Actor，客户端不能提交倍率数值。
+    local okWatch, watchError = pcall(function()
+        if selectionToken and UIPet then
+            require("Script.Function.WorkRateSnapshot").Select(self, UIPet, Index, selectionToken)
+        end
+    end)
+    if not okWatch then ugcprint("【CF_KHDRPC+OnItemSelected】订阅失败 error=" .. tostring(watchError)) end
     local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
     local PetNameCount = UGCAttributeSystem.GetGameAttributeValue(UIPet, "NameCount") or 0
     local PlayerNameCount = PlayerPawn and (UGCAttributeSystem.GetGameAttributeValue(PlayerPawn, "NameCount") or 0) or 0
@@ -3561,6 +3675,250 @@ end
 -- 模块元表与导出
 ----------------------------------------------------------------------
 
+--- 官方虚拟物品到账回调：只把商业化购买的普通商品转成一次客户端纯展示回执。
+--- @param self UGCPlayerController_C 服务端控制器
+--- @param Result table 官方结果（bSucceeded/PlayerKey/ItemList/Source）
+--- @return nil 无返回值
+function CF_KHDRPC.OnShopPurchaseVirtualItemResult(self, Result)
+    if type(Result) ~= "table" or not self then
+        return
+    end
+    local serverOk, isServer = pcall(function()
+        return UGCGameSystem.IsServer()
+    end)
+    if not serverOk or isServer ~= true then
+        return
+    end
+    if Result.bSucceeded ~= true then
+        return
+    end
+    if tonumber(Result.Source) ~= SHOP_RECEIPT_ADD_SOURCE_BUY then
+        return -- 只处理商业化（绿洲币）购买，邮件/补偿/兑换不弹获得窗
+    end
+    local playerKey = tonumber(Result.PlayerKey) -- 到账玩家PlayerKey
+    local selfPlayerKey = tonumber(self.PlayerKey) -- 当前控制器PlayerKey
+    if not selfPlayerKey or selfPlayerKey <= 0 then
+        local keyOk, keyResult = pcall(function()
+            return UGCGameSystem.GetPlayerKeyByPlayerController(self)
+        end)
+        if keyOk then
+            selfPlayerKey = tonumber(keyResult)
+        end
+    end
+    if not playerKey or not selfPlayerKey or selfPlayerKey ~= playerKey then
+        return
+    end
+    if self._ArchiveExitStarted then
+        return -- 服务端退出流程已开始，不再展示
+    end
+    local currentController = UGCGameSystem.GetPlayerControllerByPlayerKey(playerKey) -- 当前PlayerKey对应的有效控制器
+    if not currentController or currentController ~= self then
+        return
+    end
+    local items = BuildShopReceiptItems(Result.ItemList)
+    if #items == 0 then
+        return -- 没有可展示的普通商品（宠物/权益/蛋等专用结算）
+    end
+    SendShopPurchaseReceipt(self, items)
+end
+
+----------------------------------------------------------------------
+-- 绿洲币宠物自选券兑换（服务端权威事务）
+----------------------------------------------------------------------
+
+local OASIS_VOUCHER_ITEM_ID = 8310078 -- 绿洲币宠物自选券的实体物品ID（UGCBattleItem 8310078）
+local OASIS_VOUCHER_LOCK_KEY = "_oasisVoucherExchangeInProgress" -- 三只绿洲币宠物共用的玩家级券兑换锁
+local OASIS_VOUCHER_HALT_KEY = "_oasisVoucherExchangeHalted" -- 券扣减/存档状态异常后的停新兑换标记
+local OASIS_VOUCHER_CONFIG = {
+    QLCWD = { ProductID = 9000047, PurchaseBit = 1, DisplayName = "青龙" }, -- 青龙：官方商品9000047，永久位1
+    BHCWD = { ProductID = 9000048, PurchaseBit = 2, DisplayName = "白虎" }, -- 白虎：官方商品9000048，永久位2
+    HLCWD = { ProductID = 9000049, PurchaseBit = 4, DisplayName = "九尾狐" }, -- 九尾狐：官方商品9000049，永久位4
+    NWCWD = { ProductID = 9000053, PurchaseBit = 8, DisplayName = "奶泡蛙" }, -- 奶泡蛙：官方商品9000053，永久位8
+    WLCWD = { ProductID = 9000054, PurchaseBit = 16, DisplayName = "啸月狼" }, -- 啸月狼：官方商品9000054，永久位16
+    XWCWD = { ProductID = 9000055, PurchaseBit = 32, DisplayName = "玄武" }, -- 玄武：官方商品9000055，永久位32
+    KFCWD = { ProductID = 9000056, PurchaseBit = 64, DisplayName = "翠小羽" }, -- 翠小羽：官方商品9000056，永久位64
+    SYCWD = { ProductID = 9000057, PurchaseBit = 128, DisplayName = "潮流鲨" }, -- 潮流鲨：官方商品9000057，永久位128
+    XHCWD = { ProductID = 9000058, PurchaseBit = 256, DisplayName = "香蕉猴" }, -- 香蕉猴：官方商品9000058，永久位256
+}
+
+--- 向客户端显示一条提示文本。
+--- @param self UGCPlayerController_C 玩家控制器
+--- @param tipText string 提示文本
+--- @return nil 无返回值
+local function ShowOasisVoucherTip(self, tipText)
+    local tipOk, tipError = pcall(function()
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", tostring(tipText))
+    end)
+    if not tipOk then
+        ugcprint("【CF_KHDRPC+ShowOasisVoucherTip】警告: 客户端提示发送失败, Error=" .. tostring(tipError))
+    end
+end
+
+--- 服务端：使用1张绿洲币宠物自选券兑换指定宠物。
+--- 只接受宠物池行名（QLCWD/BHCWD/HLCWD），客户端不得传入商品ID、价格、数量或宠物路径。
+--- 事务顺序：白名单/就绪/已拥有校验 -> 读券 -> 扣券并回读差恰1 -> 写永久位并合并存档 -> 只生成一次宠物。
+--- 失败处置：差0拒绝本次；读失败或异常差停新兑换且不盲退重扣；生成失败不返券、不重发，保留权益待重登补发。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param RowName string 宠物池行名（QLCWD/BHCWD/HLCWD）
+--- @return nil 无返回值
+function CF_KHDRPC.ServerRPC_ExchangeOasisPetWithVoucher(self, RowName)
+    if not self then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: self为空，拒绝兑换")
+        return
+    end
+    local hasAuthority = self:HasAuthority() -- 当前RPC是否在服务端执行
+    if not hasAuthority then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 客户端调用服务端RPC，拒绝执行")
+        return
+    end
+
+    local config = OASIS_VOUCHER_CONFIG[RowName] -- 当前请求对应的宠物池配置
+    if not config then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 行名不在白名单，拒绝兑换, RowName=" .. tostring(RowName))
+        ShowOasisVoucherTip(self, "无效的兑换请求")
+        return
+    end
+
+    if self[OASIS_VOUCHER_HALT_KEY] == true then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 券兑换处于停用状态，拒绝新兑换, RowName=" .. tostring(RowName))
+        ShowOasisVoucherTip(self, "自选券兑换暂不可用，请稍后重试")
+        return
+    end
+    if self[OASIS_VOUCHER_LOCK_KEY] == true then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 玩家券兑换锁已占用，拒绝并发兑换, RowName=" .. tostring(RowName))
+        ShowOasisVoucherTip(self, "兑换处理中，请稍候")
+        return
+    end
+
+    local archiveReady = self.IsPetArchiveReady and self:IsPetArchiveReady() or (self._PetArchiveReady == true) -- 宠物存档是否已恢复完成
+    local PlayerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前玩家Pawn
+    local PlayerState = UGCGameSystem.GetPlayerStateByPlayerController(self) -- 当前玩家状态（宠物生成入口）
+    local petDataArrReady = self.PetDataArr ~= nil -- 运行时宠物数组是否已初始化
+    local petDataStrctReady = self.PetDataStrct ~= nil -- 持久化宠物记录数组是否已初始化
+    local warehouseReady = self.WarehouseData ~= nil -- 仓库数据数组是否已初始化
+    if archiveReady ~= true or not PlayerPawn or not PlayerState or not petDataArrReady or not petDataStrctReady or not warehouseReady then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 玩家档案/宠物/背包未就绪，拒绝兑换, ArchiveReady=" .. tostring(archiveReady) .. ", Pawn=" .. tostring(PlayerPawn) .. ", PlayerState=" .. tostring(PlayerState) .. ", PetDataArr=" .. tostring(petDataArrReady) .. ", PetDataStrct=" .. tostring(petDataStrctReady) .. ", Warehouse=" .. tostring(warehouseReady))
+        ShowOasisVoucherTip(self, "数据加载中，请稍后重试")
+        return
+    end
+
+    local oldFlags = tonumber(self._oasisPetPurchaseFlags) or 0 -- 当前三只绿洲币宠物的永久购买标记位
+    local alreadyPurchased = math.floor(oldFlags / config.PurchaseBit) % 2 == 1 -- 目标宠物是否已有永久购买位
+    if alreadyPurchased then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 目标宠物已有永久购买位，拒绝兑换, RowName=" .. tostring(RowName) .. ", Flags=" .. tostring(oldFlags))
+        ShowOasisVoucherTip(self, "该宠物已拥有，请选择其他宠物")
+        return
+    end
+
+    local petPoolTablePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Data/Table/Customized/PetPool/' .. RowName .. '.' .. RowName) -- 目标宠物池表完整路径
+    local rowCount = petPoolTablePath and (UGCGameSystem.GetTableCount(petPoolTablePath) or 0) or 0 -- 宠物池配置行数
+    local rowData = rowCount == 1 and UGCGameSystem.GetTableDataByRowName(petPoolTablePath, 1) or nil -- 宠物池首行配置（三池各恰一条）
+    if not rowData then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 宠物池行数不是1或读取失败，拒绝兑换, RowName=" .. tostring(RowName) .. ", RowCount=" .. tostring(rowCount))
+        ShowOasisVoucherTip(self, "宠物配置异常，请联系管理员")
+        return
+    end
+    local petPath = rowData.PetPath or "" -- 目标宠物蓝图路径
+    if petPath == "" then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 宠物池PetPath为空，拒绝兑换, RowName=" .. tostring(RowName))
+        ShowOasisVoucherTip(self, "宠物配置异常，请联系管理员")
+        return
+    end
+
+    local ownedPetKeys = BuildOwnedPetKeys(self) -- 已拥有宠物路径/ID集合（跨运行时数组与仓库）
+    if ownedPetKeys["path:" .. tostring(petPath)] then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 目标宠物路径已拥有，拒绝兑换, RowName=" .. tostring(RowName) .. ", PetPath=" .. tostring(petPath))
+        ShowOasisVoucherTip(self, "该宠物已拥有，请选择其他宠物")
+        return
+    end
+
+    local countReadOk, countResult = pcall(function()
+        return UGCBackpackSystemV2.GetItemCountV2(self, OASIS_VOUCHER_ITEM_ID)
+    end)
+    local beforeCount = countReadOk and tonumber(countResult) or nil -- 扣券前自选券数量
+    if beforeCount == nil then
+        self[OASIS_VOUCHER_HALT_KEY] = true
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 扣券前背包读取失败，停止新兑换, Error=" .. tostring(countResult))
+        ShowOasisVoucherTip(self, "背包状态异常，已暂停自选券兑换")
+        return
+    end
+    if beforeCount <= 0 then
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】分支: 自选券不足，拒绝兑换, Count=" .. tostring(beforeCount))
+        ShowOasisVoucherTip(self, "没有可用的绿洲币宠物自选券")
+        return
+    end
+
+    self[OASIS_VOUCHER_LOCK_KEY] = true
+    local transactionOk, transactionError = pcall(function()
+        local removeOk, removeError = pcall(function()
+            UGCBackpackSystemV2.RemoveItemV2(self, OASIS_VOUCHER_ITEM_ID, 1)
+        end)
+        if not removeOk then
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】警告: 扣券调用异常，继续回读确认是否已扣, Error=" .. tostring(removeError))
+        end
+
+        local afterReadOk, afterResult = pcall(function()
+            return UGCBackpackSystemV2.GetItemCountV2(self, OASIS_VOUCHER_ITEM_ID)
+        end)
+        local afterCount = afterReadOk and tonumber(afterResult) or nil -- 扣券后自选券数量
+        if afterCount == nil then
+            self[OASIS_VOUCHER_HALT_KEY] = true
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 扣券后背包回读失败，停止新兑换且不盲目退券, Error=" .. tostring(afterResult))
+            ShowOasisVoucherTip(self, "背包状态异常，已暂停自选券兑换")
+            return
+        end
+        local consumedCount = beforeCount - afterCount -- 本次实际扣减数量
+        if consumedCount == 0 then
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】分支: 券数量未变化，判定未扣除，拒绝本次兑换, Before=" .. tostring(beforeCount) .. ", After=" .. tostring(afterCount))
+            ShowOasisVoucherTip(self, "自选券扣除失败，请稍后重试")
+            return
+        end
+        if consumedCount ~= 1 then
+            self[OASIS_VOUCHER_HALT_KEY] = true
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 券扣减数量异常，停止新兑换且不盲目退券, Before=" .. tostring(beforeCount) .. ", After=" .. tostring(afterCount) .. ", Consumed=" .. tostring(consumedCount))
+            ShowOasisVoucherTip(self, "背包状态异常，已暂停自选券兑换")
+            return
+        end
+
+        -- 扣券已由前后差值恰1确认：立即写永久购买位并基于最新存档整表合并。
+        local newFlags = oldFlags + config.PurchaseBit -- 本次兑换后的三宠永久购买标记位
+        self._oasisPetPurchaseFlags = newFlags
+        local archiveUpdateOk, archiveUpdateReason = ControllerExitGame.UpdatePlayerArchive(self, "OasisVoucherExchange", function(PlayerData, playerUID)
+            PlayerData["OasisPetPurchaseFlags"] = newFlags
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】关键数据: UID=" .. tostring(playerUID) .. ", OasisPetPurchaseFlags=" .. tostring(newFlags))
+            return true
+        end)
+        if not archiveUpdateOk then
+            self[OASIS_VOUCHER_HALT_KEY] = true
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 购买位存档失败，保留本局权益并停止新兑换, Reason=" .. tostring(archiveUpdateReason))
+        end
+
+        local petName = rowData.Name or config.DisplayName -- 宠物显示名称
+        local iconTexture = rowData.Texture or "" -- 宠物图标纹理路径
+        local modelName = rowData.ModelName or "" -- 宠物3D展示模型名
+        local spawnOk, spawnedPetActor = pcall(function()
+            return PlayerState:SpawnPet(petPath, { X = 0, Y = 0, Z = 0 }, { X = 1.0, Y = 1.0, Z = 1.0 }, petName, iconTexture, nil, modelName)
+        end)
+        if not spawnOk or not spawnedPetActor then
+            self[OASIS_VOUCHER_HALT_KEY] = true
+            ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 宠物生成失败或返回nil，可能已有部分副作用；保留权益待重登补发，不返券不重发, RowName=" .. tostring(RowName) .. ", Ok=" .. tostring(spawnOk) .. ", Result=" .. tostring(spawnedPetActor))
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncOasisPetPurchaseFlags", newFlags)
+            ShowOasisVoucherTip(self, "兑换已受理，宠物发放异常，请重新登录后查看")
+            return
+        end
+
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncOasisPetPurchaseFlags", newFlags)
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】出口: 券兑换成功, RowName=" .. tostring(RowName) .. ", Pet=" .. tostring(petName) .. ", Flags=" .. tostring(newFlags))
+        ShowOasisVoucherTip(self, "兑换成功：" .. tostring(petName))
+    end)
+    if not transactionOk then
+        self[OASIS_VOUCHER_HALT_KEY] = true
+        ugcprint("【CF_KHDRPC+ServerRPC_ExchangeOasisPetWithVoucher】错误: 券兑换事务异常，停止新兑换, Error=" .. tostring(transactionError))
+        ShowOasisVoucherTip(self, "兑换异常，请稍后重试")
+    end
+    self[OASIS_VOUCHER_LOCK_KEY] = false
+end
+
 local _functionList = nil
 function CF_KHDRPC.GetFunctionNames()
     if not _functionList then
@@ -3663,6 +4021,233 @@ function CF_KHDRPC.ServerRPC_QueryPetEntry(self, pet, seq)
     end
 end
 
+----------------------------------------------------------------------
+-- （2）期宠物抽奖轮盘 / 星砂商店 / 自选箱与状态同步 RPC
+----------------------------------------------------------------------
+
+--- 服务端RPC：同步（2）期轮盘保底、虚拟账本、图鉴与仓库槽位 PetKey 元数据到客户端。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+function CF_KHDRPC.ServerRPC_RequestPhase2Sync(self)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    local payload = PetWheelService.BuildClientSyncPayload(self)
+    pcall(function()
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+    end)
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.RefreshChaosSupremeAura(self)
+    PetDexService.SyncToClient(self)
+    pcall(function()
+        local PetStarService = require("Script.Common.PetStarService")
+        PetStarService.SyncAllPetStarAurasToClient(self)
+    end)
+end
+
+--- 三秒内的多次点击合并。只修改可信最新档内已有宠物的心爱字段，不用显示顺序推测存档位置。
+local function QueueFavoriteSave(controller, changes)
+    local tag = "【CF_KHDRPC+QueueFavoriteSave】"
+    ugcprint(tag .. "入口 self=" .. tostring(controller) .. " HasAuthority=" .. tostring(controller:HasAuthority()))
+    if changes.pending then
+        ugcprint(tag .. "分支: 合并到已排队的心爱更新")
+        return
+    end
+    changes.pending = true
+    local scheduled, scheduleError = pcall(UGCGameSystem.SetTimer, controller, function()
+        changes.pending = nil
+        local ok, submitted, reason = pcall(function()
+            if not controller:HasAuthority() or controller._WarehouseFavoriteByEntry ~= changes
+                or controller._PlayerArchiveLoaded ~= true or controller._PlayerArchiveTrusted ~= true
+                or ControllerExitGame.IsPlayerBusinessBlocked(controller) then
+                return false, "会话已变化、存档未就绪或正在退出"
+            end
+            local original = controller._LoadedPetDataSnapshot -- 只读登录时原始槽，不修改原始快照。
+            if type(original) ~= "table" then return false, "缺少原始宠物快照" end
+            local targets = {} -- 仅选取本次登录时已存在、来源唯一的记录。
+            local seen = {}
+            for _, progress in ipairs(ExpLevelUp.GetProgressEntries(controller) or {}) do
+                local source = progress.OriginIndex
+                if source and original[source] then
+                    if seen[source] then return false, "重复来源槽" end
+                    seen[source] = true
+                    if type(changes[progress]) == "boolean" then
+                        targets[source] = changes[progress]
+                    end
+                end
+            end
+            if not next(targets) then return false, "新增宠物随统一快照保存" end
+            return ControllerExitGame.UpdatePlayerArchive(controller, "WarehouseFavorite", function(latest)
+                local pets = latest.PetData
+                if type(pets) ~= "table" or #pets < #original then return false end
+                local changed = false
+                for source, flag in pairs(targets) do
+                    local row, old = pets[source], original[source]
+                    if type(row) ~= "table" or type(old) ~= "table" or type(old.Path) ~= "string"
+                        or old.Path == "" or row.Path ~= old.Path
+                        or (old.PetKey and row.PetKey and old.PetKey ~= row.PetKey) then
+                        ugcprint(tag .. "拒绝提交: 原始槽身份不一致 slot=" .. tostring(source))
+                        return false
+                    end
+                    if (row.IsFavorite == true) ~= flag then changed = true end
+                end
+                if not changed then return false end
+                for source, flag in pairs(targets) do pets[source].IsFavorite = flag end
+                return true
+            end, true)
+        end)
+        if not ok then
+            ugcprint(tag .. "错误: 保留统一快照路径 error=" .. tostring(submitted))
+        else
+            ugcprint(tag .. "出口: 心爱字段提交=" .. tostring(submitted) .. " 原因=" .. tostring(reason))
+        end
+    end, 3, false)
+    if not scheduled then
+        changes.pending = nil
+        ugcprint(tag .. "定时器失败，保留统一快照路径 error=" .. tostring(scheduleError))
+    end
+end
+
+--- 服务端设置单只仓库宠物的心爱状态，客户端传入原始槽位和点按时的宠物实例。
+function CF_KHDRPC.ServerRPC_SetWarehouseFavorite(self, slot, favorite, expectedActor)
+    local tag = "【CF_KHDRPC+ServerRPC_SetWarehouseFavorite】" -- 本次操作日志前缀
+    local authority = self and self:HasAuthority() == true
+    ugcprint(tag .. "入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(authority)
+        .. ", slot=" .. tostring(slot) .. ", favorite=" .. tostring(favorite) .. ", actor=" .. tostring(expectedActor))
+    if not authority or type(slot) ~= "number" or slot < 1 or slot > 36 or slot ~= math.floor(slot)
+        or type(favorite) ~= "boolean" or not expectedActor then
+        ugcprint(tag .. "错误出口: 端侧或参数无效，拒绝操作")
+        return
+    end
+    -- 只改实例元数据，统一由宠物快照保存，避免快速切换时反复整写玩家存档。
+    local ok, result = pcall(function()
+        if self._PlayerArchiveLoaded ~= true or self._ArchiveExitStarted == true then
+            return "存档未就绪或已退出"
+        end
+        local warehouse = self.WarehouseData -- 服务端实际仓库
+        local entry = warehouse and slot <= #warehouse and warehouse[slot] or nil
+        if not entry or entry.PetActor ~= expectedActor or not IsOwnedPetActor(self, expectedActor) then
+            return "原槽或归属不符"
+        end
+        local helper = require("Script.Common.Utils.Phase2ArchiveHelper")
+        local blocked, reason = ControllerExitGame.IsPlayerBusinessBlocked(self)
+        if blocked then return "存档忙: " .. tostring(reason) end
+        local target = nil -- 原槽可能随仓库变化，按 Actor 找到唯一权威进度条目。
+        for _, progress in ipairs(ExpLevelUp.GetProgressEntries(self) or {}) do
+            if progress.Actor == expectedActor then
+                if target then return "重复宠物进度条目" end
+                target = progress
+            end
+        end
+        if not target then return "宠物进度尚未绑定" end
+        local merged = helper.SetPetRuntimeMeta(self, expectedActor, { IsFavorite = favorite })
+        if not merged or merged.IsFavorite ~= favorite then
+            return "心爱标记回读不符"
+        end
+        self._WarehouseFavoriteByEntry = self._WarehouseFavoriteByEntry or {}
+        self._WarehouseFavoriteByEntry[target] = favorite -- Actor 提前销毁后仍可按权威条目保存。
+        QueueFavoriteSave(self, self._WarehouseFavoriteByEntry)
+        ugcprint(tag .. "关键数据: 原槽=" .. tostring(slot) .. ", IsFavorite=" .. tostring(merged.IsFavorite))
+        local service = require("Script.Common.PetWheelService")
+        local payload = service.BuildClientSyncPayload(self) -- 仅回传本人权威状态。
+        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientSyncPhase2State", payload)
+        return true
+    end)
+    if not ok or result ~= true then
+        ugcprint(tag .. "错误出口: slot=" .. tostring(slot) .. ", error=" .. tostring(result))
+        return
+    end
+    ugcprint(tag .. "出口: 已下发仓库状态, slot=" .. tostring(slot) .. ", favorite=" .. tostring(favorite))
+end
+
+--- 服务端RPC：领取 6 大图鉴羁绊首集齐一次性奖励。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param bondIndex number 1..6
+function CF_KHDRPC.ServerRPC_ClaimDexBondReward(self, bondIndex)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.ClaimBondReward(self, bondIndex)
+end
+
+--- 服务端RPC：领取 1~15 级图鉴总积分里程碑奖励。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param milestoneLevel number 1..15
+function CF_KHDRPC.ServerRPC_ClaimDexMilestone(self, milestoneLevel)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetDexService = require("Script.Common.Service.PetDexService")
+    PetDexService.ClaimMilestoneReward(self, milestoneLevel)
+end
+
+--- 服务端RPC：宠物抽奖轮盘抽取（1 抽 / 10 抽）。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param drawCount number 1 | 10
+function CF_KHDRPC.ServerRPC_SpinPetWheel(self, drawCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleSpinRequest(self, drawCount)
+end
+
+--- 服务端RPC：幸运星砂商店兑换。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param shopItemId string 商品ID
+--- @param buyCount number|nil 购买份数（默认1）
+function CF_KHDRPC.ServerRPC_BuySandShopItem(self, shopItemId, buyCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleBuySandShopItem(self, shopItemId, buyCount)
+end
+
+--- 服务端RPC：打开 SSR / UR 自选箱确认选择。
+--- @param self UGCPlayerController_C 服务端玩家控制器
+--- @param boxItemId number 8320031 | 8320032
+--- @param targetPetKey string 目标宠物 PetKey
+function CF_KHDRPC.ServerRPC_OpenPetSelectBox(self, boxItemId, targetPetKey)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetWheelService = require("Script.Common.PetWheelService")
+    PetWheelService.HandleOpenPetSelectBox(self, boxItemId, targetPetKey)
+end
+
+----------------------------------------------------------------------
+-- （2）期神宠圣殿直购预检 & 单宠星魂突破 / UR 2.5:1 兑换 RPC
+----------------------------------------------------------------------
+
+--- 服务端RPC：神宠圣殿逐阶直购预检（防跳买校验通过后通知客户端发起直购）
+function CF_KHDRPC.ServerRPC_RequestTempleBuyCheck(self, templeId, targetTier)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetTempleService = require("Script.Common.PetTempleService")
+    PetTempleService.HandleRequestBuyCheck(self, templeId, targetTier)
+end
+
+--- 服务端RPC：单宠星魂突破（1~5 星）
+function CF_KHDRPC.ServerRPC_PetStarUp(self, petSlotIndex, useUniversal)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetStarService = require("Script.Common.PetStarService")
+    PetStarService.HandlePetStarUp(self, petSlotIndex, useUniversal)
+end
+
+--- 服务端RPC：万能碎片 2.5:1 兑换已拥有 UR 专属碎片（5 万能 → 2 专属）
+function CF_KHDRPC.ServerRPC_ConvertUniversalToURShard(self, urPetKey, groupCount)
+    if not self or not self:HasAuthority() then
+        return
+    end
+    local PetStarService = require("Script.Common.PetStarService")
+    PetStarService.HandleConvertUniversalToURShard(self, urPetKey, groupCount)
+end
+
 setmetatable(CF_KHDRPC, {
     __call = function(t, funcName, ...)
         local fn = t[funcName]
@@ -3673,5 +4258,63 @@ setmetatable(CF_KHDRPC, {
         end
     end
 })
+
+--- 只允许本人刷新当前订阅的原槽宠物，客户端不传入任何结算数据。
+function CF_KHDRPC.ServerRPC_RefreshWorkRateSource(self, token)
+    if not self:HasAuthority() or type(token) ~= "number" or self._rateSourceToken ~= token then
+        ugcprint("【CF_KHDRPC+ServerRPC_RefreshWorkRateSource】忽略无效代次 token=" .. tostring(token))
+        return
+    end
+    local ok, result = pcall(function()
+        local actor = self._rateSourceActor
+        if not actor or not UGCObjectUtility.IsObjectValid(actor) then return "宠物失效" end
+        local watch = actor._workRateWatch
+        if not watch or watch.owner ~= self or watch.token ~= token or not self.WarehouseData
+            or watch.slot < 1 or watch.slot > self.WarehouseData:Num() then return "订阅已变更" end
+        local entry = self.WarehouseData[watch.slot]
+        if not entry or entry.PetActor ~= actor then return "原槽已变更" end
+        local now = TimeUtils.GetCurrentTimeSec()
+        if watch.requestAt == now then return "同秒合并" end
+        watch.requestAt = now
+        watch.last = nil -- 主动请求必须能补收首次丢失的相同快照。
+        actor:CalculateWorkRates()
+        return "已刷新"
+    end)
+    ugcprint("【CF_KHDRPC+ServerRPC_RefreshWorkRateSource】出口 self=" .. tostring(self) .. " HasAuthority=true token="
+        .. tostring(token) .. (ok and " result=" or " error=") .. tostring(result))
+end
+
+--- 只释放当前请求对应的仓库订阅，延迟关闭不能误伤新选择。
+function CF_KHDRPC.ServerRPC_EndWorkRateSource(self, token)
+    if not self or not self:HasAuthority() or type(token) ~= "number" or self._rateSourceToken ~= token then
+        ugcprint("【CF_KHDRPC+ServerRPC_EndWorkRateSource】忽略无效或过时代次 token=" .. tostring(token))
+        return
+    end
+    local ok, err = pcall(function()
+        require("Script.Function.WorkRateSnapshot").Select(self, nil)
+    end)
+    ugcprint("【CF_KHDRPC+ServerRPC_EndWorkRateSource】出口 self=" .. tostring(self) .. " HasAuthority=true token="
+        .. tostring(token) .. " ok=" .. tostring(ok) .. " error=" .. tostring(err))
+end
+
+--- 背包每次请求仅打开一个已登记的商城实体礼包，奖励与库存由服务端判定。
+function CF_KHDRPC.ServerRPC_OpenShopGift(self, itemID)
+    local authority = self and self:HasAuthority() == true
+    local prefix = "【CF_KHDRPC+ServerRPC_OpenShopGift】self=" .. tostring(self) .. " HasAuthority=" .. tostring(authority) .. " ItemID=" .. tostring(itemID)
+    ugcprint(prefix .. " 入口")
+    if not authority or type(itemID) ~= "number" or itemID <= 0 or itemID % 1 ~= 0 then
+        ugcprint(prefix .. " 错误退出 error=非权威端或编号非法")
+        return
+    end
+    local ok, result, reason = pcall(function()
+        for _, physicalID in pairs(require("Script.Common.ShopGiftIDs")) do
+            if physicalID == itemID then
+                return require("Script.Common.ShopDelivery").Open(self, itemID)
+            end
+        end
+        return false, "未登记的商城礼包"
+    end)
+    ugcprint(prefix .. (ok and " 出口 result=" or " 错误退出 error=") .. tostring(result) .. " reason=" .. tostring(reason))
+end
 
 return CF_KHDRPC

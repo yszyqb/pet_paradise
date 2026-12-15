@@ -797,6 +797,26 @@ end
 
 --点击打开礼包按钮操作
 function BP_BackpackUIComponentV2_Custom:OnClickGiftButton(DefineID, DataType)
+    -- 商城礼包按实体编号开包，避免转成虚拟编号后误走旧礼包表。
+    local itemID = DefineID and DefineID.TypeSpecificID
+    local prefix = "【BP_BackpackUIComponentV2_Custom+OnClickGiftButton】self=" .. tostring(self) .. " ItemID=" .. tostring(itemID)
+    ugcprint(prefix .. " 入口")
+    local ok, result = pcall(function()
+        for _, physicalID in pairs(require("Script.Common.ShopGiftIDs")) do
+            if itemID == physicalID then
+                local pc = assert(UGCGameSystem.GetLocalPlayerController(), "缺少本地控制器")
+                assert(not pc:HasAuthority(), "HasAuthority=true 开包必须从客户端请求")
+                UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_OpenShopGift", itemID)
+                return "HasAuthority=false 商城礼包已请求"
+            end
+        end
+        return nil
+    end)
+    if not ok or result then
+        ugcprint(prefix .. (ok and " 出口 " or " 错误退出 error=") .. tostring(result))
+        return
+    end
+    ugcprint(prefix .. " 转交普通礼包入口")
     local GamePartActor = UGCGamePartSystem.GetGamePartGlobalActor("VirtualItemManager");
     local ItemID = GamePartActor:GetVirtualItemID(DefineID.TypeSpecificID)
     local GiftPackID = self:GetGiftPackID(ItemID)

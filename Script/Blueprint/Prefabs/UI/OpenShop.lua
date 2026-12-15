@@ -866,7 +866,9 @@ function OpenShop:Shangcheng_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retu
 		-- ugcprint("[OpenShop+Shangcheng_OnMouseButtonDownEvent] 错误: PlayerController为空")
 		return nil
 	end
-	local CWClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWJB.ShanDian_CWJB_C'))
+	local current = _G._ShanDianCWJB -- 防止连续点击打开多个实例
+    if current and UGCObjectUtility.IsObjectValid(current) and current._shopState then return nil end
+    local CWClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWJB.ShanDian_CWJB_C'))
 	if not CWClass then
 		-- ugcprint("[OpenShop+Shangcheng_OnMouseButtonDownEvent] 错误: 无法加载ShanDian_CWJB类")
 		return nil
