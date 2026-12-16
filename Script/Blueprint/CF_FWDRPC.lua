@@ -3495,4 +3495,12 @@ function CF_FWDRPC.ClientTaskProgressV2(self, seq, status, wire)
     return require("Script.Common.Utils.TaskCenterBridge").ClientTaskProgressV2(self, seq, status, wire)
 end
 
+--- 仅当前本地地图实例可消费服务器发来的打工门槛快照。
+function CF_FWDRPC.ClientMapAtlasWorkUnlocks(self,seq,mask)
+    if not self or self:HasAuthority() or self ~= UGCGameSystem.GetLocalPlayerController() then return end
+    if type(mask) ~= "number" or mask < 0 or mask > 1048575 or mask ~= math.floor(mask) then return end
+    local receive = self._AtlasUnlockCallback
+    if receive and seq == self._AtlasUnlockSeq then receive(mask) end
+end
+
 return CF_FWDRPC
