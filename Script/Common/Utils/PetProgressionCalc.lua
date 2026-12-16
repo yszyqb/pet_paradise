@@ -506,7 +506,7 @@ function PetProgressionCalc.GetAccountPools(pc, context)
     local temple4Attr = t4Lv > 0 and (PetProgressionCalc.TEMPLE_CONFIG[4][t4Lv] or 0) or 0
     local offlineTempleMul = t5Lv > 0 and (PetProgressionCalc.TEMPLE_CONFIG[5][t5Lv] or 1.0) or 1.0
 
-    -- UR 全队光环 & SSR_03 烈焰凤凰账号礼盒加成
+    -- UR 全队光环 & SSR_03 烈焰狻猊账号礼盒加成
     local urAuraGold = 0
     local urAuraExp = 0
     local urAuraBoxDmg = 0
@@ -600,6 +600,8 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
     local isActiveOnField = info.behavior ~= 2
     local passiveGold = 0
     local passiveExp = 0
+    local passiveCharmAdd = 0
+    local passiveTimeReduce = 0
     local passiveOfflineAdd = 0
     local decayMul = 1.0
     if isActiveOnField and info.cfg and info.cfg.Passive then
@@ -608,9 +610,17 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
             passiveGold = SafeNumber(p.Value, 0)
         elseif p.Type == "SingleWorkExpAdd" then
             passiveExp = SafeNumber(p.Value, 0)
-        elseif p.Type == "SingleOfflineIncomeAdd" then
+        elseif p.Type == "SingleWorkGoldAndExpAdd" then
+            local bothVal = SafeNumber(p.Value, 0)
+            passiveGold = bothVal
+            passiveExp = bothVal
+        elseif p.Type == "SingleCharmAdd" then
+            passiveCharmAdd = math.max(0, SafeNumber(p.Value, 0))
+        elseif p.Type == "SingleWorkTimeReduce" then
+            passiveTimeReduce = math.max(0, SafeNumber(p.Value, 0))
+        elseif p.Type == "SingleOfflineIncomeAdd" or p.Type == "SingleOfflineRewardAdd" then
             passiveOfflineAdd = SafeNumber(p.Value, 0)
-        elseif p.Type == "StatusDecayReduce" then
+        elseif p.Type == "StatusDecayReduce" or p.Type == "SingleStatusDecayReduce" then
             decayMul = math.max(0, 1.0 - SafeNumber(p.Value, 0))
         end
     end
@@ -669,6 +679,8 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
         tierRebirthExtraMul = info.rebirthExtraMul or 1.0,
         tierGold = tierGold, tierExp = tierExp,
         passiveGold = passiveGold, passiveExp = passiveExp,
+        passiveCharmAdd = passiveCharmAdd,
+        passiveTimeReduce = passiveTimeReduce,
         starGold = starGoldEffective, starExp = starExpEffective,
         affixGold = affixGold, affixExp = affixExp,
         petGoldPool = 1.0 + tierGold + passiveGold + starGoldEffective + affixGold,
@@ -765,6 +777,7 @@ function PetProgressionCalc.GetWorkDuration(pc, pet, playerPawn, context)
     local talentReduce = math.max(0, SafeGetAttr(pawn, "PetWorkTimeReduceTotal", 0))
     local rawDuration = PetProgressionCalc.BASE_WORK_DURATION
         - talentReduce
+        - (petPools.passiveTimeReduce or 0)
         - petPools.starTimeReduce
         - petPools.rebirthTimeReduce
         - petPools.affixTimeReduce
@@ -816,7 +829,7 @@ function PetProgressionCalc.GetPetEffectiveCharm(pc, pet, savedCharm, level, con
     local baseCharm, perLevel = PetMasterConfig.GetCharmRule(info.petPath, info.petKey)
     local minCharm = (baseCharm or 100) + (lv - 1) * (perLevel or 100)
     local baseEffective = math.max(SafeNumber(savedCharm, 0), minCharm) + acc.nrFlatCharm
-    local charmMul = math.max(1.0, acc.accountCharmMul + petPools.starCharmAdd + petPools.affixCharmAdd)
+    local charmMul = math.max(1.0, acc.accountCharmMul + petPools.starCharmAdd + petPools.affixCharmAdd + (petPools.passiveCharmAdd or 0))
     -- 仅仓库订阅时收集来源，其他调用的返回值与计算顺序保持不变。
     if sources then
         local function record(name, value, mode)
@@ -830,6 +843,7 @@ function PetProgressionCalc.GetPetEffectiveCharm(pc, pet, savedCharm, level, con
         record("图鉴点亮", acc.nrFlatCharm)
         record("神殿·战神图腾", acc.templeCharm, "percent")
         record("图鉴加成", acc.dex.charmAdd, "percent")
+        record("在场被动", petPools.passiveCharmAdd or 0, "percent")
         record("称号加成", acc.titleCharm, "percent")
         record("星魂加成", petPools.starCharmAdd, "percent")
         record("词缀加成", petPools.affixCharmAdd, "percent")

@@ -926,7 +926,8 @@ function WBP_PetDex:ShowDetail(idx, dex)
     local line2 = owned
         and string.format("历史最高星级：%d★  历史最高转生：%d", tonumber(rec.maxStar) or 0, tonumber(rec.maxRebirth) or 0)
         or "获得该宠物后永久点亮，图鉴不会因宠物出售/消耗而消失"
-    local line3 = "所属羁绊：" .. (#bondNames > 0 and table.concat(bondNames, "、") or "无")
+    local passiveText = PetMasterConfig.FormatPassiveDescription(cfg)
+    local line3 = "所属羁绊：" .. (#bondNames > 0 and table.concat(bondNames, "、") or "无") .. "  ｜  专属被动：" .. passiveText
     SafeSetText(ResolveWidget(self, "Text_Detail"), line1 .. "\n" .. line2 .. "\n" .. line3)
 end
 
