@@ -550,6 +550,7 @@ function CG014:_AttachPawn(PC, seatIndex)
     end
     self._PlayerSeat[PC] = seatIndex
     self._RidingPlayers[PC] = true
+    pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(PC, "ride", 1) end)
     self.PawnAttached = true
 
     -- 本地玩家可能不会及时应用自动 AttachmentReplication，使用项目标准 FWDRPC 在所属客户端显式附着。

@@ -89,21 +89,18 @@ function WorkGold:Execute(...)
         return false
     end
 
-    -- 掉落等级取宠物当前打工区等级（Pet:StartWork 写入 self.WorkArea）。
-    -- WorkingLevel 是另一个属性，不代表打工区等级，不能混用。
-    -- 工作区无效或等级无法解析时回落 1 级，金币/经验结算路径保持不变。
     local workArea = self.Pet.WorkArea
-    local workAreaLevel = workArea and tonumber(workArea.Level)
-    local dropLevel = workAreaLevel and math.floor(workAreaLevel) or 1
-    if dropLevel < 1 then
-        dropLevel = 1
-    elseif dropLevel > 10 then
-        dropLevel = 10
+    local areas = require("Script.Common.Utils.WorkAreaSystem")
+    local cfg = areas.GetNewArea(workArea) or areas.GetAreaConfig(self.Pet.NewWorkAreaId)
+    if cfg then
+        local archive = require("Script.Common.Utils.Phase2ArchiveHelper")
+        for _, hit in ipairs(areas.RollDrops(cfg.AreaId, self.Pet, nil, playerController)) do
+            archive.GrantWorkDrop(player, playerController, hit.ItemID, hit.Count, "WorkGold." .. cfg.AreaId)
+        end
+    else
+        local level = tonumber(workArea and workArea.Level) or 1
+        self:RandomGenerate(math.max(1, math.min(10, math.floor(level))))
     end
-
-    --ugcprint("[WorkGold] 开始生成道具")
-    self:RandomGenerate(dropLevel)
-    --ugcprint("[WorkGold] 道具生成完成")
 
     -- 玩家属性（所有局部变量）
     --ugcprint("[WorkGold] 开始获取玩家属性")
@@ -378,6 +375,8 @@ function WorkGold:Execute(...)
     local dayWorkCount = UGCAttributeSystem.GetGameAttributeValue(player, "DaylityWorkCount") or 0
     dayWorkCount = dayWorkCount + 1
     UGCAttributeSystem.SetGameAttributeValue(player, "DaylityWorkCount", dayWorkCount)
+    pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(playerController, "work", 1) end)
+    if isPerfect then pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(playerController, "perfectWork", 1) end) end
     -- 清空本局助力数据，下一局可重新助力
     PowerCharmManager.ClearSessionBoosts()
     -- 通知所有客户端清空本地助力标记

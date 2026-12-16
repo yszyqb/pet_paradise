@@ -882,6 +882,7 @@ function muma_Blueprint:JoinPlayer(PC)
         self:_MarkHorseOccupied(horse)
         self._PlayerHorse[PC] = horse
         self._RidingPlayers[PC] = true
+        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(PC, "ride", 1) end)
         self._PlayerCount = (self._PlayerCount or 0) + 1
         RideOccupancyManager.RegisterPlayer("Muma", self, PC)
         self:_NotifyClientMumaAttach(PC, horse)

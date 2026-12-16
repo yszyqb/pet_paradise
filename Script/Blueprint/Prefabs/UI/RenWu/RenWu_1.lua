@@ -707,4 +707,12 @@ function RenWu_1:CancelEnterMotion()
 	end
 end
 
+-- 任务中心只接管现有任务页；工程打包缺模块时仍可访问原有日常和引导。
+local loaded, center = pcall(require, "Script.UI.Task.TaskCenter")
+if loaded and type(center) == "table" and type(center.Attach) == "function" then
+    center.Attach(RenWu_1)
+else
+    ugcprint("[RenWu_1] 任务中心未就绪，使用原有任务。")
+end
+
 return RenWu_1

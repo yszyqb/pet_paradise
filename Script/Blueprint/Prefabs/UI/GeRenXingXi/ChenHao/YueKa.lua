@@ -2,16 +2,17 @@
 ---@field Image_90 UImage
 --Edit Below--
 local YueKa = { bInitDoOnce = false } 
+local Plate = require("Script.Common.UI.TitlePlate")
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 -- 称号 3DUI 最大显示距离（厘米），与打工区/宠物头顶 UI 口径一致
 local TITLE_MAX_SHOW_DISTANCE = 3000
 -- 距离缩放基准距离（厘米）：摄像机距离等于该值时缩放为 1.0
 local TITLE_REFERENCE_DISTANCE = 500
 -- 缩放上下限，避免极近/极远时尺寸失控
-local TITLE_MIN_SCALE = 0.3
-local TITLE_MAX_SCALE = 3.0
+local TITLE_MIN_SCALE = 0.54
+local TITLE_MAX_SCALE = 1.2
 -- 每帧缩放最大变化量，抑制摄像机跳变造成的突闪
-local TITLE_MAX_SCALE_DELTA = 0.3
+local TITLE_MAX_SCALE_DELTA = 0.085
 -- Tick 日志节流间隔（秒），避免每帧刷屏
 local TITLE_LOG_INTERVAL = 1.0
 
@@ -51,7 +52,7 @@ local function ApplyCenterPivot(self)
 end
 
 function YueKa:Construct()
-	self:InitMotion()
+    -- 头顶牌保持稳定，贴图自身的逐帧动效仍由 Plate 驱动。
     self:LuaInit()
     ApplyShowDistanceParams(self)
     ApplyCenterPivot(self)
@@ -59,6 +60,10 @@ function YueKa:Construct()
     pcall(function()
         if self.Image_90 then
             self.Image_90:SetRenderScale({ X = 1.0, Y = 1.0 })
+            self.Image_90.Slot:SetPosition({X=58,Y=18})
+            self.Image_90.Slot:SetSize({X=240,Y=96})
+            self.Image_90:SetVisibility(ESlateVisibility.Collapsed)
+            self.plateState = nil
         end
     end)
     self._lastScale = 1.0
@@ -77,6 +82,14 @@ function YueKa:Tick(MyGeometry, InDeltaTime)
         if not Pawn then
             return
         end
+        if not self.plateState or self.plateState.key ~= Pawn.ActivePlateKey then
+            self.plateState = Plate.Bind(Image,Pawn.ActivePlateKey)
+            if not self.plateState then
+                Image:SetVisibility(ESlateVisibility.Collapsed)
+                return
+            end
+        end
+        Plate.Update(self.plateState,InDeltaTime)
         local TargetLocation = Pawn:K2_GetActorLocation()
         if not TargetLocation then
             return
@@ -114,20 +127,21 @@ function YueKa:Tick(MyGeometry, InDeltaTime)
         elseif TargetScale > TITLE_MAX_SCALE then
             TargetScale = TITLE_MAX_SCALE
         end
-        -- 限制每帧最大变化量，防止GetCameraLocation跳变导致的突闪
-        local PrevScale = self._lastScale or TargetScale
-        if TargetScale > PrevScale + TITLE_MAX_SCALE_DELTA then
-            TargetScale = PrevScale + TITLE_MAX_SCALE_DELTA
-        elseif TargetScale < PrevScale - TITLE_MAX_SCALE_DELTA then
-            TargetScale = PrevScale - TITLE_MAX_SCALE_DELTA
+        -- 按帧时插值；长帧/切镜时限定单步，不因距离小抖动反复重排。
+        local prev = self._lastScale or TargetScale
+        local dt = math.max(0, tonumber(InDeltaTime) or 0)
+        local delta = (TargetScale - prev) * (1 - math.exp(-13 * dt))
+        local nextScale = prev + math.max(-TITLE_MAX_SCALE_DELTA, math.min(TITLE_MAX_SCALE_DELTA, delta))
+        if math.abs(TargetScale - prev) < 0.003 then nextScale = TargetScale end
+        if math.abs(nextScale - prev) >= 0.001 then
+            Image:SetRenderScale({ X = nextScale, Y = nextScale })
+            self._lastScale = nextScale
         end
-        self._lastScale = TargetScale
-        Image:SetRenderScale({ X = TargetScale, Y = TargetScale })
         -- 关键数据日志按秒节流，便于 PIE 核对距离与缩放
         self._logAccum = (self._logAccum or 0) + (tonumber(InDeltaTime) or 0)
         if self._logAccum >= TITLE_LOG_INTERVAL then
             self._logAccum = 0
-            ugcprint("【YueKa+Tick】关键数据: Distance=" .. string.format("%.1f", Distance) .. ", Scale=" .. string.format("%.3f", TargetScale) .. ", IsSelf=false")
+            ugcprint("【YueKa+Tick】关键数据: Distance=" .. string.format("%.1f", Distance) .. ", Scale=" .. string.format("%.3f", self._lastScale) .. ", IsSelf=false")
         end
     end)
     if not ok then
@@ -157,11 +171,12 @@ end
 --- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
 --- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
 function YueKa:InitMotion()
-	UIMotionKit.PlayPanelOpen(self, self)
+    -- 兼容老入口，不对已包含 16 帧动效的称号再套全屏入场。
 end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function YueKa:Destruct()
+    self.plateState = nil
 	UIMotionKit.Release(self)
 end
 

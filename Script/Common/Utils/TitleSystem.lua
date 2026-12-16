@@ -21,7 +21,7 @@
 local BonusPool = require("Script.Common.Utils.BonusPool")
 local TitleConfig = require("Script.Common.Utils.TitleConfig")
 
-local TitleSystem = {}
+local TitleSystem = { SupportsUnlockPredicate = true }
 
 TitleSystem.ARCHIVE_FIELD = "TitleState"          -- 玩家存档表顶层字段名
 TitleSystem.COLLECT_PREFIX = "Title:"             -- 收集永久来源键前缀：Title:<Key>
@@ -222,14 +222,18 @@ end
 --- 从玩家存档读取状态（仅服务端有效）
 --- @param uid number 玩家 UID
 --- @return table|nil state 读不到存档时返回 nil
-local function LoadStateFromArchive(uid)
-    local playerData = TryCall(function()
-        return UGCPlayerStateSystem.GetPlayerArchiveData(uid)
-    end, nil)
-    if type(playerData) ~= "table" then
+local function ReadTitleArchive(controller, uid, context)
+    local store = require("Script.gamemode.ControllerExitGame")
+    local data, code, ctx = store.ReadTrustedPlayerArchive(controller, "TitleStateRead", context)
+    if code ~= "TrustedArchive" or type(data) ~= "table" or type(ctx) ~= "table"
+        or ctx.Verified ~= true or ctx.Controller ~= controller or tonumber(ctx.UID) ~= uid
+        or not store.IsArchiveReadContextCurrent(controller, context or ctx) then
         return nil
     end
+    return data, ctx
+end
 
+local function FromArchive(playerData)
     local state = NormalizeState(playerData[TitleSystem.ARCHIVE_FIELD])
 
     -- 兼容旧逻辑：月卡解锁的打工皇帝写在 ChenHaoShuJu.YueKa，读档时补进解锁表
@@ -237,7 +241,27 @@ local function LoadStateFromArchive(uid)
     if type(legacy) == "table" and legacy.YueKa == true then
         state.Unlocked["YueKa"] = true
     end
+    -- 旧档由图鉴服务保存，不能把已达积分、任意字符串或排行榜键当作永久解锁。
+    local dex = playerData.PetDexUnlocked
+    if type(dex) == "table" or type(legacy) == "table" then
+        dex = type(dex) == "table" and dex or {}
+        local mask = dex.claimedMilestones
+        if type(mask) ~= "number" or mask < 0 or mask > 1073741823 or mask ~= math.floor(mask) then mask = 0 end
+        for _, level in ipairs({5, 10, 15}) do
+            local key = "Dex_" .. level
+            if (type(legacy) == "table" and legacy[key] == true)
+                or (type(dex.titles) == "table" and dex.titles[key] == true)
+                or math.floor(mask / 2^(level-1)) % 2 == 1 then
+                state.Unlocked[key] = true
+            end
+        end
+    end
     return state
+end
+
+local function LoadStateFromArchive(uid, controller)
+    local data = TryCall(function() return ReadTitleArchive(controller, uid) end, nil)
+    if data then return FromArchive(data) end
 end
 
 --- 把状态写回玩家存档（仅服务端）
@@ -245,34 +269,54 @@ end
 --- @param state table 内存状态
 --- @return boolean ok 是否提交成功
 --- @return string reason 结果说明
-local function SaveState(controller, state)
-    if not HasAuthority(controller) then
-        return false, "非服务端，未写档"
-    end
-
-    local snapshot = { Unlocked = {}, Wearing = state.Wearing or "" }
-    for key in pairs(state.Unlocked) do
-        if TitleConfig.IsDynamic(key) == false then
-            snapshot.Unlocked[key] = true
-        end
-    end
-
-    local okModule, ControllerExitGame = pcall(require, "Script.gamemode.ControllerExitGame")
-    if not okModule or type(ControllerExitGame) ~= "table" then
-        return false, "ControllerExitGame 不可用"
-    end
-
-    local saved, reason = ControllerExitGame.UpdatePlayerArchive(controller, TitleSystem.SAVE_REASON, function(latestData)
-        if type(latestData) ~= "table" then
-            return false
-        end
-        latestData[TitleSystem.ARCHIVE_FIELD] = snapshot
+local function SaveState(controller, state, grantKey, previous, predicate)
+    if not HasAuthority(controller) or controller._PlayerArchiveLoaded ~= true
+        or controller._ArchiveExitStarted then return false, "角色存档未就绪" end
+    local uid = ResolveUID(controller)
+    local ok, saved, reason = pcall(function()
+        local store = require("Script.gamemode.ControllerExitGame")
+        local data, ctx = ReadTitleArchive(controller, uid)
+        if not data then return false, "存档读取未确认" end
+        local wanted = state.Wearing or ""
+        local committed, why = store.UpdatePlayerArchive(controller, TitleSystem.SAVE_REASON, function(latest, owner)
+            if tonumber(owner) ~= uid or not store.IsArchiveReadContextCurrent(controller, ctx) then return false end
+            local raw = latest[TitleSystem.ARCHIVE_FIELD]
+            if raw ~= nil and type(raw) ~= "table" then return false end
+            raw = raw or {}
+            local current = FromArchive(latest)
+            -- 只改本次操作对应的字段，保留其他入口刚写入的称号、佩戴项及扩展字段。
+            if grantKey then
+                -- 历史成就必须针对本次即将写入的可信档复核，不能只相信先前登录快照。
+                if predicate ~= nil then
+                    if type(predicate) ~= "function" then return false end
+                    local safe, eligible = pcall(predicate, latest, owner)
+                    if not safe or eligible ~= true or not store.IsArchiveReadContextCurrent(controller, ctx) then
+                        return false
+                    end
+                end
+                if raw.Unlocked ~= nil and type(raw.Unlocked) ~= "table" then return false end
+                raw.Unlocked = raw.Unlocked or NormalizeState(raw).Unlocked
+                raw.Unlocked[grantKey] = true
+            else
+                if current.Wearing ~= previous and current.Wearing ~= wanted
+                    and not (previous == "" and TitleConfig.IsDynamic(current.Wearing)
+                        and not (DynamicHeld[tostring(uid)] or {})[current.Wearing]) then return false end
+                if wanted ~= "" and not TitleConfig.IsDynamic(wanted) and not current.Unlocked[wanted] then return false end
+                raw.Wearing = wanted
+                if not raw.Unlocked then raw.Unlocked = NormalizeState(raw).Unlocked end
+            end
+            latest[TitleSystem.ARCHIVE_FIELD] = raw
+            return true
+        end, true)
+        if not committed then return false, why end
+        local actual = ReadTitleArchive(controller, uid, ctx)
+        local verified = actual and FromArchive(actual)
+        if not verified or (grantKey and not verified.Unlocked[grantKey])
+            or (not grantKey and verified.Wearing ~= wanted) then return false, "写档回读未确认" end
         return true
     end)
-    if saved ~= true then
-        return false, tostring(reason or "写档失败")
-    end
-    return true, ""
+    if not ok then return false, "称号存档操作异常" end
+    return saved == true, tostring(reason or "")
 end
 
 -- ==================== 池运算 ====================
@@ -347,11 +391,9 @@ function TitleSystem.RegisterPool(player)
 
     local controller = ResolveController(player)
     if HasAuthority(controller) then
-        local archived = LoadStateFromArchive(uid)
-        if archived ~= nil then
-            -- 服务端以存档为权威：内存里没保存成功的改动一律丢掉，避免"看着加成了其实没存"
-            States[tostring(uid)] = archived
-        end
+        local archived = LoadStateFromArchive(uid, controller)
+        if archived == nil then return false end
+        States[tostring(uid)] = archived
     end
 
     local state = GetState(uid, true)
@@ -391,7 +433,8 @@ end
 --- @param titleKey string 称号 Key
 --- @return boolean ok 是否成功
 --- @return string message 结果说明
-function TitleSystem.Unlock(player, titleKey)
+function TitleSystem.Unlock(player, titleKey, predicate)
+    if predicate ~= nil and type(predicate) ~= "function" then return false, "称号校验参数无效" end
     local entry = TitleConfig.Get(titleKey)
     if entry == nil then
         return false, "未知称号: " .. tostring(titleKey)
@@ -405,26 +448,20 @@ function TitleSystem.Unlock(player, titleKey)
         return false, "无法解析玩家 UID"
     end
 
-    local state = GetState(uid, true)
-    if state.Unlocked[entry.Key] == true then
-        TitleSystem.RegisterPool(player)
-        return true, "已解锁"
-    end
-
     local controller = ResolveController(player)
-    state.Unlocked[entry.Key] = true -- 先落内存，写档失败再回滚
-    if HasAuthority(controller) then
-        local saved, reason = SaveState(controller, state)
-        if not saved then
-            state.Unlocked[entry.Key] = nil
-            Log("Unlock 错误: 写档失败已回滚, UID=" .. tostring(uid) .. ", Key=" .. entry.Key .. ", Reason=" .. tostring(reason))
-            return false, "写档失败: " .. tostring(reason)
-        end
+    if not HasAuthority(controller) or not TitleSystem.RegisterPool(player) then return false, "称号存档未确认" end
+    local state = GetState(uid, true)
+    if state.Unlocked[entry.Key] == true then return true, "已解锁" end
+    local saved, reason = SaveState(controller, state, entry.Key, nil, predicate)
+    if not saved then
+        Log("Unlock 写档未确认, UID=" .. tostring(uid) .. ", Key=" .. entry.Key .. ", Reason=" .. tostring(reason))
+        return false, "写档失败: " .. tostring(reason)
     end
-
-    TitleSystem.RegisterPool(player)
+    if not TitleSystem.RegisterPool(player) or not TitleSystem.IsPermanentUnlocked(player,entry.Key) then
+        return false, "称号回读未确认"
+    end
     Log("Unlock 出口: UID=" .. tostring(uid) .. ", Key=" .. entry.Key .. ", HasAuthority=" .. tostring(HasAuthority(controller)))
-    return true, HasAuthority(controller) and "已解锁" or "已本地解锁（未持久化，等待服务端确认）"
+    return true, "已解锁"
 end
 
 --- 判断称号当前是否有效（永久=已解锁；动态=当前持有）
@@ -480,6 +517,8 @@ function TitleSystem.SetWearing(player, titleKey)
         return false, "无法解析玩家 UID"
     end
 
+    local controller = ResolveController(player)
+    if not HasAuthority(controller) then return false, "仅服务端可切换称号" end
     local state = GetState(uid, true)
     local previous = state.Wearing or ""
 
@@ -496,20 +535,16 @@ function TitleSystem.SetWearing(player, titleKey)
         return true, "无变化"
     end
 
-    local controller = ResolveController(player)
-    state.Wearing = key
-    if HasAuthority(controller) then
-        local saved, reason = SaveState(controller, state)
-        if not saved then
-            state.Wearing = previous
-            Log("SetWearing 错误: 写档失败已回滚, UID=" .. tostring(uid) .. ", Key=" .. key .. ", Reason=" .. tostring(reason))
-            return false, "写档失败: " .. tostring(reason)
-        end
+    local saved, reason = SaveState(controller, { Wearing = key }, nil, previous)
+    if not saved then
+        Log("SetWearing 写档未确认, UID=" .. tostring(uid) .. ", Key=" .. key .. ", Reason=" .. tostring(reason))
+        return false, "写档失败: " .. tostring(reason)
     end
-
-    TitleSystem.RegisterPool(player)
+    if not TitleSystem.RegisterPool(player) or TitleSystem.GetWearing(player) ~= key then
+        return false, "佩戴回读未确认"
+    end
     Log("SetWearing 出口: UID=" .. tostring(uid) .. ", From=" .. tostring(previous) .. ", To=" .. tostring(key) .. ", HasAuthority=" .. tostring(HasAuthority(controller)))
-    return true, HasAuthority(controller) and "已切换" or "已本地切换（未持久化，等待服务端确认）"
+    return true, "已切换"
 end
 
 --- 排行榜名次变化时刷新 3 个动态称号（掉榜立即撤销加成）
@@ -529,13 +564,18 @@ function TitleSystem.RefreshDynamic(player, rankSnapshot, confirmedRanks)
     local held = NormalizeDynamic(rankSnapshot)
     local controller = ResolveController(player)
     if HasAuthority(controller) then
-        local archived = LoadStateFromArchive(uid)
+        local archived = LoadStateFromArchive(uid, controller)
         if not archived then
             States[tostring(uid)] = nil
             DynamicHeld[tostring(uid)] = nil
             return false, {}
         end
         States[tostring(uid)] = archived
+        -- 打开称号页和佩戴时都会重新查榜。仅本局 GM 测试保留模拟持有，不修改榜单。
+        if controller._PIETestAllTitlesUID == tonumber(uid)
+            and UGCGameSystem.IsUGCPIE() and UGCGameSystem.IsEnableGM(controller) then
+            for _, entry in ipairs(TitleConfig.DYNAMIC_LIST) do held[entry.Key] = true end
+        end
     end
     DynamicHeld[tostring(uid)] = held
 
@@ -546,12 +586,16 @@ function TitleSystem.RefreshDynamic(player, rankSnapshot, confirmedRanks)
         state.Wearing = ""
         -- 榜单尚未就绪时仅暂停展示，不以查询失败为由覆盖玩家存档。
         if HasAuthority(controller) and (not confirmedRanks or confirmedRanks[wearing]) then
-            SaveState(controller, state)
+            local saved, reason = SaveState(controller, state, nil, wearing)
+            if not saved then
+                Log("RefreshDynamic 掉榜摘下未写入, UID=" .. tostring(uid) .. ", Key=" .. wearing .. ", Reason=" .. reason)
+                return false, held
+            end
+            Log("RefreshDynamic 掉榜已摘下, UID=" .. tostring(uid) .. ", Key=" .. wearing)
         end
-        Log("RefreshDynamic 分支: 佩戴的排行榜称号掉榜，自动摘下, UID=" .. tostring(uid) .. ", Key=" .. tostring(wearing))
     end
 
-    TitleSystem.RegisterPool(player)
+    if not TitleSystem.RegisterPool(player) then return false, held end
     Log("RefreshDynamic 出口: UID=" .. tostring(uid) ..
         ", Held=" .. tostring((function()
             local list = {}

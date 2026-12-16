@@ -2,6 +2,7 @@
 ---@field UTRichTextBlock_0 UUTRichTextBlock
 ---@field UTRichTextBlock_34 UUTRichTextBlock
 --Edit Below--
+local WorldPlate = require("Script.Common.UI.WorldPlateStyle")
 local Clean_C = { bInitDoOnce = false }
 
 --- 清洗区 3DUI 最大显示距离（厘米），与打工区一致
@@ -34,6 +35,7 @@ local function ApplyShowDistanceParams(self)
 end
 
 function Clean_C:Construct()
+	pcall(WorldPlate.Area, self, "Clean", self.UTRichTextBlock_0, self.UTRichTextBlock_34)
 	ugcprint("【Clean+Construct】=== 开始[清洗区3DUI Construct] ===")
 	ApplyShowDistanceParams(self)
 	ugcprint("【Clean+Construct】=== [清洗区3DUI Construct]完毕 ===")
@@ -53,7 +55,7 @@ function Clean_C:LuaInit()
 		return
 	end
 	self.bInitDoOnce = true
-	ugcprint("【Clean+LuaInit】=== 完成[仅挂载显示，不改文本] ===")
+	ugcprint("【Clean+LuaInit】=== 完成[挂载区域提示] ===")
 end
 
 return Clean_C

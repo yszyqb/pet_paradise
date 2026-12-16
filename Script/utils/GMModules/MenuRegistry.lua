@@ -56,6 +56,17 @@ function MenuRegistry.BuildMenu(DebugUI)
                 { UGCGMUI.ItemTypeEnum.TextInput, { { "综合测试 [InitialGold,AddGold]" }, { "执行设置 -> 增加 -> 三榜查询的完整流程" }, "1000,500" }, "S_GoldTestAll" },
             },
         },
+        ["测试补给"] = {
+            ["道具与称号"] = {
+                { UGCGMUI.ItemTypeEnum.Button, { { "查看测试补给" }, { "仅本地 PIE 的授权 GM；当前角色。显示现有数量、初始领取状态。" } }, "S_PIETestSupplyStatus" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "初始化测试补给（限一次）" }, { "仅当前 PIE 角色。补至神话洗练石100、定魂锁200、转生保级符30、晶石10000。不重复领。" } }, "S_PIETestSupplyStart" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "洗练 · 补足神话洗练石" }, { "仅补至 100 个，不扣除超出部分" } }, "S_PIETestSupplyWash" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "词条 · 补足定魂锁" }, { "仅补至 200 个，不扣除超出部分" } }, "S_PIETestSupplyEntry" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "转生 · 补足保级符与晶石" }, { "背包保级符补至 30，材料账本晶石补至 10000" } }, "S_PIETestSupplyReborn" },
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "添加指定称号 [名称或 Key]" }, { "输入永久称号全名或 Key，例如 图鉴达人 或 Dex_5。不更换佩戴，不改排行榜。" }, "Dex_5" }, "S_PIETestGrantTitle" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "解锁全部称号" }, { "永久称号写入当前测试档，排行榜称号仅本局生效，不改排名或佩戴。" } }, "S_PIETestUnlockAllTitles" },
+            },
+        },
         ["道具调试"] = {
             ["技能道具发放"] = {
                 { UGCGMUI.ItemTypeEnum.Button, { { "发放全部宠物技能道具" }, { "向当前玩家发放基础和高级宠物技能道具各 1 个" } }, "S_GrantAllPetSkillItems" },

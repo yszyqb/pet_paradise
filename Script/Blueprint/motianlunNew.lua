@@ -709,6 +709,7 @@ function motianlunNew:JoinPlayer(PC)
             petRelativeRot = PetRelativeRot,
         }
         self._RidingPlayers[PC] = true
+        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(PC, "ride", 1) end)
         self._PlayerCount = (self._PlayerCount or 0) + 1
 
         -- 服务端附着成功后，通知所属客户端建立同样的本地附着（修复骑乘闪烁）

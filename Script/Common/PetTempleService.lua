@@ -557,8 +557,8 @@ function PetTempleService.ReconcilePendingTempleLedger(controller)
     return reconciledCount
 end
 
---- 圣殿 5（5 阶）离线掉落材料计算纯函数（复用 WorkRewardConfig[1..10]）
---- @param workLevel number 打工区等级（1~10）
+--- 圣殿 5（5 阶）离线掉落材料计算纯函数（老区沿用原配置，新区按实际区号）
+--- @param workLevel number 打工区编号（1~20）
 --- @param settledCount number 本次离线结算打工次数
 --- @param dropRateAdd number|nil 图鉴羁绊额外掉率加成（如山海奇缘 +0.15）
 --- @param rngFn function|nil 测试注入随机数函数 `rngFn()` 返回 [0, 1)
@@ -568,8 +568,15 @@ function PetTempleService.RollOfflineDrops(workLevel, settledCount, dropRateAdd,
     if count <= 0 then
         return {}
     end
-    local lv = math.max(1, math.min(10, math.floor(tonumber(workLevel) or 1)))
-    local cfgList = WorkRewardConfig and WorkRewardConfig[lv]
+    local lv = math.max(1, math.floor(tonumber(workLevel) or 1))
+    local cfgList = WorkRewardConfig[math.min(10, lv)]
+    local area = lv > 10 and require("Script.Common.Utils.WorkAreaConfig").Get(lv)
+    if area then
+        cfgList = {}
+        for _, drop in ipairs(area.Drops) do
+            cfgList[#cfgList + 1] = {drop.ItemID, drop.Count, drop.Count, drop.ChancePercent}
+        end
+    end
     if type(cfgList) ~= "table" or #cfgList == 0 then
         return {}
     end
@@ -613,7 +620,7 @@ function PetTempleService.RollOfflineDrops(workLevel, settledCount, dropRateAdd,
         out[#out + 1] = {
             itemId = itemId,
             count = qty,
-            name = (WorkRewardConfig.ItemNames and WorkRewardConfig.ItemNames[itemId]) or ("道具" .. tostring(itemId)),
+            name = (area and require("Script.Common.Utils.WorkAreaConfig").GetItemName(itemId)) or WorkRewardConfig.ItemNames[itemId] or ("道具" .. tostring(itemId)),
         }
     end
     table.sort(out, function(a, b) return a.itemId < b.itemId end)

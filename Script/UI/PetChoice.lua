@@ -131,6 +131,10 @@ end
 local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function PetChoice:Construct()
     GuideTargets.Choice("Work", self)
+    if GuideTargets.Forced() then
+        self.WorkCount=1
+        self.TextBox:SetText("1")
+    end
 	self:InitMotion()
     --[[ output log disabled ]]
     LastSelected = 1
@@ -224,14 +228,14 @@ function PetChoice:Construct()
                 local BoundSourceIndex = SourceIndex
                 button.OnClicked:Add(function()
                     --[[ output log disabled ]]
-                    GuideTargets.Pick(self)
+                    if not GuideTargets.Pick(self, BoundSourceIndex, BoundDisplayIndex) then return end
                     self:OnItemSelected(BoundSourceIndex, BoundDisplayIndex)
                 end)
                 --[[ output log disabled ]]
             else
                 ugcprint("【PetChoice+Construct】错误: button为空，无法绑定, DisplayIndex=" .. tostring(DisplayIndex))
             end
-            if DisplayIndex == 1 then
+            if DisplayIndex == 1 and not GuideTargets.Forced() then
                 --[[ output log disabled ]]
                 self:OnItemSelected(SourceIndex, DisplayIndex)
             else
@@ -381,6 +385,7 @@ function PetChoice:LuaInit()
 	-- [Editor Generated Lua] BindingEvent End;
 end
 function PetChoice:Close_OnClicked()
+    if GuideTargets.Forced() then return end
     UGCGameSystem.SetMouseCursorShowState(false)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -515,13 +520,15 @@ end
 --- 打工按钮点击：校验正整数和玩家打工次数上限后发起服务端RPC。
 --- @return nil 无返回值
 function PetChoice:Button_836_OnClicked()
+    local picked=GuideTargets.Selected(self)
+    if GuideTargets.Forced() and not picked then return end
     --[[ output log disabled ]]
     local inputText = tostring(self.WorkCount or "") -- 输入框提交的原始打工次数
     local workCount = tonumber(inputText) -- 转换后的打工次数
     local playerPawn = PlayerControllers and UGCGameSystem.GetPlayerPawnByPlayerController(PlayerControllers) -- 当前玩家Pawn
     local workMaxCount = playerPawn and tonumber(UGCAttributeSystem.GetGameAttributeValue(playerPawn, "WorkMaxCount")) or 0 -- 玩家属性中的打工次数上限
     --[[ output log disabled ]]
-    if not PlayerControllers or not playerPawn or not PlayerControllers.PetStateUI or not PlayerControllers.PetStateUI.PetActor then
+    if not PlayerControllers or not playerPawn or not (picked or (PlayerControllers.PetStateUI and PlayerControllers.PetStateUI.PetActor)) then
         ugcprint("【PetChoice+Button_836_OnClicked】错误: 玩家或选中宠物数据无效，无法提交打工")
         --[[ output log disabled ]]
     elseif not workCount or workCount <= 0 or workCount ~= math.floor(workCount) or not string.match(inputText, "^%d+$") then
@@ -535,7 +542,7 @@ function PetChoice:Button_836_OnClicked()
     else
         --[[ output log disabled ]]
         UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "StartWork", PlayerControllers.WorkArea,
-            workCount, PlayerControllers.PetStateUI.PetActor)
+            workCount, picked or PlayerControllers.PetStateUI.PetActor)
         --[[ output log disabled ]]
     end
 end
@@ -556,6 +563,7 @@ function PetChoice:TextBox_Text(ReturnValue)
     return "";
 end
 function PetChoice:Button_112_OnReleased()
+    if GuideTargets.Forced() then return end
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;

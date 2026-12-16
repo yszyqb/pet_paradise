@@ -1715,4 +1715,140 @@ function UIMotionKit.GuideLoop(owner, duration, update)
     end, true)
 end
 
+
+-- 只接入宠物乐园主界面和场景快捷键，不给其他弹窗/原生 HUD 全局挂钩。
+-- 点击图片常在同一帧就打开全屏页。用一枚不参与命中的短触点提示，不推迟原业务回调。
+local HUD_PRESS_TIME, HUD_RING_TIME = 0.085, 0.14
+
+local function hudReady(widget)
+    if not IsWidgetValid(widget) or not widget:GetIsEnabled() then return false end
+    local v = widget:GetVisibility()
+    return v ~= ESlateVisibility.Collapsed and v ~= ESlateVisibility.Hidden
+end
+
+-- 复用工程现有「空 Canvas + 单张 Image_83」蓝图的新实例；不借用、不修改等级提示的实例。
+-- 换掉贴图并锁定穿透后才允许挂入视口；整个主界面只建一个，空闲时收起。
+local function hudRing(host)
+    local layer = host._HudTapLayer
+    if layer and IsWidgetValid(layer) then return layer end
+    local pc = UGCGameSystem.GetLocalPlayerController()
+    if not pc then return end
+    local tex = UGCObjectUtility.LoadObject(UGCGameSystem.GetUGCResourcesFullPath(
+        "Asset/UI/TutorialGuide/T_GuideRing.T_GuideRing"))
+    if not tex then return end
+    local cls = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/dengjibuzou.dengjibuzou_C"))
+    if not cls then return end
+    layer = UserWidget.NewWidgetObjectBP(pc, cls)
+    if not layer or not layer.Image_83 or not layer.Image_83.Slot then return end
+    local img = layer.Image_83
+    layer:SetVisibility(ESlateVisibility.Collapsed)
+    img:SetVisibility(ESlateVisibility.HitTestInvisible)
+    img:SetBrushFromTexture(tex, false)
+    img:SetRenderTransformPivot({X=.5, Y=.5})
+    img.Slot:SetAutoSize(false)
+    img.Slot:SetAnchors({Minimum={X=0,Y=0}, Maximum={X=0,Y=0}})
+    img.Slot:SetAlignment({X=.5, Y=.5})
+    if layer:AddToViewport(1100) == false then return end
+    host._HudTapLayer = layer
+    return layer
+end
+
+local function showHudRing(button)
+    local host = _G._OpenShopWidget
+    if not IsWidgetValid(host) or not UGCTweenSystem then return end
+    local k = UGCWidgetUtility or UGCWidgetManagerSystem
+    local viewport, g = k.GetViewportWidgetGeometry(), button:GetCachedGeometry()
+    local p, s = k.GetAbsolutePosition(g), k.GetAbsoluteSize(g)
+    local a = k.AbsoluteToLocal(viewport, p)
+    local z = k.AbsoluteToLocal(viewport, {X=p.X+s.X, Y=p.Y+s.Y})
+    local w, h = z.X-a.X, z.Y-a.Y
+    if not (w >= 8 and h >= 8 and w <= 650 and h <= 350) then return end
+    local x, y = (a.X+z.X)/2, (a.Y+z.Y)/2
+    local origin,size = k.GetAbsolutePosition(viewport),k.GetAbsoluteSize(viewport)
+    local edge = k.AbsoluteToLocal(viewport, {X=origin.X+size.X,Y=origin.Y+size.Y})
+    if not (x>0 and x<edge.X and y>0 and y<edge.Y) then return end
+    local easing = ResolveEasing("QuadOut")
+    if not easing then return end
+    local layer = hudRing(host)
+    if not layer then return end
+    local img = layer.Image_83
+    local diameter = math.min(80, math.min(w,h)*.84)
+    img.Slot:SetPosition({X=x,Y=y})
+    img.Slot:SetSize({X=diameter,Y=diameter})
+    local token = {}
+    host._HudTapToken = token
+    local function finish()
+        if not IsWidgetValid(host) or host._HudTapToken ~= token then return end
+        host._HudTapToken = nil
+        if IsWidgetValid(layer) then layer:SetVisibility(ESlateVisibility.Collapsed) end
+    end
+    local function frame(v)
+        if not IsWidgetValid(host) or host._HudTapToken ~= token or not IsWidgetValid(img) then return end
+        local scale = .62 + .48*v
+        img:SetRenderScale({X=scale,Y=scale})
+        img:SetRenderOpacity(.86*(1-v*v))
+    end
+    -- 补间未启动时不亮圈；驱动中断也不能把触点留在下一页。
+    local group = StartTween(host, "HudTap", "hud-contact", function()
+        return UGCTweenSystem.TweenFloatValue(0, 1, HUD_RING_TIME, easing, function(_,v) frame(v) end, GetConfig(0, 0, false))
+    end)
+    if not group or not UGCGameSystem.SetTimer(host, finish, HUD_RING_TIME+.03, false) then
+        finish()
+        return
+    end
+    BindCompletion(group, finish)
+    frame(0)
+    layer:SetVisibility(ESlateVisibility.HitTestInvisible)
+end
+
+function UIMotionKit.RemoveHudRing(host)
+    local layer = host._HudTapLayer
+    host._HudTapLayer, host._HudTapToken = nil, nil
+    KillByKey(host, "hud-contact")
+    if IsWidgetValid(layer) then
+        layer:SetVisibility(ESlateVisibility.Collapsed)
+        layer:RemoveFromParent()
+    end
+end
+
+-- 只改视觉，不动可点击控件的缩放、焦点、按钮状态或命中边界。短按也至少保留一个可见帧。
+local function hudDown(owner, button, art)
+    if not UIMotionKit.Enabled or not hudReady(owner) or not hudReady(button) then return end
+    if button:GetVisibility() ~= ESlateVisibility.Visible then return end
+    if not UIMotionKit.ReducedMotion then pcall(showHudRing, button) end
+    if not IsWidgetValid(art) then return end
+    local active = owner._HudPress or {}
+    owner._HudPress = active
+    local prev = active[button]
+    local opacity = art:GetRenderOpacity()
+    if prev and opacity == prev.dim then opacity = prev.base end
+    if type(opacity) ~= "number" or opacity < .1 then return end
+    local press = {base=opacity}
+    local function restore()
+        if not IsWidgetValid(owner) or active[button] ~= press then return end
+        active[button] = nil
+        if IsWidgetValid(art) and art:GetRenderOpacity() == press.dim then
+            art:SetRenderOpacity(press.base)
+        end
+    end
+    if not UGCGameSystem.SetTimer(owner, restore, HUD_PRESS_TIME, false) then return end
+    active[button] = press
+    art:SetRenderOpacity(opacity*.76)
+    press.dim = art:GetRenderOpacity()
+end
+
+function UIMotionKit.HudTap(owner, button, art)
+    pcall(hudDown, owner, button, art or button)
+end
+
+-- 不接管 OnClicked，不在 OnReleased 再播一次。短按/拖走/失焦一律自动回位。
+function UIMotionKit.BindHudButton(owner, button, art)
+    if not owner or not button then return end
+    local bound = owner._HudBound or {}
+    owner._HudBound = bound
+    if bound[button] then return end
+    button.OnPressed:Add(function() UIMotionKit.HudTap(owner, button, art) end, owner)
+    bound[button] = true
+end
+
 return UIMotionKit

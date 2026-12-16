@@ -2,6 +2,7 @@
 ---@field ProgressBar_42 UProgressBar
 ---@field TextBlock_42 UTextBlock
 --Edit Below--
+local WorldPlate = require("Script.Common.UI.WorldPlateStyle")
 local PercentTestUI = { bInitDoOnce = false } 
 
 -- 与宠物名称、称号 3DUI 使用相同的最大显示距离（厘米）
@@ -71,6 +72,7 @@ end
 
 function PercentTestUI:Construct()
 	self:LuaInit();
+	pcall(WorldPlate.Progress, self)
 	ApplyShowDistanceParams(self)
 	
 end

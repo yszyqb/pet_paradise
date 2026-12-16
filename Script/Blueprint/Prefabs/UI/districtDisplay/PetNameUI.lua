@@ -87,11 +87,12 @@ local function RefreshPetNameText(self)
 end
 
 function PetNameUI:Construct()
+    self._LastRealtimeRichText = nil
     -- ugcprint("【PetNameUI+Construct】=== 开始[宠物名称3DUI Construct] ===")
     ApplyShowDistanceParams(self)
     pcall(function()
         self:SetRenderTransformPivot({ X = 0.5, Y = 0.5 })
-        self:SetRenderScale({ X = 0.5, Y = 0.5 }) -- 缩小一半，放在称号下方
+        self:SetRenderScale({ X = 1, Y = 1 }) -- 按实际字号绘制，避免对汉字做二次半缩放
         if self.PetName then
             self.PetName.Justification = 1 -- Center
         end

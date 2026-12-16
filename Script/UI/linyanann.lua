@@ -6,6 +6,7 @@ local linyanann = { bInitDoOnce = false }
 
 
 function linyanann:Construct()
+	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.Button_212, self)
 	self:LuaInit();
 	
 end

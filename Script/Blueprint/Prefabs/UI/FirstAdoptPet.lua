@@ -6,6 +6,7 @@ local FirstAdoptPet = { bInitDoOnce = false }
 
 
 function FirstAdoptPet:Construct()
+	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.Button_39, self)
 	self:LuaInit();
 	self.Button_39.OnClicked:Add(self.Button_39_OnClicked, self);
 end

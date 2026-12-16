@@ -957,6 +957,7 @@ function WBP_PetDex:OnCloseClicked()
         finished = true
         FullScreenHudGuard.Exit(HUD_GUARD_TAG)
         UGCWidgetManagerSystem.HideWidget(self)
+        FullScreenHudGuard.ReturnToTask(self)
         UGCWidgetManagerSystem.DestroyWidget(self)
     end
     local group = SafeMotion("PlayPanelClose", self, self, { OnFinished = finishClose })
@@ -968,6 +969,7 @@ end
 function WBP_PetDex:Destruct()
     self._isClosing = false
     FullScreenHudGuard.Exit(HUD_GUARD_TAG)
+    FullScreenHudGuard.ReturnToTask(self)
     PetDexService.UnregisterClientListener(LISTENER_KEY)
     if self._claimTimer then
         pcall(function() UGCGameSystem.ClearTimer(self, self._claimTimer) end)

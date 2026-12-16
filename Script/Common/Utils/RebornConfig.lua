@@ -84,7 +84,7 @@ RebornConfig.UNLOCK = {
 
 RebornConfig.ITEM_CRYSTAL = 8320045       -- 转生晶石
 RebornConfig.ITEM_KEEP_LEVEL = 8310085    -- 转生保级符
-RebornConfig.KEEP_LEVEL_RATIO = 0.30      -- 保级符保留比例：max(1, floor(需求等级 × 0.30))
+RebornConfig.KEEP_LEVEL_RATIO = 0.30      -- 保级符减免本次扣级量的比例
 
 -- 10 万级老宠一键跃迁：免晶石、金币减免 80%（实付 20%）
 RebornConfig.BATCH_GOLD_RATE = 0.20
@@ -139,6 +139,16 @@ local function Pick(list, count)
         return nil
     end
     return list[index]
+end
+
+-- 达到完整等级门槛后再减免扣级量。超出门槛的等级全部保留，最低为 1 级。
+function RebornConfig.GetLevelCost(requiredLevel, useKeep)
+    local waived = useKeep and math.floor(requiredLevel * RebornConfig.KEEP_LEVEL_RATIO) or 0
+    return requiredLevel - waived
+end
+
+function RebornConfig.GetLevelAfter(currentLevel, requiredLevel, useKeep)
+    return math.max(1, currentLevel - RebornConfig.GetLevelCost(requiredLevel, useKeep))
 end
 
 --- 目标转数所需等级

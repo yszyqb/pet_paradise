@@ -319,7 +319,8 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
           end
         end
         if accPoolsForDrops and accPoolsForDrops.offlineDropUnlocked == true and (plan.SettledCount or 0) > 0 then
-          local petDrops = PetTempleService.RollOfflineDrops(highestArea, plan.SettledCount, accPoolsForDrops.dropRateAdd)
+          local area = require("Script.Common.Utils.WorkAreaConfig").Get(archivedPets[origin].NewWorkAreaId)
+          local petDrops = PetTempleService.RollOfflineDrops(area and area.Index or highestArea, plan.SettledCount, accPoolsForDrops.dropRateAdd)
           for _, d in ipairs(petDrops) do
             local entry = offlineDropTotals[d.itemId]
             if entry then
@@ -368,7 +369,15 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
   local offlineDropsList = {}
   for _, d in pairs(offlineDropTotals) do
     if d.count > 0 then
-      local target = BackpackArchiveHelper.PlanOfflineMaterial(payload, playerPawn, d.itemId, d.count)
+      local field, key = require("Script.Common.Utils.WorkAreaConfig").GetWalletKey(d.itemId)
+      local target
+      if field then
+        payload[field] = payload[field] or {}
+        target = (tonumber(payload[field][key]) or 0) + d.count
+        payload[field][key] = target
+      else
+        target = BackpackArchiveHelper.PlanOfflineMaterial(payload, playerPawn, d.itemId, d.count)
+      end
       if not target then return nil, nil, "material_count_unavailable:" .. tostring(d.itemId) end
       d.target = target -- 只在冻结副本写入，不提前发物
       offlineDropsList[#offlineDropsList + 1] = d
@@ -397,7 +406,15 @@ local function FlushOfflineTempleDrops(playerController, playerPawn, drops)
   if not drops or #drops == 0 then return end
   local parts = {} -- 按实际状态提示
   for _, d in ipairs(drops) do
-    local left = BackpackArchiveHelper.ApplyOfflineMaterial(playerPawn, playerController, d.itemId, d.target)
+    local field, key = require("Script.Common.Utils.WorkAreaConfig").GetWalletKey(d.itemId)
+    local left = 0
+    if field then
+      local state = require("Script.Common.Utils.Phase2ArchiveHelper").GetControllerState(playerController)
+      state[field] = state[field] or {}
+      state[field][key] = d.target
+    else
+      left = BackpackArchiveHelper.ApplyOfflineMaterial(playerPawn, playerController, d.itemId, d.target)
+    end
     parts[#parts + 1] = tostring(d.name or d.itemId) .. "×" .. tostring(d.count)
       .. (left == 0 and "（已到账）" or "（待核对或补发）")
   end

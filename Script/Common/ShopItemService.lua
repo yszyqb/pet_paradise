@@ -65,13 +65,13 @@ local function work(pc,pawn,idx)
         if pet.IsWorking and pet.WorkArea and experience().IsRegistered(pc,pet) then
             local duration=math.max(1,calc.GetWorkDuration(pc,pet,pawn))
             local times=math.floor((idx==4 and 28800 or 7200)/duration)
-            local level=tonumber(pet.WorkArea.Level)
+            local area=Area.GetNewArea(pet.WorkArea)
             pet:CalculateWorkRates()
             local function value(k) return tonumber(Attr.GetGameAttributeValue(pet,k)) or 0 end
             gold=gold+times*value("BaseWorkGold")*value("GoldRate")*(idx==4 and 1.3 or 1)
             jobs[#jobs+1]={pet,math.floor(times*value("BaseWorkExp")*value("ExpRate"))}
-            if level and level>=11 then
-                local _,rules=Area.RollDrops(level,pet,function() return 1 end)
+            if area then
+                local _,rules=Area.RollDrops(area.AreaId,pet,function() return 1 end,pc)
                 for _,rule in ipairs(rules) do
                     local hits=0
                     for i=1,times do if math.random()<rule.EffectiveChance then hits=hits+1 end end
@@ -87,7 +87,7 @@ local function work(pc,pawn,idx)
             pc._shopEffectStarted=true
         end
         Attr.SetGameAttributeValue(pawn,"Gold",Attr.GetGameAttributeValue(pawn,"Gold")+math.floor(gold))
-        for id,n in pairs(drops) do Archive.GrantItemOrEnqueue(pawn,pc,id,n,"StarShopWork") end
+        for id,n in pairs(drops) do Archive.GrantWorkDrop(pawn,pc,id,n,"StarShopWork") end
     end
 end
 --- 先校验状态和目标，扣除一件并回读后才应用。

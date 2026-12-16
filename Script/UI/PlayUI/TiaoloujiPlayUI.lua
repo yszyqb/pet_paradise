@@ -8,6 +8,7 @@ local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 TiaoloujiPlayUI.PLAY_CLOSE_UI_PATH = "Asset/UI/PlayUI/TiaoloujiCloseUI.TiaoloujiCloseUI_C"
 
 function TiaoloujiPlayUI:Construct()
+	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.StartBtn, self)
 	--[[ output log disabled ]]
 
 	self:LuaInit();

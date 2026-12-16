@@ -48,6 +48,7 @@ function StopWorkUI:LuaInit()
 end
 
 function StopWorkUI:Image_51_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	pcall(require("Script.Common.UI.UIMotionKit").HudTap, self, self.Image_51)
 	ugcprint("【StopWorkUI+Image_51_OnMouseButtonDownEvent】=== 开始点击关闭自身 ===")
 	self:CloseSelf()
 	ugcprint("【StopWorkUI+Image_51_OnMouseButtonDownEvent】=== 点击关闭自身完毕 ===")

@@ -185,14 +185,14 @@ function PetChoice1:Construct()
 
         if PlayerControllers and VisiblePetCount > 0 then
             --[[ output log disabled ]]
-            UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
+            if not GuideTargets.Forced() then UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1) end
         elseif PlayerControllers then
             --[[ output log disabled ]]
         else
             ugcprint("【PetChoice1+Construct】错误: PlayerControllers为空，无法调用默认选中RPC")
         end
 
-        local SelectedIconPath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10') -- 默认选中框纹理的完整资源路径
+        local SelectedIconPath = UGCGameSystem.GetUGCResourcesFullPath(GuideTargets.Forced() and 'TuPian/XuanZheCongWu/XZ8.XZ8' or 'TuPian/XuanZheCongWu/XZ10.XZ10') -- 默认选中框纹理的完整资源路径
         local SelectedIconTexture = SelectedIconPath and UGCObjectUtility.LoadObject(SelectedIconPath) or nil -- 默认选中框纹理对象
         local FirstButtonImage = self["buttonimage_1"] -- 蓝图中第1个槽位的小写选中框控件引用
         --[[ output log disabled ]]
@@ -256,7 +256,7 @@ function PetChoice1:Construct()
                     SlotButton.OnClicked:Add(function()
                         --[[ output log disabled ]]
                         --[[ output log disabled ]]
-                        GuideTargets.Pick(self)
+                        if not GuideTargets.Pick(self, BoundIndex, BoundIndex) then return end
                     self:OnItemSelected(BoundIndex)
                         --[[ output log disabled ]]
                     end)
@@ -562,6 +562,7 @@ function PetChoice1:LuaInit()
     return nil
 end
 function PetChoice1:Close_OnClicked()
+    if GuideTargets.Forced() then return end
     UGCGameSystem.SetMouseCursorShowState(false)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -696,6 +697,8 @@ end
 --- 点击确认按钮后对当前选择宠物执行区域护理效果。
 ---@return nil 无返回值
 function PetChoice1:Button_836_OnClicked()
+    local picked=GuideTargets.Selected(self)
+    if GuideTargets.Forced() and not picked then return end
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
@@ -704,7 +707,9 @@ function PetChoice1:Button_836_OnClicked()
             local AreaCareType = self.AreaCareType or PlayerControllers.AreaCareType or DefaultAreaCareType
             local AreaRideType = self.AreaRideType or PlayerControllers.AreaRideType or DefaultAreaRideType
             local PetActor = nil
-            if PlayerControllers.PetStateUI then
+            if picked then
+                PetActor = picked
+            elseif PlayerControllers.PetStateUI then
                 PetActor = PlayerControllers.PetStateUI.PetActor
                 --[[ output log disabled ]]
             else
@@ -766,6 +771,7 @@ function PetChoice1:TextBox_Text(ReturnValue)
     return "";
 end
 function PetChoice1:Button_112_OnReleased()
+    if GuideTargets.Forced() then return end
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;

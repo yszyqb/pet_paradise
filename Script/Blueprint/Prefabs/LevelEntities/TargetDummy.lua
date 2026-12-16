@@ -83,6 +83,9 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
     end
     
     -- 给玩家添加伤害值十分之一的金币，并通知对应客户端播放金币特效和推进新手引导。
+    local owner=EventInstigator or UGCGameSystem.GetPlayerControllerByPlayerPawn(AttackerPawn)
+    local step=require("Script.Function.NewPlayerTutorialRewardState").RequiredStep(owner)
+    if step and step~=6 then return end
     local GoldCount = math.floor((tonumber(Damage) or 0) / 10) -- 本次攻击惊喜礼盒获得的金币
     local bonuses = require("Script.Common.Utils.TitleSystem").GetProgressionBonuses(EventInstigator or AttackerPawn)
     if bonuses and GoldCount > 0 then
@@ -98,7 +101,7 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
         if not addOk then
             ugcprint("【TargetDummy+PostTakeDamageEvent】错误: 惊喜礼盒金币发放失败, error=" .. tostring(addError) .. ", GoldCount=" .. tostring(GoldCount))
         else
-            local AttackerController = EventInstigator -- 接收惊喜礼盒收益通知的玩家控制器
+            local AttackerController = owner -- 接收惊喜礼盒收益通知的玩家控制器
             if not AttackerController then
                 local controllerOk, controllerResult = pcall(function() -- 从攻击者Pawn恢复玩家控制器的结果
                     return UGCGameSystem.GetPlayerControllerByPlayerPawn(AttackerPawn)
@@ -110,6 +113,7 @@ function TargetDummy:PostTakeDamageEvent(Arg1, Arg2, Arg3, DamageContext)
                 end
             end
             if AttackerController then
+                pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(AttackerController, "giftHit", 1) end)
                 local rpcOk, rpcError = pcall(function() -- 服务端通知客户端播放金币特效并处理惊喜礼盒收益引导的RPC结果
                     if AttackerController._NewPlayerTutorialRewardState then
                         require("Script.Function.NewPlayerTutorialRewardState").Checkpoint(AttackerController, "Income", GoldCount)

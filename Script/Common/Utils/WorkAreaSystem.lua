@@ -12,7 +12,7 @@
 -- 说明：
 --   1. 本模块只读 BonusPool（掉落率加成），绝不直接改收益；金币/经验结算仍在 WorkGold。
 --   2. 「player」可以是宠物 Actor、玩家控制器/Pawn，或显式进度表 { Level=, RebornCount= }。
---      宠物 Actor 直接读 Level 属性；控制器/Pawn 取其全部宠物里的最高等级与最高转生。
+--      宠物 Actor 直接读 Level 属性；控制器/Pawn 取可进入最高区域的同一只宠物。
 --   3. 转生次数优先问 A 组 RebornSystem.GetRebornCount；未实现时回落到属性 RebornCount、
 --      再回落到 PetPersist 的 "Reborn" 字段，最后按 0 转处理。A 组实现后自动生效，无需改本文件。
 
@@ -203,7 +203,15 @@ local function GetPetList(player)
     return nil
 end
 
---- 解析玩家当前进度：等级取最高、转生取最高
+local function HighestArea(level, reborn)
+    for index = #WorkAreaConfig.ORDER, 1, -1 do
+        local cfg = WorkAreaConfig.AREAS[WorkAreaConfig.ORDER[index]]
+        if reborn >= cfg.RebornReq and level >= cfg.LevelReq then return cfg end
+    end
+    return WorkAreaConfig.AREAS[WorkAreaConfig.LEGACY_MAX_AREA_ID]
+end
+
+--- 解析玩家当前进度，不能拼接两只宠物的等级与转生次数。
 --- @param player any 宠物 Actor / 控制器 / Pawn / 显式进度表
 --- @return number level 当前等级（兜底 1）
 --- @return number reborn 当前转生次数（兜底 0）
@@ -211,36 +219,23 @@ function WorkAreaSystem.GetProgress(player)
     -- 显式进度表（自测、任务系统、外部传值）
     if type(player) == "table" then
         local level, reborn = ReadExplicitProgress(player)
-        return level or 1, reborn or 0
+        if level or reborn then return level or 1, reborn or 0 end
     end
 
-    -- 宠物 Actor：自身就有 Level
-    local ownLevel = GetLevelOfPet(player)
-    if ownLevel ~= nil then
-        return ownLevel, GetRebornOfPet(player)
-    end
-
-    -- 控制器 / Pawn：取全部宠物里的最高等级与最高转生
     local pets = GetPetList(player)
-    if pets ~= nil then
-        local maxLevel = 0
-        local maxReborn = 0
-        for _, pet in ipairs(pets) do
-            if pet ~= nil then
-                local petLevel = ToNumber(ReadAttr(pet, "Level"), 0) or 0
-                if petLevel > maxLevel then
-                    maxLevel = petLevel
-                end
-                local petReborn = GetRebornOfPet(pet)
-                if petReborn > maxReborn then
-                    maxReborn = petReborn
-                end
-            end
-        end
-        if maxLevel > 0 then
-            return maxLevel, maxReborn
+    local bestIndex, bestLevel, bestReborn = 0, 0, 0
+    for _, pet in ipairs(pets or {}) do
+        local level = GetLevelOfPet(pet) or 0
+        local reborn = GetRebornOfPet(pet)
+        local index = HighestArea(level, reborn).Index
+        if level > 0 and (index > bestIndex or (index == bestIndex and level > bestLevel)) then
+            bestIndex, bestLevel, bestReborn = index, level, reborn
         end
     end
+    if bestIndex > 0 then return bestLevel, bestReborn end
+
+    local ownLevel = GetLevelOfPet(player)
+    if ownLevel ~= nil then return ownLevel, GetRebornOfPet(player) end
 
     -- 兜底：直接读玩家对象自身的属性
     local fallbackLevel = ToNumber(ReadAttr(player, "Level"), nil)
@@ -255,13 +250,7 @@ end
 --- @return string areaId 区域 ID（0 转时返回 "WorkingArea_10"）
 function WorkAreaSystem.GetMaxUnlocked(player)
     local level, reborn = WorkAreaSystem.GetProgress(player)
-    for index = #WorkAreaConfig.ORDER, 1, -1 do
-        local cfg = WorkAreaConfig.AREAS[WorkAreaConfig.ORDER[index]]
-        if cfg ~= nil and reborn >= cfg.RebornReq and level >= cfg.LevelReq then
-            return cfg.AreaId
-        end
-    end
-    return WorkAreaConfig.LEGACY_MAX_AREA_ID
+    return HighestArea(level, reborn).AreaId
 end
 
 --- 已解锁区域列表（11~20，按解锁顺序）
@@ -306,6 +295,23 @@ function WorkAreaSystem.CanEnter(player, areaId)
 end
 
 -- ==================== 基础数值查询 ====================
+
+-- 新区 Level 是旧打工等级门槛，只有 AreaId 能确定实际区号。
+function WorkAreaSystem.GetNewArea(actor)
+    local cfg = WorkAreaConfig.Get(actor and actor.AreaId)
+    if cfg and not cfg.IsLegacy then return cfg end
+end
+
+-- 只取本次派遣的宠物，避免用另一只宠物的转生次数满足条件。
+function WorkAreaSystem.CheckAssignment(controller, pet, actor)
+    local cfg = WorkAreaSystem.GetNewArea(actor)
+    if not cfg then return true end
+    local level = require("Script.gamemode.ExpLevelUp").GetAuthoritativeValues(controller, nil, pet)
+    return WorkAreaSystem.CanEnter({
+        Level = level or GetLevelOfPet(pet) or 1,
+        RebornCount = GetRebornOfPet(pet),
+    }, cfg.AreaId)
+end
 
 --- 区域基础金币
 --- @param areaId any
@@ -376,7 +382,8 @@ end
 --- @param randomFn function|nil 返回 [0,1) 的随机函数，缺省 math.random（自测用）
 --- @return table hits 命中的掉落 { { ItemID, ItemName, Count }, ... }
 --- @return table details 逐档明细 { { ItemID, Count, ChancePercent, EffectiveChance, Hit }, ... }
-function WorkAreaSystem.RollDrops(areaId, pet, randomFn)
+--- @param controller userdata|nil 当前账号，用于读取图鉴掉率
+function WorkAreaSystem.RollDrops(areaId, pet, randomFn, controller)
     local hits = {}
     local details = {}
     local cfg = WorkAreaConfig.Get(areaId)
@@ -386,6 +393,10 @@ function WorkAreaSystem.RollDrops(areaId, pet, randomFn)
 
     local rand = randomFn or math.random
     local bonus = BonusPool.AccountGet(BonusPool.CAT.DropRate)
+    if controller then
+        local pools = require("Script.Common.Utils.PetProgressionCalc").GetAccountPools(controller)
+        bonus = bonus + (pools and pools.dropRateAdd or 0)
+    end
     if pet ~= nil then
         bonus = bonus + require("Script.Common.Utils.TitleSystem").ServerPetBonus(pet, "DropRate")
         bonus = bonus + BonusPool.PetGet(pet, BonusPool.CAT.DropRate)

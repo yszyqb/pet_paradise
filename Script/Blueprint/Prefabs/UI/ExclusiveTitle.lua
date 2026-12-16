@@ -34,7 +34,7 @@ local function ApplyShowDistanceParams(self)
 end
 
 function ExclusiveTitle:Construct()
-	self:InitMotion()
+    -- 名牌随对象挂载，无需面板入场的淡出/缩放。
     -- ugcprint("【ExclusiveTitle+Construct】=== 开始[专属称号3DUI Construct] ===")
     ApplyShowDistanceParams(self)
     pcall(function()
@@ -100,7 +100,7 @@ end
 --- 仅做展示层反馈：BindButton 内部用事件追加（Add）而非覆盖，不影响既有点击逻辑；
 --- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
 function ExclusiveTitle:InitMotion()
-	UIMotionKit.PlayPanelOpen(self, self)
+    -- 兼容旧蓝图入口；常驻名牌不做面板动画。
 end
 
 return ExclusiveTitle

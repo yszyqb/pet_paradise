@@ -2,6 +2,7 @@
 ---@field UTRichTextBlock_0 UUTRichTextBlock
 ---@field UTRichTextBlock_34 UUTRichTextBlock
 --Edit Below--
+local WorldPlate = require("Script.Common.UI.WorldPlateStyle")
 local Entertainment_TLJ_C = { bInitDoOnce = false }
 
 --- 娱乐区-跳楼机 3DUI 最大显示距离（厘米），与打工区一致
@@ -33,6 +34,7 @@ local function ApplyShowDistanceParams(self)
 end
 
 function Entertainment_TLJ_C:Construct()
+	pcall(WorldPlate.Area, self, "Entertainment_TLJ", self.UTRichTextBlock_34, self.UTRichTextBlock_0)
 	ugcprint("【Entertainment_TLJ+Construct】=== 开始[跳楼机3DUI Construct] ===")
 	ApplyShowDistanceParams(self)
 	ugcprint("【Entertainment_TLJ+Construct】=== [跳楼机3DUI Construct]完毕 ===")
@@ -52,7 +54,7 @@ function Entertainment_TLJ_C:LuaInit()
 		return
 	end
 	self.bInitDoOnce = true
-	ugcprint("【Entertainment_TLJ+LuaInit】=== 完成[仅挂载显示，不改文本] ===")
+	ugcprint("【Entertainment_TLJ+LuaInit】=== 完成[挂载区域提示] ===")
 end
 
 return Entertainment_TLJ_C

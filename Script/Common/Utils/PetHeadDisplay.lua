@@ -4,16 +4,16 @@ local FONT_SRC = "/Engine/EngineFonts/Roboto.Roboto"
 
 -- 宠物等级段前缀样式：每10级一个阶段，根据等级自动选择对应样式
 local PET_TIER_STYLES = {
-    [1]  = { prefix = "",      color = "E8E8E8", shadow_color = "00000055", shadow_offset = "2;2" },  -- 新手-1级
-    [2]  = { prefix = "◆",     color = "D4DD96", shadow_color = "00000055", shadow_offset = "2;2" },  -- 普通-11级
-    [3]  = { prefix = "◇",     color = "FFDD88", shadow_color = "00000077", shadow_offset = "2;2" },  -- 优秀-21级
-    [4]  = { prefix = "★",     color = "FFC436", shadow_color = "00000077", shadow_offset = "2;2" },  -- 精良-31级
-    [5]  = { prefix = "☆",     color = "FF9F38", shadow_color = "00000099", shadow_offset = "2;2" },  -- 稀有-41级
-    [6]  = { prefix = "✦",     color = "FF6F42", shadow_color = "00000099", shadow_offset = "2;2" },  -- 史诗-51级
-    [7]  = { prefix = "✧",     color = "D84858", shadow_color = "000000BB", shadow_offset = "2;2" },  -- 传说-61级
-    [8]  = { prefix = "☀",     color = "A248D8", shadow_color = "000000BB", shadow_offset = "2;2" },  -- 神话-71级
-    [9]  = { prefix = "♛",     color = "4F88FF", shadow_color = "000000CC", shadow_offset = "2;2" },  -- 至尊-81级
-    [10] = { prefix = "✪",     color = "36F0C8", shadow_color = "000000CC", shadow_offset = "2;2" },  -- 满级-91级
+    [1]  = { prefix = "",      color = "FFF8E9", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 新手-1级
+    [2]  = { prefix = "◆",     color = "E0F9B1", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 普通-11级
+    [3]  = { prefix = "◇",     color = "FFE59A", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 优秀-21级
+    [4]  = { prefix = "★",     color = "FFCF65", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 精良-31级
+    [5]  = { prefix = "☆",     color = "FFBB73", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 稀有-41级
+    [6]  = { prefix = "✦",     color = "FF9569", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 史诗-51级
+    [7]  = { prefix = "✧",     color = "FF8791", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 传说-61级
+    [8]  = { prefix = "☀",     color = "D9A6FF", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 神话-71级
+    [9]  = { prefix = "♛",     color = "9BCBFF", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 至尊-81级
+    [10] = { prefix = "✪",     color = "71F2D7", shadow_color = "152534F5", shadow_offset = "1;1" },  -- 满级-91级
 }
 
 --- 根据等级生成带前缀和样式标签的宠物名称富文本
@@ -27,7 +27,7 @@ function PetHeadDisplay.BuildPetNameRichText(petActor, petName)
     local style = PET_TIER_STYLES[tier] or PET_TIER_STYLES[1]
     local displayName = style.prefix .. tostring(petName or "")
     return string.format(
-        '<font src="%s" size="18" color="%s" use_shadow="1" shadow_color="%s" shadow_offset="%s">%s</>',
+        '<font src="%s" size="13" color="%s" use_shadow="1" shadow_color="%s" shadow_offset="%s">%s</>',
         FONT_SRC,
         style.color,
         style.shadow_color,
@@ -38,10 +38,10 @@ end
 
 local PET_TEXT_STYLE = {
     base = {
-        size = 10,
+        size = 11,
         use_shadow = "1",
-        shadow_color = "10243AFF",
-        shadow_offset = "2;2",
+        shadow_color = "102B31FF",
+        shadow_offset = "1;1",
     },
     label = {
         color = "EAF7FFFF",
@@ -53,7 +53,7 @@ local PET_TEXT_STYLE = {
         color = "8CEBFFFF",
     },
     text = {
-        color = "7ED9FFFF",
+        color = "B8ECE8FF",
     },
 }
 
@@ -126,7 +126,7 @@ function PetHeadDisplay.BuildHeadDisplayTextByLevel(level)
     return table.concat({
         buildFontTag("Lv.", PET_TEXT_STYLE.label),
         buildFontTag(safeLevel, PET_TEXT_STYLE.value),
-        buildFontTag(" | ", PET_TEXT_STYLE.separator),
+        buildFontTag(" · ", PET_TEXT_STYLE.separator),
         buildFontTag("解锁", PET_TEXT_STYLE.text),
         buildFontTag(unlockedWorkAreaLevel, PET_TEXT_STYLE.value),
         buildFontTag("级打工区", PET_TEXT_STYLE.text),

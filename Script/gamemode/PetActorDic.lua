@@ -426,6 +426,115 @@ local function SchedulePendingArchiveRetry(PlayerPawn, Controller, playerUID, se
     return true
 end
 
+-- 四红必须同一宠、四个实际开放的独立槽；相同属性可独立抽中，不补推“首次洗出”。
+local function HasFourMythicEntries(entries, rebirth)
+    if type(entries) ~= "table" then return false end
+    local config = require("Script.Common.Utils.PetEntryConfig")
+    local sp = config.GetQualityById("SP")
+    if config.SLOT_COUNT ~= 4 or config.QUALITY_SP ~= 6 or not sp or sp.Index ~= 6 or sp.Id ~= "SP" then
+        return false
+    end
+    local seen, records, count = {}, {}, 0
+    for k, entry in pairs(entries) do
+        local i = tonumber(k)
+        if not i or i < 1 or i > 4 or math.floor(i) ~= i or (k ~= i and k ~= tostring(i))
+            or seen[i] or rebirth < config.GetSlotUnlockReborn(i)
+            or type(entry) ~= "table" or records[entry] or type(entry.Id) ~= "string"
+            or entry.Quality ~= 6 or (entry.QualityId ~= nil and entry.QualityId ~= "SP")
+            or (entry.Slot ~= nil and entry.Slot ~= i) then return false end
+        local def = config.GetEntry(entry.Id)
+        local range = def and def.Id == entry.Id and def.Tiers[6]
+        local v = entry.Value
+        if not range or type(v) ~= "number" or v ~= v or v < range[1] - 1e-7 or v > range[2] + 1e-7
+            or math.abs(v - math.floor(v * 1000 + 0.5) / 1000) > 1e-7
+            or (entry.Name ~= nil and entry.Name ~= def.Name)
+            or (entry.Category ~= nil and entry.Category ~= def.Category)
+            or (entry.Unit ~= nil and entry.Unit ~= def.Unit) then return false end
+        seen[i], records[entry], count = true, true, count + 1
+    end
+    return count == 4
+end
+
+-- v5“任一宠”只以本次平台原档为据；不能使用运行态的截断值、补发宠或未保存的转生结果。
+local function CapturePetTitleEvidence(data, ctx)
+    if not ctx or ctx.Purpose ~= "LoginLoad" or ctx.Source ~= "Platform" or ctx.Verified ~= true
+        or ctx.NonEmpty ~= true or ctx.EmptyPetData ~= false or not ctx.SessionToken
+        or not ctx.UIDKey or not ctx.LoginGeneration then return end
+    local pets, state = data.PetData, data.TitleState or {}
+    if type(state) ~= "table" then return end
+    local owned = state.Unlocked or state.unlocked or {}
+    if type(owned) ~= "table" then return end
+    local highest, fiveStars, fourRed = 0, false, false
+    for _, row in ipairs(pets) do
+        if type(row) == "table" and type(row.Path) == "string" and row.Path:find("%S")
+            and type(row.Location) == "table" then
+            if row.StarLevel == 5 then fiveStars = true end
+            local extra = row.PetExtra
+            if extra == nil or type(extra) == "table" then
+                local old, n = row.RebirthLevel, (extra or {}).RebornCount
+                if n == nil then n = old end
+                if type(n) == "number" and n >= 0 and n <= 20 and n == math.floor(n)
+                    and (old == nil or old == n) then
+                    highest = math.max(highest, n)
+                    if not fourRed and extra and extra.Entries then
+                        local checked, eligible = pcall(HasFourMythicEntries, extra.Entries, n)
+                        fourRed = checked and eligible == true
+                    end
+                end
+            end
+        end
+    end
+    local missing = {}
+    for _, level in ipairs({5, 10, 15, 20}) do
+        local key = "Rebirth_" .. level
+        if highest >= level and owned[key] ~= true then missing[#missing + 1] = key end
+    end
+    if fiveStars and owned.Star_Max1 ~= true then missing[#missing + 1] = "Star_Max1" end
+    if fourRed and owned.Affix_Red4 ~= true then missing[#missing + 1] = "Affix_Red4" end
+    if #missing > 0 then
+        local known = {}
+        for k, v in pairs(owned) do if v == true then known[k] = true end end
+        return { pets = ControllerExitGame.DeepCopyArchiveValue(pets), missing = missing, known = known }
+    end
+end
+
+-- 在整档更新的 mutator 内对比，不把宠物品种、名称或槽号当作跨局的唯一身份。
+local function SamePetArchive(a, b, aliases)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    aliases = aliases or {}
+    if aliases[b] then return aliases[b] == a end
+    aliases[b] = a
+    for k, v in pairs(a) do if not SamePetArchive(v, b[k], aliases) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+local function BackfillPetTitles(pc, ctx, evidence)
+    local titles = require("Script.Common.Utils.TitleSystem")
+    if titles.SupportsUnlockPredicate ~= true then return false end -- 旧脚本会忽略多余参数
+    local function current()
+        return ctx.Controller == pc and pc._PlayerArchiveLoaded == true and pc._PetArchiveReady == true
+            and pc._PlayerArchiveTrusted == true and not pc._ArchiveBootstrapUnverified
+            and pc._PlayerArchiveTrustedUID == ctx.UID and pc._PlayerArchiveTrustedToken == ctx.SessionToken
+            and ControllerExitGame.IsArchiveReadContextCurrent(pc, ctx)
+    end
+    for _, key in ipairs(evidence.missing) do
+        if not current() then return false end
+        local ok = titles.Unlock(pc, key, function(latest, owner)
+            if not current() or tostring(owner) ~= ctx.UIDKey
+                or not SamePetArchive(evidence.pets, latest.PetData) then return false end
+            -- 上一项若不可见，立即停止，避免拿旧整档覆盖前一次写入。
+            local state = latest.TitleState or {}
+            local owned = state.Unlocked or state.unlocked or {}
+            for k in pairs(evidence.known) do if owned[k] ~= true then return false end end
+            return true
+        end)
+        if ok ~= true then return false end
+        evidence.known[key] = true
+    end
+    return true
+end
+
 --- 核心读档函数：根据存档数据恢复宠物Actor和玩家Pawn属性
 --- 此函数为静态函数，可在Action蓝图和GM指令中复用
 --- @param PlayerPawn Actor 玩家Pawn
@@ -460,6 +569,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
     local archivedLastSettledExitTime = 0 -- 存档中已结算过的退出时间戳，供登录结算幂等判断
     local loadSummary = { PetCount = 0, HasPlayerAttributes = false, EmptyArchive = false } -- 本次读档恢复摘要
     local readContext = nil -- 本次可信读档上下文，用于读档完成后的所有者/代次绑定
+    local petTitleEvidence = nil
     local success, err = pcall(function() -- 完整读取、清理旧状态与恢复新状态的保护执行结果
         -- 通过玩家Pawn获取玩家UID
         local playerUID = PlayerPawn and UGCGameSystem.GetUIDByPlayerPawn(PlayerPawn) or nil -- 当前存档所属玩家UID
@@ -539,6 +649,11 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
 
         -- 从存档中取出宠物数据数组
         local PlayerData = PlayeData["PetData"] -- 本次需要恢复的纯Lua宠物数据数组
+        -- 取证异常仅跳过本轮补齐，绝不阻断恢复。
+        if readCode == "TrustedArchive" then
+            local captured, evidence = pcall(CapturePetTitleEvidence, PlayeData, readContext)
+            if captured then petTitleEvidence = evidence end
+        end
         local playerAttributes = PlayeData["PlayerAttributes"] -- 旧版本玩家属性存档表，供兼容恢复使用
         local offlineIncomeData = PlayeData["OfflineIncome"] -- 新版本独立保存的离线收益时间存档表
         if offlineIncomeData ~= nil and type(offlineIncomeData) ~= "table" then
@@ -751,6 +866,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "WorkPerfectCard", Pet.WorkPerfectTime or 0)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "CharmValue", restoredCharm)
             --[[ output log disabled ]]
+            Actor.NewWorkAreaId = Pet.NewWorkAreaId
             UGCAttributeSystem.SetGameAttributeValue(Actor, "BaseWorkGold", Pet.BaseWorkGold or 10)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "BaseWorkExp", Pet.BaseWorkExp or 10)
             UGCAttributeSystem.SetGameAttributeValue(Actor, "IsSupremeArea", Pet.IsSupremeArea or 0)
@@ -844,6 +960,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 WorkCount = Pet.WorkCount or 0,
                 WorkPerfectTime = Pet.WorkPerfectTime or 0,
                 CharmValue = restoredCharm,
+                NewWorkAreaId = Pet.NewWorkAreaId,
                 BaseWorkGold = Pet.BaseWorkGold or 10,
                 BaseWorkExp = Pet.BaseWorkExp or 10,
                 IsSupremeArea = Pet.IsSupremeArea or 0,
@@ -873,6 +990,9 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             end
         end
 
+        -- 洗练差额是账号记账字段，不属于 Pawn 属性。旧档和新角色默认 0。
+        PlayerExitGame.SetCachedPlayerAttribute(playerUID, "EntryGoldResidual",
+            tonumber(playerAttributes and playerAttributes.EntryGoldResidual) or 0)
         -- 从存档中恢复玩家Pawn属性：严格按 PlayerExitGame 统一名单遍历，避免硬编码漏字段
         if playerAttributes and PlayerPawn then
             --[[ output log disabled ]]
@@ -1048,7 +1168,8 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
         end
 
         if Controller then
-            Controller._PetArchiveReady = true -- 宠物属性已全部恢复，解除门禁，允许写属性与上报排行榜
+            Controller._PetArchiveReady = true
+            pcall(function() require("Script.Common.Utils.TaskCenterServer").Current(Controller) end) -- 宠物属性已全部恢复，解除门禁，允许写属性与上报排行榜
             -- 宠物读档完成、属性门禁放开后再补发：SpawnPet 内部会触发 RefreshTotalCharmValue，
             -- 放在门禁之前会被拦下，导致补回的宠物不计入战力与魅力。
             local oasisRecoveryOk, oasisRecoveryResult = pcall(function() -- 绿洲币宠物补发执行结果与错误信息
@@ -1246,6 +1367,12 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
         end
     else
         --[[ output log disabled ]]
+    end
+    if loadSuccess and PlayerPawn and petTitleEvidence and Controller._LoginRewardsStage == 5 then
+        local checked, completed = pcall(BackfillPetTitles, Controller, readContext, petTitleEvidence)
+        if not checked or not completed then
+            ugcprint("【PetActorDic】宠物称号补齐暂未确认，保留至下次可信登录")
+        end
     end
     if loadSuccess then
         --[[ output log disabled ]]

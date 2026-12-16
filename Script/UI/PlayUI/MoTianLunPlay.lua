@@ -8,6 +8,7 @@ local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 MoTianLunPlay.PLAY_CLOSE_UI_PATH = "Asset/UI/PlayUI/PlayCloseUI.PlayCloseUI_C"
 
 function MoTianLunPlay:Construct()
+	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.StartBtn, self)
 	--[[ output log disabled ]]
 
 	self:LuaInit();
@@ -17,6 +18,7 @@ function MoTianLunPlay:Construct()
 
 	-- 绑定12号运动器测试按钮（如果蓝图有该控件）
 	pcall(function()
+		pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.TestBtn)
 		self.TestBtn.OnClicked:Add(self.OnTestBtnClicked, self);
 		self.TestText:SetText("测试12号运动")
 	end)

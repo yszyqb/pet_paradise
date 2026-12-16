@@ -23,7 +23,7 @@ local PetShopCatalog = {Gifts = {
 {Name = "全宠保姆月卡", ProductID = 9000126, ItemID = 8310091, PreviewPrice = 180, Description = "保姆权益 30 天，每日获时空聚宝令×1。可与打工月卡、季卡叠加。", Art = "T_ShopIcon21", Delivery = "Item"},
 {Name = "定魂锁", ProductID = 9000127, ItemID = 8310083, PreviewPrice = 15, Description = "洗练锁定 1、2、3 个槽位分别消耗 1、2、4 个。", Art = "T_ShopIcon22", Delivery = "Item"},
 {Name = "神话洗练石", ProductID = 9000128, ItemID = 8310084, PreviewPrice = 50, Description = "高级洗练 1 次，仅出蓝、紫、橙、红词条，15 次保底红。", Art = "T_ShopIcon23", Delivery = "Item"},
-{Name = "转生保级符", ProductID = 9000129, ItemID = 8310085, PreviewPrice = 50, Description = "保留本次所需转生等级的 30% 作为初始等级。每次限用 1 张。", Art = "T_ShopIcon24", Delivery = "Item"},
+{Name = "转生保级符", ProductID = 9000129, ItemID = 8310085, PreviewPrice = 50, Description = "本次转生少扣 30% 的所需等级，等级门槛不变。每次限用 1 张。", Art = "T_ShopIcon24", Delivery = "Item"},
 {Name = "万能星魂碎片", ProductID = 9000130, ItemID = 8320010, PreviewPrice = 6, Description = "等量抵扣已拥有宠物的升星碎片，不能合成新宠物。", Art = "T_ShopIcon25", Delivery = "UniversalShard"},
 {Name = "狂暴聚宝香炉", ProductID = 9000131, ItemID = 8310092, PreviewPrice = 120, Description = "1 小时内自身金币与经验×1.5，同房其他 3 人×1.2。重复使用刷新时间。", Art = "T_ShopIcon26", Delivery = "Item"},
 {Name = "魅力皇冠", ProductID = 9000132, ItemID = 8310093, PreviewPrice = 60, Description = "选中宠物永久增加 150 魅力。", Art = "T_ShopIcon27", Delivery = "Item"}
@@ -69,6 +69,7 @@ local PetShopCatalog = {Gifts = {
 --- 目录和背包共享商品到礼包实体的映射。
 local giftIDs=require("Script.Common.ShopGiftIDs")
 for _,gift in ipairs(PetShopCatalog.Gifts) do
-    gift.ItemID=assert(giftIDs[gift.ProductID],"缺少商城礼包实体编号")
+    gift.ItemID = giftIDs[gift.ProductID]
+    if not gift.ItemID then error("缺少商城礼包实体编号 " .. tostring(gift.ProductID)) end
 end
 return PetShopCatalog

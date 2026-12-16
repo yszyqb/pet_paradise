@@ -2,6 +2,7 @@
 local C = require("Script.Common.Utils.TitleConfig")
 local Motion = require("Script.Common.UI.UIMotionKit")
 local Book = {}
+local Supply = require("Script.Common.UI.PetSupplyPrompt")
 local rows = C.LIST
 local Titles = require("Script.Common.Utils.TitleSystem")
 local labels = {Gold="打工金币",Exp="经验",Charm="魅力",BoxDamage="礼盒伤害",Offline="离线收益",
@@ -63,9 +64,19 @@ local function place(w,x,y,width,height)
     if width then w.Slot:SetSize({X=width,Y=height}) end
 end
 
--- 从原图集切出的五个图标带有相邻图案的边线，沿用网页裁边后的资源。
-local cropped = {[5]=true,[6]=true,[8]=true,[9]=true,[10]=true}
-local function art(i) return string.format(cropped[i] and "Clean%02d" or "A%02d",i) end
+local Plate = require("Script.Common.UI.TitlePlate")
+local function bindPlate(self,icon,key)
+    local state=Plate.Bind(icon,key)
+    if state and state.animated then
+        self.plateAnimations[#self.plateAnimations+1]=state
+    end
+end
+
+function Book:Tick(geometry,dt)
+    if not self.open or not self.plateAnimations then return end
+    for _,state in ipairs(self.plateAnimations) do Plate.Update(state,dt) end
+end
+
 local function pet(i) return string.format("P%02d",i or 12) end
 
 local function image(self,w,name)
@@ -155,7 +166,8 @@ local function card(self,i,id,count)
         local title=t.Dynamic and t.Obtain or t.Category.." · "..t.Duration
         local values={title,"收集加成",summary(t,false),"佩戴专属",summary(t,true)}
         local center=x+(wide and 108 or w/2)
-        place(icon,center-80,y+(wide and 48 or 91),160,160)
+        local width=wide and 206 or math.min(350,w-28)
+        place(icon,center-width/2,y+(wide and 100 or 99),width,width*.4)
         place(label,center-106,y+(wide and 216 or 262),212,54)
         for j,v in ipairs(values) do
             local line=self["TBDetail"..i.."Row"..j]
@@ -164,23 +176,24 @@ local function card(self,i,id,count)
             line:SetText(v)
         end
     else
-        place(icon,x+62,y+8,109,109)
+        place(icon,x+7,y+34,220,88)
         place(label,x,y+117,234,41)
     end
     place(frame,x-12,y-12,w+24,h+24)
     place(button,x,y,w,h)
     image(self,frame,skin)
-    image(self,icon,art(id))
-    label:SetText(t.Name)
+    bindPlate(self,icon,t.Key)
+    label:SetText(t.Category)
     if id==self.worn then
         display(self.TBBadge,true)
         display(self.TBBadgeText,true)
-        place(self.TBBadge,x-10,y+3)
-        place(self.TBBadgeText,x+2,y+15)
+        place(self.TBBadge,x-10,y-10)
+        place(self.TBBadgeText,x+2,y+2)
     end
 end
 
 function Book:Refresh()
+    self.plateAnimations={}
     self.visibleIds,self.counts,self.options={},{},{}
     local owned,dynamic=0,0
     for i,t in ipairs(rows) do
@@ -223,10 +236,12 @@ function Book:Refresh()
     for _,n in ipairs({"Hint","EmptyPet","EmptyTitle","EmptyTip"}) do display(self["TB"..n],not t) end
     if not t then
         self.TBName:SetText("暂无称号")
+        place(self.TBHero,208,160,178,178)
+        display(self.TBFriend,true)
         image(self,self.TBHero,"P03")
         image(self,self.TBFriend,"P01")
         self.TBEmptyTitle:SetText(owned==0 and "还没有获得称号" or "此分类暂无称号")
-        self.TBEmptyTip:SetText(owned==0 and "完成转生、收集宠物或参与排行，获得你的第一个称号" or "点击「全部」查看已获得的称号")
+        self.TBEmptyTip:SetText(owned==0 and "点击「全部分类」→「获取途径」查看获得条件" or "点击「全部」查看已获得的称号")
         for i=0,5 do
             display(self["TBEffect"..i],false)
             display(self["TBValue"..i],false)
@@ -236,8 +251,9 @@ function Book:Refresh()
         self.TBKind:SetText(t.Category)
         self.TBDuration:SetText(t.Duration)
         self.TBObtain:SetText((t.Obtain:gsub("（沿用旧逻辑）","")))
-        image(self,self.TBHero,art(self.selected))
-        image(self,self.TBFriend,pet(index[t.Category]))
+        display(self.TBFriend,false)
+        place(self.TBHero,102,172,390,156)
+        bindPlate(self,self.TBHero,t.Key)
         describe(self,t,false)
         describe(self,t,true)
         local remove=self.selected==self.worn
@@ -245,7 +261,16 @@ function Book:Refresh()
         self.TBActionText:SetText(remove and "取下" or self.worn and "更换佩戴" or "佩戴")
     end
     self.TBNow:SetText(self.worn and rows[self.worn].Name or "未佩戴")
-    image(self,self.TBNowIcon,self.worn and art(self.worn) or "PerfectMul")
+    display(self.TBNow,not self.worn)
+    if self.worn then
+        place(self.TBNowTitle,1470,970,146,34)
+        place(self.TBNowIcon,1620,943,224,89.6)
+        bindPlate(self,self.TBNowIcon,rows[self.worn].Key)
+    else
+        place(self.TBNowTitle,1568,948,220,34)
+        place(self.TBNowIcon,1510,958,64,64)
+        image(self,self.TBNowIcon,"PerfectMul")
+    end
     -- 明细和底栏共用当前玩家的称号生效值，避免把礼盒金币算成打工金币。
     local pool=Titles.GetProgressionBonuses and Titles.GetProgressionBonuses(self.pc)
     self.totals=pool and pool.effects or {}
@@ -256,9 +281,78 @@ function Book:Refresh()
     end
 end
 
+-- 获得途径和已拥有列表分开，不把尚未获得的称号放进佩戴路径。
+local function sources(self,data)
+    local missing={}
+    for _,r in ipairs(rows) do
+        if not Titles.IsUnlocked(self.pc,r.Key) then missing[#missing+1]=r end
+    end
+    local pages=math.max(1,math.ceil(#missing/10))
+    self.sourcePage=math.min(self.sourcePage or 1,pages)
+    self.TBDialog:SetText("获取途径  "..self.sourcePage.." / "..pages)
+    for i=(self.sourcePage-1)*10+1,math.min(#missing,self.sourcePage*10) do
+        local row=missing[i]
+        data[#data+1]={pet(index[row.Category]),row.Name,row.Key}
+    end
+    if #missing==0 then data[1]={"P12","已收集全部称号","back"} end
+    data[#data+1]={"P12",self.sourcePage>1 and "上一页" or "返回分类","prev"}
+    if self.sourcePage<pages then data[#data+1]={"P12","下一页","next"} end
+end
+
+local function sourceDetail(self,data)
+    local r=rows[ids[self.sourceKey]]
+    if not r then return end
+    self.TBDialog:SetText(r.Name.." · 获取途径")
+    display(self.TBInfo,true)
+    local tip=r.Obtain:gsub("（沿用旧逻辑）","")
+    data[1]={"P12","返回列表","back"}
+    if Titles.IsUnlocked(self.pc,r.Key) then
+        tip="已获得该称号，可在列表中佩戴。"
+    elseif r.Key=="YueKa" then
+        tip="购买的是打工月卡，不是单独购买称号。\n月卡附赠永久称号「打工皇帝」。"
+        if self.supplyReady then
+            self.monthlyOffer=Supply.Quote("YueKa",0,1)
+            local q=self.monthlyOffer
+            tip=tip.."\n\n打工月卡 ×1  ·  "..(q.block or q.price)
+            if not q.block then data[2]={"Gold","购买打工月卡","buy"} end
+        else tip=tip.."\n称号状态暂未同步，请重新打开页面。" end
+    end
+    self.TBInfo:SetText(tip)
+end
+
+local function chooseSource(self,i)
+    local row=self.sourceOptions and self.sourceOptions[i]
+    local key=row and row[3]
+    if not key then return end
+    if key=="buy" and self.mode=="source" and self.sourceKey=="YueKa" then
+        local q=self.monthlyOffer
+        if not q or not self.supplyReady or Titles.IsUnlocked(self.pc,"YueKa") then return end
+        self:Popup(nil)
+        local sent,why=Supply.Confirm(self,q,function(paid)
+            if not self.open then return end
+            if not paid then self:Notify(paid==nil and "订单待核实，请勿重复购买" or "未完成购买");return end
+            local function sync()
+                if self.open and self.pc.TitleBookView==self and not Titles.IsUnlocked(self.pc,"YueKa") then
+                    UnrealNetwork.CallUnrealRPC(self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","sync","")
+                end
+            end
+            self:Notify("月卡已付款，正在同步权益")
+            sync()
+            UGCGameSystem.SetTimer(self,sync,2,false)
+        end)
+        if not sent then self:Notify(why) end
+    elseif key=="prev" and self.sourcePage==1 then self:Popup("cats")
+    elseif key=="prev" or key=="next" then
+        self.sourcePage=self.sourcePage+(key=="next" and 1 or -1)
+        self:Popup("sources")
+    elseif key=="back" then self:Popup(self.mode=="source" and "sources" or "cats")
+    elseif ids[key] then self.sourceKey=key;self:Popup("source") end
+end
+
 function Book:Popup(mode)
     if mode and not self.TBClose and not self.TBDismiss then return end
     self.mode=mode
+    self.sourceOptions,self.monthlyOffer,self.sourceIndex=nil,nil,nil
     self.armed=nil
     for _,n in ipairs({"Shade","Panel","Dialog","Cross","Close","Dismiss","Shield"}) do
         display(self["TB"..n],mode,n=="Close" or n=="Dismiss" or n=="Shield")
@@ -268,11 +362,21 @@ function Book:Popup(mode)
     local data={}
     if mode=="help" then
         self.TBDialog:SetText("称号规则")
-        self.TBInfo:SetText("收集加成\n拥有后自动生效，多个称号的加成可以叠加。\n\n佩戴专属\n同时只能佩戴一个称号。点击卡片查看详情，\n双击卡片或点击下方按钮即可佩戴或取下。\n\n动态称号\n通常由实时排行榜榜首持有。\n掉榜后自动失效，已佩戴的称号也会取下。")
+        self.TBInfo:SetText("收集加成\n拥有后自动生效，多个称号的加成可以叠加。\n\n佩戴专属\n同时只能佩戴一个称号。点击卡片查看详情，\n双击卡片或点击下方按钮即可佩戴或取下。\n\n动态称号\n实时榜单积分大于零且排名第一时获得。\n掉榜后自动失效，已佩戴的称号也会取下。")
     elseif mode=="cats" then
         self.TBDialog:SetText("全部分类")
-        data[1]={"P12","全部分类   "..self.owned}
+        if self.owned>0 then data[1]={"P12","全部分类   "..self.owned} end
         for i,c in ipairs(self.options) do data[i+1]={pet(index[c]),c.."   "..self.counts[c]} end
+        if self.owned<#rows then
+            self.sourceIndex=#data+1
+            data[self.sourceIndex]={"P12","获取途径"}
+        end
+    elseif mode=="sources" then
+        sources(self,data)
+        self.sourceOptions=data
+    elseif mode=="source" then
+        sourceDetail(self,data)
+        self.sourceOptions=data
     elseif mode=="sum" then
         self.TBDialog:SetText("总加成明细")
         data=lines(self.totals)
@@ -285,7 +389,7 @@ function Book:Popup(mode)
         end
         if e then
             local x=620+(i-1)%2*345
-            local y=306+math.floor((i-1)/2)*(#data>12 and 68 or 86)
+            local y=mode=="source" and 810 or 306+math.floor((i-1)/2)*(#data>12 and 68 or 86)
             place(self["TBOptionBg"..i],x-16,y-5)
             place(self["TBOptionPet"..i],x+12,y+2)
             place(self["TBOptionText"..i],x+68,y)
@@ -298,6 +402,8 @@ end
 
 function Book:ReceiveTitle(key,ok,action)
     if not self.open then return end
+    self.supplyReady=ok==true
+    if self.supplyReady and Titles.IsUnlocked(self.pc,"YueKa") then Supply.Observe(self.pc,"YueKa",1) end
     self:Refresh()
     if self.mode then self:Popup(self.mode) end
     if action=="wear" then
@@ -424,6 +530,7 @@ function Book:Construct()
     ClearOutlines(self)
     LayoutActions(self)
     self.open=true
+    self.supplyReady=false
     self.handlers,self.textures={},{}
     self.serial,self.noticeId,self.tab,self.selected=0,0,0,1
     self.category,self.armed,self.pending=nil,nil,nil
@@ -456,7 +563,12 @@ function Book:Construct()
     end
     for i=1,#order do
         bind(self,"Option"..i,"OptionPet"..i,function()
-            if self.mode=="cats" then
+            if self.mode=="sources" or self.mode=="source" then
+                chooseSource(self,i)
+            elseif self.mode=="cats" and i==self.sourceIndex then
+                self.sourcePage=1
+                self:Popup("sources")
+            elseif self.mode=="cats" then
                 self.category,self.tab=self.options[i-1],0
                 self:Popup(nil)
                 self:Refresh()
@@ -464,7 +576,7 @@ function Book:Construct()
         end)
     end
     for i=1,#rows do
-        bind(self,"Choose"..i,"Art"..i,function()
+        bind(self,"Choose"..i,"Frame"..i,function()
             local id=self.visibleIds[i]
             if not id then return end
             local now=UGCGameSystem.GetTimeSeconds(self)
@@ -483,6 +595,9 @@ function Book:Construct()
 end
 
 function Book:Destruct()
+    Supply.Close(self)
+    self.sourceOptions,self.monthlyOffer=nil,nil
+    self.plateAnimations=nil
     self.open=false
     self._PetPageLeaving=true
     if self.pc and self.pc.TitleBookView==self then self.pc.TitleBookView=nil end

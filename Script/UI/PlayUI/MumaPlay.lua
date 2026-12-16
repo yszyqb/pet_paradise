@@ -8,6 +8,7 @@ local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 MumaPlay.PLAY_CLOSE_UI_PATH = "Asset/UI/PlayUI/MumaCloseUI.MumaCloseUI_C"
 
 function MumaPlay:Construct()
+	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.StartBtn, self)
 	--[[ output log disabled ]]
 
 	self:LuaInit();

@@ -131,14 +131,11 @@ end
 
 function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex, bFromSweep,
 												 SweepResult)
-	if PlayerPawn == OtherActor then
-		-- 本地玩家进入，继续
-	else
-		return
-	end
-	if self:HasAuthority() == true then
-		return
-	end
+	if self:HasAuthority() or WorkingBtn then return end
+	-- 刚加载就进入区域时，延迟回调尚未获取本地角色。
+	PlayerController = UGCGameSystem.GetLocalPlayerController()
+	PlayerPawn = PlayerController and UGCGameSystem.GetPlayerPawnByPlayerController(PlayerController)
+	if not PlayerPawn or OtherActor ~= PlayerPawn then return end
 
 	local Path = UGCGameSystem.GetUGCResourcesFullPath(WorkingUIPath)
 	local Class = UGCObjectUtility.LoadClass(Path)
@@ -156,9 +153,7 @@ function WorkingArea:Box_OnComponentBeginOverlap(OverlappedComponent, OtherActor
 end
 
 function WorkingArea:Box_OnComponentEndOverlap(OverlappedComponent, OtherActor, OtherComp, OtherBodyIndex)
-	if self:HasAuthority() == true then
-		return
-	end
+	if self:HasAuthority() or OtherActor ~= PlayerPawn then return end
 	if WorkingBtn then
 		UGCWidgetManagerSystem.HideWidget(WorkingBtn)
 		UGCWidgetManagerSystem.DestroyWidget(WorkingBtn)

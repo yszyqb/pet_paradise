@@ -2,6 +2,7 @@
 ---@field UTRichTextBlock_0 UUTRichTextBlock
 ---@field UTRichTextBlock_34 UUTRichTextBlock
 --Edit Below--
+local WorldPlate = require("Script.Common.UI.WorldPlateStyle")
 local Entertainment_MM_C = { bInitDoOnce = false }
 
 --- 娱乐区-旋转木马 3DUI 最大显示距离（厘米），与打工区一致
@@ -33,6 +34,7 @@ local function ApplyShowDistanceParams(self)
 end
 
 function Entertainment_MM_C:Construct()
+	pcall(WorldPlate.Area, self, "Entertainment_MM", self.UTRichTextBlock_34, self.UTRichTextBlock_0)
 	ugcprint("【Entertainment_MM+Construct】=== 开始[旋转木马3DUI Construct] ===")
 	ApplyShowDistanceParams(self)
 	ugcprint("【Entertainment_MM+Construct】=== [旋转木马3DUI Construct]完毕 ===")
@@ -52,7 +54,7 @@ function Entertainment_MM_C:LuaInit()
 		return
 	end
 	self.bInitDoOnce = true
-	ugcprint("【Entertainment_MM+LuaInit】=== 完成[仅挂载显示，不改文本] ===")
+	ugcprint("【Entertainment_MM+LuaInit】=== 完成[挂载区域提示] ===")
 end
 
 return Entertainment_MM_C
