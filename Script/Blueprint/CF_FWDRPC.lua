@@ -1673,7 +1673,11 @@ function CF_FWDRPC.ClientShowPetPowerUI(self, PetActor)
     if self:HasAuthority() then
         return
     end
-    UGCGameSystem.SendModeCustomEvent("ShowPetPowerUIFromTrigger", PetActor)
+    -- SendModeCustomEvent 为仅服务端 API，客户端不再直调以免触发 UGCApiEnvCheck traceback；
+    -- 如工程内存在客户端事件总线则透传，否则保持静默（助力UI由 ClientShowAllPetUIs 负责）。
+    if UGCEventSystem and UGCEventSystem.SendEvent then
+        pcall(UGCEventSystem.SendEvent, UGCEventSystem, "ShowPetPowerUIFromTrigger", PetActor)
+    end
 end
 
 --- 客户端：隐藏宠物头顶可助力UI
@@ -1683,7 +1687,9 @@ function CF_FWDRPC.ClientHidePetPowerUI(self, PetActor)
     if self:HasAuthority() then
         return
     end
-    UGCGameSystem.SendModeCustomEvent("HidePetPowerUIFromTrigger", PetActor)
+    if UGCEventSystem and UGCEventSystem.SendEvent then
+        pcall(UGCEventSystem.SendEvent, UGCEventSystem, "HidePetPowerUIFromTrigger", PetActor)
+    end
 end
 
 --- 客户端：进入宠物UI范围后显示名称、等级和可助力头顶UI。

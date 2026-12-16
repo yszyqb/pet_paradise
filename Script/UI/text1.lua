@@ -595,9 +595,11 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
     end
     local isTable = (type(Entry) == "table")
     local petActor = Entry.PetActor
-    local petPath = isTable and (Entry.PetPath or Entry.Path) or Entry.Path
+    -- WarehouseData UStruct 只含 PetActor / Name / TexturePath / UI3D，不含 Path 字段，
+    -- 对 userdata 直接读 .Path 会每秒触发 LuaExtend_GetProp traceback 阻塞主线程。
+    local petPath = isTable and (Entry.PetPath or Entry.Path) or nil
     local petKey = isTable and Entry.PetKey or nil
-    local modelName = isTable and Entry.UI3D or nil
+    local modelName = isTable and Entry.UI3D or Entry.UI3D
     local level = 1
     local starLevel = isTable and (tonumber(Entry.StarLevel) or 0) or 0
     local rebirthLevel = isTable and (tonumber(Entry.RebirthLevel) or 0) or 0
@@ -617,6 +619,9 @@ local function ResolveWarehouseEntryMeta(Entry, SlotIndex)
         if type(slotMeta) == "table" then
             favorite = slotMeta.isFavorite == true
             level = tonumber(slotMeta.level) or level
+            if (not petPath or petPath == "") and type(slotMeta.petPath) == "string" and slotMeta.petPath ~= "" then
+                petPath = slotMeta.petPath
+            end
             if (not petKey or petKey == "") and type(slotMeta.petKey) == "string" and slotMeta.petKey ~= "" then
                 petKey = slotMeta.petKey
             end

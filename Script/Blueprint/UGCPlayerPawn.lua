@@ -105,13 +105,14 @@ function UGCPlayerPawn:ModifyPlayerAttack()
     local bOk, ErrorMessage = pcall(function()
         if self:HasAuthority() then
             --[[ output log disabled ]]
-            local AttrSystem = self:GetUGCAttributeSystem()
-            --[[ output log disabled ]]
-            if AttrSystem then
-                AttrSystem:ModifyAttribute(self, "Attack", 50) -- 增加50点攻击力
-                --[[ output log disabled ]]
+            -- 工程使用全局静态模块 UGCAttributeSystem，而非 self:GetUGCAttributeSystem()；
+            -- 若玩家不存在 Attack 属性则安全跳过，避免 nil 方法调用报错。
+            if UGCAttributeSystem and UGCAttributeSystem.ModifyAttribute then
+                pcall(function()
+                    UGCAttributeSystem.ModifyAttribute(self, "Attack", 50)
+                end)
             else
-                ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】错误: 获取属性系统失败")
+                ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】错误: UGCAttributeSystem 不可用")
             end
         else
             --[[ output log disabled ]]

@@ -687,7 +687,7 @@ function Pet:UITrigger_OnComponentBeginOverlap(OverlappedComponent, OtherActor, 
                 else
                     self._playersInUITrigger[playerKey] = playerController
                     local petName = ""
-                    local ownerPawn = self.Player
+                    local ownerPawn = self._OwnerPawn or self.Player
                     if ownerPawn then
                         local ownerPC = UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)
                         if ownerPC and ownerPC.WarehouseData then
@@ -2447,7 +2447,7 @@ function Pet:ApplyBehaviorFollowState(slotIndex, forceLayout, teleportLayout, an
             return
         end
 
-        self.Player = owner
+        self._OwnerPawn = owner
         self._FollowRefreshRetryCount = 0
         local targetChanged = self._BehaviorFollowTarget ~= owner
         local slotChanged = self._FollowSlotIndex ~= activeSlotIndex
@@ -2973,7 +2973,7 @@ function Pet:StartWork(workArea, count)
         end
 
         -- 离线收益 UI 仅由登录结算 RPC 打开，打工开始时不显示零收益汇总
-        local ownerPawn = self.Player -- 当前宠物拥有者 Pawn
+        local ownerPawn = self._OwnerPawn or self.Player -- 当前宠物拥有者 Pawn
         local ownerHasAuthority = ownerPawn and ownerPawn:HasAuthority() or false -- 拥有者 Pawn 是否为服务端权威实例
         --[[ output log disabled ]]
         --[[ output log disabled ]]
@@ -3846,7 +3846,7 @@ function Pet:EndWork()
         if stopWorkReason == "StatusCritical" then
             local ownerPC = self.PlayerController
             if not ownerPC then
-                local ownerPawn = self.Player or UGCActorComponentUtility.GetOwner(self)
+                local ownerPawn = self._OwnerPawn or self.Player or UGCActorComponentUtility.GetOwner(self)
                 if ownerPawn then
                     ownerPC = UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)
                 end
@@ -4067,10 +4067,11 @@ function Pet:ReceiveBeginPlay()
         end)
         if stateOk and localState then
             UGCPlayerState = localState
-            self.Player = localState.PlayerPawn
+            -- self.Player 蓝图属性类型为 ABP_PlayerPawn_C*，工程 Pawn 为 UGCPlayerPawn_C，仅在 Lua 侧缓存 _OwnerPawn 避免类型不匹配触发 LuaExtend_FetchValue
+            self._OwnerPawn = localState.PlayerPawn
         end
     end
-    self.Player = GetOwnerPawn(self)
+    self._OwnerPawn = GetOwnerPawn(self) or self._OwnerPawn
     self.IsWorking = false
     self._playersInUITrigger = {} -- 记录当前处于UI触发器范围内的玩家控制器。
     self:RegisterWorkStatusStopDelegates()
@@ -4126,14 +4127,14 @@ function Pet:ReceiveBeginPlay()
             pcall(function()
                 local owner = UGCActorComponentUtility.GetOwner(self)
                 if owner then
-                    self.Player = owner
-                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者(GetOwner)=" .. tostring(self.Player))
-                elseif not self.Player then
-                    -- GetOwner返回nil且当前self.Player也为nil，用GetOwnerPawn兜底
-                    self.Player = GetOwnerPawn(self)
-                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者(GetOwnerPawn兜底)=" .. tostring(self.Player))
+                    self._OwnerPawn = owner
+                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者(GetOwner)=" .. tostring(self._OwnerPawn))
+                elseif not self._OwnerPawn then
+                    -- GetOwner返回nil且当前self._OwnerPawn也为nil，用GetOwnerPawn兜底
+                    self._OwnerPawn = GetOwnerPawn(self)
+                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者(GetOwnerPawn兜底)=" .. tostring(self._OwnerPawn))
                 else
-                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者保持原值=" .. tostring(self.Player))
+                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者保持原值=" .. tostring(self._OwnerPawn))
                 end
             end)
 
@@ -4305,8 +4306,8 @@ function Pet:ReceiveEndPlay()
 
     -- 清理PetSizeAddRate属性变化代理
     if self.PetSizeAddRateDelegate then
-        if self.Player then
-            UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self.Player, "PetSizeAddRate", self.PetSizeAddRateDelegate)
+        if self._OwnerPawn or self.Player then
+            UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self._OwnerPawn or self.Player, "PetSizeAddRate", self.PetSizeAddRateDelegate)
         end
         self.PetSizeAddRateDelegate = nil
         -- ugcprint("[Pet+ReceiveEndPlay] PetSizeAddRateDelegate已清理")
@@ -4325,7 +4326,7 @@ function Pet:ReceiveEndPlay()
     self:RemoveHeadDisplayWidget()
 
     -- 虚空保护期间不移除仓库数据，避免宠物掉落销毁时被误判为玩家主动删除。
-    local owner = UGCActorComponentUtility.GetOwner(self) or self.Player
+    local owner = UGCActorComponentUtility.GetOwner(self) or self._OwnerPawn or self.Player
     local preserveWarehouseData = self._FollowVoidRecoveryActive == true
     if not preserveWarehouseData and tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Behavior")) == 1
         and self.IsWorking ~= true then

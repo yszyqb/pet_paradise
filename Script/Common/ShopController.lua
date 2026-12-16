@@ -223,19 +223,23 @@ local function ensureTexture(self, key)
         s.loading[key] = nil
         if not texture then log(self, "art", "贴图缺失 " .. key) return end
         s.textures[key] = texture
-        for name, wanted in pairs(s.artKeys) do
-            if wanted == key then
-                local w = getWidget(self, name)
-                if w then
-                    w:SetBrushFromTexture(texture, false)
-                    show(self, name, true)
+        if type(s.artKeys) == "table" then
+            for name, wanted in pairs(s.artKeys) do
+                if wanted == key then
+                    local w = getWidget(self, name)
+                    if w then
+                        w:SetBrushFromTexture(texture, false)
+                        show(self, name, true)
+                    end
                 end
             end
         end
-        for name, wanted in pairs(s.plateKeys) do
-            if wanted == key then
-                local w = getWidget(self, name)
-                if w then w:SetBrushFromTexture(texture, false) end
+        if type(s.plateKeys) == "table" then
+            for name, wanted in pairs(s.plateKeys) do
+                if wanted == key then
+                    local w = getWidget(self, name)
+                    if w then w:SetBrushFromTexture(texture, false) end
+                end
             end
         end
     end
