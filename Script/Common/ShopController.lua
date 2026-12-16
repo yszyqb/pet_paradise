@@ -7,6 +7,8 @@ local Wheel = require("Script.Common.PetWheelService") -- 已接入轮盘商品
 local Capacity = require("Script.Common.Utils.BackpackCapacityHelper") -- 背包前置校验
 local Commodity = require("Script.Common.Utils.CommodityIconHelper") -- 官方购买确认
 local Motion = require("Script.Common.UI.UIMotionKit") -- 统一商店过渡
+local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter") -- 金币大额单位格式化
+local BuyMax = require("Script.Blueprint.Prefabs.UI.ShanDian.QueRen.QueRen").BuyMax -- 余额与限购复用入口
 local visibility = ESlateVisibility -- 可见性枚举
 local filters = {"全部货币", "金币", "绿洲币"} -- 当前筛选项
 local giftIcons = {0,1,28,29,30,31,40,41,42,43,44,45} -- 礼包详情小图
@@ -125,6 +127,66 @@ end
 --- 根据动态状态切换显示；文本与图标不拦截点击。
 local function show(self, name, on, mode)
     self[name]:SetVisibility(on and (mode or visibility.HitTestInvisible) or visibility.Collapsed)
+end
+
+--- 安全按名称取控件并缓存到宿主表，兼容设计态未提前展开字段的场景。
+local function getWidget(self, name)
+    local widget = self[name]
+    if not widget and self.GetWidgetFromName then
+        widget = self:GetWidgetFromName(name)
+        if widget then self[name] = widget end
+    end
+    return widget
+end
+
+--- 整数千分位格式化，用于绿洲币与大额计数显示。
+local function formatTicket(value)
+    local n = math.floor(tonumber(value) or 0)
+    local sign = n < 0 and "-" or ""
+    local digits = string.format("%.0f", math.abs(n))
+    return sign .. digits:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+end
+
+--- 读取玩家金币与绿洲币余额并刷新左下角显示；仅在文本变化时写入控件。
+local function refreshBalances(self)
+    local s = self._shopState
+    if not s or s.closing then return end
+    local goldWidget = getWidget(self, "ShopGoldValue")
+    local ticketWidget = getWidget(self, "ShopTicketValue")
+    if not goldWidget and not ticketWidget then return end
+
+    local errTags = {}
+    local function readText(kind, formatter)
+        local ok, bal, err = pcall(BuyMax.GetCurrencyBalance, { _currencyKind = kind })
+        if not ok or err then
+            errTags[#errTags + 1] = kind .. ":" .. tostring(not ok and bal or err)
+            return "—"
+        end
+        return formatter(tonumber(bal) or 0)
+    end
+
+    if goldWidget then
+        local goldText = readText(BuyMax.CURRENCY_GOLD, CurrencyFormatter.FormatGold)
+        if goldText ~= s.lastGoldText then
+            s.lastGoldText = goldText
+            goldWidget:SetText(goldText)
+        end
+    end
+    if ticketWidget then
+        local ticketText = readText(BuyMax.CURRENCY_TICKET, formatTicket)
+        if ticketText ~= s.lastTicketText then
+            s.lastTicketText = ticketText
+            ticketWidget:SetText(ticketText)
+        end
+    end
+
+    local errSig = table.concat(errTags, "|")
+    if errSig ~= "" and s.lastBalanceErr ~= errSig then
+        s.lastBalanceErr = errSig
+        log(self, "refreshBalances", "读取失败 " .. errSig)
+    elseif errSig == "" then
+        s.lastBalanceErr = nil
+    end
 end
 
 -- 按当前页请求图片，同图只加载一次。切页或销毁后旧回调不能覆盖新商品。
@@ -276,7 +338,6 @@ local function modal(self, enabled)
 end
 
 --- 复用原确认页的余额、折扣价与官方限购查询，提交前再次计算。
-local BuyMax = require("Script.Blueprint.Prefabs.UI.ShanDian.QueRen.QueRen").BuyMax
 local steps = {Min="min", Down10=-10, Down1=-1, Up1=1, Up10=10, Max="max"} -- 数量按钮
 local function quantity(self,item,q,wanted)
     local s=self._shopState -- 仅属于当前报价
@@ -340,6 +401,7 @@ local function detail(self, item)
         quantity(self,item,q,refresh and s.quantity or 1)
     end
     modal(self,true)
+    refreshBalances(self)
     if not refresh then animate(self,self[prefix],"open") end
     log(self, "detail", item.name .. " " .. q.label .. " " .. tostring(q.block))
 end
@@ -407,6 +469,7 @@ local function render(self)
     local key=table.concat({s.tab,s.page,s.filter},"/")
     if s.rendered and s.rendered~=key then animate(self,pass and self.ShopPasses or self.ShopGrid,"slide") end
     s.rendered=key
+    refreshBalances(self)
     log(self, "render", "分类=" .. s.tab .. " 货币=" .. s.filter .. " 页=" .. s.page .. "/" .. s.pages)
 end
 
@@ -486,9 +549,10 @@ end
 
 --- 购买标记同步，保留用户正在浏览的详情。
 local function sync(self)
-    if self._shopState then
+    local s = self._shopState
+    if s then
         guard(self, "sync", function()
-            local item = self._shopState.selected -- 先保留当前选择
+            local item = s.selected -- 先保留当前选择
             render(self)
             if item then s.refreshing=true detail(self, item) s.refreshing=false end
         end)
@@ -499,6 +563,10 @@ end
 function Shop.Unbind(self)
     local s = self._shopState -- 生命周期保护
     if not s then return end
+    if s.balanceTimer and UGCGameSystem and UGCGameSystem.ClearTimer then
+        pcall(UGCGameSystem.ClearTimer, self, s.balanceTimer)
+    end
+    s.balanceTimer = nil
     guard(self, "dismiss", function() dismiss(self) end)
     pcall(Motion.Release,self)
     for _,widget in ipairs({self.ShopStage,self.ShopGrid,self.ShopPasses,self.ShopStandard,self.ShopDetail}) do
@@ -624,6 +692,13 @@ function Shop.Bind(self, voucherMode)
         end
         bind("ShopStandardBuy",function() return buy(self) end,true)
         render(self)
+        if UGCGameSystem and UGCGameSystem.SetTimer then
+            s.balanceTimer = UGCGameSystem.SetTimer(self, function()
+                if self._shopState == s and not s.closing and (not UGCObjectUtility or not UGCObjectUtility.IsObjectValid or UGCObjectUtility.IsObjectValid(self)) then
+                    refreshBalances(self)
+                end
+            end, 0.5, true)
+        end
         animate(self,self.ShopStage,"open")
         Events:AddListener("PetEggPurchaseFlagsUpdated", sync, self)
         Events:AddListener("OasisPetPurchaseFlagsUpdated", sync, self)
