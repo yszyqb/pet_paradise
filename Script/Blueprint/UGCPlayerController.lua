@@ -1115,6 +1115,13 @@ function UGCPlayerController:RefreshAllPetWorkRates()
             end
         end
     end
+    local watched = self._rateSourceActor
+    if watched and not seen[watched] and UGCObjectUtility.IsObjectValid(watched)
+        and type(watched.CalculateWorkRates) == "function" then
+        pcall(function()
+            watched:CalculateWorkRates()
+        end)
+    end
 end
 
 --- 服务端：宠物在场/仓库状态（Behavior）变更时的统一联动入口，使账号光环与单宠被动即时生效与注销。

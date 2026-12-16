@@ -828,13 +828,13 @@ function PetMasterConfig.FormatPassiveDescription(cfg)
     local val = tonumber(p.Value) or 0
     local pct = math.floor(val * 100 + 0.5)
     if p.Type == "SingleWorkGoldAdd" then
-        return string.format("本宠打工金币 +%d%%", pct)
+        return string.format("在场时本宠打工金币 +%d%%", pct)
     elseif p.Type == "SingleWorkExpAdd" then
-        return string.format("本宠打工经验 +%d%%", pct)
+        return string.format("在场时本宠打工经验 +%d%%", pct)
     elseif p.Type == "SingleWorkGoldAndExpAdd" then
-        return string.format("本宠打工金币与经验 +%d%%", pct)
+        return string.format("在场时本宠打工金/经 +%d%%", pct)
     elseif p.Type == "SingleCharmAdd" then
-        return string.format("本宠魅力 +%d%%", pct)
+        return string.format("在场时本宠魅力 +%d%%", pct)
     elseif p.Type == "SingleWorkTimeReduce" then
         return string.format("本宠打工耗时 -%.1f秒", val)
     elseif p.Type == "StatusDecayReduce" or p.Type == "SingleStatusDecayReduce" then

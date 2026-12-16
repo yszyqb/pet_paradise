@@ -117,6 +117,7 @@ PetProgressionCalc.DEX_BONDS = {
 -- 预留外部跨期钩子（供后续称号/词条/转生/香炉模块挂载）
 local _externalHooks = {}
 local _rebornHookTried = false
+local _affixHookTried = false
 
 local function EnsureRebornHook()
     if _externalHooks.GetPetRebirthMultipliers or _rebornHookTried then
@@ -124,6 +125,14 @@ local function EnsureRebornHook()
     end
     _rebornHookTried = true
     pcall(require, "Script.Common.Utils.RebornSystem")
+end
+
+local function EnsureAffixHook()
+    if (_externalHooks.GetPetAffixBonuses and _externalHooks.GetAccountAffixBonuses) or _affixHookTried then
+        return
+    end
+    _affixHookTried = true
+    pcall(require, "Script.Common.Utils.PetEntrySystem")
 end
 
 function PetProgressionCalc.RegisterHook(hookName, fn)
@@ -383,6 +392,9 @@ function PetProgressionCalc.ComputeDexBonuses(state)
         unlockCharmAdd = 0,
         bondCharmAdd = 0,
         activeBondNames = {},
+        goldBondNames = {},
+        expBondNames = {},
+        charmBondNames = {},
         cpAdd = 0,
         milestoneCP = 0,
         statusMaxAdd = 0,
@@ -476,6 +488,15 @@ function PetProgressionCalc.ComputeDexBonuses(state)
         if matched then
             result.activeBonds[bond.key] = true
             result.activeBondNames[#result.activeBondNames + 1] = bond.name
+            if (bond.gold or 0) > 0 then
+                result.goldBondNames[#result.goldBondNames + 1] = bond.name
+            end
+            if (bond.exp or 0) > 0 then
+                result.expBondNames[#result.expBondNames + 1] = bond.name
+            end
+            if (bond.charm or 0) > 0 then
+                result.charmBondNames[#result.charmBondNames + 1] = bond.name
+            end
             result.bondCharmAdd = result.bondCharmAdd + (bond.charm or 0)
             result.goldAdd = result.goldAdd + (bond.gold or 0)
             result.expAdd = result.expAdd + (bond.exp or 0)
@@ -544,6 +565,7 @@ function PetProgressionCalc.GetAccountPools(pc, context)
     end
 
     -- 称号/词条外部钩子（跨期预留）
+    EnsureAffixHook()
     local titleHook = _externalHooks.GetTitleBonuses and _externalHooks.GetTitleBonuses(pc, state)
         or require("Script.Common.Utils.TitleSystem").GetProgressionBonuses(pc)
     local affixAccountHook = _externalHooks.GetAccountAffixBonuses and _externalHooks.GetAccountAffixBonuses(pc, ownedPets) or nil
@@ -683,8 +705,9 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
     local starExpEffective = (starRule.expAdd or 0) + resonanceExp
     local starCharmAdd = starRule.charmAdd or 0
 
-    -- 转生 & 词条钩子（惰性确保 RebornSystem 已加载注册，避免未打开转生界面时漏算/漏显）
+    -- 转生 & 词条钩子（惰性确保 RebornSystem / PetEntrySystem 已加载注册，避免未打开界面时漏算/漏显）
     EnsureRebornHook()
+    EnsureAffixHook()
     local rebirthHook = _externalHooks.GetPetRebirthMultipliers and _externalHooks.GetPetRebirthMultipliers(pc, info) or nil
     local affixHook = _externalHooks.GetPetAffixBonuses and _externalHooks.GetPetAffixBonuses(pc, pet, info) or nil
 
@@ -880,10 +903,24 @@ function PetProgressionCalc.GetPetEffectiveCharm(pc, pet, savedCharm, level, con
         record("图鉴·N/R点亮", acc.nrFlatCharm)
         record((acc.temple4Lv and acc.temple4Lv > 0) and string.format("神殿·战神图腾（%d阶）", acc.temple4Lv) or "神殿·战神图腾", acc.templeCharm, "percent")
         record("图鉴·满星点亮", acc.dex.unlockCharmAdd ~= nil and acc.dex.unlockCharmAdd or acc.dex.charmAdd, "percent")
-        local bondSuffix = (acc.dex.activeBondNames and #acc.dex.activeBondNames > 0) and ("（" .. table.concat(acc.dex.activeBondNames, "、") .. "）") or ""
+        local charmBonds = acc.dex.charmBondNames or acc.dex.activeBondNames or {}
+        local bondSuffix = ""
+        if #charmBonds > 2 then
+            bondSuffix = string.format("（%d项）", #charmBonds)
+        elseif #charmBonds > 0 then
+            bondSuffix = "（" .. table.concat(charmBonds, "、") .. "）"
+        end
         record("图鉴·羁绊" .. bondSuffix, acc.dex.bondCharmAdd or 0, "percent")
         local petName = info.cfg and info.cfg.DisplayName
-        record(petName and ("在场被动·" .. petName) or "在场被动", petPools.passiveCharmAdd or 0, "percent")
+        local passiveLabel = petName and ("在场被动·" .. petName) or "在场被动"
+        if (petPools.passiveCharmAdd or 0) > 0 then
+            record(passiveLabel, petPools.passiveCharmAdd, "percent")
+        elseif not petPools.isActiveOnField and info.cfg and info.cfg.Passive and info.cfg.Passive.Type == "SingleCharmAdd" then
+            local pVal = SafeNumber(info.cfg.Passive.Value, 0)
+            if pVal > 0 then
+                sources[#sources + 1] = { source = passiveLabel, value = pVal, mode = "inactive_percent" }
+            end
+        end
         record("称号·收集属性", acc.titleCollectCharm ~= nil and acc.titleCollectCharm or acc.titleCharm, "percent")
         record((acc.wearingTitleName and acc.wearingTitleName ~= "") and ("称号·佩戴（" .. acc.wearingTitleName .. "）") or "称号·佩戴加成", acc.titleWearCharm or 0, "percent")
         record(string.format("星魂·%d星", info.starLevel or 0), petPools.starCharmAdd, "percent")

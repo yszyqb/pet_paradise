@@ -3569,7 +3569,7 @@ function Pet:CalculateWorkRates()
         -- ugcprint("[Pet+CalculateWorkRates] 体型5加成: otherGoldRate=" .. otherGoldRate)
     end
     local nowSec = TimeUtils.GetCurrentTimeSec()
-    local incomeDeadline = UGCAttributeSystem.GetGameAttributeValue(player, "WorkIncomeTime")
+    local incomeDeadline = UGCAttributeSystem.GetGameAttributeValue(player, "WorkIncomeTime") or 0
     -- B4. 打工收益卡
     if nowSec <= incomeDeadline then
         otherGoldRate = otherGoldRate + 0.5
@@ -3611,14 +3611,18 @@ function Pet:CalculateWorkRates()
     -- ugcprint("[Pet+CalculateWorkRates] 乘区B结束: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
 
     local incense = require("Script.Common.ShopItemService").Rate(ownerCtrlForWork) -- 香炉只在最终收益乘一次
+    local baseGoldRate = permGoldRate + otherGoldRate - 1
+    local baseExpRate = permExpRate + otherExpRate - 1
     if trace then
         trace.incense = incense -- 已计入基础属性，展示时不能再乘。
+        trace.baseGold = math.max(0, baseGoldRate)
+        trace.baseExp = math.max(0, baseExpRate)
         -- 与 WorkGold 一致，临时照料本身不触发称号额外倍率。
         trace.titlePerfect = accPoolsForWork.autoCarePermanent == true
             or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
     end
-    local finalGoldRate = (permGoldRate + otherGoldRate - 1)*incense
-    local finalExpRate = (permExpRate + otherExpRate - 1)*incense
+    local finalGoldRate = baseGoldRate * incense
+    local finalExpRate = baseExpRate * incense
     --ugcprint("【Pet+CalculateWorkRates】数据: player=" .. tostring(player) .. ", IsSupremeArea=" .. tostring(isSupremeArea) .. ", PermGoldRate=" .. tostring(permGoldRate) .. ", OtherGoldRate=" .. tostring(otherGoldRate) .. ", PermExpRate=" .. tostring(permExpRate) .. ", OtherExpRate=" .. tostring(otherExpRate) .. ", FinalGoldRate=" .. tostring(finalGoldRate) .. ", FinalExpRate=" .. tostring(finalExpRate))
 
     UGCAttributeSystem.SetGameAttributeValue(self, "GoldRate", finalGoldRate)
