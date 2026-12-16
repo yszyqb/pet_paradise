@@ -122,7 +122,24 @@ local function BindEntryClickByName(Owner, WidgetName, BoundFlag, Handler)
 	if not w then
 		return
 	end
-	if w.OnClicked then
+	-- 先按 UObject 类名区分 UButton 与 UImage，避免直接访问 Image.OnClicked 触发 C++ LuaExtend_GetProp 错误日志
+	local className = ""
+	if w.GetClass then
+		local okCls, cls = pcall(function() return w:GetClass() end)
+		if okCls and cls and cls.GetName then
+			local okName, name = pcall(function() return cls:GetName() end)
+			if okName and name then
+				className = tostring(name)
+			end
+		end
+	end
+	if string.find(className, "Button", 1, true) then
+		Owner[BoundFlag] = true
+		pcall(function() w.OnClicked:Add(Handler, Owner) end)
+	elseif string.find(className, "Image", 1, true) then
+		Owner[BoundFlag] = true
+		pcall(function() w.OnMouseButtonDownEvent:Bind(Handler, Owner) end)
+	elseif w.OnClicked then
 		Owner[BoundFlag] = true
 		pcall(function() w.OnClicked:Add(Handler, Owner) end)
 	elseif w.OnMouseButtonDownEvent then

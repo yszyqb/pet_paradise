@@ -51,32 +51,67 @@ function ChongWuChouQu:Construct()
     self._hatchPhase = "Egg"
     self._hatchTimerStarted = false
     self._hatchTimerDone = false
+    self._destroyed = false
 
     self:LuaInit()
 
     -- 切换到商店主界面布局（替换和平精英默认主界面控件）
     --[[ output log disabled ]]
 
-    -- 预加载FH材质（帧序列动画材质，基于MaterialInstanceConstant）
-    -- 参照YueKa的YK1模式加载：主方案使用MaterialInstanceConstant，加载成功则直接使用
-    -- 若Material加载失败（资产未正确烹饪），回退到FH1 Texture2D直接作为Brush纹理
-    -- FH1是FH材质内部的Texture2D参数（参照FH.json的TextureParameterValues确认）
+    -- 异步预加载 FH 材质（帧序列动画材质），避免在 Construct/PostLoad 期间同步 LoadObject 引发卡顿或 IsRoutingPostLoad 断言
     local FHPath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/ShanDian/CWFH/FH.FH')
-    self.FHMaterial = UGCObjectUtility.LoadObject(FHPath)
-    --[[ output log disabled ]]
+    local FH1Path = UGCGameSystem.GetUGCResourcesFullPath('TuPian/ShanDian/CWFH/FH1.FH1')
+    local FH2Path = UGCGameSystem.GetUGCResourcesFullPath('TuPian/ShanDian/CWFH/FH2.FH2')
 
-    if self.FHMaterial then
-        -- 主方案：Material加载成功，使用帧序列动画材质
-        self._currentImage241Material = self.FHMaterial
-        --[[ output log disabled ]]
-    else
-        -- 回退方案：Material加载失败，直接加载FH1纹理（FH包裹的Texture2D）
-        ugcprint("【ChongWuChouQu+Construct】FH材质加载失败，尝试回退到FH1纹理")
-        local FH1Path = UGCGameSystem.GetUGCResourcesFullPath('TuPian/ShanDian/CWFH/FH1.FH1')
-        self.FH1Texture = UGCObjectUtility.LoadObject(FH1Path)
-        --[[ output log disabled ]]
-        self._currentImage241Material = self.FH1Texture  -- Texture2D直接作为Brush ResourceObject
+    local function applyImage241IfActive()
+        if self._hatchTimerStarted and self._showImage241 and not self._hatchTimerDone and self.Image_241 then
+            self.Image_241:BindingProperty("Brush", nil)
+            self.Image_241:BindingProperty("Brush", self.Image_241_Brush, self)
+        end
     end
+
+    local function asyncLoadFH1Fallback()
+        pcall(UGCObjectUtility.AsyncLoadObject, FH1Path, function(loadedTex)
+            if self._destroyed or not UGCObjectUtility.IsObjectValid(self) then
+                return
+            end
+            if loadedTex then
+                self.FH1Texture = loadedTex
+                if not self._currentImage241Material then
+                    self._currentImage241Material = loadedTex
+                    applyImage241IfActive()
+                end
+            end
+        end, nil)
+    end
+
+    local okFH, errFH = pcall(UGCObjectUtility.AsyncLoadObject, FHPath, function(loadedMat)
+        if self._destroyed or not UGCObjectUtility.IsObjectValid(self) then
+            return
+        end
+        if loadedMat then
+            self.FHMaterial = loadedMat
+            self._currentImage241Material = loadedMat
+            applyImage241IfActive()
+        else
+            ugcprint("【ChongWuChouQu+Construct】FH材质异步加载失败，回退到FH1纹理")
+            asyncLoadFH1Fallback()
+        end
+    end, nil)
+    if not okFH then
+        ugcprint("【ChongWuChouQu+Construct】FH材质异步加载异常: " .. tostring(errFH))
+        asyncLoadFH1Fallback()
+    end
+
+    -- 异步预加载 FH2 静态切换材质，避免 OnTimerComplete 销毁前同步 LoadObject 阻塞
+    pcall(UGCObjectUtility.AsyncLoadObject, FH2Path, function(loadedFH2)
+        if self._destroyed or not UGCObjectUtility.IsObjectValid(self) then
+            return
+        end
+        if loadedFH2 then
+            self.FH2Material = loadedFH2
+        end
+    end, nil)
 
     --[[ output log disabled ]]
 end
@@ -236,25 +271,18 @@ function ChongWuChouQu:OnTimerComplete()
         end
     end
 
-    -- 4. 切换Image_241为FH2材质（ChonWuFuHua已盖在上面，FH2一闪而过不会造成白屏）
-    -- 主方案：MaterialInstanceConstant加载，回退：使用FH1纹理作为静态图
-    local FH2Path = UGCGameSystem.GetUGCResourcesFullPath('TuPian/ShanDian/CWFH/FH2.FH2')
-    local FH2Material = UGCObjectUtility.LoadObject(FH2Path)
+    -- 4. 切换Image_241为已预加载的FH2材质（ChonWuFuHua已盖在上面，避免销毁前同步LoadObject）
+    local FH2Material = self.FH2Material
     if FH2Material then
         self._currentImage241Material = FH2Material
         self.Image_241:BindingProperty("Brush", nil)
         self.Image_241:BindingProperty("Brush", self.Image_241_Brush, self)
         --[[ output log disabled ]]
-    else
-        ugcprint("【ChongWuChouQu+OnTimerComplete】FH2材质加载失败，使用FH1纹理作为回退")
-        if self.FH1Texture then
-            self._currentImage241Material = self.FH1Texture
-            self.Image_241:BindingProperty("Brush", nil)
-            self.Image_241:BindingProperty("Brush", self.Image_241_Brush, self)
-            --[[ output log disabled ]]
-        else
-            ugcprint("【ChongWuChouQu+OnTimerComplete】错误: 无法加载FH2材质，且无FH1纹理回退(" .. tostring(FH2Path) .. ")")
-        end
+    elseif self.FH1Texture then
+        self._currentImage241Material = self.FH1Texture
+        self.Image_241:BindingProperty("Brush", nil)
+        self.Image_241:BindingProperty("Brush", self.Image_241_Brush, self)
+        --[[ output log disabled ]]
     end
 
     -- 6. 关闭自身UI
@@ -378,6 +406,7 @@ end
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 --- 异常/外部销毁（未移交结果预览）时，按自己的 EventID 完成当前队列事件；已移交 Preview 则不重复推进。
 function ChongWuChouQu:Destruct()
+	self._destroyed = true
 	UIMotionKit.Release(self)
     ClearOwnUICache("ChongWuChouQu", self)
     local hatchEventID = tostring(self._hatchEventID or "")
