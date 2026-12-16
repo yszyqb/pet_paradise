@@ -50,7 +50,7 @@ PetWheelService.WHEEL_SLOTS = {
 -- ==================== 幸运星砂兑换商店配置 ====================
 PetWheelService.SAND_SHOP_ITEMS = {
     { id = "sand_box_ssr",         order = 1, name = "SSR新宠自选箱",   costSand = 150, limitType = "none",   limitCount = 0,  kind = "item",            itemId = 8320031, count = 1,  desc = "打开后自选 S1 轮盘 6 只 SSR 新宠之一" },
-    { id = "sand_box_ur",          order = 2, name = "UR至尊神兽自选箱", costSand = 500, limitType = "period", limitCount = 2,  kind = "item",            itemId = 8320032, count = 1,  desc = "每期限购 2 次，自选九天应龙或混沌麒麟" },
+    { id = "sand_box_ur",          order = 2, name = "UR至尊神兽自选箱", costSand = 500, limitType = "period", limitCount = 2,  kind = "item",            itemId = 8320032, count = 1,  desc = "每期限购 2 次，自选赤焰祥麟或瑞雪天马" },
     { id = "sand_universal_shard", order = 3, name = "万能星魂碎片×10", costSand = 30,  limitType = "weekly", limitCount = 20, kind = "universal_shard", itemId = 8320010, count = 10, desc = "每周限购 20 次（跨周一0点刷新），1:1替代非UR碎片" },
     { id = "sand_myth_stone",      order = 4, name = "神话洗练石×1",     costSand = 25,  limitType = "none",   limitCount = 0,  kind = "phase3_item",     itemId = 8320008, count = 1,  desc = "高价值养成道具（当前独立版映射为经验卡小×1）" },
 }

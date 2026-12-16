@@ -2,6 +2,9 @@
 --Edit Below--
 ---@type SharkA_C
 local SharkA = {}
+-- 复用宠物父类的初始化和打工倍率方法，保留潮流鲨自己的死亡处理。
+local Pet = require("Script.Blueprint.Prefabs.Monsters.Pet")
+setmetatable(SharkA, { __index = Pet })
 
 -- function SharkA:ReceiveBeginPlay()
 --     SharkA.SuperClass.ReceiveBeginPlay(self)

@@ -333,7 +333,12 @@ function PetProgressionCalc.CollectOwnedPets(pc, context)
                     if actor then
                         seenActors[actor] = true
                     end
-                    local info = PetProgressionCalc.ResolvePetInfo(ctrl, actor or item)
+                    -- 未生成 Actor 的存档槽只投影基础字段，避免把 UStruct 传给对象属性接口。
+                    local source = actor or item
+                    if not actor and type(item) == "userdata" then
+                        source = { Path = item.Path, Level = item.Level, Behavior = item.Behavior }
+                    end
+                    local info = PetProgressionCalc.ResolvePetInfo(ctrl, source)
                     info.actorRef = actor
                     out[#out + 1] = info
                 end

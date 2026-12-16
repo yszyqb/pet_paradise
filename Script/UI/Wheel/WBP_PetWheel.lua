@@ -501,7 +501,7 @@ function WBP_PetWheel:BuildStaticTexts()
             slotCfg.slot, slotCfg.title, slotCfg.weight, slotCfg.probText)
     end
     probLines[#probLines + 1] = "2. 池内细分概率（优先未拥有等权，全拥有后全池等权）："
-    probLines[#probLines + 1] = "   • UR 池（九天应龙 / 混沌麒麟）：各 50.00%"
+    probLines[#probLines + 1] = "   • UR 池（赤焰祥麟 / 瑞雪天马）：各 50.00%"
     probLines[#probLines + 1] = "   • SSR 池（6 只 S1 新宠）：各 16.67%"
     probLines[#probLines + 1] = "3. 大小保底与跨期继承："
     probLines[#probLines + 1] = "   • 小保底：连续 9 抽未出 SSR/UR，第 10 抽必出 SSR 新宠。"

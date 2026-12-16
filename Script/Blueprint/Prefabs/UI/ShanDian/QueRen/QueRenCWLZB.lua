@@ -25,6 +25,9 @@ local OASIS_PET_PURCHASE_BITS = {
 	KFCWD = 64,  -- 翠小羽宠物购买标记
 	SYCWD = 128, -- 潮流鲨宠物购买标记
 	XHCWD = 256, -- 香蕉猴宠物购买标记
+	HXCWD = 512, -- 巧手浣熊宠物购买标记
+	HBCWD = 1024, -- 波波海豹宠物购买标记
+	MYCWD = 2048, -- 卷角云羊宠物购买标记
 }
 local PAYMENT_MODE_COIN = "coin" -- 金币（绿洲币）购买模式
 local PAYMENT_MODE_VOUCHER = "voucher" -- 绿洲币宠物自选券兑换模式

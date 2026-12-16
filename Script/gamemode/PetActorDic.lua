@@ -30,6 +30,7 @@ local PET_POOL_TABLES = {
     "DJCWD", "ZJCWD", "GJCWD",
     "QLCWD", "BHCWD", "HLCWD", "CSCWD",
     "NWCWD", "WLCWD", "XWCWD", "KFCWD", "SYCWD", "XHCWD",
+    "HXCWD", "HBCWD", "MYCWD",
 }
 
 -- 模块级缓存：PetPath → ModelName
@@ -156,6 +157,9 @@ local OASIS_PET_RECOVERY_CONFIG = {
     { PoolName = "KFCWD", PurchaseBit = 64, DisplayName = "翠小羽" },
     { PoolName = "SYCWD", PurchaseBit = 128, DisplayName = "潮流鲨" },
     { PoolName = "XHCWD", PurchaseBit = 256, DisplayName = "香蕉猴" },
+    { PoolName = "HXCWD", PurchaseBit = 512, DisplayName = "巧手浣熊" },
+    { PoolName = "HBCWD", PurchaseBit = 1024, DisplayName = "波波海豹" },
+    { PoolName = "MYCWD", PurchaseBit = 2048, DisplayName = "卷角云羊" },
 }
 
 --- 按永久购买标记补回丢失的绿洲币宠物。
@@ -927,7 +931,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 if not ui3dName or ui3dName == "" then
                     local cfgForModel = PetMasterConfig.ResolvePetConfig(Pet.Path, resolvedPetKey)
                     if cfgForModel then
-                        ui3dName = cfgForModel.ProxyModelName or cfgForModel.ModelName
+                        ui3dName = cfgForModel.ModelName or cfgForModel.ProxyModelName
                     end
                 end
             end
