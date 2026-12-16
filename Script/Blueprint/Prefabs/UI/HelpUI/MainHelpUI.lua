@@ -6,6 +6,15 @@
 ---@field 5 UImage
 ---@field 6 UImage
 ---@field 7 UImage
+---@field 8 UImage
+---@field 9 UImage
+---@field 10 UImage
+---@field 11 UImage
+---@field 12 UImage
+---@field 13 UImage
+---@field 14 UImage
+---@field 15 UImage
+---@field 16 UImage
 ---@field Image_55 UImage
 ---@field Image_70 UImage
 ---@field Image_419 UImage
@@ -48,7 +57,7 @@ function MainHelpUI:LuaInit()
 
 	self.bInitDoOnce = true
 	self.MinPage = 1
-	self.MaxPage = 7
+	self.MaxPage = 16
 	self.CurrentPage = 1
 	self.HelpTablePath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Data/Table/Customized/Help.Help')
 	self.UnselectedCategoryPath = UGCGameSystem.GetUGCResourcesFullPath('TuPian/Help/HELP1.HELP1')
@@ -65,17 +74,26 @@ function MainHelpUI:LuaInit()
 		ugcprint("【MainHelpUI+LuaInit】关键数据: UnselectedTexture=" .. tostring(self.UnselectedCategoryTexture) .. ", SelectedTexture=" .. tostring(self.SelectedCategoryTexture))
 	end
 
-	local CategoryHandlers = { -- 第1至第7页分类栏的点击回调列表
+	local CategoryHandlers = { -- 第1至第16页分类栏的点击回调列表
 		self.Page1_OnMouseButtonDownEvent,
 		self.Page2_OnMouseButtonDownEvent,
 		self.Page3_OnMouseButtonDownEvent,
 		self.Page4_OnMouseButtonDownEvent,
 		self.Page5_OnMouseButtonDownEvent,
 		self.Page6_OnMouseButtonDownEvent,
-		self.Page7_OnMouseButtonDownEvent
+		self.Page7_OnMouseButtonDownEvent,
+		self.Page8_OnMouseButtonDownEvent,
+		self.Page9_OnMouseButtonDownEvent,
+		self.Page10_OnMouseButtonDownEvent,
+		self.Page11_OnMouseButtonDownEvent,
+		self.Page12_OnMouseButtonDownEvent,
+		self.Page13_OnMouseButtonDownEvent,
+		self.Page14_OnMouseButtonDownEvent,
+		self.Page15_OnMouseButtonDownEvent,
+		self.Page16_OnMouseButtonDownEvent
 	}
 	for PageIndex = self.MinPage, self.MaxPage do -- PageIndex为当前绑定的分类页码
-		local CategoryImage = self[tostring(PageIndex)] -- 当前页码对应的分类图片控件
+		local CategoryImage = self:_GetCategoryImage(PageIndex) -- 当前页码对应的分类图片控件
 		local CategoryHandler = CategoryHandlers[PageIndex] -- 当前页码对应的点击回调
 		if CategoryImage and CategoryHandler then
 			CategoryImage.OnMouseButtonDownEvent:Bind(CategoryHandler, self)
@@ -123,7 +141,7 @@ function MainHelpUI:SetCurrentPage(Page, Source)
 	local CategorySuccess = self:UpdateCategoryImages() -- 分类栏图片刷新结果
 	local DataSuccess = self:LoadCurrentPageData() -- 当前页表格数据刷新结果
 	-- 分类栏当前页动效高亮 + 内容区淡入（只影响展示层，不改数据）
-	local ActiveCategory = self[tostring(TargetPage)]
+	local ActiveCategory = self:_GetCategoryImage(TargetPage)
 	if ActiveCategory then
 	-- METRICS 是 UIMotionKit.lua 内部的 local 表，外部模块索引不到（会得到 nil，
 	-- 进而抛 "attempt to index a nil value" 并中断整个切页流程）。
@@ -138,14 +156,32 @@ function MainHelpUI:SetCurrentPage(Page, Source)
 	return CategorySuccess and DataSuccess
 end
 
----刷新第1至第7页分类栏图片，当前页使用HELP2，其余页使用HELP1
+---解析指定页码对应的分类栏 Image 控件（优先直接属性索引，缺失时回退 GetWidgetFromName）
+---@param PageIndex number|string 目标页码
+---@return UImage|nil 分类栏图片控件
+function MainHelpUI:_GetCategoryImage(PageIndex)
+	local key = tostring(PageIndex)
+	local widget = self[key]
+	if not widget and self.GetWidgetFromName then
+		local ok, found = pcall(function()
+			return self:GetWidgetFromName(key)
+		end)
+		if ok and found then
+			widget = found
+			self[key] = found
+		end
+	end
+	return widget
+end
+
+---刷新第1至第MaxPage页分类栏图片，当前页使用HELP2，其余页使用HELP1
 ---@return boolean 是否全部刷新成功
 function MainHelpUI:UpdateCategoryImages()
 	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
 	local AllSuccess = true -- 所有分类栏图片是否均刷新成功
 	ugcprint("【MainHelpUI+UpdateCategoryImages】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", CurrentPage=" .. tostring(self.CurrentPage))
 	for PageIndex = self.MinPage, self.MaxPage do -- PageIndex为当前刷新的分类页码
-		local CategoryImage = self[tostring(PageIndex)] -- 当前页码对应的分类图片控件
+		local CategoryImage = self:_GetCategoryImage(PageIndex) -- 当前页码对应的分类图片控件
 		local CategoryTexture = PageIndex == self.CurrentPage and self.SelectedCategoryTexture or self.UnselectedCategoryTexture -- 当前分类栏应显示的纹理
 		if CategoryImage and CategoryTexture then
 			local SetSuccess, SetError = pcall(function() -- 当前分类栏Brush设置结果及错误信息
@@ -203,123 +239,102 @@ function MainHelpUI:LoadCurrentPageData()
 	return true
 end
 
----第1页分类栏点击事件
+---第1至第16页分类栏统一点击处理
+---@param PageIndex number 目标页码
 ---@param MyGeometry FGeometry 控件几何信息
 ---@param MouseEvent FPointerEvent 鼠标事件信息
 ---@param ReturnValue FEventReply 默认事件回复
 ---@return nil
-function MainHelpUI:Page1_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local CatImg1 = self["1"]
-	if CatImg1 then
-		UIMotionKit.PlayButtonTap(self, CatImg1, "help-page1")
+function MainHelpUI:OnCategoryPageClicked(PageIndex, MyGeometry, MouseEvent, ReturnValue)
+	local CatImg = self:_GetCategoryImage(PageIndex)
+	if CatImg then
+		UIMotionKit.PlayButtonTap(self, CatImg, "help-page" .. tostring(PageIndex))
 	end
 	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
-	ugcprint("【MainHelpUI+Page1_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", MyGeometry=" .. tostring(MyGeometry) .. ", MouseEvent=" .. tostring(MouseEvent) .. ", ReturnValue=" .. tostring(ReturnValue))
-	self:SetCurrentPage(1, "Category1")
-	ugcprint("【MainHelpUI+Page1_OnMouseButtonDownEvent】出口: CurrentPage=" .. tostring(self.CurrentPage))
+	ugcprint("【MainHelpUI+Page" .. tostring(PageIndex) .. "_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", MyGeometry=" .. tostring(MyGeometry) .. ", MouseEvent=" .. tostring(MouseEvent) .. ", ReturnValue=" .. tostring(ReturnValue))
+	self:SetCurrentPage(PageIndex, "Category" .. tostring(PageIndex))
+	ugcprint("【MainHelpUI+Page" .. tostring(PageIndex) .. "_OnMouseButtonDownEvent】出口: CurrentPage=" .. tostring(self.CurrentPage))
 	return nil
+end
+
+---第1页分类栏点击事件
+function MainHelpUI:Page1_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(1, MyGeometry, MouseEvent, ReturnValue)
 end
 
 ---第2页分类栏点击事件
----@param MyGeometry FGeometry 控件几何信息
----@param MouseEvent FPointerEvent 鼠标事件信息
----@param ReturnValue FEventReply 默认事件回复
----@return nil
 function MainHelpUI:Page2_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local CatImg2 = self["2"]
-	if CatImg2 then
-		UIMotionKit.PlayButtonTap(self, CatImg2, "help-page2")
-	end
-	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
-	ugcprint("【MainHelpUI+Page2_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", MyGeometry=" .. tostring(MyGeometry) .. ", MouseEvent=" .. tostring(MouseEvent) .. ", ReturnValue=" .. tostring(ReturnValue))
-	self:SetCurrentPage(2, "Category2")
-	ugcprint("【MainHelpUI+Page2_OnMouseButtonDownEvent】出口: CurrentPage=" .. tostring(self.CurrentPage))
-	return nil
+	return self:OnCategoryPageClicked(2, MyGeometry, MouseEvent, ReturnValue)
 end
 
 ---第3页分类栏点击事件
----@param MyGeometry FGeometry 控件几何信息
----@param MouseEvent FPointerEvent 鼠标事件信息
----@param ReturnValue FEventReply 默认事件回复
----@return nil
 function MainHelpUI:Page3_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local CatImg3 = self["3"]
-	if CatImg3 then
-		UIMotionKit.PlayButtonTap(self, CatImg3, "help-page3")
-	end
-	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
-	ugcprint("【MainHelpUI+Page3_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", MyGeometry=" .. tostring(MyGeometry) .. ", MouseEvent=" .. tostring(MouseEvent) .. ", ReturnValue=" .. tostring(ReturnValue))
-	self:SetCurrentPage(3, "Category3")
-	ugcprint("【MainHelpUI+Page3_OnMouseButtonDownEvent】出口: CurrentPage=" .. tostring(self.CurrentPage))
-	return nil
+	return self:OnCategoryPageClicked(3, MyGeometry, MouseEvent, ReturnValue)
 end
 
 ---第4页分类栏点击事件
----@param MyGeometry FGeometry 控件几何信息
----@param MouseEvent FPointerEvent 鼠标事件信息
----@param ReturnValue FEventReply 默认事件回复
----@return nil
 function MainHelpUI:Page4_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local CatImg4 = self["4"]
-	if CatImg4 then
-		UIMotionKit.PlayButtonTap(self, CatImg4, "help-page4")
-	end
-	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
-	ugcprint("【MainHelpUI+Page4_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", MyGeometry=" .. tostring(MyGeometry) .. ", MouseEvent=" .. tostring(MouseEvent) .. ", ReturnValue=" .. tostring(ReturnValue))
-	self:SetCurrentPage(4, "Category4")
-	ugcprint("【MainHelpUI+Page4_OnMouseButtonDownEvent】出口: CurrentPage=" .. tostring(self.CurrentPage))
-	return nil
+	return self:OnCategoryPageClicked(4, MyGeometry, MouseEvent, ReturnValue)
 end
 
 ---第5页分类栏点击事件
----@param MyGeometry FGeometry 控件几何信息
----@param MouseEvent FPointerEvent 鼠标事件信息
----@param ReturnValue FEventReply 默认事件回复
----@return nil
 function MainHelpUI:Page5_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local CatImg5 = self["5"]
-	if CatImg5 then
-		UIMotionKit.PlayButtonTap(self, CatImg5, "help-page5")
-	end
-	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
-	ugcprint("【MainHelpUI+Page5_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", MyGeometry=" .. tostring(MyGeometry) .. ", MouseEvent=" .. tostring(MouseEvent) .. ", ReturnValue=" .. tostring(ReturnValue))
-	self:SetCurrentPage(5, "Category5")
-	ugcprint("【MainHelpUI+Page5_OnMouseButtonDownEvent】出口: CurrentPage=" .. tostring(self.CurrentPage))
-	return nil
+	return self:OnCategoryPageClicked(5, MyGeometry, MouseEvent, ReturnValue)
 end
 
 ---第6页分类栏点击事件
----@param MyGeometry FGeometry 控件几何信息
----@param MouseEvent FPointerEvent 鼠标事件信息
----@param ReturnValue FEventReply 默认事件回复
----@return nil
 function MainHelpUI:Page6_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local CatImg6 = self["6"]
-	if CatImg6 then
-		UIMotionKit.PlayButtonTap(self, CatImg6, "help-page6")
-	end
-	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
-	ugcprint("【MainHelpUI+Page6_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", MyGeometry=" .. tostring(MyGeometry) .. ", MouseEvent=" .. tostring(MouseEvent) .. ", ReturnValue=" .. tostring(ReturnValue))
-	self:SetCurrentPage(6, "Category6")
-	ugcprint("【MainHelpUI+Page6_OnMouseButtonDownEvent】出口: CurrentPage=" .. tostring(self.CurrentPage))
-	return nil
+	return self:OnCategoryPageClicked(6, MyGeometry, MouseEvent, ReturnValue)
 end
 
 ---第7页分类栏点击事件
----@param MyGeometry FGeometry 控件几何信息
----@param MouseEvent FPointerEvent 鼠标事件信息
----@param ReturnValue FEventReply 默认事件回复
----@return nil
 function MainHelpUI:Page7_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	local CatImg7 = self["7"]
-	if CatImg7 then
-		UIMotionKit.PlayButtonTap(self, CatImg7, "help-page7")
-	end
-	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
-	ugcprint("【MainHelpUI+Page7_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", MyGeometry=" .. tostring(MyGeometry) .. ", MouseEvent=" .. tostring(MouseEvent) .. ", ReturnValue=" .. tostring(ReturnValue))
-	self:SetCurrentPage(7, "Category7")
-	ugcprint("【MainHelpUI+Page7_OnMouseButtonDownEvent】出口: CurrentPage=" .. tostring(self.CurrentPage))
-	return nil
+	return self:OnCategoryPageClicked(7, MyGeometry, MouseEvent, ReturnValue)
+end
+
+---第8页分类栏点击事件
+function MainHelpUI:Page8_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(8, MyGeometry, MouseEvent, ReturnValue)
+end
+
+---第9页分类栏点击事件
+function MainHelpUI:Page9_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(9, MyGeometry, MouseEvent, ReturnValue)
+end
+
+---第10页分类栏点击事件
+function MainHelpUI:Page10_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(10, MyGeometry, MouseEvent, ReturnValue)
+end
+
+---第11页分类栏点击事件
+function MainHelpUI:Page11_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(11, MyGeometry, MouseEvent, ReturnValue)
+end
+
+---第12页分类栏点击事件
+function MainHelpUI:Page12_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(12, MyGeometry, MouseEvent, ReturnValue)
+end
+
+---第13页分类栏点击事件
+function MainHelpUI:Page13_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(13, MyGeometry, MouseEvent, ReturnValue)
+end
+
+---第14页分类栏点击事件
+function MainHelpUI:Page14_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(14, MyGeometry, MouseEvent, ReturnValue)
+end
+
+---第15页分类栏点击事件
+function MainHelpUI:Page15_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(15, MyGeometry, MouseEvent, ReturnValue)
+end
+
+---第16页分类栏点击事件
+function MainHelpUI:Page16_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	return self:OnCategoryPageClicked(16, MyGeometry, MouseEvent, ReturnValue)
 end
 
 ---上一页图片点击事件，当前已是第1页时保持不变
@@ -344,7 +359,7 @@ function MainHelpUI:Image_502_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Ret
 	return nil
 end
 
----下一页图片点击事件，当前已是第7页时保持不变
+---下一页图片点击事件，当前已是第MaxPage页时保持不变
 ---@param MyGeometry FGeometry 控件几何信息
 ---@param MouseEvent FPointerEvent 鼠标事件信息
 ---@param ReturnValue FEventReply 默认事件回复
@@ -358,7 +373,7 @@ function MainHelpUI:Image_419_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Ret
 	local NextPage = (self.CurrentPage or self.MinPage) + 1 -- 计算出的下一页页码
 	ugcprint("【MainHelpUI+Image_419_OnMouseButtonDownEvent】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", CurrentPage=" .. tostring(self.CurrentPage) .. ", NextPage=" .. tostring(NextPage) .. ", MyGeometry=" .. tostring(MyGeometry) .. ", MouseEvent=" .. tostring(MouseEvent) .. ", ReturnValue=" .. tostring(ReturnValue))
 	if NextPage > self.MaxPage then
-		ugcprint("【MainHelpUI+Image_419_OnMouseButtonDownEvent】分支: 当前已是第7页，不再向后切换")
+		ugcprint("【MainHelpUI+Image_419_OnMouseButtonDownEvent】分支: 当前已是末页(MaxPage=" .. tostring(self.MaxPage) .. ")，不再向后切换")
 	else
 		self:SetCurrentPage(NextPage, "Next")
 	end
@@ -381,12 +396,12 @@ function MainHelpUI:Image_667_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Ret
 	UGCWidgetManagerSystem.DestroyWidget(self)
 end
 
----页数文本绑定，返回“页数：当前页码”
+---页数文本绑定，返回“页数：当前页码/总页数”
 ---@param ReturnValue FText 默认文本值
 ---@return string 当前页数文本
 function MainHelpUI:TextBlock_112_Text(ReturnValue)
 	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
-	local PageText = "页数：" .. tostring(self.CurrentPage or self.MinPage or 1) -- 当前页数显示文本
+	local PageText = "页数：" .. tostring(self.CurrentPage or self.MinPage or 1) .. "/" .. tostring(self.MaxPage or 16) -- 当前页数显示文本
 	ugcprint("【MainHelpUI+TextBlock_112_Text】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority) .. ", ReturnValue=" .. tostring(ReturnValue))
 	ugcprint("【MainHelpUI+TextBlock_112_Text】关键数据: PageText=" .. tostring(PageText))
 	ugcprint("【MainHelpUI+TextBlock_112_Text】出口: PageText=" .. tostring(PageText))
