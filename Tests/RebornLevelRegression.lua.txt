@@ -1,0 +1,83 @@
+-- Run from project root in a separate Lua 5.1 process.
+local prefix = "Script.Common.Utils."
+local C = require(prefix.."RebornConfig")
+local pc = {_PlayerArchiveLoaded=true, _Phase2State={}, HasAuthority=function() return true end}
+local owner, bag, pet = {}, {}, {}
+ugcprint = function() end
+UGCGameSystem = {
+    IsServer=function() return true end,
+    GetPlayerControllerByPlayerPawn=function() return pc end,
+    GetUIDByPlayerController=function() return 1 end,
+}
+UGCAttributeSystem = {
+    GetGameAttributeValue=function(o,k) return o[k] end,
+    SetGameAttributeValue=function(o,k,v) o[k]=v return true end,
+}
+UGCActorComponentUtility = {GetOwner=function() return owner end}
+UGCBackpackSystemV2 = {
+    GetItemCountV2=function(_,k) return bag[k] end,
+    RemoveItemV2=function(_,k,n) bag[k]=bag[k]-n end,
+}
+package.loaded[prefix.."PetPersist"] = {
+    MAX_LEVEL_FIELD="Peak", CanMutate=function() return true end,
+    Get=function(o,k,d) return o[k] or d end,
+    Set=function(o,k,v) o[k]=v return true end,
+    SetMaxLevel=function(o,v) o.Peak=math.max(o.Peak or 0,v) end,
+    GetMaxLevel=function(o) return o.Peak end,
+}
+package.loaded[prefix.."Phase2ArchiveHelper"] = {
+    ChangeWorkMaterial=function(_,k,n) bag[k]=bag[k]+n return true,bag[k] end,
+}
+package.loaded["Script.gamemode.PlayerExitGame"] = {GetCachedPlayerAttributes=function() return {} end}
+package.loaded["Script.gamemode.ExpLevelUp"] = {
+    GetSessionToken=function() return 1 end,
+    GetProgressEntries=function() return {{Actor=pet,Slot=1}} end,
+    GetAuthoritativeValues=function() return pet.Level,pet.Experience,pet.EXPMax,true end,
+    GetRequiredExp=function(lv) return lv*10 end,
+    ApplyExperiencePlan=function(_,a)
+        pet.Level,pet.Experience,pet.EXPMax=a.Level,a.Experience,a.ExpMax
+        return true
+    end,
+}
+local B = require(prefix.."RebornSystem")
+local function reset(level)
+    pet={Level=level,Experience=7,EXPMax=level*10,CharmValue=10}
+    bag[C.ITEM_KEEP_LEVEL],bag[C.ITEM_CRYSTAL]=1,5
+    owner.Gold=3000000
+end
+local function check(keep,expected)
+    local ok,err,info=B.DoReborn(pet,keep)
+    assert(ok,err)
+    assert(info.Level==expected and pet.Level==expected and pet.EXPMax==expected*10)
+    assert(pet.Experience==0)
+end
+for turn=1,C.MAX_TIMES do
+    local cost=C.GetRequiredLevel(turn)
+    assert(C.GetLevelAfter(cost+73,cost,false)==73)
+    assert(C.GetLevelAfter(cost+73,cost,true)==73+cost*3/10)
+end
+reset(99)
+assert(not B.DoReborn(pet,true))
+assert(pet.Level==99 and pet.Experience==7 and owner.Gold==3000000 and bag[C.ITEM_KEEP_LEVEL]==1)
+reset(100)
+check(false,1)
+reset(100)
+check(true,30)
+reset(150)
+check(false,50)
+reset(150)
+check(true,80)
+reset(450)
+check(false,350)
+check(true,210)
+assert(bag[C.ITEM_KEEP_LEVEL]==0 and bag[C.ITEM_CRYSTAL]==0 and owner.Gold==1000000)
+assert(pet.Peak==450 and B.GetRebornCount(pet)==2)
+print("PASS: 20 tiers, level gate, floor, surplus, two consecutive turns and costs")
+UGCObjectUtility={IsObjectValid=function() return true end}
+local UI=require("Script.UI.Reborn.RebornUI")
+reset(150)
+local panel={RebornPet=pet,RBReady=pet,RBBalances={Keep=1,Crystal=5}}
+assert(UI.Refresh(panel).After==50)
+panel.UseKeepLevelTalisman=true
+assert(UI.Refresh(panel).After==80)
+print("PASS: UI preview with and without talisman")
