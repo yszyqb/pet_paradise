@@ -3544,7 +3544,15 @@ function Pet:CalculateWorkRates()
             local source = ({[1.5]="完美打工", [2]="完美打工·体型 5", [2.5]="完美打工·季卡", [3]="完美打工·至尊区"})[winningTier] or "完美打工"
             local extra = perfectGoldMul - winningTier
             WorkRateSnapshot.Record(trace, "other", source, otherGoldRate - extra, otherExpRate)
-            if extra > 0 then WorkRateSnapshot.Record(trace, "other", "完美加成·星级与词缀", otherGoldRate, otherExpRate) end
+            if extra > 0 then
+                if petPools.starPerfectAdd ~= 0 then
+                    local starLv = (petPools.info and petPools.info.starLevel) or 0
+                    WorkRateSnapshot.Record(trace, "other", string.format("完美打工·星魂（%d星）", starLv), otherGoldRate - petPools.affixPerfectAdd, otherExpRate)
+                end
+                if petPools.affixPerfectAdd ~= 0 then
+                    WorkRateSnapshot.Record(trace, "other", "完美打工·词缀", otherGoldRate, otherExpRate)
+                end
+            end
         end
         -- ugcprint("[Pet+CalculateWorkRates] 完美打工加成: perfectGoldMul=" .. perfectGoldMul .. ", otherGoldRate=" .. otherGoldRate)
     end
@@ -3593,16 +3601,22 @@ function Pet:CalculateWorkRates()
         -- ugcprint("[Pet+CalculateWorkRates] 缩小惩罚: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     end
 
-    -- B8. 打工收益倍率加成属性（来自装备/道具等外部系统）
+    -- B8. 打工收益倍率加成属性（来自天赋等外部系统）
     if petWorkIncomeRateAdd ~= 0 then
         otherGoldRate = otherGoldRate + petWorkIncomeRateAdd
         otherExpRate = otherExpRate + petWorkIncomeRateAdd
-        if trace then WorkRateSnapshot.Record(trace, "other", "打工收益加成", otherGoldRate, otherExpRate) end
+        if trace then WorkRateSnapshot.Record(trace, "other", "天赋·打工收益", otherGoldRate, otherExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 打工收益倍率加成: petWorkIncomeRateAdd=" .. tostring(petWorkIncomeRateAdd) .. ", otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     end
     -- ugcprint("[Pet+CalculateWorkRates] 乘区B结束: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
 
     local incense = require("Script.Common.ShopItemService").Rate(ownerCtrlForWork) -- 香炉只在最终收益乘一次
+    if trace then
+        trace.incense = incense -- 已计入基础属性，展示时不能再乘。
+        -- 与 WorkGold 一致，临时照料本身不触发称号额外倍率。
+        trace.titlePerfect = accPoolsForWork.autoCarePermanent == true
+            or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
+    end
     local finalGoldRate = (permGoldRate + otherGoldRate - 1)*incense
     local finalExpRate = (permExpRate + otherExpRate - 1)*incense
     --ugcprint("【Pet+CalculateWorkRates】数据: player=" .. tostring(player) .. ", IsSupremeArea=" .. tostring(isSupremeArea) .. ", PermGoldRate=" .. tostring(permGoldRate) .. ", OtherGoldRate=" .. tostring(otherGoldRate) .. ", PermExpRate=" .. tostring(permExpRate) .. ", OtherExpRate=" .. tostring(otherExpRate) .. ", FinalGoldRate=" .. tostring(finalGoldRate) .. ", FinalExpRate=" .. tostring(finalExpRate))

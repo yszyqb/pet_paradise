@@ -678,19 +678,26 @@ function TitleSystem.GetProgressionBonuses(player)
     if not player then return nil end
     local collect, wear = TitleSystem.GetActiveTotals(player)
     local entry = TitleConfig.Get(TitleSystem.GetWearing(player))
-    local all = {}
-    local function add(values)
-        for k,v in pairs(values or {}) do all[k]=(all[k] or 0)+v end
+    local all, collectAll, wearAll = {}, {}, {}
+    local function add(values, target)
+        for k,v in pairs(values or {}) do
+            all[k] = (all[k] or 0) + v
+            if target then target[k] = (target[k] or 0) + v end
+        end
     end
-    add(collect)
+    add(collect, collectAll)
     if entry and entry.Key=="PaiHangBan" then wear.BoxGold,wear.Gold=wear.Gold,nil end
-    add(wear)
+    add(wear, wearAll)
     for _,t in ipairs(TitleConfig.LIST) do
-        if next(t.Special) and TitleSystem.IsUnlocked(player,t.Key) then add(t.Special) end
+        if next(t.Special) and TitleSystem.IsUnlocked(player,t.Key) then add(t.Special, collectAll) end
     end
-    if entry and TitleSystem.IsUnlocked(player,entry.Key) then add(entry.WearSpecial) end
+    if entry and TitleSystem.IsUnlocked(player,entry.Key) then add(entry.WearSpecial, wearAll) end
     return {goldAdd=all.Gold, expAdd=all.Exp, charmAdd=all.Charm, boxDmgAdd=all.BoxDamage,
-        statusMaxAdd=all.AttrCapAdd, workTimeReduce=all.WorkTimeReduce, offlineAdd=all.Offline, effects=all}
+        statusMaxAdd=all.AttrCapAdd, workTimeReduce=all.WorkTimeReduce, offlineAdd=all.Offline,
+        collectGoldAdd=collectAll.Gold or 0, collectExpAdd=collectAll.Exp or 0, collectCharmAdd=collectAll.Charm or 0,
+        wearGoldAdd=wearAll.Gold or 0, wearExpAdd=wearAll.Exp or 0, wearCharmAdd=wearAll.Charm or 0,
+        wearingName=(entry and entry.Name) or nil,
+        effects=all}
 end
 
 -- 客户端账号池已有称号加成。服务端需要另外读取单个宠物主人的贡献。

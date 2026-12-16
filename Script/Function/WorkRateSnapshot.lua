@@ -50,23 +50,53 @@ function Snapshot.Send(actor, pc, trace, gold, exp, level, acc)
             trace.rows[#trace.rows + 1] = { source = source, goldDelta = g, expDelta = e, mode = mode or "percent" }
         end
     end
-    add("神殿·聚宝圣像", acc.templeGold, 0)
-    add("神殿·启智圣像", 0, acc.templeExp)
-    add("图鉴加成", acc.dex.goldAdd, acc.dex.expAdd)
-    add("称号加成", acc.titleGold, acc.titleExp)
-    add("全队光环", acc.auraGold, acc.auraExp)
-    add("宠物固有加成", pet.tierGold, pet.tierExp)
-    add("在场被动", pet.passiveGold, pet.passiveExp)
-    add("星魂加成", pet.starGold, pet.starExp)
-    add("词缀加成", pet.affixGold, pet.affixExp)
-    if pet.rebirthGoldMul ~= 1 or pet.rebirthExpMul ~= 1 then
-        add("转生倍率", pet.rebirthGoldMul, pet.rebirthExpMul, "factor")
+    local t1Label = (acc.temple1Lv and acc.temple1Lv > 0) and string.format("神殿·聚宝圣像（%d阶）", acc.temple1Lv) or "神殿·聚宝圣像"
+    local t2Label = (acc.temple2Lv and acc.temple2Lv > 0) and string.format("神殿·启智圣像（%d阶）", acc.temple2Lv) or "神殿·启智圣像"
+    add(t1Label, acc.templeGold, 0)
+    add(t2Label, 0, acc.templeExp)
+    local dex = acc.dex -- 空图鉴不产生额外分项。
+    local dg, de = dex.dexGold or 0, dex.dexExp or 0
+    add("图鉴·单宠点亮", dex.unlockGold or 0, dex.unlockExp or 0)
+    local msLabel = (dex.milestoneLevel and dex.milestoneLevel > 0) and string.format("图鉴·里程碑（Lv.%d）", dex.milestoneLevel) or "图鉴·里程碑"
+    add(msLabel, dg - (dex.unlockGold or 0), de - (dex.unlockExp or 0))
+    local bondSuffix = (dex.activeBondNames and #dex.activeBondNames > 0) and ("（" .. table.concat(dex.activeBondNames, "、") .. "）") or ""
+    add("图鉴·羁绊" .. bondSuffix, dex.goldAdd - dg, dex.expAdd - de)
+
+    if acc.titleCollectGold ~= nil then
+        add("称号·收集属性", acc.titleCollectGold or 0, acc.titleCollectExp or 0)
+        local wearLabel = (acc.wearingTitleName and acc.wearingTitleName ~= "") and ("称号·佩戴（" .. acc.wearingTitleName .. "）") or "称号·佩戴加成"
+        add(wearLabel, acc.titleWearGold or 0, acc.titleWearExp or 0)
+    else
+        add("称号加成", acc.titleGold, acc.titleExp)
     end
-    local totalGold = math.max(0, gold) * pet.rebirthGoldMul * acc.accountGoldPool * pet.petGoldPool
-    local totalExp = math.max(0, exp) * pet.rebirthExpMul * acc.accountExpPool * pet.petExpPool
+
+    add("全队光环·赤焰祥麟", acc.auraGold, 0)
+    add("全队光环·瑞雪天马", 0, acc.auraExp)
+
+    local tierName = pet.tier and pet.tier.DisplayName
+    add(tierName and ("品质档次·" .. tierName) or "宠物固有加成", pet.tierGold, pet.tierExp)
+
+    local petDisplayName = pet.info and pet.info.cfg and pet.info.cfg.DisplayName
+    add(petDisplayName and ("在场被动·" .. petDisplayName) or "在场被动", pet.passiveGold, pet.passiveExp)
+
+    local starLv = (pet.info and pet.info.starLevel) or 0
+    add(string.format("星魂·本宠（%d星）", starLv), pet.ownStarGold, pet.ownStarExp)
+    add("星魂·5星全队共鸣", pet.resonanceGold, pet.resonanceExp)
+    add(starLv >= 4 and "词缀加成（含4星+10%）" or "词缀加成", pet.affixGold, pet.affixExp)
+    if pet.rebirthGoldMul ~= 1 or pet.rebirthExpMul ~= 1 then
+        local rbLabel = (pet.rebirthCount and pet.rebirthCount > 0) and string.format("转生倍率（%d转）", pet.rebirthCount) or "转生倍率"
+        add(rbLabel, pet.rebirthGoldMul, pet.rebirthExpMul, "factor")
+    end
+    if trace.incense and trace.incense ~= 1 then
+        add(trace.incense >= 1.49 and "招财香炉·自身" or "招财香炉·同局共享", trace.incense, trace.incense, "factor")
+    end
+    local perfect = 1 + (trace.titlePerfect and acc.titlePerfectAdd or 0) -- 在线确定性结算乘区
+    if perfect ~= 1 then add("完美打工·称号加成", perfect, perfect, "factor") end
+    local totalGold = math.max(0, gold) * pet.rebirthGoldMul * acc.accountGoldPool * pet.petGoldPool * perfect
+    local totalExp = math.max(0, exp) * pet.rebirthExpMul * acc.accountExpPool * pet.petExpPool * perfect
     local keys = { tostring(level), tostring(gold), tostring(exp), tostring(charm) }
     for _, row in ipairs(trace.rows) do
-        keys[#keys + 1] = row.source .. ":" .. tostring(row.goldDelta) .. ":" .. tostring(row.expDelta)
+        keys[#keys + 1] = row.source .. ":" .. tostring(row.mode or "") .. ":" .. tostring(row.goldDelta) .. ":" .. tostring(row.expDelta)
     end
     for _, row in ipairs(charmRows) do
         keys[#keys + 1] = row.source .. ":" .. row.mode .. ":" .. tostring(row.value)

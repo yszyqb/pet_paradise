@@ -116,6 +116,15 @@ PetProgressionCalc.DEX_BONDS = {
 
 -- 预留外部跨期钩子（供后续称号/词条/转生/香炉模块挂载）
 local _externalHooks = {}
+local _rebornHookTried = false
+
+local function EnsureRebornHook()
+    if _externalHooks.GetPetRebirthMultipliers or _rebornHookTried then
+        return
+    end
+    _rebornHookTried = true
+    pcall(require, "Script.Common.Utils.RebornSystem")
+end
 
 function PetProgressionCalc.RegisterHook(hookName, fn)
     if type(hookName) == "string" and type(fn) == "function" then
@@ -371,6 +380,9 @@ function PetProgressionCalc.ComputeDexBonuses(state)
         boxDmgAdd = 0,
         charmAdd = 0,
         nrFlatCharm = 0,
+        unlockCharmAdd = 0,
+        bondCharmAdd = 0,
+        activeBondNames = {},
         cpAdd = 0,
         milestoneCP = 0,
         statusMaxAdd = 0,
@@ -433,6 +445,11 @@ function PetProgressionCalc.ComputeDexBonuses(state)
     result.goldAdd = math.min(unlockGoldSum + msGold, PetProgressionCalc.MAX_ACCOUNT_DEX_TOTAL_ADD)
     result.expAdd = math.min(unlockExpSum + msExp, PetProgressionCalc.MAX_ACCOUNT_DEX_TOTAL_ADD)
 
+    -- 仓库按点亮优先展示封顶后的实际贡献，羁绊在上限外另计。
+    result.unlockGold, result.unlockExp = math.min(unlockGoldSum, result.goldAdd), math.min(unlockExpSum, result.expAdd)
+    result.dexGold, result.dexExp = result.goldAdd, result.expAdd
+    result.unlockCharmAdd = result.charmAdd
+
     -- 6 大羁绊套装判定
     for _, bond in ipairs(PetProgressionCalc.DEX_BONDS) do
         local matched = false
@@ -458,6 +475,8 @@ function PetProgressionCalc.ComputeDexBonuses(state)
 
         if matched then
             result.activeBonds[bond.key] = true
+            result.activeBondNames[#result.activeBondNames + 1] = bond.name
+            result.bondCharmAdd = result.bondCharmAdd + (bond.charm or 0)
             result.goldAdd = result.goldAdd + (bond.gold or 0)
             result.expAdd = result.expAdd + (bond.exp or 0)
             result.charmAdd = result.charmAdd + (bond.charm or 0)
@@ -532,6 +551,13 @@ function PetProgressionCalc.GetAccountPools(pc, context)
     local titleGold = titleHook and SafeNumber(titleHook.goldAdd, 0) or 0
     local titleExp = titleHook and SafeNumber(titleHook.expAdd, 0) or 0
     local titleCharm = titleHook and SafeNumber(titleHook.charmAdd, 0) or 0
+    local titleCollectGold = (titleHook and titleHook.collectGoldAdd ~= nil) and SafeNumber(titleHook.collectGoldAdd, 0) or titleGold
+    local titleWearGold = (titleHook and titleHook.wearGoldAdd ~= nil) and SafeNumber(titleHook.wearGoldAdd, 0) or 0
+    local titleCollectExp = (titleHook and titleHook.collectExpAdd ~= nil) and SafeNumber(titleHook.collectExpAdd, 0) or titleExp
+    local titleWearExp = (titleHook and titleHook.wearExpAdd ~= nil) and SafeNumber(titleHook.wearExpAdd, 0) or 0
+    local titleCollectCharm = (titleHook and titleHook.collectCharmAdd ~= nil) and SafeNumber(titleHook.collectCharmAdd, 0) or titleCharm
+    local titleWearCharm = (titleHook and titleHook.wearCharmAdd ~= nil) and SafeNumber(titleHook.wearCharmAdd, 0) or 0
+    local wearingTitleName = titleHook and titleHook.wearingName or nil
     local titleBoxDmg = titleHook and SafeNumber(titleHook.boxDmgAdd, 0) or 0
     local titleStatusMax = titleHook and SafeNumber(titleHook.statusMaxAdd, 0) or 0
     local titleTimeReduce = titleHook and SafeNumber(titleHook.workTimeReduce, 0) or 0
@@ -541,8 +567,13 @@ function PetProgressionCalc.GetAccountPools(pc, context)
 
     return {
         -- 暴露结算的实际分项，展示端不复制配置或重新加算。
+        temple1Lv = t1Lv, temple2Lv = t2Lv, temple4Lv = t4Lv,
         templeGold = temple1Gold, templeExp = temple2Exp,
         titleGold = titleGold, titleExp = titleExp,
+        titleCollectGold = titleCollectGold, titleWearGold = titleWearGold,
+        titleCollectExp = titleCollectExp, titleWearExp = titleWearExp,
+        titleCollectCharm = titleCollectCharm, titleWearCharm = titleWearCharm,
+        wearingTitleName = wearingTitleName,
         auraGold = urAuraGold, auraExp = urAuraExp,
         accountGoldPool = 1.0 + dex.goldAdd + temple1Gold + titleGold + urAuraGold,
         accountExpPool = 1.0 + dex.expAdd + temple2Exp + titleExp + urAuraExp,
@@ -652,7 +683,8 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
     local starExpEffective = (starRule.expAdd or 0) + resonanceExp
     local starCharmAdd = starRule.charmAdd or 0
 
-    -- 转生 & 词条钩子（(1)期接入前保持 1.0 / 0）
+    -- 转生 & 词条钩子（惰性确保 RebornSystem 已加载注册，避免未打开转生界面时漏算/漏显）
+    EnsureRebornHook()
     local rebirthHook = _externalHooks.GetPetRebirthMultipliers and _externalHooks.GetPetRebirthMultipliers(pc, info) or nil
     local affixHook = _externalHooks.GetPetAffixBonuses and _externalHooks.GetPetAffixBonuses(pc, pet, info) or nil
 
@@ -660,6 +692,7 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
     local rebirthExpMul = rebirthHook and SafeNumber(rebirthHook.expMul, 1.0) or 1.0
     local rebirthCPMul = rebirthHook and SafeNumber(rebirthHook.cpMul, 1.0) or 1.0
     local rebirthTimeReduce = rebirthHook and SafeNumber(rebirthHook.workTimeReduce, 0) or 0
+    local rebirthCount = rebirthHook and SafeNumber(rebirthHook.rebirthCount, info.rebirthLevel) or info.rebirthLevel
 
     local affixGold = affixHook and SafeNumber(affixHook.goldAdd, 0) or 0
     local affixExp = affixHook and SafeNumber(affixHook.expAdd, 0) or 0
@@ -682,6 +715,9 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
         passiveCharmAdd = passiveCharmAdd,
         passiveTimeReduce = passiveTimeReduce,
         starGold = starGoldEffective, starExp = starExpEffective,
+        ownStarGold = starRule.goldAdd or 0, ownStarExp = starRule.expAdd or 0, -- 本宠星级
+        resonanceGold = resonanceGold, resonanceExp = resonanceExp, -- 封顶后的五星共鸣
+        starPerfectAdd = starRule.perfectMulAdd or 0, affixPerfectAdd = affixPerfectAdd, -- 完美打工来源
         affixGold = affixGold, affixExp = affixExp,
         petGoldPool = 1.0 + tierGold + passiveGold + starGoldEffective + affixGold,
         petExpPool = 1.0 + tierExp + passiveExp + starExpEffective + affixExp,
@@ -691,6 +727,7 @@ function PetProgressionCalc.GetPetPools(pc, pet, context)
         rebirthTimeReduce = rebirthTimeReduce,
         affixTimeReduce = affixTimeReduce,
         perfectMulAdd = (starRule.perfectMulAdd or 0) + affixPerfectAdd,
+        rebirthCount = math.max(0, math.floor(rebirthCount or 0)),
         rebirthGoldMul = math.max(1.0, rebirthGoldMul),
         rebirthExpMul = math.max(1.0, rebirthExpMul),
         rebirthCPMul = math.max(1.0, rebirthCPMul),
@@ -840,19 +877,24 @@ function PetProgressionCalc.GetPetEffectiveCharm(pc, pet, savedCharm, level, con
         record("基础魅力", baseCharm or 100, "base")
         record("等级成长", (lv - 1) * (perLevel or 100))
         record("额外魅力", math.max(0, SafeNumber(savedCharm, 0) - minCharm))
-        record("图鉴点亮", acc.nrFlatCharm)
-        record("神殿·战神图腾", acc.templeCharm, "percent")
-        record("图鉴加成", acc.dex.charmAdd, "percent")
-        record("在场被动", petPools.passiveCharmAdd or 0, "percent")
-        record("称号加成", acc.titleCharm, "percent")
-        record("星魂加成", petPools.starCharmAdd, "percent")
-        record("词缀加成", petPools.affixCharmAdd, "percent")
+        record("图鉴·N/R点亮", acc.nrFlatCharm)
+        record((acc.temple4Lv and acc.temple4Lv > 0) and string.format("神殿·战神图腾（%d阶）", acc.temple4Lv) or "神殿·战神图腾", acc.templeCharm, "percent")
+        record("图鉴·满星点亮", acc.dex.unlockCharmAdd ~= nil and acc.dex.unlockCharmAdd or acc.dex.charmAdd, "percent")
+        local bondSuffix = (acc.dex.activeBondNames and #acc.dex.activeBondNames > 0) and ("（" .. table.concat(acc.dex.activeBondNames, "、") .. "）") or ""
+        record("图鉴·羁绊" .. bondSuffix, acc.dex.bondCharmAdd or 0, "percent")
+        local petName = info.cfg and info.cfg.DisplayName
+        record(petName and ("在场被动·" .. petName) or "在场被动", petPools.passiveCharmAdd or 0, "percent")
+        record("称号·收集属性", acc.titleCollectCharm ~= nil and acc.titleCollectCharm or acc.titleCharm, "percent")
+        record((acc.wearingTitleName and acc.wearingTitleName ~= "") and ("称号·佩戴（" .. acc.wearingTitleName .. "）") or "称号·佩戴加成", acc.titleWearCharm or 0, "percent")
+        record(string.format("星魂·%d星", info.starLevel or 0), petPools.starCharmAdd, "percent")
+        record((info.starLevel or 0) >= 4 and "词缀加成（含4星+10%）" or "词缀加成", petPools.affixCharmAdd, "percent")
     end
     return SafeFloorClamp(baseEffective * charmMul)
 end
 
 --- 计算玩家最终战力 FinalCP（融合表 21 + 表 17 混沌至尊录 +25% CP）
 function PetProgressionCalc.ComputeFinalCP(pc, oldCP, context)
+    EnsureRebornHook()
     local acc = PetProgressionCalc.GetAccountPools(pc, context)
     local avgRebirthMul = 1.0
     if #acc.ownedPets > 0 then

@@ -1187,13 +1187,14 @@ function RebornSystem.RegisterProgressionHook()
             count = RebornSystem.GetRebornCount(pet)
         end
         if count <= 0 then
-            return { goldMul = 1.0, expMul = 1.0, cpMul = 1.0, workTimeReduce = 0 }
+            return { goldMul = 1.0, expMul = 1.0, cpMul = 1.0, workTimeReduce = 0, rebirthCount = 0 }
         end
         return {
             goldMul = MultiplierByCount(count, "Gold"),
             expMul = MultiplierByCount(count, "Exp"),
             cpMul = MultiplierByCount(count, "CP"),
             workTimeReduce = 0,
+            rebirthCount = count,
         }
     end
     PetProgressionCalc.RegisterHook("GetPetRebirthMultipliers", function(pc, info)
