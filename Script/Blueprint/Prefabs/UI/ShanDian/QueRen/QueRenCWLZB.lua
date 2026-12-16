@@ -19,7 +19,7 @@ local OASIS_PET_PURCHASE_BITS = {
 	QLCWD = 1,   -- 青龙宠物购买标记
 	BHCWD = 2,   -- 白虎宠物购买标记
 	HLCWD = 4,   -- 九尾狐宠物购买标记
-	NWCWD = 8,   -- 奶泡蛙宠物购买标记
+	-- bit 8 曾为奶泡蛙(9000053/NWCWD)历史保留位，已移除，不可复用
 	WLCWD = 16,  -- 啸月狼宠物购买标记
 	XWCWD = 32,  -- 玄武宠物购买标记
 	KFCWD = 64,  -- 翠小羽宠物购买标记

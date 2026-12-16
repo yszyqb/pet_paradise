@@ -39,7 +39,7 @@ Config.Daily = {
     task("D_07","天赋精进","升级任意玩家天赋 1 次","talent",1,10,10,items(8310007,1)),
     task("D_08","词条铸炼师","进行宠物词条洗练 3 次","polish",3,15,15,items(8320007,1)),
     task("D_09","游乐场时光","乘坐摩天轮/木马/跳楼机 1 次","ride",1,10,5,items(8310009,1)),
-    task("D_10","幸运星愿","参与轮盘抽奖 1 次（含1元首抽）","spin",1,15,0,items(8320020,10,8320042,2)),
+    task("D_10","幸运星愿","参与轮盘抽奖 1 次（含3元首抽）","spin",1,15,0,items(8320020,10,8320042,2)),
 }
 local function box(name,threshold,goldFactor,rewards,unit)
     local row = task(threshold,name,unit.."活跃度达到 "..threshold,nil,threshold,0,goldFactor,rewards)

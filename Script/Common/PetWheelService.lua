@@ -6,14 +6,14 @@ local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper")
 local TimeUtils = require("Script.Common.Utils.TimeUtils")
 
 -- ==================== 商业化商品与实体道具常量 ====================
-PetWheelService.PRODUCT_DAILY_SINGLE = 9000231 -- 每日特惠单抽券（10 绿洲币，日限 1）
-PetWheelService.PRODUCT_SINGLE = 9000232       -- 轮盘单抽券（30 绿洲币）
-PetWheelService.PRODUCT_TEN = 9000233          -- 轮盘十连券（270 绿洲币）
+PetWheelService.PRODUCT_DAILY_SINGLE = 9000231 -- 每日特惠单抽券（30 绿洲币，日限 1）
+PetWheelService.PRODUCT_SINGLE = 9000232       -- 轮盘单抽券（100 绿洲币）
+PetWheelService.PRODUCT_TEN = 9000233          -- 轮盘十连券（900 绿洲币）
 
 PetWheelService.VOUCHER_PRODUCTS = {
-    [9000231] = { productId = 9000231, itemId = 8320013, count = 1, price = 10,  isDailyDiscount = true,  name = "每日特惠单抽券", icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "每日特惠10绿洲币购轮盘单抽券×1（每日限1）" },
-    [9000232] = { productId = 9000232, itemId = 8320013, count = 1, price = 30,  isDailyDiscount = false, name = "轮盘单抽券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "购买轮盘单抽券×1" },
-    [9000233] = { productId = 9000233, itemId = 8320014, count = 1, price = 270, isDailyDiscount = false, name = "轮盘十连券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Ten.T_Wheel_Ticket_Ten",    desc = "购买轮盘十连券×1（9折优惠）" },
+    [9000231] = { productId = 9000231, itemId = 8320013, count = 1, price = 30,  isDailyDiscount = true,  name = "每日特惠单抽券", icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "每日特惠30绿洲币购轮盘单抽券×1（每日限1）" },
+    [9000232] = { productId = 9000232, itemId = 8320013, count = 1, price = 100, isDailyDiscount = false, name = "轮盘单抽券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "购买轮盘单抽券×1" },
+    [9000233] = { productId = 9000233, itemId = 8320014, count = 1, price = 900, isDailyDiscount = false, name = "轮盘十连券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Ten.T_Wheel_Ticket_Ten",    desc = "购买轮盘十连券×1（9折优惠）" },
 }
 
 PetWheelService.ITEM_TICKET_SINGLE = 8320013
@@ -120,7 +120,7 @@ function PetWheelService.RefreshWeeklyResetIfNeeded(state, nowSec)
     return false
 end
 
---- 判断今日 1 元每日首抽特惠是否仍可用
+--- 判断今日 3 元每日首抽特惠是否仍可用
 --- @param state table|nil
 --- @param nowSec number|nil
 --- @return boolean

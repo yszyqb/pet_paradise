@@ -362,21 +362,7 @@ PetMasterConfig.Pets = {
         Passive = { Type = "SingleCharmAdd", Value = 0.08, Scope = "SinglePet" },
     },
 
-    -- ==================== Tier_3 祥瑞灵兽（6 只：山海 6 宠，每级魅力升至 +160） ====================
-    {
-        PetKey = "5006",
-        PoolId = 5006,
-        ModelName = "Naiwa",
-        DisplayName = "奶泡蛙",
-        PetPath = "Asset/Blueprint/Prefabs/Monsters/Naiwa/NaiwaA.NaiwaA_C",
-        IconPath = "Asset/TuPian/TouXiang/T_Naiwa_Icon.T_Naiwa_Icon",
-        TierId = "Tier_3",
-        RarityGroup = "SSR",
-        ExclusiveShardId = 0,
-        SynthShardCount = 0,
-        Bonds = { "ShanHai" },
-        Passive = { Type = "SingleOfflineIncomeAdd", Value = 0.10, Scope = "SinglePet" },
-    },
+    -- ==================== Tier_3 祥瑞灵兽（山海 5 宠，每级魅力升至 +160；5006 奶泡蛙已移除） ====================
     {
         PetKey = "5007",
         PoolId = 5007,

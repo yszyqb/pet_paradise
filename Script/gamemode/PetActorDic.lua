@@ -151,7 +151,7 @@ local OASIS_PET_RECOVERY_CONFIG = {
     { PoolName = "QLCWD", PurchaseBit = 1, DisplayName = "青龙" },
     { PoolName = "BHCWD", PurchaseBit = 2, DisplayName = "白虎" },
     { PoolName = "HLCWD", PurchaseBit = 4, DisplayName = "九尾狐" },
-    { PoolName = "NWCWD", PurchaseBit = 8, DisplayName = "奶泡蛙" },
+    -- bit 8 曾为奶泡蛙(NWCWD)历史保留位，已移除，不可复用
     { PoolName = "WLCWD", PurchaseBit = 16, DisplayName = "啸月狼" },
     { PoolName = "XWCWD", PurchaseBit = 32, DisplayName = "玄武" },
     { PoolName = "KFCWD", PurchaseBit = 64, DisplayName = "翠小羽" },

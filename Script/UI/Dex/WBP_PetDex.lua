@@ -231,7 +231,7 @@ local BOND_COUNT = 6
 local MILE_COUNT = 15
 
 local function GetPetCount()
-    return (PetMasterConfig and PetMasterConfig.Pets) and #PetMasterConfig.Pets or 33
+    return (PetMasterConfig and PetMasterConfig.Pets) and #PetMasterConfig.Pets or 32
 end
 local LISTENER_KEY = "WBP_PetDexView"
 local HUD_GUARD_TAG = "WBP_PetDex"

@@ -3111,7 +3111,7 @@ function CF_FWDRPC.ClientNotifyWheelVoucherPurchased(self, productId, ticketItem
     end
 end
 
---- 客户端：抽奖券不足提示服务端推荐购买的商品 ID（10/30/270）。
+--- 客户端：抽奖券不足提示服务端推荐购买的商品 ID（30/100/900）。
 function CF_FWDRPC.ClientNotifyWheelNeedPurchase(self, drawCount, suggestedProductId)
     if not self then return end
     local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")

@@ -98,7 +98,7 @@ PetProgressionCalc.DEX_BONDS = {
     },
     {
         id = 4, key = "ShanHai", name = "山海奇缘",
-        required = { "5006", "5007", "5008", "5009", "5010", "5011" },
+        required = { "5007", "5008", "5009", "5010", "5011" },
         gold = 0.35, exp = 0.35, charm = 0.15, dropRateAdd = 0.15,
     },
     {

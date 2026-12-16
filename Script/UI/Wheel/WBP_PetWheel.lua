@@ -660,11 +660,18 @@ function WBP_PetWheel:RefreshAll()
     end
     self._dailyAvailable = dailyAvailable
 
-    -- 当无单抽券且每日首抽可用时，左下角显示「首抽 10币」朱红角标并播一次脉冲呼吸
+    local vp = PetWheelService.VOUCHER_PRODUCTS or {}
+    local dailyPrice = (vp[PetWheelService.PRODUCT_DAILY_SINGLE] and vp[PetWheelService.PRODUCT_DAILY_SINGLE].price) or 30
+    local singlePrice = (vp[PetWheelService.PRODUCT_SINGLE] and vp[PetWheelService.PRODUCT_SINGLE].price) or 100
+    local tenPrice = (vp[PetWheelService.PRODUCT_TEN] and vp[PetWheelService.PRODUCT_TEN].price) or 900
+
+    -- 当无单抽券且每日首抽可用时，左下角显示「首抽 30币」朱红角标并播一次脉冲呼吸
     local showDailyBadge = dailyAvailable and (singleCnt <= 0)
     local badgeImg = self:GetW("Image_DailyBadge")
+    local badgeTxt = self:GetW("Text_DailyBadge")
+    SafeSetText(badgeTxt, string.format("首抽 %d币", dailyPrice))
     SafeSetVisibility(badgeImg, showDailyBadge and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
-    SafeSetVisibility(self:GetW("Text_DailyBadge"), showDailyBadge and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
+    SafeSetVisibility(badgeTxt, showDailyBadge and GetVisEnum("SelfHitTestInvisible") or GetVisEnum("Collapsed"))
     if showDailyBadge and not self._dailyPulsePlayed and badgeImg then
         self._dailyPulsePlayed = true
         SetCenterPivot(badgeImg)
@@ -678,9 +685,9 @@ function WBP_PetWheel:RefreshAll()
     if singleCnt >= 1 then
         SafeSetText(self:GetW("Text_SpinOne"), string.format("单抽\n消耗单抽券×1 (余%d)", singleCnt))
     elseif dailyAvailable then
-        SafeSetText(self:GetW("Text_SpinOne"), "单抽\n10 绿洲币 (每日首抽)")
+        SafeSetText(self:GetW("Text_SpinOne"), string.format("单抽\n%d 绿洲币 (每日首抽)", dailyPrice))
     else
-        SafeSetText(self:GetW("Text_SpinOne"), "单抽\n30 绿洲币")
+        SafeSetText(self:GetW("Text_SpinOne"), string.format("单抽\n%d 绿洲币", singlePrice))
     end
 
     if tenCnt >= 1 then
@@ -688,7 +695,7 @@ function WBP_PetWheel:RefreshAll()
     elseif singleCnt >= 10 then
         SafeSetText(self:GetW("Text_SpinTen"), string.format("十连\n消耗单抽券×10 (余%d)", singleCnt))
     else
-        SafeSetText(self:GetW("Text_SpinTen"), "十连\n270 绿洲币 (9折)")
+        SafeSetText(self:GetW("Text_SpinTen"), string.format("十连\n%d 绿洲币 (9折)", tenPrice))
     end
 
     SafeSetText(self:GetW("Text_SkipAnim"), self._skipAnim and "[√] 跳过抽奖动画" or "[ ] 跳过抽奖动画")
