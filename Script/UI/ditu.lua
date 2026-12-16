@@ -129,9 +129,27 @@ local function installAtlas(self)
     bind("Ruin", function(owner) switchAtlas(owner,"Desert") end)
     bind("RuinLabelHit", function(owner) switchAtlas(owner,"Desert") end)
     bind("Mine", function(owner) switchAtlas(owner,"Forest") end)
-    bind("Clean", function(owner) if owner.AtlasPage=="Center" then travel(owner,2) end end)
-    bind("Feed", function(owner) if owner.AtlasPage=="Center" then travel(owner,3) end end)
-    bind("Play", function(owner) if owner.AtlasPage=="Center" then travel(owner,4) end end)
+    -- 中心岛：建筑和名牌都可点。摩天轮直达入口，木马和跳楼机仍使用原游玩区传送。
+    -- 兼容旧资源包：额外控件缺失时不影响原本的三张传送牌及其他地图页。
+    local function bindIsland(key, number)
+        if not ui[key] then
+            local ok, widget = pcall(self.GetWidgetFromName, self, "Atlas"..key)
+            if not ok or not widget then return end
+            ui[key] = widget
+        end
+        bind(key, function(owner)
+            if owner.AtlasPage == "Center" then travel(owner, number) end
+        end)
+    end
+    bindIsland("Clean", 2)
+    bindIsland("BathPoi", 2)
+    bindIsland("Feed", 3)
+    bindIsland("DinerPoi", 3)
+    bindIsland("WheelLabel", 5)
+    bindIsland("WheelPoi", 5)
+    for _,key in ipairs({"Play","CarouselPoi","DropLabel","DropPoi"}) do
+        bindIsland(key, 4)
+    end
     for i=1,10 do
         local slot = i
         bind("Card"..i,function(owner)

@@ -446,6 +446,7 @@ local function SettleEntry(entry, amount)
     end
     ProjectActor(entry, true)
     ApplyLevelSideEffects(entry, oldLevel)
+    pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordLevels(entry.Controller,oldLevel,entry.Level) end)
     if entry.Level ~= oldLevel then
         ugcprint("[ExpLevelUp+SettleEntry] 升级: " .. tostring(oldLevel) .. " -> " .. tostring(entry.Level)
             .. ", Experience=" .. tostring(entry.Experience) .. ", EXPMax=" .. tostring(entry.ExpMax))

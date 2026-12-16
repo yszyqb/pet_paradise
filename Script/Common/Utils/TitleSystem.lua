@@ -235,6 +235,7 @@ end
 
 local function FromArchive(playerData)
     local state = NormalizeState(playerData[TitleSystem.ARCHIVE_FIELD])
+    state.Viewed = playerData.TitleViewed
 
     -- 兼容旧逻辑：月卡解锁的打工皇帝写在 ChenHaoShuJu.YueKa，读档时补进解锁表
     local legacy = playerData.ChenHaoShuJu
@@ -337,6 +338,110 @@ local function IsActive(key, state, held)
     return state.Unlocked[key] == true
 end
 
+-- 只有服务端持有记录决定归属。已查看单独记账，不把排行榜称号写进永久解锁表。
+local function ownedKeys(state, held)
+    local keys = {}
+    for _, entry in ipairs(TitleConfig.LIST) do
+        if IsActive(entry.Key, state, held) then keys[#keys+1] = entry.Key end
+    end
+    return table.concat(keys,",")
+end
+
+local function unread(state, owned)
+    local viewed=type(state.Viewed)=="table" and state.Viewed or {}
+    for key in owned:gmatch("[^,]+") do
+        if viewed[key]~=true then return true end
+    end
+    return false
+end
+
+function TitleSystem.HasUnread(pc)
+    return pc~=nil and pc._TitleUnread==true
+end
+
+-- 徽标仅由成功呈现的当次称号簿快照清除。缺少旧档字段时不在登录时假设已经查看。
+function TitleSystem.SyncViewed(pc, receipt, confirmed)
+    if not HasAuthority(pc) or pc._ArchiveExitStarted or pc._PlayerArchiveLoaded~=true then return false end
+    local uid=ResolveUID(pc)
+    if not uid then return false end
+    local state,held=GetState(uid,false),DynamicHeld[tostring(uid)] or {}
+    if not state then return false end
+    local owned=ownedKeys(state,held)
+    local offer=pc._TitleViewOffer
+    local function currentOffer()
+        return receipt==nil or (offer~=nil and offer==pc._TitleViewOffer and offer.revision==receipt
+            and offer.owned==owned and offer.token==pc._PlayerArchiveTrustedToken
+            and state==GetState(uid,false) and ownedKeys(state,DynamicHeld[tostring(uid)])==owned)
+    end
+    if not currentOffer() then return false end
+    local function merge(viewed)
+        if viewed~=nil and type(viewed)~="table" then return nil end
+        local result={}
+        if viewed then for k,v in pairs(viewed) do result[k]=v end end
+        local dirty=false
+        for _,entry in ipairs(TitleConfig.LIST) do
+            local k=entry.Key
+            if IsActive(k,state,held) and receipt~=nil and result[k]~=true then
+                result[k],dirty=true,true
+            elseif entry.Dynamic and confirmed and confirmed[k] and not IsActive(k,state,held) and result[k]==true then
+                result[k],dirty=nil,true
+            end
+        end
+        if dirty then result.Version=1 end
+        return result,dirty
+    end
+    local nextSeen,dirty=merge(state.Viewed)
+    if not nextSeen then return false end
+    if not dirty then
+        if receipt~=nil then pc._TitleViewOffer=nil end
+        return true
+    end
+    local store=require("Script.gamemode.ControllerExitGame")
+    local data,ctx=ReadTitleArchive(pc,uid)
+    if not data or not currentOffer() then return false end
+    local saved=store.UpdatePlayerArchive(pc,"TitleViewed",function(latest,owner)
+        if tonumber(owner)~=uid or not store.IsArchiveReadContextCurrent(pc,ctx) or not currentOffer()
+            or ownedKeys(FromArchive(latest),held)~=owned then return false end
+        local updated,pending=merge(latest.TitleViewed)
+        if not updated or not pending then return false end
+        latest.TitleViewed=updated
+        return true
+    end,true)
+    if not saved then return false end
+    local actual=ReadTitleArchive(pc,uid,ctx)
+    if not actual or type(actual.TitleViewed)~="table" or not currentOffer() then return false end
+    state.Viewed=actual.TitleViewed
+    local _,pending=merge(state.Viewed)
+    if pending then return false end
+    if receipt~=nil then pc._TitleViewOffer=nil end
+    return true
+end
+
+local snapshotSequence=0
+function TitleSystem.SendSnapshot(pc, action, ok, request)
+    if not HasAuthority(pc) then return end
+    local uid=ResolveUID(pc)
+    local state=uid and GetState(uid,false)
+    local success=ok==true and state~=nil
+    local owned=success and ownedKeys(state,DynamicHeld[tostring(uid)]) or ""
+    local hasUnread=success and unread(state,owned) or false
+    if action=="notify" and (not success or (pc._TitleLastOwned==owned and pc._TitleLastUnread==hasUnread)) then return end
+    snapshotSequence=snapshotSequence+1
+    local revision=snapshotSequence
+    if success then
+        if pc._TitleLastOwned~=owned or pc._TitleLastUnread~=hasUnread then pc._TitleViewOffer=nil end
+        pc._TitleLastOwned,pc._TitleLastUnread=owned,hasUnread
+    end
+    if action=="open" then
+        pc._TitleViewOffer=nil
+        if success and hasUnread then
+            pc._TitleViewOffer={revision=revision,owned=owned,token=pc._PlayerArchiveTrustedToken}
+        end
+    end
+    UnrealNetwork.CallUnrealRPC(pc,pc,"FWDRPC_Call","ClientTitleBook",
+        success and state.Wearing or "",success,action,owned,hasUnread,revision,request or 0)
+end
+
 --- 纯函数：按状态整体重算账号池（先撤自己所有来源键，再写回）
 --- @param state table 内存状态
 --- @param held table|nil 动态持有表
@@ -382,7 +487,7 @@ end
 --- 登录/进局后重算：服务端以存档为准，客户端以本地缓存为准
 --- @param player userdata|number 玩家控制器 / Pawn / UID
 --- @return boolean ok 是否完成重算
-function TitleSystem.RegisterPool(player)
+function TitleSystem.RegisterPool(player, skipNotice)
     local uid = ResolveUID(player)
     if uid == nil then
         Log("RegisterPool 错误: 无法解析玩家 UID, player=" .. tostring(player))
@@ -408,6 +513,9 @@ function TitleSystem.RegisterPool(player)
     if HasAuthority(controller) then
         local _, _, count = TitleSystem.GetActiveTotals(player)
         activeCount = count
+        if not skipNotice then
+            pcall(TitleSystem.SendSnapshot,controller,"notify",true)
+        end
     else
         activeCount = TitleSystem.ApplyPool(state, DynamicHeld[tostring(uid)])
     end
@@ -555,7 +663,7 @@ end
 ---        ③ { Ranks = { [3] = 1 } } 或数组 { "PaiHangBan" }
 --- @return boolean ok 是否完成刷新
 --- @return table held 本次持有表
-function TitleSystem.RefreshDynamic(player, rankSnapshot, confirmedRanks)
+function TitleSystem.RefreshDynamic(player, rankSnapshot, confirmedRanks, skipNotice)
     local uid = ResolveUID(player)
     if uid == nil then
         return false, {}
@@ -595,7 +703,7 @@ function TitleSystem.RefreshDynamic(player, rankSnapshot, confirmedRanks)
         end
     end
 
-    if not TitleSystem.RegisterPool(player) then return false, held end
+    if not TitleSystem.RegisterPool(player,skipNotice) then return false, held end
     Log("RefreshDynamic 出口: UID=" .. tostring(uid) ..
         ", Held=" .. tostring((function()
             local list = {}

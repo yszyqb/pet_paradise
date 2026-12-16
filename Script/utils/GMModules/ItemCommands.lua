@@ -705,6 +705,18 @@ end
 local function RunTestCommand(pc, action, param)
     local uid = pc and tonumber(UGCGameSystem.GetUIDByPlayerController(pc))
     if not Authorized(pc, uid) then return false, "仅限已完成读档的本地 PIE 授权 GM 本人" end
+    if action == "LoginDays" then
+        local raw = tostring(param or ""):match("^%s*(%d+)%s*$")
+        local days = tonumber(raw)
+        if not days or days > 2147483647 then return false, "请输入非负整数天数" end
+        local state, reason = require("Script.Common.Utils.TaskCenterServer").Current(pc)
+        if not state then
+            return false, reason == "period" and "请先恢复真实时间" or "任务存档未就绪"
+        end
+        local before = state.loginDays
+        state.loginDays = days
+        return true, "累计登录 "..before.." → "..days.." 天，重新打开任务中心查看"
+    end
     local s = { pc = pc, uid = uid, action = action, store = require("Script.gamemode.ControllerExitGame") }
     local data = ReadKitArchive(s)
     if not data then return false, "存档尚未确认；新测试档请先正常保存并重进" end
@@ -745,5 +757,9 @@ function ItemCommands.S_PIETestSupplyReborn(self, param, PC) return TestCommand(
 function ItemCommands.S_PIETestGrantTitle(self, param, PC) return TestCommand(PC, "Title", param) end
 
 function ItemCommands.S_PIETestUnlockAllTitles(self, param, PC) return TestCommand(PC, "AllTitles") end
+
+function ItemCommands.S_PIETestSetLoginDays(self, param, PC)
+    return TestCommand(PC, "LoginDays", param)
+end
 
 return ItemCommands

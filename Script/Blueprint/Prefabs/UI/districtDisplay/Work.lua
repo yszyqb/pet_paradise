@@ -33,12 +33,13 @@ local RICH_FONT_SRC = "/Engine/EngineFonts/Roboto.Roboto"
 --- 四条文本的字号 / 颜色（对齐 4 张底图：牌匾是奶油底用深褐字，三条棕底用米白/金字）
 local AREA_TEXT_SIZE = 22
 local AREA_TEXT_COLOR = "4C2C19"
-local GOLD_TEXT_SIZE = 17
-local GOLD_TEXT_COLOR = "FFF1AB"
-local VALUE_TEXT_SIZE = 17
-local VALUE_TEXT_COLOR = "FFF9EF"
-local DROP_TEXT_SIZE = VALUE_TEXT_SIZE
-local DROP_WIDTH, DROP_HEIGHT = 340, 64
+local BAR_TEXT_SIZE = 17
+local REQUIREMENT_LABEL_COLOR, REQUIREMENT_VALUE_COLOR = "FFF0D4", "FFE08A"
+local PLAIN_REWARD_BAR = "Asset/UI/WorkAreaPlate/T_WorkBar_Exp.T_WorkBar_Exp"
+local EXP_LABEL_COLOR, EXP_TEXT_COLOR = "ECF6EA", "C2F5DA"
+local DROP_CHANCE_COLOR = "FFE08A"
+local DROP_WIDTH, DROP_HEIGHT = 340, 72
+local FIXED_PLATE_SCALE = 0.90 -- 远近使用同一屏幕逻辑尺寸；保留 DPI 与相机投影
 local DROP_TOP = 175
 local DROP_TEXT_COLOR = "FFF8EB"
 local BAR_TEXT_SHADOW = "3A1400"
@@ -125,7 +126,7 @@ local function BuildFontTag(text, size, color, shadow, shadowOffset)
 	)
 end
 
---- 区域名：v5 配置优先（"11区·星辰矿场"），老区回落到等级称呼
+--- 二级区显示实际区号与一级同档称呼；老区沿用其原始等级称呼。
 --- @param targetActor AActor|nil
 --- @param cfg table|nil WorkAreaConfig 区域配置
 --- @return string
@@ -141,7 +142,35 @@ local function BuildAreaName(targetActor, cfg)
 	return tier.name
 end
 
---- 材料掉落两行文本（最多两条，按配置顺序）；无配置返回 nil
+--- 三条信息条各用相同的字号、字型、描边和渲染比例。
+local function BuildBarText(text, color)
+	return BuildFontTag(text, BAR_TEXT_SIZE, color, BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET)
+end
+
+--- 仅显示真实派遣门槛：老区对照 Pet:StartWork 的 floor(宠物等级/10)+1，
+--- 新区对照 WorkAreaSystem.CheckAssignment，不把配置中的打工等级折算成宠物等级。
+local function BuildRequirementText(targetActor, cfg)
+	local petLevel, reborn
+	if cfg and not cfg.IsLegacy then
+		petLevel, reborn = tonumber(cfg.LevelReq), tonumber(cfg.RebornReq)
+	elseif targetActor then
+		local workingLevel = tonumber(targetActor.Level)
+		if workingLevel and workingLevel > 0 then
+			petLevel = math.max(1, (math.ceil(workingLevel) - 1) * 10)
+		end
+	end
+	local value = petLevel and string.format("%d级", petLevel) or "待同步"
+	if petLevel and reborn and reborn > 0 then
+		value = value .. string.format(" · %d转", reborn)
+	end
+	return BuildBarText("等级需求 ", REQUIREMENT_LABEL_COLOR) .. BuildBarText(value, REQUIREMENT_VALUE_COLOR)
+end
+
+local function BuildExperienceText(value)
+	return BuildBarText("经验　", EXP_LABEL_COLOR) .. BuildBarText(FormatNumber(value), EXP_TEXT_COLOR)
+end
+
+--- 材料掉落按原有配置顺序，每条独立成行；无配置返回 nil
 --- @param cfg table|nil
 --- @return string|nil
 local function BuildDropText(cfg)
@@ -152,29 +181,22 @@ local function BuildDropText(cfg)
 	for _, drop in ipairs(cfg.Drops) do
 		local itemName = drop.ItemName or tostring(drop.ItemID)
 		local item = string.format("%s ×%d", itemName, drop.Count)
-		local chance = string.format("   %d%%", drop.ChancePercent)
-		lines[#lines + 1] = BuildFontTag(item, DROP_TEXT_SIZE, DROP_TEXT_COLOR, BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET)
-			.. BuildFontTag(chance, DROP_TEXT_SIZE, GOLD_TEXT_COLOR, BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET)
+		local chance = string.format("　%2d%%", drop.ChancePercent)
+		lines[#lines + 1] = BuildBarText(item, DROP_TEXT_COLOR) .. BuildBarText(chance, DROP_CHANCE_COLOR)
 	end
 	return table.concat(lines, "\n")
 end
 
---- 设置控件显隐（1 = Collapsed，0 = Visible）
---- @param widget UWidget|nil
---- @param collapsed boolean
-local function SetWidgetCollapsed(widget, collapsed)
-	if widget == nil then
-		return
-	end
-	local target = collapsed and 1 or 0
-	local ok = pcall(function()
-		widget.Visibility = target
+--- UWidget.Visibility 为蓝图只读字段；直接赋值可能静默失败，须走原生 setter。
+--- Hidden 保留画布高度，不让掉落缺失时整个牌匾漂移。
+local function SetWorkWidgetVisible(widget, visible)
+	if not widget then return false end
+	local target = visible and 3 or 2 -- HitTestInvisible / Hidden
+	local ok, verified = pcall(function()
+		widget:SetVisibility(target)
+		return widget:GetVisibility() == target
 	end)
-	if not ok then
-		pcall(function()
-			widget:SetVisibility(target)
-		end)
-	end
+	return ok and verified
 end
 
 --- 写入一条文本（内容没变就不重设，避免每秒重排）
@@ -199,32 +221,76 @@ local function SetWorkText(self, widgetName, text)
 	if not ok then
 		return false
 	end
-	if widgetName == "Txt_Drop" then
-		-- 等 Slate 完成排版后再读尺寸。首帧按默认富文本行高保守缩放。
-		self._DropMeasure = 3
-		pcall(function() widget:SetRenderScale({X=0.7,Y=0.7}) end)
-	end
 	self._LastWorkTexts[widgetName] = text
 	return true
 end
 
+--- 先写实际富文本（或清掉设计时示例），再允许绘制掉落。
+--- 仅在同一 Actor 的 AreaId 尚未同步时用上一次已确认配置；换对象不沿用旧掉落。
+local function UpdateDropDisplay(self, dropText)
+	local didWrite = SetWorkText(self, "Txt_Drop", dropText or "")
+	local hasDrop = dropText ~= nil and didWrite
+	if self._ShownWorkDrops ~= hasDrop then
+		local plate = SetWorkWidgetVisible(GetCachedWidget(self, "Img_Drop"), hasDrop)
+		local text = SetWorkWidgetVisible(GetCachedWidget(self, "Txt_Drop"), hasDrop)
+		if plate and text then self._ShownWorkDrops = hasDrop end
+	end
+end
+
+local function ResolveAreaConfig(self, targetActor)
+	if self._WorkConfigActor ~= targetActor then
+		self._WorkConfigActor = targetActor
+		self._WorkConfig = nil
+	end
+	if not targetActor then return nil end
+	local foundId, areaId = pcall(function() return targetActor.AreaId end)
+	if not foundId or areaId == nil then return self._WorkConfig end
+	self._WorkConfig = WorkAreaSystem.GetAreaConfig(areaId)
+	return self._WorkConfig
+end
+
 --- 安全设置引擎侧显示距离参数
 --- @param self Work_C
-local function ApplyShowDistanceParams(self)
+local function ApplyShowDistanceParams(self, cfg)
+	-- 旧区仍为 30 米。二级地块更大：按触发盒半对角线加进场缓冲，
+	-- 覆盖通往地块的落点；不扩大触发范围，不关闭遮挡或出屏剔除。
+	local limit = WORK_UI_MAX_SHOW_DISTANCE
+	if cfg and not cfg.IsLegacy then
+		limit = cfg.Index == 20 and 7000 or 4000
+		local ok, radius = pcall(function()
+			local extent = self.TargetWorkArea.Box:GetScaledBoxExtent()
+			return math.sqrt(extent.X*extent.X + extent.Y*extent.Y)
+		end)
+		if ok and radius > 0 then
+			limit = math.max(limit, math.min(7500, math.ceil(radius + 1100)))
+		end
+	end
 	local ok = pcall(function()
 		-- ObjectPositionWidget 官方参数：MaxShowDistance 控制超出距离后隐藏
 		if self.ParamInfo then
-			self.ParamInfo.MaxShowDistance = WORK_UI_MAX_SHOW_DISTANCE
+			self.ParamInfo.MaxShowDistance = limit
 			self.ParamInfo.BOutScreenHide = true
 			self.ParamInfo.BBeOcclusionHide = true
 		end
 		-- DistanceThreshold 仅用于跨阈值事件，保持与显示距离一致，避免误导
-		self.DistanceThreshold = WORK_UI_MAX_SHOW_DISTANCE
+		self.DistanceThreshold = limit
+	end)
+	pcall(function()
+		local params = self.ParamInfo
+		if params then
+			-- FWidgetParamInfo 的两端取相同值；既不按距离抬升，也不摁住屏幕坐标。
+			-- 不写 LocOffset，保留各区原始世界偏移（10区 1000 cm，其余通常 300 cm）。
+			params.LerpFromOffsetScale = 1.0
+			params.LerpToOffsetScale = 1.0
+			params.LerpFromScale = FIXED_PLATE_SCALE
+			params.LerpToScale = FIXED_PLATE_SCALE
+			params.bUIOffsetScaleWithRenderScale = false
+		end
 	end)
 	return ok
 end
 
---- 从目标打工区读取并刷新 3DUI 四条文本（区域 / 金币 / 经验 / 材料掉落）
+--- 从目标区域读取并刷新 3DUI（区名 / 等级需求 / 经验 / 材料掉落）
 --- @param self Work_C
 local function RefreshWorkTexts(self)
 	local targetActor = self.TargetWorkArea
@@ -238,36 +304,15 @@ local function RefreshWorkTexts(self)
 		end
 	end
 
-	local cfg = nil
-	local level = 0
-	local gold = 0
-	local exp = 0
-	if targetActor then
-		-- Level 字段为空时用 GameAttribute 兜底，并回写字段供后续 Tick 直接使用
-		if targetActor.Level == nil then
-			local okLevel, levelResult = pcall(function()
-				return UGCAttributeSystem.GetGameAttributeValue(targetActor, "Level")
-			end)
-			targetActor.Level = (okLevel and levelResult ~= nil) and levelResult or 0
-		end
-		level = tonumber(targetActor.Level) or 0
-		gold = targetActor.BaseWorkGold or 0
-		exp = targetActor.BaseWorkExp or 0
-		local areaId = nil
-		local okArea = pcall(function()
-			areaId = targetActor.AreaId
-		end)
-		if okArea and areaId ~= nil then
-			cfg = WorkAreaSystem.GetAreaConfig(areaId)
-		end
-	end
+	local cfg = ResolveAreaConfig(self, targetActor)
+	local exp = cfg and cfg.BaseExp or (targetActor and targetActor.BaseWorkExp)
+	-- 3D 展示不向区域 Actor 回写等级或任何属性。
 
-	-- v5 区按配置表展示（蓝图实例上的 BaseWorkGold/BaseWorkExp 可能还没按 v5 校正）
-	if cfg ~= nil then
-		gold = cfg.BaseGold
-		exp = cfg.BaseExp
+	-- 部分客户端会在回调后才同步目标 Actor；切换区域或迟到时再应用一次。
+	local key = cfg and cfg.AreaId or false
+	if self._PlateDistanceKey ~= key and self.ParamInfo and ApplyShowDistanceParams(self, cfg) then
+		self._PlateDistanceKey = key
 	end
-
 	-- 1) 区域名（牌匾）：深褐字，奶油底不加阴影
 	local name = BuildAreaName(targetActor, cfg)
 	local index, label = name:match("^(%d+区)·(.+)$")
@@ -276,49 +321,59 @@ local function RefreshWorkTexts(self)
 		title = BuildFontTag(index .. " · ", 18, "875122") .. BuildFontTag(label, AREA_TEXT_SIZE, AREA_TEXT_COLOR)
 	end
 	SetWorkText(self, "Txt_Rich", title)
-	-- 2) 金币：金币图标已在底图上，这里只放数值
-	SetWorkText(self, "Txt_Gold", BuildFontTag(FormatNumber(gold), GOLD_TEXT_SIZE, GOLD_TEXT_COLOR,
-		BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET))
-	-- 3) 经验：底图无图标，带「经验」前缀
-	SetWorkText(self, "Txt_Exp", BuildFontTag("经验 " .. FormatNumber(exp), VALUE_TEXT_SIZE, VALUE_TEXT_COLOR,
-		BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET))
-	-- 4) 材料掉落：两行，无配置则整条收起
-	local dropText = BuildDropText(cfg)
-	if dropText ~= nil then
-		SetWorkText(self, "Txt_Drop", dropText)
-	end
-	local hasDrop = dropText ~= nil
-	if self._ShownWorkDrops ~= hasDrop then
-		local panel = GetCachedWidget(self, "Img_Drop")
-		local text = GetCachedWidget(self, "Txt_Drop")
-		SetWidgetCollapsed(panel, not hasDrop)
-		SetWidgetCollapsed(text, not hasDrop)
-		if panel and text then self._ShownWorkDrops = hasDrop end
-	end
+	-- 沿用旧蓝图控件名，首行不再拿金币当需求；经验仍用原来的动态值。
+	SetWorkText(self, "Txt_Gold", BuildRequirementText(targetActor, cfg))
+	SetWorkText(self, "Txt_Exp", exp ~= nil and BuildExperienceText(exp) or "")
+	UpdateDropDisplay(self, BuildDropText(cfg))
 end
 
--- 保留工作牌原金饰与金币图标。加深承托底、给两条掉落留足行高。
+-- 首行沿用已加载的无币图标棕底，避免旧内嵌金币图被误解成等级门槛。
+local function StyleRequirementBar(self)
+	local row, source = GetCachedWidget(self, "Img_Gold"), GetCachedWidget(self, "Img_Exp")
+	if not row then return end
+	local ok, texture = pcall(function() return source:GetBrush().ResourceObject end)
+	if not ok or not texture then
+		ok, texture = pcall(function()
+			return UGCObjectUtility.LoadObject(UGCGameSystem.GetUGCResourcesFullPath(PLAIN_REWARD_BAR))
+		end)
+	end
+	if ok and texture and pcall(function() row:SetBrushFromTexture(texture, false) end) then
+		return
+	end
+	-- 旧资源尚未热载时不显示误导的金币图；本地正常路径保留原棕底。
+	SetWorkWidgetVisible(row, false)
+end
+
+-- 保留工作牌原金饰。加深承托底、给两条掉落留足行高。
 local function StyleWorkBars(self)
+	StyleRequirementBar(self)
 	for _, name in ipairs({"Img_Gold", "Img_Exp", "Img_Drop"}) do
 		local w = GetCachedWidget(self, name)
 		if w then
 			pcall(function() w:SetColorAndOpacity({R=0.64,G=0.72,B=0.84,A=1}) end)
 		end
 	end
+	-- 同一原生 Canvas 的金／经验／掉落文字，每条均使用原生居中锚点；
+	-- 只扩大掉落区域，不按 GetDesiredSize 缩小文字，避免可见字号随排版跳变。
 	local bg = GetCachedWidget(self, "Img_Drop")
+	if bg then pcall(function() bg.Slot:SetSize({X=DROP_WIDTH, Y=DROP_HEIGHT}) end) end
 	local label = GetCachedWidget(self, "Txt_Drop")
-	if bg and label then
-		bg.Slot:SetSize({X=DROP_WIDTH, Y=DROP_HEIGHT})
-		label.Slot:SetPosition({X=DROP_WIDTH/2, Y=DROP_TOP+DROP_HEIGHT/2})
-		label:SetRenderTransformPivot({X=0.5,Y=0.5})
+	if label then
+		pcall(function() label.Slot:SetPosition({X=DROP_WIDTH/2, Y=DROP_TOP+DROP_HEIGHT/2}) end)
+	end
+	for _, name in ipairs({"Txt_Gold", "Txt_Exp", "Txt_Drop"}) do
+		local text = GetCachedWidget(self, name)
+		if text then pcall(function() text:SetRenderScale({X=1,Y=1}) end) end
 	end
 end
 
 function Work_C:Construct()
+	-- 蓝图原有 24 号示例材料在 Slate 第一次绘制前清空；是否展示由配置决定。
+	UpdateDropDisplay(self, nil)
 	pcall(StyleWorkBars, self)
 	local ok = pcall(function()
 		ApplyShowDistanceParams(self)
-		self:SetRenderTransformPivot({ X = 0.5, Y = 0.5 })
+		self:SetRenderTransformPivot({ X = 0.5, Y = 0 })
 	end)
 	if not ok then
 		-- 保持静默：参数失败不影响显示
@@ -330,23 +385,13 @@ end
 --- 导致"镜头转过来闪一下全显示然后消失"或"靠近了也不显示"
 function Work_C:Event_InitParamEnd()
 	local ok = pcall(function()
-		-- 再次确保显示距离写入（InitParam 后 ParamInfo 可能被引擎刷新）
-		ApplyShowDistanceParams(self)
+		-- InitParam 会替换 ParamInfo；拿到目标后按实际地块重设距离。
+		self._PlateDistanceKey = nil
 		self.TargetWorkArea = self:GetTargetActor()
 		RefreshWorkTexts(self)
 	end)
 	if not ok then
 		-- 保持静默
-	end
-end
-
--- 自动尺寸的富文本在不同设备上可能使用不同的回退字体。只缩小，不放大。
-local function FitDrop(self)
-	local label = GetCachedWidget(self, "Txt_Drop")
-	local size = label:GetDesiredSize()
-	if size.X > 0 and size.Y > 0 then
-		local scale = math.min(1, (DROP_WIDTH-32)/size.X, (DROP_HEIGHT-10)/size.Y)
-		label:SetRenderScale({X=scale,Y=scale})
 	end
 end
 
@@ -371,10 +416,6 @@ local function CheckPlateBounds(self)
 end
 
 function Work_C:Tick(MyGeometry, InDeltaTime)
-	if self._DropMeasure and self._DropMeasure > 0 then
-		self._DropMeasure = self._DropMeasure - 1
-		pcall(FitDrop, self)
-	end
 	if not self._NoPlateGeometry then
 		local ok = pcall(CheckPlateBounds, self)
 		if not ok then
@@ -410,7 +451,9 @@ function Work_C:Destruct()
 	self._WorkWidgetCache = nil
 	self._LastWorkTexts = nil
 	self._ShownWorkDrops = nil
-	self._DropMeasure = nil
+	self._WorkConfigActor = nil
+	self._WorkConfig = nil
+	self._PlateDistanceKey = nil
 	self._PlateInside = nil
 	self._NoPlateGeometry = nil
 end

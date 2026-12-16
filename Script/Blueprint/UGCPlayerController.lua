@@ -1389,6 +1389,7 @@ function UGCPlayerController:RefreshPlayerCombatPower()
                     if self._combatPower ~= combatPower then
                         --[[ output log disabled ]]
                         self._combatPower = combatPower
+                        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(self,"cp",math.floor(combatPower)) end)
                     else
                         --[[ output log disabled ]]
                     end

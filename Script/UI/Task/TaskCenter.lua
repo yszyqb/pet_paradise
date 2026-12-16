@@ -63,6 +63,7 @@ local function detach(self)
     s.closed=true
     if s.visit then s.visit.resume=nil;s.visit=nil end
     clear(self,s,"resumeTimer")
+    clear(self,s,"syncRetry")
     if s.guard then Guard.Exit(s.guard);s.guard=nil end
     clear(self,s,"timeout")
     cancelRequest(s)
@@ -146,7 +147,7 @@ local HINTS={
     giftHit="前往主城，攻击惊喜礼盒", giftGold="前往主城，单次攻击惊喜礼盒获得至少 1000 金币",
     assist="到其他玩家的打工宠物旁助力", cityAssist="帮助同城好友的打工宠物",
     ride="前往游乐场，乘坐摩天轮、木马或跳楼机", species="收集不同种类的宠物", pets="继续收集宠物",
-    petLevel="为宠物积累经验，提升等级", enterArea3="前往 3 级打工区", enterArea11="前往 11 区星辰矿场",
+    petLevel="为宠物积累经验，提升等级", enterArea3="前往 3 级打工区", enterArea11="前往 11 区初级打工区",
     starUp="给宠物升星，或解锁第 2 个词条槽", cp="继续培养宠物并提升战力", guideDone="在成长页中查看未完成的子任务",
     polish="在宠物词条页选择宠物，确认费用后洗练", blueAffix="在宠物词条页选择宠物，确认费用后洗练",
 }
@@ -176,8 +177,11 @@ local function meter(s)
         w.Image_Reward2.Slot:SetSize({X=886*math.min(1,v/cap),Y=8})
     end
 end
+local function growthHeader(s)
+    return s.snap.loginDays and ("累计登录 "..s.snap.loginDays.." 天") or "累计登录 待同步"
+end
 local function header(s)
-    if s.tab==3 then return "7 日成长    ·    "..Config.Refresh.guide end
+    if s.tab==3 then return growthHeader(s).."    ·    "..Config.Refresh.guide end
     local v,cap=points(s)
     local name=s.tab==1 and "今日" or "本周"
     local text=v and (tostring(v).." / "..cap) or "待同步"
@@ -189,11 +193,17 @@ local function safeProgress(s,r)
     if r.threshold and not points(s) then return "待同步" end
     return r.progressText or "待同步"
 end
+local function mayClaim(s)
+    return s.snap.ready and not s.stale and not s.snap.claimPending
+end
 local function stateLabel(s,r)
     if s.busy=="claim" and s.claimRow==r then return "领取中" end
-    if r.claimed then return "已领取" end
-    if r.claimable and s.bridge and s.bridge.Claim and s.snap.ready and not r.unavailable then return "领取" end
     if s.busy=="read" then return "同步中" end
+    if not s.snap.ready or s.stale then return "重试同步" end
+    if r.locked then return s.snap.loginDays and "未解锁" or "待同步" end
+    if r.claimed then return "已领取" end
+    if s.snap.claimPending and r.claimable then return "核对领取" end
+    if r.claimable and s.bridge and s.bridge.Claim and mayClaim(s) and not r.unavailable then return "领取" end
     if r.threshold then return "查看奖励" end
     if r.complete then return "查看详情" end
     local goal=focusGoal(r)
@@ -221,9 +231,9 @@ local function body(s,r)
             lines[#lines+1]="50 枚碎片可合成 1 个自选箱。本档奖励为 10 枚碎片。"
         end
     end
-    local note=s.note or s.error or r.unavailable
+    local note=s.error or s.note or (s.snap.claimPending and "有奖励正在核对，进度仍可查看。") or r.unavailable
     if s.busy then note=s.busy=="read" and "正在同步任务进度…" or "正在等待服务器确认，请勿重复领取。" end
-    if not note and r.complete and not r.claimed and stateLabel(s,r)~="领取" then note="目标已达成，奖励领取尚未开放。" end
+    if not note and r.complete and not r.claimed and stateLabel(s,r)~="领取" then note="目标已达成，请刷新进度后领取。" end
     if note then lines[#lines+1]=""; lines[#lines+1]=note end
     return table.concat(lines,"\n")
 end
@@ -277,10 +287,33 @@ local function dual(a,b,txt,cols,rows)
         set(b,txt);vis(a,false)
     end
 end
+-- 原生分页独立于不可命中的显示层；缺控件时维持原单行导航。
+local function wirePager(self,s)
+    local p={}
+    for _,key in ipairs({"Panel","Prev","Next","PrevLabel","NextLabel","Count"}) do
+        p[key]=self:ResolveWidget("DlyPager"..key)
+        if not p[key] then return end
+    end
+    if not p.Panel.Slot or not p.Panel.Slot.SetPosition then return end
+    vis(p.Panel,false)
+    if not self.TaskPagerBound then
+        local function turn(owner,n)
+            local live=owner.TaskV2
+            if not live or not live.pager or live.page~=n or live.boxes or live.tab==3 or live.guideOpen or live.visit then return end
+            local idx=live.pager.row
+            if idx and live.rows and live.rows[idx] and live.rows[idx].nav=="page" then owner:OnTaskRowClicked(idx) end
+        end
+        p.Prev.OnMouseButtonDownEvent:Bind(function(owner) turn(owner,2) end,self)
+        p.Next.OnMouseButtonDownEvent:Bind(function(owner) turn(owner,1) end,self)
+        self.TaskPagerBound=true
+    end
+    s.pager=p
+end
 function Journal.Setup(self,s)
     local ok,j=pcall(skinData,self)
     if not ok or not j then return end
     s.journal=j
+    pcall(wirePager,self,s)
     set(j.PillLabel,"原有任务")
     set(j.Caption,"任务中心")
     journalFrames(self,s)
@@ -289,20 +322,21 @@ end
 function Journal.Click(self,s,k,key,orig)
     click(self,s.journal and s.journal[k] or orig,key)
 end
-function Journal.Detail(s,r,label)
+function Journal.Detail(self,s,r,label)
     local d=s.journal
     if not d then return end
     local v,cap=points(s)
     local sync=not s.snap.ready or (r.threshold and v==nil)
-    local state=sync and "待同步" or label=="领取中" and label or r.claimed and "已领取" or
+    local state=sync and (s.error and "同步未成功" or "待同步") or r.locked and (s.snap.loginDays and "未解锁" or "待同步") or label=="领取中" and label or r.claimed and "已领取" or
         (r.complete and ((label=="领取") and "可领取" or "已达成")) or
-        (r.unavailable and "暂未开放" or "进行中")
+        (r.unavailable and not r.subtasks and "暂未开放" or "进行中")
     local c=(sync or r.unavailable) and "947454" or (r.complete or r.claimed) and "448456" or "B55B22"
     local total=s.tab==1 and (Config.DayMax or cap) or cap
-    local top=s.tab==3 and "7 日成长" or (s.tab==1 and "今日活跃   " or "本周活跃   ")..
+    local top=s.tab==3 and growthHeader(s) or (s.tab==1 and "今日活跃   " or "本周活跃   ")..
         (v and (v.." / "..total) or "待同步")
     local refresh=Config.Refresh[CATEGORIES[s.tab]] or ""
-    if s.tab~=3 and v and v>=cap and cap<total then refresh=cap.." 档已满  ·  "..refresh end
+    if s.stale and s.snap.ready then refresh="上次同步  ·  "..refresh
+    elseif s.tab~=3 and v and v>=cap and cap<total then refresh=cap.." 档已满  ·  "..refresh end
     set(d.Activity,top)
     set(d.Refresh,refresh)
     local ratio=s.tab==3 and 0 or (v and math.min(1,math.max(0,v/total)) or 0)
@@ -321,6 +355,8 @@ function Journal.Detail(s,r,label)
         vis(d["Tab"..i],i==s.tab)
         set(d["TabText"..i],name,i==s.tab and "FFFDF4" or "83582D")
     end
+    local pager=s.pager
+    if pager then pager.row=nil;vis(pager.Panel,false) end
     for i=1,7 do
         local a=s.rows[i]
         local bg,txt=d["Row"..i],d["Text"..i]
@@ -333,6 +369,21 @@ function Journal.Detail(s,r,label)
             local title=s.journalSpecs[i].Name or ""
             if a.nav=="boxes" then title=title:gsub("%s*>$","") end
             set(txt,title,kind=="Box" and "FFFFFF" or kind=="Focus" and "9F5013" or kind=="Done" and "46754A" or "704A29")
+            if a.nav=="page" and pager then
+                pager.row=i
+                pager.Panel.Slot:SetPosition({X=96,Y=250+(i-1)*104})
+                vis(bg,false);vis(txt,false)
+                local bar,oldTitle=self.RenWuLan:GetRowWidgets(i)
+                vis(bar,false);vis(oldTitle,false)
+                local first=s.page==1
+                pager.Prev:SetBrushFromTexture(first and d.tex.Pill or d.tex.Tab,false)
+                pager.Next:SetBrushFromTexture(first and d.tex.Tab or d.tex.Pill,false)
+                set(pager.PrevLabel,"<  上一页",first and "A18463" or "673910")
+                set(pager.NextLabel,"下一页  >",first and "673910" or "A18463")
+                set(pager.Count,s.page.." / 2","81552F")
+                vis(pager.Prev,true,not first);vis(pager.Next,true,first)
+                pager.Panel:SetVisibility(V.SelfHitTestInvisible)
+            end
         end
     end
 end
@@ -343,7 +394,7 @@ local function detail(self,s)
     local r=current(s)
     if not r then return end
     local w=s.w
-    local count=not s.snap.ready and "待同步" or (r.claimed and "已领取" or
+    local count=not s.snap.ready and "待同步" or r.locked and "未解锁" or (r.claimed and "已领取" or
         r.altEvent and (r.complete and "已达成" or "进行中") or safeProgress(s,r))
     self.DetailCounterText=count
     set(w.TextBlock_67,r.name)
@@ -364,26 +415,41 @@ local function detail(self,s)
     vis(w.Image_386,true)
     self.Button_98:SetIsEnabled(true)
     vis(self.Button_98,true,true)
-    Journal.Detail(s,r,label)
+    Journal.Detail(self,s,r,label)
+end
+-- ScaleToFit 先处理 DPI 和等比布局，再只补齐留边的轴。画面和热区共用设计画布。
+local function fitTaskViewport(self,s)
+    if not WidgetLayoutLibrary or not WidgetLayoutLibrary.GetViewportSize then return end
+    local size=WidgetLayoutLibrary.GetViewportSize(self)
+    if not size or size.X<=0 or size.Y<=0 then return end
+    if s.viewportW==size.X and s.viewportH==size.Y then return end
+    local canvas=self:ResolveWidget("SizeBox_0")
+    if not canvas then return end
+    local ratio=(size.X/1920)/(size.Y/1080)
+    canvas:SetRenderTransformPivot({X=.5,Y=.5})
+    canvas:SetRenderScale({X=math.max(1,ratio),Y=math.max(1,1/ratio)})
+    s.viewportW,s.viewportH=size.X,size.Y
 end
 local function render(self,s)
     if not isLive(self,s) then return end
+    fitTaskViewport(self,s)
     local view=s.snap
     local list=view[CATEGORIES[s.tab]]
     if s.boxes then list=s.tab==1 and view.dailyBoxes or view.weeklyBoxes end
     local perPage=PAGE_SIZE[s.tab]
     local start=(s.page-1)*perPage
     local rows,specs={},{}
+    local canClaim=mayClaim(s)
     local function add(r,label,ready)
         rows[#rows+1]=r
-        specs[#specs+1]={Name=label,Claimable=ready or r.claimable==true,Claimed=r.claimed==true}
+        specs[#specs+1]={Name=label,Claimable=canClaim and (ready or r.claimable==true),Claimed=r.claimed==true}
     end
     for i=start+1,math.min(start+perPage,#list) do
         local row=list[i]
         local prefix=""
         if row.subtasks then prefix="第 "..i.." 天    "
         elseif row.threshold then prefix=row.threshold.."   " end
-        local tag=row.claimable and "  •" or ""
+        local tag=row.locked and s.snap.loginDays and "  未解锁" or canClaim and row.claimable and "  可领取" or ""
         add(row,prefix..row.name..tag)
     end
     if s.tab~=3 then
@@ -393,7 +459,7 @@ local function render(self,s)
             add({nav="page"},s.page==1 and "下一页   1 / 2  >" or "<  上一页   2 / 2")
             local ready=0
             for _,box in ipairs(s.tab==1 and view.dailyBoxes or view.weeklyBoxes) do
-                if box.claimable then ready=ready+1 end
+                if canClaim and box.claimable then ready=ready+1 end
             end
             add({nav="boxes"},ready>0 and ("活跃宝箱   "..ready.." 可领") or "活跃宝箱     >")
         end
@@ -425,16 +491,19 @@ local function confirmed(view,r)
     return false
 end
 -- 每次请求、离开页面和超时都会使旧回包失效。失败不预扣、不本地置已领。
-local function request(self,s,claim)
+local function request(self,s,claim,fresh,attempt)
     if not isLive(self,s) or s.busy then return false end
+    clear(self,s,"syncRetry")
+    attempt=attempt or 0
     local bridge=s.bridge
     local pc=self:GetPlayerController()
     if not pc or not bridge or not bridge.Read then
-        s.error="当前仅能查看任务规则，进度尚未同步。"
+        s.error="当前无法取得任务进度，请稍后重试。"
+        s.stale=true
         render(self,s)
         return false
     end
-    if claim and (not bridge.Claim or not claim.claimable or not s.snap.ready or
+    if claim and (not bridge.Claim or not claim.claimable or not mayClaim(s) or
         claim.claimed or claim.unavailable or not claim.complete or claim~=current(s)) then
         return false
     end
@@ -454,45 +523,62 @@ local function request(self,s,claim)
     s.busy=claim and "claim" or "read"
     s.claimRow=claim
     local oldDay,oldWeek=s.snap.day,s.snap.week
-    local function receive(view,err)
+    local function receive(view,err,code)
         if not isLive(self,s) or serial~=s.serial or not s.busy then return end
         clear(self,s,"timeout")
         cancelRequest(s)
         s.busy,s.claimRow=nil,nil
-        local accepted=valid(view) and view.ready==true and not err
+        local accepted=valid(view) and view.ready==true
         if accepted then
             s.snap=view
+            s.stale=false
+            if view.testing then s.note="模拟日期仅测试进度，恢复真实时间后可领奖。" end
             if claim then
                 local same=claim.category=="guide" or
                     ((claim.category=="daily" or claim.category=="dailyBox") and oldDay==view.day) or
                     ((claim.category=="weekly" or claim.category=="weeklyBox") and oldWeek==view.week)
-                local message=same and confirmed(view,claim) and (claim.name.." · 已领取") or
-                    "未确认领取，请刷新进度。"
-                tip(message)
+                if same and confirmed(view,claim) then
+                    tip(claim.name..(view.queued and " · 已登记，部分道具待补发" or " · 已领取"))
+                else
+                    s.error=err or (view.claimPending and "奖励正在核对，暂勿重复领取。") or "本次领取未确认。"
+                    -- 写档结果未确认但无已知待确认凭据时，只允许先做一次权威查询。
+                    if not view.claimPending and (code=="claimFailed" or not code) then s.stale=true end
+                    tip(s.error)
+                end
             end
         else
-            -- 同步或领取失败后丢弃旧状态，不能继续点旧奖励或使用上一周期进度。
-            s.snap=Rules.GetSnapshot(nil)
-            s.error=type(err)=="string" and err~="" and err or "任务进度尚未同步，点击当前页签可重试。"
-            if claim then tip("尚未确认领取，请刷新任务进度。") end
+            -- 保留已显示的权威数据作为上次快照，但不可凭旧快照继续领奖。
+            s.stale=true
+            s.error=type(err)=="string" and err~="" and err or "任务同步失败，请重试。"
+            if claim then tip("本次领取未确认，请先核对进度。") end
+            if not claim and not s.snap.ready and attempt<2 and
+                (code=="wait" or code=="busy" or code=="missing" or code=="timeout") then
+                local scheduled,h=pcall(UGCGameSystem.SetTimer,self,function()
+                    s.syncRetry=nil
+                    if isLive(self,s) and not s.visit and not s.guideOpen and not s.busy then
+                        request(self,s,nil,true,attempt+1)
+                    end
+                end,attempt==0 and .7 or 1.4,false)
+                if scheduled and h then s.syncRetry=h end
+            end
         end
         render(self,s)
     end
     render(self,s)
     local ok,timer=pcall(UGCGameSystem.SetTimer,self,function()
-        receive(nil,"同步超时，点击当前页签重试。")
+        receive(nil,"同步超时，请重试。","timeout")
     end,TIMEOUT,false)
     if not ok or not timer then
         receive(nil,"当前无法同步，请稍后重试。")
         return false
     end
     s.timeout=timer
-    if not claim then s.pc,s.callback=pc,receive end
+    s.pc,s.callback=pc,receive
     local sent,result,err
     if claim then
-        sent,result,err=pcall(bridge.Claim,pc,claim.category,claim.id,receive)
+        sent,result,err=pcall(bridge.Claim,pc,claim.category,claim.id,receive,oldDay,oldWeek)
     else
-        sent,result,err=pcall(bridge.Read,pc,receive)
+        sent,result,err=pcall(bridge.Read,pc,receive,fresh or s.stale or s.snap.claimPending)
     end
     if not sent or result~=true then
         receive(nil,sent and err or "连接失败，点击当前页签重试。")
@@ -615,18 +701,19 @@ local function action(self,s)
     if not r then return end
     local label=stateLabel(s,r)
     if s.busy then tip("正在同步，请稍候。");return end
+    if label=="刷新" or label=="重试同步" or label=="核对领取" then request(self,s,nil,true);return end
+    if r.locked then tip(r.unavailable);return end
     if label=="领取" then request(self,s,r);return end
-    if label=="刷新" then request(self,s);return end
     if label=="已领取" then tip("奖励已领取。");return end
     if r.threshold then
-        s.note=not points(s) and "待同步" or r.unavailable or (r.complete and "已达到本档活跃度，正式领取暂未开放。" or
+        s.note=not points(s) and "待同步" or r.unavailable or (r.complete and "已达到本档活跃度，请刷新进度后领取。" or
             "本档还差 "..math.max(0,r.threshold-r.progress).." 活跃。")
         detail(self,s)
         tip(r.rewardText)
         return
     end
     if r.complete then
-        s.note=r.unavailable or "目标已达成，奖励领取尚未开放。"
+        s.note=r.unavailable or "目标已达成，请刷新进度后领取。"
         detail(self,s)
         tip(s.note)
         return
@@ -680,6 +767,8 @@ function Center.Attach(T)
         -- 设计器预览层默认可见。旧页和资源不全时始终让出原界面。
         local host=self:ResolveWidget("DailyJournal")
         if host then vis(host,false) end
+        local pager=self:ResolveWidget("DlyPagerPanel")
+        if pager then vis(pager,false) end
         if self.bUseOriginalTaskPage then return original.Construct(self) end
         local ok,w=pcall(resolve,self)
         if not ok or not w then
@@ -691,6 +780,9 @@ function Center.Attach(T)
             bridge=hasBridge and bridge or nil}
         self.TaskV2=s
         self.RenWuLan.ParentWidget=self
+        -- 根槽位已四向拉伸，设计画布和原生按钮共用同一个缩放变换。
+        local scale=self:ResolveWidget("ScaleBox_0")
+        if scale and scale.SetStretch then scale:SetStretch(2) end -- EStretch.ScaleToFit
         s.guard="TaskCenter."..tostring(self)
         Guard.Enter(s.guard)
         if self.RenWuLan.CancelEnterMotion then self.RenWuLan:CancelEnterMotion() end

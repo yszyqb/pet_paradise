@@ -3117,12 +3117,12 @@ end
 
 --- 服务端：传送玩家到指定地图地点
 --- @param self UGCPlayerController_C 玩家控制器
---- @param num number 1=原打工入口 / 2=清洗 / 3=用餐区 / 4=娱乐区 / 101..120=打工区 1..20
+--- @param num number 1=原打工入口 / 2=清洗 / 3=用餐区 / 4=娱乐区 / 5=摩天轮 / 101..120=打工区 1..20
 function CF_KHDRPC.Map(self, num)
     if not self or not self:HasAuthority() or type(num) ~= "number" or num ~= math.floor(num) then return end
     local capturedFollowPets = nil
     local mapTargetLocation = ATLAS_WORK_POINTS[num - 100]
-    if not mapTargetLocation and (num < 1 or num > 4) then return end
+    if not mapTargetLocation and (num < 1 or num > 5) then return end
     if self and self:HasAuthority() then
         RestoreMovementBeforeTutorialTeleport(self)
         capturedFollowPets = CaptureFollowPetsForMapTeleport(self)
@@ -3140,6 +3140,10 @@ function CF_KHDRPC.Map(self, num)
         mapTargetLocation = { X = 24050.417969, Y = 40459.285156, Z = 300 }
     elseif num == 4 then
         mapTargetLocation = { X = 19119.066406, Y = 37994.769531, Z = 275.316925 }
+    elseif num == 5 then
+        -- 复用现有新手引导的摩天轮入口坐标，落在当前摩天轮触发盒内。
+        local point = TUTORIAL_TELEPORT_POSITIONS.Play
+        mapTargetLocation = { X = point.X, Y = point.Y, Z = point.Z }
     end
     if mapTargetLocation then
         PlayerCharacter:K2_SetActorLocation(mapTargetLocation)
@@ -4158,7 +4162,17 @@ end
 
 -- 只允许操作发送者自己的佩戴位，所有属性和可用性由服务端决定。
 function CF_KHDRPC.ServerRPC_TitleBook(self, action, key)
-    if not self:HasAuthority() or (action ~= "sync" and action ~= "wear") then return end
+    if not self:HasAuthority() then return end
+    if action=="viewed" then
+        if type(key)~="number" or key<1 or key>=math.huge or key~=math.floor(key) then return end
+        local titles=require("Script.Common.Utils.TitleSystem")
+        local called,confirmed=pcall(titles.SyncViewed,self,key)
+        if called and confirmed then titles.SendSnapshot(self,action,true) end
+        return
+    end
+    if action=="open" then
+        if type(key)~="number" or key<1 or key>2147483647 or key~=math.floor(key) then return end
+    elseif action~="sync" and action~="wear" then return end
     local config = require("Script.Common.Utils.TitleConfig")
     local titles = require("Script.Common.Utils.TitleSystem")
     local uid = UGCGameSystem.GetUIDByPlayerController(self)
@@ -4177,17 +4191,14 @@ function CF_KHDRPC.ServerRPC_TitleBook(self, action, key)
         if rank == 1 and score and score > 0 then held[entry.Key] = true end
     end
     local before = titles.GetWearing(self)
-    local ok = titles.RefreshDynamic(self, held, confirmed)
+    local ok = titles.RefreshDynamic(self, held, confirmed, true)
+    if ok then pcall(titles.SyncViewed,self,nil,confirmed) end
     if action == "wear" then
         ok = ok and type(key) == "string" and (key == "" or config.Has(key)) and titles.SetWearing(self, key)
     end
     local current = titles.GetWearing(self) or ""
     local item = config.Get(current)
-    local owned = {}
-    for _, entry in ipairs(config.LIST) do
-        if titles.IsUnlocked(self, entry.Key) then owned[#owned + 1] = entry.Key end
-    end
-    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTitleBook", current, ok == true, action, table.concat(owned, ","))
+    titles.SendSnapshot(self,action,ok,action=="open" and key or nil)
     -- 广播服务端实际佩戴位，兼容迟加入玩家的 SelectedChenHao 重放。
     if before ~= current or self.SelectedChenHao ~= current or action == "wear" then
         self.SelectedChenHao = current
@@ -4517,7 +4528,7 @@ function CF_KHDRPC.ServerRPC_OpenShopGift(self, itemID)
     ugcprint(prefix .. (ok and " 出口 result=" or " 错误退出 error=") .. tostring(result) .. " reason=" .. tostring(reason))
 end
 
---- 仅允许本人请求任务中心进度。除序号外的任何附加参数均拒绝。
+--- 本人查询仅传序号。领取另传类别、目标和页面日周键，桥接层校验参数及当前周期。
 function CF_KHDRPC.ServerRPC_QueryTaskProgressV2(self, seq, ...)
     return require("Script.Common.Utils.TaskCenterBridge").ServerRPC_QueryTaskProgressV2(self, seq, ...)
 end

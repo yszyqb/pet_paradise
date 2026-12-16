@@ -1,5 +1,4 @@
--- 任务中心：客户端只发短序号，DS 只回当前控制器自己的精简进度。无领奖、写档或事件 RPC。
--- 日/周键不从客户端获取，静态目标与奖励不进网络包。CF 分发和 UI 均用普通 require。
+-- 查询与领奖复用任务通道。日期只用于拒绝过期页面，奖励和进度均由 DS 计算。
 local Bridge = {}
 local System = require("Script.Common.Utils.GrowthTaskSystem")
 local Config = require("Script.Common.Utils.GrowthTaskConfig")
@@ -18,6 +17,9 @@ local function log(s)
     if ugcprint then ugcprint("【TaskCenterBridge】"..s) end
 end
 local errors={
+    claimFailed="本次领取未确认，请刷新核对后再试",
+    claimPending="奖励正在核对，暂勿重复领取",
+    claimRejected="当前不能领取，请核对任务条件",
     wait="玩家存档尚未就绪，请稍后刷新", missing="任务进度尚未同步",
     period="任务周期尚未同步", invalid="任务进度未通过校验",
     busy="刷新过快，请稍后重试", failed="任务同步失败，请稍后重试"
@@ -53,7 +55,8 @@ local function pack(s,area)
     if s.preview or s.simulated or s.test or s.demo or type(s.claimed)~="table"
         or type(s.daily)~="table" or type(s.weekly)~="table" or type(s.guide7d)~="table"
         or not System.NewState(s.day,s.week) then return nil,"invalid" end
-    local out={version=2,day=s.day,week=s.week,area=area}
+    if not uint(s.loginDays,2147483647) then return nil,"invalid" end
+    local out={version=2,day=s.day,week=s.week,area=area,loginDays=s.loginDays}
     for key,p in pairs(nums) do
         local value=s[p[1]][p[2]]
         if value~=nil then
@@ -84,12 +87,22 @@ local function unpackView(w)
     if not s or (w.area~=nil and (not uint(w.area,20) or w.area==0)) then return nil end
     for key,value in pairs(w) do
         local n,c=nums[key],flags[key]
-        if n then
+        if key=="rebornReady" then
+            if value~=0 and value~=1 then return nil end
+        elseif key=="clock" or key=="queued" or key=="claimPending" then
+            if value~=1 then return nil end
+        elseif key=="claimStatus" then
+            if value~="claimFailed" and value~="claimPending" and value~="claimRejected"
+                and value~="period" and value~="busy" and value~="wait" then return nil end
+        elseif n then
             if not uint(value,2147483647) then return nil end
             s[n[1]][n[2]]=value
         elseif c then
             if value~=1 then return nil end
             s.claimed[c[1]][tostring(c[2])]=true
+        elseif key=="loginDays" then
+            if not uint(value,2147483647) then return nil end
+            s.loginDays=value
         elseif key=="dayActivity" or key=="weekActivity" then
             if not uint(value,key=="dayActivity" and Config.DayMax or Config.WeekMax) then return nil end
             s[key]=value
@@ -97,17 +110,46 @@ local function unpackView(w)
             return nil
         end
     end
-    local view=System.GetSnapshot(nil,{state=s,areaIndex=w.area,canClaim=false,policy={livePolish=true,activity="complete"}})
+    if w.loginDays==nil then return nil end
+    local view=System.GetSnapshot(nil,System.LiveContext(s,w.area,w.clock~=1))
+    view.queued=w.queued==1
+    view.claimPending=w.claimPending==1
+    view.claimStatus=w.claimStatus
+    view.testing=w.clock==1
+    if w.rebornReady~=nil then view.rebornReady=w.rebornReady==1 end
     if view.ready==true then return view end
 end
 
 -- 由界面发起；再次刷新会使上次未完成回包失效。界面负责超时提示并可 Cancel。
-function Bridge.Read(pc,callback)
+local hudObserver
+local recentHud=setmetatable({}, {__mode="k"})
+local function request(pc,callback,claim,hud,fresh)
     if type(callback)~="function" or not isSide(pc,false) then return false,errors.failed end
+    local current=pending[pc]
+    local now=UGCGameSystem.GetTimeSeconds(pc)
+    if hud then
+        -- 后台巡检绝不替换前台查询或领奖。丢包后只回收过期请求。
+        if current and now>=current.time and now-current.time<10 then return false end
+    elseif not claim then
+        -- 打开任务页撞上后台查询时复用同一请求，避免触发服务端 350ms 节流。
+        local last=recentHud[pc]
+        if current and current.hud and now>=current.time and now-current.time<0.5 then
+            current.hud,current.done=false,callback
+            return true
+        elseif not fresh and not current and last and now>=last.time and now-last.time<0.5 then
+            callback(last.view)
+            return true
+        end
+    end
+    recentHud[pc]=nil
     sequence=sequence%2147483647+1
-    local call={id=sequence,done=callback}
+    local call={id=sequence,done=callback,time=now,hud=hud}
     pending[pc]=call
     local ok,sent=pcall(function()
+        if claim then
+            return UnrealNetwork.CallUnrealRPC(pc,pc,"KHDRPC_Call","ServerRPC_QueryTaskProgressV2",
+                call.id,claim.kind,claim.id,claim.day,claim.week)
+        end
         return UnrealNetwork.CallUnrealRPC(pc,pc,"KHDRPC_Call","ServerRPC_QueryTaskProgressV2",call.id)
     end)
     if not ok or sent==false then
@@ -115,6 +157,18 @@ function Bridge.Read(pc,callback)
         return false,errors.failed
     end
     return true
+end
+function Bridge.SetHudObserver(fn)
+    hudObserver=fn
+end
+local function idle() end
+function Bridge.PollHud(pc)
+    return request(pc,idle,nil,true)
+end
+function Bridge.Read(pc,callback,fresh) return request(pc,callback,nil,nil,fresh) end
+function Bridge.Claim(pc,kind,id,callback,day,week)
+    if not System.NewState(day,week) then return false,errors.period end
+    return request(pc,callback,{kind=kind,id=id,day=day,week=week})
 end
 function Bridge.Cancel(pc,callback)
     local current=pending[pc]
@@ -130,36 +184,94 @@ function Bridge.ClientTaskProgressV2(pc,id,status,wire)
         local ok,result=pcall(unpackView,wire)
         if ok and result then view=result else err=errors.invalid end
     else err=errors[status] or errors.failed end
-    local ok=pcall(call.done,view,err)
+    if view then
+        if call.hud then recentHud[pc]={time=call.time,view=view} end
+        if hudObserver then pcall(hudObserver,pc,view) end
+    end
+    local code=view and view.claimStatus or (err and (status=="ok" and "invalid" or status))
+    local ok=pcall(call.done,view,err or errors[code],code)
     if not ok then log("ClientTaskProgressV2：UI 回调失败") end
     return ok
 end
 
-local function build(pc)
+local function build(pc,kind,id,day,week)
     local authority=require("Script.Common.Utils.TaskCenterServer")
     local state,why=authority.Current(pc)
     if not state then return nil,why end
     local ok,area=pcall(authority.AreaIndex,pc)
     if not ok or not uint(area,20) or area==0 then area=nil end
-    return pack(state,area)
+    local hadPending=pc._TaskPendingClaim~=nil
+    local queued
+    if hadPending and not pc._TaskClockState and not pc._TaskClaimBusy then
+        local called,resolved,pendingItems=pcall(function()
+            return require("Script.Common.Utils.TaskCenterRewards").Confirm(pc,state)
+        end)
+        if called and resolved then queued=pendingItems end
+    end
+    -- 可选的存量里程碑推导失败不得阻断其余日常、周常快照（登录入口另有保护）。
+    local backfillOK,backfillError=pcall(authority.Backfill,pc,state)
+    if not backfillOK and not pc._TaskBackfillError then
+        pc._TaskBackfillError=true
+        log("存量里程碑暂未同步："..tostring(backfillError))
+    elseif backfillOK then pc._TaskBackfillError=nil end
+    local wire,err=pack(state,area)
+    if not wire then return nil,err end
+    local testing=pc._TaskClockState~=nil
+    local claimStatus
+    if kind then
+        if testing or state.day~=day or state.week~=week then claimStatus="period"
+        elseif not hadPending then
+            local done,result=require("Script.Common.Utils.TaskCenterRewards").Claim(pc,state,area,kind,id,day,week)
+            if done then queued=result
+            elseif result=="period" or result=="busy" or result=="wait" or result=="claimRejected" then claimStatus=result
+            else claimStatus="claimFailed" end
+            wire,err=pack(state,area)
+            if not wire then return nil,err end
+        end
+    end
+    -- 核对失败不等于进度读取失败；带权威快照回包，暂停新的领奖。
+    if pc._TaskPendingClaim then
+        wire.claimPending=1
+        if kind then claimStatus="claimPending" end
+    end
+    wire.claimStatus=claimStatus
+    if testing then wire.clock=1 end
+    if queued then wire.queued=1 end
+    return wire
 end
 function Bridge.ServerRPC_QueryTaskProgressV2(pc,id,...)
-    if not isSide(pc,true) or not validId(id) or select("#",...)~=0 then return false end
+    if not isSide(pc,true) or not validId(id) then return false end
+    local kind,key,day,week=...
+    if select("#",...)~=0 then
+        if select("#",...)~=4 or type(kind)~="string" or #kind>10
+            or not (uint(key,800) or (type(key)=="string" and #key<=6))
+            or not System.NewState(day,week) then return false end
+        local row=flags["c_"..kind.."_"..tostring(key)]
+        if not row or row[1]~=kind or row[2]~=key then return false end
+    end
     -- 大量请求不回放大包；节流只作用于当前控制器。非法回包不推进客户端状态。
     local clockOK,now=pcall(function() return UGCGameSystem.GetTimeSeconds(pc) end)
     if not clockOK or type(now)~="number" or now~=now or now<0 or now==math.huge then return false end
     local prev=stamp[pc]
     local ok,payload,why
-    if prev and now>=prev.time and now-prev.time<0.35 then
+    if prev and now>=prev.time and now-prev.time<0.35 and (not kind or prev.claim) then
         if prev.denied then return false end
         prev.denied=true
         ok,why=true,"busy"
     else
-        stamp[pc]={time=now}
-        ok,payload,why=pcall(build,pc)
+        stamp[pc]={time=now,claim=kind~=nil}
+        ok,payload,why=pcall(build,pc,kind,key,day,week)
+        if not ok then log(tostring(payload)) end
     end
     local status=ok and (payload and "ok" or (errors[why] and why or "failed")) or "failed"
     if status~="ok" then payload={} end
+    if status=="ok" then
+        -- 只附带本人可转生状态，转生模块缺失或异常不影响任务回包。
+        local checked,ready=pcall(function()
+            return require("Script.Common.Utils.RebornSystem").HasRebornReady(pc)
+        end)
+        if checked and type(ready)=="boolean" then payload.rebornReady=ready and 1 or 0 end
+    end
     local sent,res=pcall(function()
         return UnrealNetwork.CallUnrealRPC(pc,pc,"FWDRPC_Call","ClientTaskProgressV2",id,status,payload)
     end)

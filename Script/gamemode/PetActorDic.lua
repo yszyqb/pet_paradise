@@ -1172,8 +1172,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
         end
 
         if Controller then
-            Controller._PetArchiveReady = true
-            pcall(function() require("Script.Common.Utils.TaskCenterServer").Current(Controller) end) -- 宠物属性已全部恢复，解除门禁，允许写属性与上报排行榜
+            Controller._PetArchiveReady = true -- 宠物属性已全部恢复，解除门禁，允许写属性与上报排行榜
             -- 宠物读档完成、属性门禁放开后再补发：SpawnPet 内部会触发 RefreshTotalCharmValue，
             -- 放在门禁之前会被拦下，导致补回的宠物不计入战力与魅力。
             local oasisRecoveryOk, oasisRecoveryResult = pcall(function() -- 绿洲币宠物补发执行结果与错误信息
@@ -1252,6 +1251,10 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
         -- 签到奖励1036→宠物：只在本轮完整读档成功、可信/缓存字段写回之后发放，避免先发宠再被失败分支清掉。
         -- 转换异常只报告，不影响已完成的读档结果。
         if loadSuccess then
+            -- 任务登录依赖本次可信读档的 UID 和会话令牌，不能在它们赋值前登记。
+            if Controller._PlayerArchiveTrusted then
+                pcall(function() require("Script.Common.Utils.TaskCenterServer").Current(Controller) end)
+            end
             local item1036FlushOk, item1036FlushError = pcall(function()
                 require("Script.gamemode.VirtualItem1036ToPet"):FlushPending(Controller)
             end)

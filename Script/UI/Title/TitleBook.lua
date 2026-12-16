@@ -20,6 +20,49 @@ for i,t in ipairs(rows) do
     end
 end
 
+-- 卡片只放简短线索；正文取策划条件，保持 20 张同一屏可扫读。
+local hints={
+    YueKa="月卡附赠", PaiHangBan="财富榜首", RankCharm1="魅力榜首", RankCP1="战力榜首",
+    Rebirth_5="任意宠5转", Rebirth_10="任意宠10转", Rebirth_15="任意宠15转", Rebirth_20="任意宠20转",
+    Dex_5="图鉴5级", Dex_10="图鉴10级", Dex_15="图鉴15级",
+    Guide_7D="成长终极关", Affix_Red1="首条红词条", Affix_Red4="单宠4条红",
+    Star_Max1="任意宠满5星", Social_100="助力100次", Sign_30="签到满30天",
+    Pass_68="典藏通行证", VIP_198="消费198元", VIP_648="消费648元",
+}
+local colors={
+    dark={R=.27,G=.15,B=.08,A=1},
+    muted={R=.41,G=.31,B=.23,A=1},
+    held={R=.18,G=.35,B=.18,A=1},
+}
+local function ink(w,color)
+    pcall(function() w:SetColorAndOpacity({SpecifiedColor=color,ColorUseRule=0}) end)
+end
+local function fontSize(w,size)
+    pcall(function()
+        local f=w.Font or w:GetFont()
+        if f.Size~=size then f.Size=size; w:SetFont(f) end
+    end)
+end
+local function condition(t)
+    if t.Key=="YueKa" then return "打工月卡附赠 · 永久解锁" end
+    if t.Dynamic then return t.Obtain:gsub("（榜 %d+）","").."，且积分大于 0" end
+    if t.Key=="Dex_5" or t.Key=="Dex_10" or t.Key=="Dex_15" then
+        return t.Obtain.."并领取奖励"
+    end
+    return (t.Obtain:gsub("（沿用旧逻辑）",""))
+end
+local function hint(t)
+    local coins=tonumber(t.ShopSpendTargetCoins)
+    if coins and coins>0 then return "消费"..string.format("%g",coins/10).."元" end
+    return hints[t.Key] or t.Category
+end
+local function status(self,id)
+    if id==self.worn then return "佩戴中",colors.held end
+    if self.available[id] then return rows[id].Dynamic and "当前持有" or "已解锁",colors.held end
+    if not self.synced then return "待同步",colors.muted end
+    return rows[id].Dynamic and "未持有" or "待解锁",colors.muted
+end
+
 local function format(k,v)
     if k=="GlobalBroadcast" then return "开启" end
     if k=="WorkTimeReduce" then return "-"..v.." 秒" end
@@ -65,16 +108,32 @@ local function place(w,x,y,width,height)
 end
 
 local Plate = require("Script.Common.UI.TitlePlate")
+-- UI 内同一称号共用时钟相位，换选中状态时不回到首帧。
+-- 不同称号在 100ms 内错开首个换帧点，逐步使用 TitlePlate 共用的纹理缓存。
+local function updatePlate(state,clock)
+    state.time=math.max(0,clock-state.bookDelay)%1.6
+    Plate.Update(state,0)
+end
+
 local function bindPlate(self,icon,key)
-    local state=Plate.Bind(icon,key)
-    if state and state.animated then
+    local state=self.plateStates[icon]
+    if not state or state.key~=key then
+        state=Plate.Bind(icon,key)
+        if not state then return end
+        state.bookDelay=((ids[key] or 1)-1)*.1/#rows
+        self.plateStates[icon]=state
+    end
+    if state.animated then
+        updatePlate(state,self.plateClock)
         self.plateAnimations[#self.plateAnimations+1]=state
     end
 end
 
 function Book:Tick(geometry,dt)
-    if not self.open or not self.plateAnimations then return end
-    for _,state in ipairs(self.plateAnimations) do Plate.Update(state,dt) end
+    if not self.open or self.mode or not self.plateAnimations or #self.plateAnimations==0 then return end
+    if type(dt)~="number" or dt~=dt or dt<=0 or dt==math.huge then return end
+    self.plateClock=self.plateClock+dt
+    for _,state in ipairs(self.plateAnimations) do updatePlate(state,self.plateClock) end
 end
 
 local function pet(i) return string.format("P%02d",i or 12) end
@@ -155,6 +214,7 @@ local function card(self,i,id,count)
     if not t then return end
     local x,y,w,h=({602,855,1107,1360,1613})[(i-1)%5+1],({162,343,524,706})[math.floor((i-1)/5)+1],234,166
     local skin=id==self.selected and "Pick" or "Card"
+    local gallery=self.tab==2 and not self.category and count==8
     if large then
         local wide=count==4
         w=({1236,604,391,604})[count]
@@ -163,7 +223,7 @@ local function card(self,i,id,count)
         y=169
         if wide then x=610+(i-1)%2*627 y=169+math.floor((i-1)/2)*358 end
         skin=({"Solo","Pair","Tall","Wide"})[count]..(id==self.selected and "Pick" or "")
-        local title=t.Dynamic and t.Obtain or t.Category.." · "..t.Duration
+        local title="条件："..condition(t)
         local values={title,"收集加成",summary(t,false),"佩戴专属",summary(t,true)}
         local center=x+(wide and 108 or w/2)
         local width=wide and 206 or math.min(350,w-28)
@@ -173,17 +233,36 @@ local function card(self,i,id,count)
             local line=self["TBDetail"..i.."Row"..j]
             local off=wide and ({35,82,118,199,232})[j] or ({326,384,417,512,553})[j]
             place(line,wide and x+218 or x+8,y+off,wide and 370 or w-16,(j==3 or j==5) and 90 or 40)
+            if j==1 then
+                fontSize(line,16)
+                if wide or count==3 then v="条件："..(hints[t.Key] or t.Category) end
+                ink(line,colors.dark)
+            end
             line:SetText(v)
         end
+    elseif gallery then
+        -- 用原有牌面和按钮排成 4×2，不增加贴图或控件，也不改变全图鉴布局。
+        x=619+(i-1)%4*310
+        y=213+math.floor((i-1)/4)*306
+        w,h=288,236
+        place(icon,x+10,y+34,268,107.2)
+        place(label,x+9,y+153,270,60)
     else
-        place(icon,x+7,y+34,220,88)
-        place(label,x,y+117,234,41)
+        place(icon,x+7,y+28,220,88)
+        place(label,x+3,y+117,228,36)
     end
     place(frame,x-12,y-12,w+24,h+24)
     place(button,x,y,w,h)
     image(self,frame,skin)
+    local has=self.available[id]
+    -- 图鉴允许预览所有动图，是否持有只影响卡面明暗、状态文字和佩戴权限。
     bindPlate(self,icon,t.Key)
-    label:SetText(t.Category)
+    local shade=has and 1 or .79
+    pcall(function() icon:SetColorAndOpacity({R=shade,G=shade,B=shade,A=has and 1 or .82}) end)
+    local labelText,color=status(self,id)
+    fontSize(label,(large or gallery) and 17 or 15)
+    ink(label,color)
+    label:SetText(labelText..(gallery and "\n" or " · ")..hint(t))
     if id==self.worn then
         display(self.TBBadge,true)
         display(self.TBBadgeText,true)
@@ -194,31 +273,36 @@ end
 
 function Book:Refresh()
     self.plateAnimations={}
-    self.visibleIds,self.counts,self.options={},{},{}
-    local owned,dynamic=0,0
+    self.visibleIds,self.counts,self.options,self.available={},{},{},{}
+    local owned,permanentOwned,permanentTotal,animatedTotal=0,0,0,0
     for i,t in ipairs(rows) do
-        if Titles.IsUnlocked(self.pc,t.Key) then
+        self.available[i]=Titles.IsUnlocked(self.pc,t.Key)==true
+        local count=self.counts[t.Category] or {0,0}
+        count[2]=count[2]+1
+        local animated=Plate.IsAnimated(t.Key)
+        if animated then animatedTotal=animatedTotal+1 end
+        if not t.Dynamic then permanentTotal=permanentTotal+1 end
+        if self.available[i] then
             owned=owned+1
-            if t.Dynamic then dynamic=dynamic+1 end
-            self.counts[t.Category]=(self.counts[t.Category] or 0)+1
-            if (self.category and self.category==t.Category) or
-               (not self.category and (self.tab==0 or t.Dynamic==(self.tab==2))) then
-                table.insert(self.visibleIds,i)
-            end
+            count[1]=count[1]+1
+            if not t.Dynamic then permanentOwned=permanentOwned+1 end
+        end
+        self.counts[t.Category]=count
+        if (self.category and self.category==t.Category) or
+            (not self.category and (self.tab==0 or animated==(self.tab==2))) then
+            self.visibleIds[#self.visibleIds+1]=i
         end
     end
-    for _,c in ipairs(cats) do
-        if self.counts[c] then table.insert(self.options,c) end
-    end
+    for _,c in ipairs(cats) do self.options[#self.options+1]=c end
     self.owned=owned
     self.worn=ids[Titles.GetWearing(self.pc)]
-    if self.worn and not Titles.IsUnlocked(self.pc,rows[self.worn].Key) then self.worn=nil end
-    self.TBProgress:SetText("已收集 "..owned.." / "..#rows)
-    display(self.TBFill,owned>0)
-    if owned>0 then place(self.TBFill,808,62,182*owned/#rows,18) end
-    self.TBNav0:SetText("全部 "..owned)
-    self.TBNav1:SetText("永久 "..(owned-dynamic))
-    self.TBNav2:SetText("动态 "..dynamic)
+    if self.worn and not self.available[self.worn] then self.worn=nil end
+    self.TBProgress:SetText(self.synced and ("永久收集 "..permanentOwned.." / "..permanentTotal) or self.syncFailed and "称号未同步" or "正在同步称号")
+    display(self.TBFill,permanentOwned>0)
+    if permanentOwned>0 then place(self.TBFill,808,62,182*permanentOwned/permanentTotal,18) end
+    self.TBNav0:SetText("全部 "..#rows)
+    self.TBNav1:SetText("静态 "..(#rows-animatedTotal))
+    self.TBNav2:SetText("动态 "..animatedTotal)
     local found=false
     for _,i in ipairs(self.visibleIds) do if i==self.selected then found=true end end
     if not found then self.selected=self.visibleIds[1] end
@@ -230,9 +314,12 @@ function Book:Refresh()
     display(self.TBBadge,false)
     display(self.TBBadgeText,false)
     for i=1,#rows do card(self,i,self.visibleIds[i],#self.visibleIds) end
-    for _,n in ipairs({"Tag","Kind","Life","Duration","Obtain","Section0","Line0","Section1","Line1","Action","ActionText","Wear"}) do
-        display(self["TB"..n],t,n=="Wear")
+    for _,n in ipairs({"Tag","Kind","Life","Duration","Obtain","Section0","Line0","Section1","Line1","Action","ActionText"}) do
+        display(self["TB"..n],t)
     end
+    local active=t and self.available[self.selected]
+    local monthly=t and t.Key=="YueKa" and not active
+    display(self.TBWear,t and (active or monthly),true)
     for _,n in ipairs({"Hint","EmptyPet","EmptyTitle","EmptyTip"}) do display(self["TB"..n],not t) end
     if not t then
         self.TBName:SetText("暂无称号")
@@ -240,8 +327,8 @@ function Book:Refresh()
         display(self.TBFriend,true)
         image(self,self.TBHero,"P03")
         image(self,self.TBFriend,"P01")
-        self.TBEmptyTitle:SetText(owned==0 and "还没有获得称号" or "此分类暂无称号")
-        self.TBEmptyTip:SetText(owned==0 and "点击「全部分类」→「获取途径」查看获得条件" or "点击「全部」查看已获得的称号")
+        self.TBEmptyTitle:SetText("此分类暂无称号")
+        self.TBEmptyTip:SetText("点击「全部」查看所有称号与解锁条件")
         for i=0,5 do
             display(self["TBEffect"..i],false)
             display(self["TBValue"..i],false)
@@ -249,16 +336,33 @@ function Book:Refresh()
     else
         self.TBName:SetText(t.Name)
         self.TBKind:SetText(t.Category)
-        self.TBDuration:SetText(t.Duration)
-        self.TBObtain:SetText((t.Obtain:gsub("（沿用旧逻辑）","")))
+        self.TBDuration:SetText(t.Dynamic and "实时" or t.Duration)
+        -- 固定两行正文与加成区留出间隔；长条件拆在自然语义边界。
+        local details=condition(t)
+        local spend=t.Category=="累计消费"
+        if t.Dynamic then details=details:gsub("，且积分", " · 积分")
+        elseif spend then details=details:gsub("（","\n（",1) end
+        place(self.TBObtain,62,spend and 445 or 448,470,spend and 80 or 73)
+        fontSize(self.TBObtain,spend and 17 or 18)
+        ink(self.TBObtain,colors.dark)
+        self.TBObtain:SetText((t.Dynamic and "持有条件" or "解锁条件").."\n"..details)
+        self.TBSection0:SetText(active and "收集加成" or "收集预览")
+        self.TBSection1:SetText("佩戴专属")
         display(self.TBFriend,false)
         place(self.TBHero,102,172,390,156)
         bindPlate(self,self.TBHero,t.Key)
         describe(self,t,false)
         describe(self,t,true)
         local remove=self.selected==self.worn
-        image(self,self.TBAction,remove and "Off" or "Wear")
-        self.TBActionText:SetText(remove and "取下" or self.worn and "更换佩戴" or "佩戴")
+        image(self,self.TBAction,(active and not remove) and "Wear" or "Off")
+        pcall(function() self.TBAction:SetColorAndOpacity({R=1,G=1,B=1,A=(active or monthly) and 1 or .60}) end)
+        local text=active and (remove and "取下" or self.worn and "更换佩戴" or "佩戴")
+            or monthly and "查看打工月卡说明"
+            or not self.synced and "等待称号状态同步"
+            or t.Dynamic and "达成榜单条件后可佩戴"
+            or t.ShopSpendTargetCoins and "消费进度待同步" or "解锁后可佩戴"
+        ink(self.TBActionText,active and colors.dark or colors.muted)
+        self.TBActionText:SetText(text)
     end
     self.TBNow:SetText(self.worn and rows[self.worn].Name or "未佩戴")
     display(self.TBNow,not self.worn)
@@ -304,10 +408,10 @@ local function sourceDetail(self,data)
     if not r then return end
     self.TBDialog:SetText(r.Name.." · 获取途径")
     display(self.TBInfo,true)
-    local tip=r.Obtain:gsub("（沿用旧逻辑）","")
+    local tip=condition(r)
     data[1]={"P12","返回列表","back"}
     if Titles.IsUnlocked(self.pc,r.Key) then
-        tip="已获得该称号，可在列表中佩戴。"
+        tip=tip.."\n\n当前可佩戴该称号。"
     elseif r.Key=="YueKa" then
         tip="购买的是打工月卡，不是单独购买称号。\n月卡附赠永久称号「打工皇帝」。"
         if self.supplyReady then
@@ -333,7 +437,7 @@ local function chooseSource(self,i)
             if not paid then self:Notify(paid==nil and "订单待核实，请勿重复购买" or "未完成购买");return end
             local function sync()
                 if self.open and self.pc.TitleBookView==self and not Titles.IsUnlocked(self.pc,"YueKa") then
-                    UnrealNetwork.CallUnrealRPC(self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","sync","")
+                    self:RequestBookView()
                 end
             end
             self:Notify("月卡已付款，正在同步权益")
@@ -345,15 +449,17 @@ local function chooseSource(self,i)
     elseif key=="prev" or key=="next" then
         self.sourcePage=self.sourcePage+(key=="next" and 1 or -1)
         self:Popup("sources")
-    elseif key=="back" then self:Popup(self.mode=="source" and "sources" or "cats")
+    elseif key=="back" then
+        if self.mode=="source" and self.directMonthly then self:Popup(nil)
+        else self:Popup(self.mode=="source" and "sources" or "cats") end
     elseif ids[key] then self.sourceKey=key;self:Popup("source") end
 end
 
 function Book:Popup(mode)
     if mode and not self.TBClose and not self.TBDismiss then return end
     self.mode=mode
+    if mode~="source" then self.directMonthly=nil end
     self.sourceOptions,self.monthlyOffer,self.sourceIndex=nil,nil,nil
-    self.armed=nil
     for _,n in ipairs({"Shade","Panel","Dialog","Cross","Close","Dismiss","Shield"}) do
         display(self["TB"..n],mode,n=="Close" or n=="Dismiss" or n=="Shield")
     end
@@ -362,11 +468,14 @@ function Book:Popup(mode)
     local data={}
     if mode=="help" then
         self.TBDialog:SetText("称号规则")
-        self.TBInfo:SetText("收集加成\n拥有后自动生效，多个称号的加成可以叠加。\n\n佩戴专属\n同时只能佩戴一个称号。点击卡片查看详情，\n双击卡片或点击下方按钮即可佩戴或取下。\n\n动态称号\n实时榜单积分大于零且排名第一时获得。\n掉榜后自动失效，已佩戴的称号也会取下。")
+        self.TBInfo:SetText("称号图鉴\n点击任意卡片，在左侧查看解锁条件与加成。\n\n收集与佩戴\n收集加成在持有后自动生效；\n点击「佩戴」才会更换当前佩戴的称号。\n\n动态页与实时榜\n「动态」为有动画的牌面，不是排行榜。\n实时榜称号需要积分大于零且排名第一，掉榜后失效。\n永久收集进度不计实时榜称号。")
     elseif mode=="cats" then
         self.TBDialog:SetText("全部分类")
-        if self.owned>0 then data[1]={"P12","全部分类   "..self.owned} end
-        for i,c in ipairs(self.options) do data[i+1]={pet(index[c]),c.."   "..self.counts[c]} end
+        data[1]={"P12","全部分类   "..#rows}
+        for i,c in ipairs(self.options) do
+            local n=self.counts[c]
+            data[i+1]={pet(index[c]),c.."   "..n[1].." / "..n[2]}
+        end
         if self.owned<#rows then
             self.sourceIndex=#data+1
             data[self.sourceIndex]={"P12","获取途径"}
@@ -400,11 +509,37 @@ function Book:Popup(mode)
     end
 end
 
-function Book:ReceiveTitle(key,ok,action)
-    if not self.open then return end
-    self.supplyReady=ok==true
+-- 每个打开请求单独编号；关闭后收到的旧页面回包不能被新窗口确认。
+local requestCounter=0
+function Book:RequestBookView()
+    if not self.open or self._PetPageLeaving or not self.pc or self.pc.TitleBookView~=self then return end
+    requestCounter=requestCounter%2147483647+1
+    local request=requestCounter
+    self.titleRequest=request
+    local ok,ret=pcall(UnrealNetwork.CallUnrealRPC,self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","open",request)
+    if (not ok or ret==false) and self.titleRequest==request then self.titleRequest=nil end
+end
+
+function Book:ReceiveTitle(key,ok,action,revision,request)
+    if not self.open or self._PetPageLeaving or self.pc.TitleBookView~=self then return end
+    local asked=action=="open" and request==self.titleRequest
+    if asked then self.titleRequest=nil end
+    if action~="open" or asked then
+        self.supplyReady=ok==true
+        if ok then self.synced,self.syncFailed=true,false
+        elseif not self.synced and (action=="open" or action=="sync") then self.syncFailed=true end
+    end
     if self.supplyReady and Titles.IsUnlocked(self.pc,"YueKa") then Supply.Observe(self.pc,"YueKa",1) end
     self:Refresh()
+    local all=not self.mode and self.tab==0 and not self.category and self.owned>0
+    if ok and all and Titles.HasUnread(self.pc) then
+        if asked and revision==self.pc._TitleSnapshotRevision then
+            -- Refresh 已完成，无前景弹窗/分类遮挡；没有成功展示就不回执。
+            pcall(UnrealNetwork.CallUnrealRPC,self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","viewed",revision)
+        elseif action=="notify" and not self.titleRequest then
+            self:RequestBookView()
+        end
+    end
     if self.mode then self:Popup(self.mode) end
     if action=="wear" then
         self.pending=nil
@@ -415,7 +550,6 @@ end
 function Book:RequestWear()
     if not self.selected or not Titles.IsUnlocked(self.pc,rows[self.selected].Key) then return end
     if self.pending then self:Notify("正在同步称号") return end
-    self.armed=nil
     self.serial=self.serial+1
     local id=self.serial
     self.pending=id
@@ -425,7 +559,7 @@ function Book:RequestWear()
         if self.open and self.pending==id then
             self.pending=nil
             self:Notify("同步超时，正在重新读取")
-            UnrealNetwork.CallUnrealRPC(self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","sync","")
+            self:RequestBookView()
         end
     end,5,false)
 end
@@ -530,11 +664,13 @@ function Book:Construct()
     ClearOutlines(self)
     LayoutActions(self)
     self.open=true
-    self.supplyReady=false
+    self.supplyReady,self.synced,self.syncFailed=false,false,false
     self.handlers,self.textures={},{}
-    self.serial,self.noticeId,self.tab,self.selected=0,0,0,1
-    self.category,self.armed,self.pending=nil,nil,nil
-    self.selected=ids[Titles.GetWearing(self.pc)]
+    self.plateStates,self.plateClock={},0
+    self.serial,self.noticeId,self.tab=0,0,0
+    self.category,self.pending=nil,nil
+    -- 首屏是全图鉴，选中佩戴中的称号；没有佩戴则先示例可通过玩法获得的称号。
+    self.selected=ids[Titles.GetWearing(self.pc)] or ids.Rebirth_5 or 1
     bind(self,self.TBExit and "Exit" or "Help",nil,function()
         if self._PetPageLeaving then return end
         if self.mode then self:Popup(nil); return end
@@ -548,16 +684,25 @@ function Book:Construct()
     if self.TBExit and self.TBExitLabel then bind(self,"Help",nil,function() self:Popup("help") end) end
     bind(self,"Close",nil,function() self:Popup(nil) end)
     bind(self,"Dismiss",nil,function() self:Popup(nil) end)
-    bind(self,"Wear","Action",function() self:RequestWear() end)
+    bind(self,"Wear","Action",function()
+        local t=rows[self.selected]
+        if not t or self.mode then return end
+        if Titles.IsUnlocked(self.pc,t.Key) then self:RequestWear()
+        elseif t.Key=="YueKa" then
+            self.directMonthly=true
+            self.sourceKey=t.Key
+            self:Popup("source")
+        end
+    end)
     bind(self,"Current","NowIcon",function()
         if not self.worn then self:Notify(self.owned==0 and "暂未获得称号" or "选择称号后点击佩戴") return end
-        self.selected,self.tab,self.category,self.armed=self.worn,0,nil,nil
+        self.selected,self.tab,self.category=self.worn,0,nil
         self:Refresh()
         self:Notify("已定位当前佩戴的称号")
     end)
     for i=0,2 do
         bind(self,"Filter"..i,"Nav"..i,function()
-            self.category,self.tab,self.armed=nil,i,nil
+            self.category,self.tab=nil,i
             self:Refresh()
         end)
     end
@@ -579,9 +724,8 @@ function Book:Construct()
         bind(self,"Choose"..i,"Frame"..i,function()
             local id=self.visibleIds[i]
             if not id then return end
-            local now=UGCGameSystem.GetTimeSeconds(self)
-            if self.armed==id and now-self.lastTap<0.36 then self:RequestWear() return end
-            self.selected,self.armed,self.lastTap=id,id,now
+            if self.mode then return end
+            self.selected=id
             self:Refresh()
             Motion.PlayButtonTap(self,self.TBHero,"hero")
         end)
@@ -591,14 +735,15 @@ function Book:Construct()
     display(self.TBToastBg,false)
     display(self.TBToastPaw,false)
     self:Refresh()
-    UnrealNetwork.CallUnrealRPC(self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","sync","")
+    self:RequestBookView()
 end
 
 function Book:Destruct()
     Supply.Close(self)
     self.sourceOptions,self.monthlyOffer=nil,nil
-    self.plateAnimations=nil
+    self.plateAnimations,self.plateStates,self.plateClock=nil,nil,nil
     self.open=false
+    self.titleRequest=nil
     self._PetPageLeaving=true
     if self.pc and self.pc.TitleBookView==self then self.pc.TitleBookView=nil end
     for button,fn in pairs(self.handlers or {}) do button.OnClicked:Remove(fn,self) end

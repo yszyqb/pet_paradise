@@ -3029,20 +3029,35 @@ function CF_FWDRPC.ClientSyncRankPrivacyState(self, uid, state)
     ugcprint("【CF_FWDRPC+ClientSyncRankPrivacyState】出口: UID=" .. tostring(effectiveUID) .. ", State=" .. tostring(effectiveState) .. ", Saved=" .. tostring(saved))
 end
 
-function CF_FWDRPC.ClientTitleBook(self, key, ok, action, ownedKeys)
-    if self:HasAuthority() then return end
+function CF_FWDRPC.ClientTitleBook(self, key, ok, action, ownedKeys, unread, revision, request)
+    if self:HasAuthority() or type(revision)~="number" or revision~=math.floor(revision)
+        or revision<1 or revision>=math.huge or revision<=(self._TitleSnapshotRevision or 0) then return end
+    self._TitleSnapshotRevision=revision
     local titles = require("Script.Common.Utils.TitleSystem")
+    -- 查询失败不能把未读和已持有集合误清空。仍通知页面结束等待。
+    if not ok then
+        local view = self.TitleBookView
+        if view and action~="viewed" then view:ReceiveTitle(titles.GetWearing(self),false,action,revision,request) end
+        return
+    end
     local config = require("Script.Common.Utils.TitleConfig")
+    if type(ownedKeys)~="string" or type(unread)~="boolean" then return end
     local unlocked, held = {}, {}
-    for name in string.gmatch(ownedKeys or "", "[^,]+") do
+    for name in ownedKeys:gmatch("[^,]+") do
         local entry = config.Get(name)
         if entry then
             if entry.Dynamic then held[name]=true else unlocked[name]=true end
         end
     end
-    titles.ApplySnapshot(self,{Unlocked=unlocked,Wearing=key},held)
+    if not titles.ApplySnapshot(self,{Unlocked=unlocked,Wearing=key},held) then return end
+    local changed = self._TitleUnread ~= unread
+    self._TitleUnread = unread
+    if changed then
+        local hud = _G._OpenShopWidget
+        if hud and hud.RefreshSystemDots then pcall(hud.RefreshSystemDots,hud) end
+    end
     local view = self.TitleBookView
-    if view then view:ReceiveTitle(titles.GetWearing(self), ok, action) end
+    if view and action~="viewed" then view:ReceiveTitle(titles.GetWearing(self), true, action,revision,request) end
 end
 
 -- 与服务端显式白名单对应，冷启动时即能接收查询回执。

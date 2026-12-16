@@ -350,6 +350,9 @@ function PetDexService.RecordPetProgress(controller, petPathOrKey, starLevel, re
         if ok then previousOptions=choices end
     end
     local changed, newlyUnlocked = ApplyPetEntryProgress(dex, cfg.PetKey, starLevel, rebirthLevel)
+    if newlyUnlocked and not options.skipSync then
+        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(controller,"dexUnlock",1) end)
+    end
     if newlyUnlocked and not options.skipSync and not controller._shopRedeeming then
         pcall(function() require("Script.Common.ShopDelivery").Redeem(controller) end)
     end

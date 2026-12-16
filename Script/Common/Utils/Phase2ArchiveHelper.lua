@@ -492,7 +492,7 @@ function Phase2ArchiveHelper.FlushPendingRewards(playerPawn, controller)
         local qty = ToSafeNonNegativeInt(entry.count, 0)
         if id > 0 and qty > 0 then
             local granted, confirmRequired
-            if dexItems[entry.source] == id then
+            if dexItems[entry.source] == id or tostring(entry.source):sub(1,5)=="Task:" then
                 granted, confirmRequired = DeliverDexItem(targetOwner, id, qty, entry)
             else
                 local ok, actualGranted = BackpackCapacityHelper.TryAddItem(targetOwner, id, qty, entry.source or "PendingRewardItems")

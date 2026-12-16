@@ -105,6 +105,11 @@ end
 -- 仅扩展背包恢复范围，不改变打工掉落表、离线奖励范围或虚拟晶石账本。
 local restoreItems = { [8310085] = true, [8310008] = true, [8320031] = true, [8320032] = true }
 for id in pairs(materials) do restoreItems[id] = true end
+-- 任务实物也按确认后的绝对目标补差，不能将虚拟钱包或碎片混入背包。
+for _,id in pairs(require("Script.Common.Utils.GrowthTaskConfig").PhysicalIds) do
+    restoreItems[id] = true
+    BackpackArchiveHelper.PersistItemIDs[id] = true
+end
 BackpackArchiveHelper.PersistItemIDs[8310085] = true
 
 -- 读取失败不能等同于背包为空。
