@@ -189,6 +189,86 @@ local function refreshBalances(self)
     end
 end
 
+local COLOR_WHITE = { R = 1.0, G = 1.0, B = 1.0, A = 1.0 }
+local COLOR_SOLD_OUT_PLATE = { R = 0.46, G = 0.50, B = 0.56, A = 0.92 }
+local COLOR_SOLD_OUT_ART = { R = 0.68, G = 0.70, B = 0.75, A = 1.0 }
+local COLOR_SOLD_OUT_HINT = { R = 0.55, G = 0.58, B = 0.65, A = 0.85 }
+local COLOR_PRICE_TEXT_NORMAL = { R = 0.1, G = 0.027, B = 0.005, A = 1.0 }
+local COLOR_STD_BUY_TEXT_NORMAL = { R = 0.09, G = 0.025, B = 0.005, A = 1.0 }
+local COLOR_SOLD_OUT_TEXT = { R = 0.76, G = 0.80, B = 0.86, A = 1.0 }
+
+--- 安全修改图片控件着色，不因端侧差异阻塞渲染。
+local function applyImageTint(widget, rgba)
+    if widget and widget.SetColorAndOpacity then
+        pcall(function() widget:SetColorAndOpacity(rgba) end)
+    end
+end
+
+--- 安全修改文本控件前景色（SlateColor）。
+local function applyTextColor(widget, rgba)
+    if widget and widget.SetColorAndOpacity then
+        pcall(function()
+            widget:SetColorAndOpacity({ SpecifiedColor = rgba, ColorUseRule = 0 })
+        end)
+    end
+end
+
+--- 异步加载并缓存商城图标或底板贴图，回调时统一回填待匹配控件。
+local function ensureTexture(self, key)
+    local s = self._shopState
+    if not s or s.textures[key] or s.loading[key] then return end
+    s.loading[key] = true
+    local function loaded(texture)
+        if not UGCObjectUtility.IsObjectValid(self) or self._shopState ~= s or s.closing then return end
+        s.loading[key] = nil
+        if not texture then log(self, "art", "贴图缺失 " .. key) return end
+        s.textures[key] = texture
+        for name, wanted in pairs(s.artKeys) do
+            if wanted == key then
+                local w = getWidget(self, name)
+                if w then
+                    w:SetBrushFromTexture(texture, false)
+                    show(self, name, true)
+                end
+            end
+        end
+        for name, wanted in pairs(s.plateKeys) do
+            if wanted == key then
+                local w = getWidget(self, name)
+                if w then w:SetBrushFromTexture(texture, false) end
+            end
+        end
+    end
+    local ok, err = pcall(UGCObjectUtility.AsyncLoadObject, "/pet_paradise/Asset/UI/ShopFull/" .. key .. "." .. key, loaded, nil)
+    if not ok then
+        s.loading[key] = nil
+        log(self, "art", key .. " 加载异常 " .. tostring(err))
+    end
+end
+
+--- 按名称切换底板纹理（不隐藏控件，避免切页或状态变更时闪烁）。
+local function setPlateTexture(self, widgetName, key)
+    local s = self._shopState
+    local widget = getWidget(self, widgetName)
+    if not s or not widget then return end
+    s.plateKeys[widgetName] = key
+    if s.textures[key] then
+        widget:SetBrushFromTexture(s.textures[key], false)
+    else
+        ensureTexture(self, key)
+    end
+end
+
+--- 切换第 i 格商品卡售罄/可购按钮底板、文案色与图标明暗；每次渲染均显式复位防翻页串色。
+local function applyCardSoldOutStyle(self, i, soldOut)
+    setPlateTexture(self, "ShopPricePlate" .. i, soldOut and "T_ShopP3" or "T_ShopP2")
+    applyImageTint(getWidget(self, "ShopPricePlate" .. i), soldOut and COLOR_SOLD_OUT_PLATE or COLOR_WHITE)
+    applyTextColor(getWidget(self, "ShopPrice" .. i), soldOut and COLOR_SOLD_OUT_TEXT or COLOR_PRICE_TEXT_NORMAL)
+    applyImageTint(getWidget(self, "ShopArt" .. i), soldOut and COLOR_SOLD_OUT_ART or COLOR_WHITE)
+    applyImageTint(getWidget(self, "ShopIcon" .. i), soldOut and COLOR_SOLD_OUT_ART or COLOR_WHITE)
+    applyImageTint(getWidget(self, "ShopHintPlate" .. i), soldOut and COLOR_SOLD_OUT_HINT or COLOR_WHITE)
+end
+
 -- 按当前页请求图片，同图只加载一次。切页或销毁后旧回调不能覆盖新商品。
 local function art(self, widget, key)
     local s = self._shopState
@@ -199,25 +279,7 @@ local function art(self, widget, key)
         return
     end
     show(self, widget, false)
-    if s.loading[key] then return end
-    s.loading[key] = true
-    local function loaded(texture)
-        if not UGCObjectUtility.IsObjectValid(self) or self._shopState ~= s or s.closing then return end
-        s.loading[key] = nil
-        if not texture then log(self, "art", "贴图缺失 " .. key) return end
-        s.textures[key] = texture
-        for name, wanted in pairs(s.artKeys) do
-            if wanted == key then
-                self[name]:SetBrushFromTexture(texture, false)
-                show(self, name, true)
-            end
-        end
-    end
-    local ok, err = pcall(UGCObjectUtility.AsyncLoadObject, "/pet_paradise/Asset/UI/ShopFull/" .. key .. "." .. key, loaded, nil)
-    if not ok then
-        s.loading[key] = nil
-        log(self, "art", key .. " 加载异常 " .. tostring(err))
-    end
+    ensureTexture(self, key)
 end
 
 --- 汇总策划和已上线商品，禁止用 ItemID 推算 ProductID。
@@ -264,6 +326,27 @@ local function listing(tab, filter)
     return result
 end
 
+--- 查询非金币商品的官方限购是否已耗尽（异常返回 false，不阻塞可浏览商品）。
+local function isTicketSoldOut(item)
+    if not item or item.coin or not item.id then return false end
+    local okLim, remain = pcall(BuyMax.GetTicketLimitRemain, { _productItemID = item.id })
+    return okLim and remain == 0
+end
+
+--- 计算当前页可见槽位的限购售罄指纹，用于 0.5s 周期检测公式直购限购售罄联动刷新。
+local function computeLimitSignature(self)
+    local s = self._shopState
+    if not s or not s.visible then return "" end
+    local parts = {}
+    for i = 1, 6 do
+        local item = s.visible[i]
+        if item and not item.coin and item.id then
+            parts[#parts + 1] = tostring(item.id) .. ":" .. (isTicketSoldOut(item) and "1" or "0")
+        end
+    end
+    return table.concat(parts, "|")
+end
+
 --- 每次打开及提交前重新获取库存和价格，券数异常不能切换币购。
 local function quote(self, item)
     local s = self._shopState -- 入口方式固定
@@ -290,7 +373,10 @@ local function quote(self, item)
                     flags = tonumber(pc._petEggPurchaseFlags) or (pc.CoinShop and tonumber(pc.CoinShop.DJJYK)) or 0
                 end
                 q.hint = "永久限购 1 次"
-                if math.floor(flags / item.bit) % 2 == 1 then q.block = "已售罄" end
+                if math.floor(flags / item.bit) % 2 == 1 then
+                    q.block = "已售罄"
+                    q.soldOut = true
+                end
             elseif item.coin and (tonumber(row.DailyPurchaseLimit) or 0) > 0 then
                 q.hint = "每日限购 " .. row.DailyPurchaseLimit .. " 次"
             end
@@ -307,9 +393,13 @@ local function quote(self, item)
             end
         end
     end
+    if not q.block and isTicketSoldOut(item) then
+        q.block = "已售罄"
+        q.soldOut = true
+    end
     if not q.price or q.price <= 0 then q.block = q.block or "价格不可用" end
     q.label = q.mode == "voucher" and "自选券 ×1" or ((q.price and string.format("%.0f",q.price) or "—"):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","") .. (item.coin and " 金币" or " 绿洲币"))
-    if q.block and not item.direct then q.label = q.block end
+    if q.block and (q.soldOut or not item.direct) then q.label = q.block end
     return q
 end
 
@@ -381,6 +471,7 @@ local function quantity(self,item,q,wanted)
     end
     self.ShopStandardBuyText:SetText(reason or (voucher and "兑换确认" or "购买确认"))
     self.ShopStandardBuy:SetIsEnabled(not reason)
+    applyTextColor(self.ShopStandardBuyText, reason and COLOR_SOLD_OUT_TEXT or COLOR_STD_BUY_TEXT_NORMAL)
     log(self,"quantity","出口 数量="..n.." 上限="..maxCount.." 单价="..unit.." 状态="..tostring(reason))
     return n,unit
 end
@@ -397,7 +488,16 @@ local function detail(self, item)
     self[prefix.."Desc"]:SetText(q.desc)
     self[prefix.."Hint"]:SetText(s.promo and item.reason or (item.reason==q.hint and "可随时在礼包商店购买" or q.hint))
     self[prefix.."Price"]:SetText(q.label)
-    if not s.promo then
+    if s.promo then
+        local promoBlocked = q.soldOut or (q.block ~= nil)
+        local buyBtn = getWidget(self, "ShopBuy")
+        local buyTxt = getWidget(self, "ShopBuyText")
+        if buyBtn then buyBtn:SetIsEnabled(not promoBlocked) end
+        if buyTxt then
+            buyTxt:SetText(promoBlocked and (q.block or "已售罄") or "查看礼包")
+            applyTextColor(buyTxt, promoBlocked and COLOR_SOLD_OUT_TEXT or COLOR_PRICE_TEXT_NORMAL)
+        end
+    else
         quantity(self,item,q,refresh and s.quantity or 1)
     end
     modal(self,true)
@@ -463,12 +563,16 @@ local function render(self)
                 show(self,"ShopHintPlate"..i,hint~="")
                 show(self,"ShopHint"..i,hint~="")
                 self["ShopPrice" .. i]:SetText(q.label)
+                applyCardSoldOutStyle(self, i, q.soldOut == true)
+            else
+                applyCardSoldOutStyle(self, i, false)
             end
         end
     end
     local key=table.concat({s.tab,s.page,s.filter},"/")
     if s.rendered and s.rendered~=key then animate(self,pass and self.ShopPasses or self.ShopGrid,"slide") end
     s.rendered=key
+    s.lastLimitSig=computeLimitSignature(self)
     refreshBalances(self)
     log(self, "render", "分类=" .. s.tab .. " 货币=" .. s.filter .. " 页=" .. s.page .. "/" .. s.pages)
 end
@@ -615,7 +719,7 @@ end
 function Shop.Bind(self, voucherMode)
     if self._shopState then return true end
     local s = {tab=voucherMode and 3 or 1, page=1, filter=voucherMode and 3 or 1, voucher=voucherMode,
-        textures={}, loading={}, bindings={}, background={}} -- 页面状态仅属于当前实例
+        textures={}, loading={}, plateKeys={}, bindings={}, background={}} -- 页面状态仅属于当前实例
     self._shopState = s
     local ok = guard(self, "Bind", function()
         local function bind(name, action, foreground) -- 保留回调以便精确解绑
@@ -691,11 +795,25 @@ function Shop.Bind(self, voucherMode)
             end,true)
         end
         bind("ShopStandardBuy",function() return buy(self) end,true)
+        ensureTexture(self, "T_ShopP2")
+        ensureTexture(self, "T_ShopP3")
         render(self)
         if UGCGameSystem and UGCGameSystem.SetTimer then
             s.balanceTimer = UGCGameSystem.SetTimer(self, function()
                 if self._shopState == s and not s.closing and (not UGCObjectUtility or not UGCObjectUtility.IsObjectValid or UGCObjectUtility.IsObjectValid(self)) then
                     refreshBalances(self)
+                    if not s.busy then
+                        local sig = computeLimitSignature(self)
+                        if s.lastLimitSig ~= nil and sig ~= s.lastLimitSig then
+                            local selected = s.selected
+                            render(self)
+                            if selected then
+                                s.refreshing = true
+                                detail(self, selected)
+                                s.refreshing = false
+                            end
+                        end
+                    end
                 end
             end, 0.5, true)
         end
