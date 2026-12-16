@@ -56,6 +56,17 @@ local PET_UI_HIGHT_MAP = {
     KingfisherA = 12, -- 翠小羽
     SharkA = 12,   -- 潮流鲨
     BananaMonkeyA = 12, -- 香蕉猴
+    QilinNewYearA = 12, -- 赤焰祥麟
+    UnicornNewYearA = 12, -- 瑞雪天马
+    UnicornA = 12, -- 星辰独角兽
+    QilinA = 12, -- 苍穹麒麟
+    SuanniA = 12, -- 烈焰狻猊
+    DeerA = 12, -- 冰晶灵鹿
+    MoonRabbitA = 12, -- 广寒月兔
+    AxolotlA = 12, -- 幻彩蝾螈
+    RaccoonA = 12, -- 巧手浣熊
+    SealA = 12, -- 波波海豹
+    CurlySheepA = 12, -- 卷角云羊
 }
 local EXCLUSIVE_TITLE_OFFSET = { X = 0, Y = 0, Z = 30 }   -- 中上：称号
 local PET_DISPLAY_UI_PATH = "Asset/Blueprint/Prefabs/UI/districtDisplay/PetNameUI.PetNameUI_C"
@@ -140,6 +151,17 @@ local NEW_CARE_ANIMATION_PATHS = {
     KingfisherA_C = { Feed = "Asset/animals/Kingfisher/Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Eat.Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Eat", Clean = "Asset/animals/Kingfisher/Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Wash.Kingfisher_SK_Kingfisher_Anim_Armature_AN_Kingfisher_Wash" },
     SharkA_C = { Feed = "Asset/animals/Shark/Shark_SK_Shark_Anim_Armature_AN_Shark_Eat.Shark_SK_Shark_Anim_Armature_AN_Shark_Eat", Clean = "Asset/animals/Shark/Shark_SK_Shark_Anim_Armature_AN_Shark_Wash.Shark_SK_Shark_Anim_Armature_AN_Shark_Wash" },
     BananaMonkeyA_C = { Feed = "Asset/animals/BananaMonkey/BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Eat.BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Eat", Clean = "Asset/animals/BananaMonkey/BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Wash.BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Wash" },
+    QilinNewYearA_C = { Feed = "Asset/animals/QilinNewYear/SK_QilinNewYear_Anim_Armature_AN_Qilin2_Eat.SK_QilinNewYear_Anim_Armature_AN_Qilin2_Eat", Clean = "Asset/animals/QilinNewYear/SK_QilinNewYear_Anim_Armature_AN_Qilin2_Wash.SK_QilinNewYear_Anim_Armature_AN_Qilin2_Wash" },
+    UnicornNewYearA_C = { Feed = "Asset/animals/UnicornNewYear/SK_UnicornNewYear_Anim_Armature_AN_Unicorn2_Eat.SK_UnicornNewYear_Anim_Armature_AN_Unicorn2_Eat", Clean = "Asset/animals/UnicornNewYear/SK_UnicornNewYear_Anim_Armature_AN_Unicorn2_Wash.SK_UnicornNewYear_Anim_Armature_AN_Unicorn2_Wash" },
+    UnicornA_C = { Feed = "Asset/animals/Unicorn/SK_Unicorn_Anim_Armature_AN_Unicorn_Eat.SK_Unicorn_Anim_Armature_AN_Unicorn_Eat", Clean = "Asset/animals/Unicorn/SK_Unicorn_Anim_Armature_AN_Unicorn_Wash.SK_Unicorn_Anim_Armature_AN_Unicorn_Wash" },
+    QilinA_C = { Feed = "Asset/animals/Qilin/SK_Qilin_Anim_Armature_AN_Qilin_Eat.SK_Qilin_Anim_Armature_AN_Qilin_Eat", Clean = "Asset/animals/Qilin/SK_Qilin_Anim_Armature_AN_Qilin_Wash.SK_Qilin_Anim_Armature_AN_Qilin_Wash" },
+    SuanniA_C = { Feed = "Asset/animals/Suanni/SK_Suanni_Anim_Armature_AN_Suanni_Eat.SK_Suanni_Anim_Armature_AN_Suanni_Eat", Clean = "Asset/animals/Suanni/SK_Suanni_Anim_Armature_AN_Suanni_Wash.SK_Suanni_Anim_Armature_AN_Suanni_Wash" },
+    DeerA_C = { Feed = "Asset/animals/Deer/SK_Deer_Anim_Armature_AN_Deer_Eat.SK_Deer_Anim_Armature_AN_Deer_Eat", Clean = "Asset/animals/Deer/SK_Deer_Anim_Armature_AN_Deer_Wash.SK_Deer_Anim_Armature_AN_Deer_Wash" },
+    MoonRabbitA_C = { Feed = "Asset/animals/MoonRabbit/SK_MoonRabbit_Anim_Armature_AN_MoonRabbit_Eat.SK_MoonRabbit_Anim_Armature_AN_MoonRabbit_Eat", Clean = "Asset/animals/MoonRabbit/SK_MoonRabbit_Anim_Armature_AN_MoonRabbit_Wash.SK_MoonRabbit_Anim_Armature_AN_MoonRabbit_Wash" },
+    AxolotlA_C = { Feed = "Asset/animals/Axolotl/SK_Axolotl_Anim_Armature_AN_Axolotl_Eat.SK_Axolotl_Anim_Armature_AN_Axolotl_Eat", Clean = "Asset/animals/Axolotl/SK_Axolotl_Anim_Armature_AN_Axolotl_Wash.SK_Axolotl_Anim_Armature_AN_Axolotl_Wash" },
+    RaccoonA_C = { Feed = "Asset/animals/Raccoon/SK_Raccoon_Anim_Armature_AN_Raccoon_Eat.SK_Raccoon_Anim_Armature_AN_Raccoon_Eat", Clean = "Asset/animals/Raccoon/SK_Raccoon_Anim_Armature_AN_Raccoon_Wash.SK_Raccoon_Anim_Armature_AN_Raccoon_Wash" },
+    SealA_C = { Feed = "Asset/animals/Seal/SK_Seal_Anim_Armature_AN_Seal_Eat.SK_Seal_Anim_Armature_AN_Seal_Eat", Clean = "Asset/animals/Seal/SK_Seal_Anim_Armature_AN_Seal_Wash.SK_Seal_Anim_Armature_AN_Seal_Wash" },
+    CurlySheepA_C = { Feed = "Asset/animals/CurlySheep/SK_CurlySheep_Anim_Armature_AN_Sheep_Eat.SK_CurlySheep_Anim_Armature_AN_Sheep_Eat", Clean = "Asset/animals/CurlySheep/SK_CurlySheep_Anim_Armature_AN_Sheep_Wash.SK_CurlySheep_Anim_Armature_AN_Sheep_Wash" },
 }
 
 -- JSON 中使用 AnimationSingleNode 的旧宠物，护理结束后恢复其蓝图默认 Idle 循环。
@@ -185,6 +207,17 @@ local PET_PATH_ANIMATION_KEYS = {
     { "monsters/kingfisher/kingfishera", "KingfisherA_C" },
     { "monsters/shark/sharka", "SharkA_C" },
     { "monsters/bananamonkey/bananamonkeya", "BananaMonkeyA_C" },
+    { "monsters/qilinnewyear/qilinnewyeara", "QilinNewYearA_C" },
+    { "monsters/unicornnewyear/unicornnewyeara", "UnicornNewYearA_C" },
+    { "monsters/unicorn/unicorna", "UnicornA_C" },
+    { "monsters/qilin/qilina", "QilinA_C" },
+    { "monsters/suanni/suannia", "SuanniA_C" },
+    { "monsters/deer/deera", "DeerA_C" },
+    { "monsters/moonrabbit/moonrabbita", "MoonRabbitA_C" },
+    { "monsters/axolotl/axolotla", "AxolotlA_C" },
+    { "monsters/raccoon/raccoona", "RaccoonA_C" },
+    { "monsters/seal/seala", "SealA_C" },
+    { "monsters/curlysheep/curlysheepa", "CurlySheepA_C" },
 }
 
 local function GetPetPath(petActor)

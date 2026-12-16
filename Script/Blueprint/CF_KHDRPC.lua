@@ -3809,6 +3809,9 @@ local OASIS_VOUCHER_CONFIG = {
     KFCWD = { ProductID = 9000056, PurchaseBit = 64, DisplayName = "翠小羽" }, -- 翠小羽：官方商品9000056，永久位64
     SYCWD = { ProductID = 9000057, PurchaseBit = 128, DisplayName = "潮流鲨" }, -- 潮流鲨：官方商品9000057，永久位128
     XHCWD = { ProductID = 9000058, PurchaseBit = 256, DisplayName = "香蕉猴" }, -- 香蕉猴：官方商品9000058，永久位256
+    HXCWD = { ProductID = 9000059, PurchaseBit = 512, DisplayName = "巧手浣熊" }, -- 巧手浣熊：官方商品9000059，永久位512
+    HBCWD = { ProductID = 9000060, PurchaseBit = 1024, DisplayName = "波波海豹" }, -- 波波海豹：官方商品9000060，永久位1024
+    MYCWD = { ProductID = 9000061, PurchaseBit = 2048, DisplayName = "卷角云羊" }, -- 卷角云羊：官方商品9000061，永久位2048
 }
 
 --- 向客户端显示一条提示文本。

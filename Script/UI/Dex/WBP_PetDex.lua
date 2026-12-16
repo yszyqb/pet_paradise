@@ -226,9 +226,13 @@ local UIUtils = require("Script.Common.UI.UIUtils")
 local UIMotionKit = require("Script.Common.UI.UIMotionKit")
 local FullScreenHudGuard = require("Script.Common.UI.FullScreenHudGuard")
 
-local PET_COUNT = 30
+local SLOT_COUNT = 32
 local BOND_COUNT = 6
 local MILE_COUNT = 15
+
+local function GetPetCount()
+    return (PetMasterConfig and PetMasterConfig.Pets) and #PetMasterConfig.Pets or 33
+end
 local LISTENER_KEY = "WBP_PetDexView"
 local HUD_GUARD_TAG = "WBP_PetDex"
 local CLAIM_LOCK_SECONDS = 1.0
@@ -405,12 +409,20 @@ function WBP_PetDex:LuaInit()
             hit.OnMouseButtonDownEvent:Bind(function() self:SwitchTab(idx, true) end)
         end
     end
-    for i = 1, PET_COUNT do
+    for i = 1, SLOT_COUNT do
         local idx = i
         local hit = ResolveWidget(self, "CardHit_" .. idx)
         if hit and hit.OnMouseButtonDownEvent then
             hit.OnMouseButtonDownEvent:Bind(function() self:OnCardClicked(idx) end)
         end
+    end
+    local hitPrev = ResolveWidget(self, "Hit_PetPagePrev")
+    if hitPrev and hitPrev.OnMouseButtonDownEvent then
+        hitPrev.OnMouseButtonDownEvent:Bind(function() self:ChangePetPage(-1) end)
+    end
+    local hitNext = ResolveWidget(self, "Hit_PetPageNext")
+    if hitNext and hitNext.OnMouseButtonDownEvent then
+        hitNext.OnMouseButtonDownEvent:Bind(function() self:ChangePetPage(1) end)
     end
     for i = 1, BOND_COUNT do
         local idx = i
@@ -481,6 +493,7 @@ function WBP_PetDex:Construct()
     self._selectedCard = nil
     self._tierFilter = "ALL"
     self._searchText = ""
+    self._petPage = 1
     self._filteredIndices = {}
     self._claimLocked = false
     self._claimTimer = nil
@@ -522,7 +535,7 @@ function WBP_PetDex:BuildStaticTexts()
         local rewardText = PetDexService.FormatRewardList(PetDexService.BOND_REWARDS[i])
         SafeSetText(ResolveWidget(self, "BondDesc_" .. i), mech .. "\n首次集齐奖励：" .. rewardText)
     end
-    for i = 1, PET_COUNT do
+    for i = 1, SLOT_COUNT do
         local cfg = PetMasterConfig.Pets[i]
         if cfg then
             SafeSetText(ResolveWidget(self, "CardName_" .. i), cfg.DisplayName or cfg.PetKey)
@@ -591,8 +604,9 @@ function WBP_PetDex:RefreshAll()
     local dex = state.PetDexUnlocked
     local bonuses = PetProgressionCalc.ComputeDexBonuses(state)
 
+    local petTotal = GetPetCount()
     local unlocked = 0
-    for i = 1, PET_COUNT do
+    for i = 1, petTotal do
         local cfg = PetMasterConfig.Pets[i]
         local rec = cfg and type(dex.pets) == "table" and dex.pets[cfg.PetKey] or nil
         if type(rec) == "table" and rec.unlocked == true then
@@ -600,10 +614,10 @@ function WBP_PetDex:RefreshAll()
         end
     end
     self:ApplyPetFilter(dex)
-    SafeSetText(ResolveWidget(self, "Text_Progress"), string.format("已点亮 %d/%d", unlocked, PET_COUNT))
+    SafeSetText(ResolveWidget(self, "Text_Progress"), string.format("已点亮 %d/%d", unlocked, petTotal))
     local bar = ResolveWidget(self, "Bar_Progress")
     if bar and bar.SetPercent then
-        pcall(function() bar:SetPercent(unlocked / PET_COUNT) end)
+        pcall(function() bar:SetPercent(petTotal > 0 and (unlocked / petTotal) or 0) end)
     end
 
     self:RefreshBonds(dex, bonuses)
@@ -733,6 +747,7 @@ function WBP_PetDex:SelectTierFilter(filterIdx, isUserClick)
     local prevFilter = self._tierFilter
     local nextFilter = TIER_FILTERS[filterIdx] or "ALL"
     self._tierFilter = nextFilter
+    self._petPage = 1
     for i = 1, #TIER_FILTERS do
         local active = (i == filterIdx)
         local btn = ResolveWidget(self, "FilterBtn_" .. i)
@@ -760,6 +775,7 @@ end
 
 function WBP_PetDex:OnSearchTextChanged(text)
     self._searchText = ExtractTextString(text, ResolveWidget(self, "Input_Search"))
+    self._petPage = 1
     local state = PetDexService.GetClientState()
     self:ApplyPetFilter(state and state.PetDexUnlocked or nil)
 end
@@ -781,11 +797,23 @@ function WBP_PetDex:OnClearSearchClicked()
     self:SelectTierFilter(1, false)
 end
 
---- 按当前品级与搜索关键词联合过滤，并将结果紧凑排布至前 1..N 个槽位
+function WBP_PetDex:ChangePetPage(delta)
+    local total = (self._filteredIndices and #self._filteredIndices) or 0
+    local totalPages = math.max(1, math.ceil(total / SLOT_COUNT))
+    local nextPage = math.min(totalPages, math.max(1, (self._petPage or 1) + (delta or 0)))
+    if nextPage ~= self._petPage then
+        self._petPage = nextPage
+        local state = PetDexService.GetClientState()
+        self:ApplyPetFilter(state and state.PetDexUnlocked or nil)
+    end
+end
+
+--- 按当前品级与搜索关键词联合过滤，并按 32 格分页渲染
 function WBP_PetDex:ApplyPetFilter(dex)
     local keyword = tostring(self._searchText or ""):match("^%s*(.-)%s*$"):lower()
     local filtered = {}
-    for i = 1, PET_COUNT do
+    local petTotal = GetPetCount()
+    for i = 1, petTotal do
         local cfg = PetMasterConfig.Pets[i]
         if cfg then
             local tierOk = (self._tierFilter == "ALL") or (cfg.TierId == self._tierFilter)
@@ -810,8 +838,12 @@ function WBP_PetDex:ApplyPetFilter(dex)
     end
     self._filteredIndices = filtered
 
-    for slot = 1, PET_COUNT do
-        local petIdx = filtered[slot]
+    local totalPages = math.max(1, math.ceil(#filtered / SLOT_COUNT))
+    self._petPage = math.min(totalPages, math.max(1, tonumber(self._petPage) or 1))
+    local pageOffset = (self._petPage - 1) * SLOT_COUNT
+
+    for slot = 1, SLOT_COUNT do
+        local petIdx = filtered[pageOffset + slot]
         local cfg = petIdx and PetMasterConfig.Pets[petIdx] or nil
         if cfg then
             local rec = dex and type(dex.pets) == "table" and dex.pets[cfg.PetKey] or nil
@@ -833,12 +865,27 @@ function WBP_PetDex:ApplyPetFilter(dex)
         end
     end
 
+    local showPager = totalPages > 1
+    SafeSetVisibility(ResolveWidget(self, "Btn_PetPagePrev"), showPager and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetVisibility(ResolveWidget(self, "Text_PetPagePrev"), showPager and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetVisibility(ResolveWidget(self, "Hit_PetPagePrev"), showPager and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+    SafeSetVisibility(ResolveWidget(self, "Btn_PetPageNext"), showPager and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetVisibility(ResolveWidget(self, "Text_PetPageNext"), showPager and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    SafeSetVisibility(ResolveWidget(self, "Hit_PetPageNext"), showPager and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
+    SafeSetVisibility(ResolveWidget(self, "Text_PetPage"), showPager and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    if showPager then
+        SafeSetText(ResolveWidget(self, "Text_PetPage"), string.format("%d/%d", self._petPage, totalPages))
+        SafeSetColor(ResolveWidget(self, "Btn_PetPagePrev"), self._petPage > 1 and COLOR_WHITE or COLOR_LOCKED)
+        SafeSetColor(ResolveWidget(self, "Btn_PetPageNext"), self._petPage < totalPages and COLOR_WHITE or COLOR_LOCKED)
+    end
+
     SafeSetVisibility(ResolveWidget(self, "Text_EmptySearch"), (#filtered == 0) and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
-    ugcprint(string.format("【WBP_PetDex+ApplyPetFilter】数据: Tier=%s, Keyword='%s', Matched=%d", tostring(self._tierFilter), keyword, #filtered))
+    ugcprint(string.format("【WBP_PetDex+ApplyPetFilter】数据: Tier=%s, Keyword='%s', Page=%d/%d, Matched=%d", tostring(self._tierFilter), keyword, self._petPage, totalPages, #filtered))
 end
 
 function WBP_PetDex:OnCardClicked(slotIdx)
-    local petIdx = (self._filteredIndices and self._filteredIndices[slotIdx]) or slotIdx
+    local pageOffset = ((self._petPage or 1) - 1) * SLOT_COUNT
+    local petIdx = (self._filteredIndices and self._filteredIndices[pageOffset + slotIdx]) or slotIdx
     if not PetMasterConfig.Pets[petIdx] then
         return
     end
