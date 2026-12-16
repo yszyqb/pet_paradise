@@ -211,39 +211,90 @@ function TutorialMissionTracker.RemoveEntry(area, widget)
     if entries[area] == widget then entries[area] = nil end
 end
 
-function TutorialMissionTracker.Choice(area, widget)
-    choice = widget and {area=area, widget=widget, picked=false} or nil
+local activeArea
+function TutorialMissionTracker.Focus(area)
+    activeArea=area
+    if choice and choice.area~=area then
+        local old=choice.widget
+        choice=nil
+        if IsWidgetValid(old) then old:RemoveFromParent() end
+    end
 end
 
-function TutorialMissionTracker.Pick(widget)
-    if choice and choice.widget == widget then choice.picked=true end
-end
-
-function TutorialMissionTracker.CloseChoice(widget)
-    if choice and choice.widget == widget then choice=nil end
-end
-
-local function visible(widget)
+local function visible(widget, page)
     if not IsWidgetValid(widget) then return false end
     local ok, shown=pcall(function()
-        if widget.IsInViewport and not widget:IsInViewport() then return false end
+        -- IsInViewport 仅属于 UUserWidget；读取普通 Button 上的同名属性也会产生 LuaException。
+        if page and widget.IsInViewport and not widget:IsInViewport() then return false end
         local v=widget:GetVisibility()
         return v ~= ESlateVisibility.Collapsed and v ~= ESlateVisibility.Hidden
     end)
     return ok and shown
 end
 
+function TutorialMissionTracker.Allowed(area, entry)
+    if not guideMode then return true end
+    if area~=activeArea or (entry and entries[area]~=entry) then return false end
+    -- 切场景时关闭的选宠页不一定走 Destruct，不能让失效引用永久拦住重新进入。
+    if choice and not visible(choice.widget, true) then choice=nil end
+    if choice then return false end
+    if entry then
+        local pc=UGCGameSystem.GetLocalPlayerController()
+        local row=pc and pc.WarehouseData and pc.WarehouseData[1]
+        if not row or not row.PetActor then
+            -- 选宠页仅在 Construct 绑定已到账的宠物，避免抢开一个无法退出、也无法点击的空列表。
+            require("Script.Common.UI.TipsPopupHelper").Show(pc,"宠物数据同步中，请稍后再点一次。",2,nil,1200)
+            return false
+        end
+    end
+    return true
+end
+
+function TutorialMissionTracker.Forced()
+    return guideMode
+end
+
+function TutorialMissionTracker.Choice(area, widget)
+    choice={area=area, widget=widget}
+    if guideMode and widget.Button_836 then widget.Button_836:SetIsEnabled(false) end
+end
+
+-- 自动预览不能解锁确认。只接受当前高亮的第一格，打工列表按实际仓库下标发送。
+function TutorialMissionTracker.Pick(widget, index, slot)
+    if not guideMode then return true end
+    if not choice or choice.widget~=widget or choice.area~=activeArea or choice.pet or slot~=1 then return false end
+    local pc=UGCGameSystem.GetLocalPlayerController()
+    local row=pc and pc.WarehouseData and pc.WarehouseData[index]
+    if not row or not row.PetActor then return false end
+    UnrealNetwork.CallUnrealRPC(pc,pc,"KHDRPC_Call","ServerRPC_TutorialPick",activeArea,index)
+    choice.pet=row.PetActor
+    widget.Button_836:SetIsEnabled(true)
+    return true
+end
+
+function TutorialMissionTracker.Selected(widget)
+    if guideMode and choice and choice.widget==widget and choice.area==activeArea then return choice.pet end
+end
+
+function TutorialMissionTracker.CloseChoice(widget)
+    if choice and choice.widget == widget then choice=nil end
+end
+
 function TutorialMissionTracker.Target(area)
-    if choice and visible(choice.widget) then
+    if choice and visible(choice.widget, true) then
         if choice.area~=area then return nil end
         local w=choice.widget
-        local selecting=not choice.picked and visible(w.Button_1)
-        local button=selecting and w.Button_1 or w.Button_836
+        local selecting=not choice.pet
+        local button=w.Button_836
+        if selecting then button=w.Button_1 end
         if visible(button) then return button,selecting end
         return nil
     end
     local w=entries[area]
-    if visible(w) and visible(w.Button_73) then return w.Button_73 end
+    if visible(w, true) and visible(w.Button_73) then
+        if area=="Play" and w.AreaRideType and w.AreaRideType~="FerrisWheel" then return nil end
+        return w.Button_73
+    end
     return nil
 end
 

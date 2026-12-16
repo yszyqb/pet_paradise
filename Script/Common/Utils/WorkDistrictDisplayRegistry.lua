@@ -75,22 +75,15 @@ local function ShowEntry(entry)
 
     local ok, err = pcall(function()
         local fullPath = UGCGameSystem.GetUGCResourcesFullPath(entry.UIPath)
-        -- 常驻打工区 UI：OutViewHide=false，BeOcclusionHide=false，避免被遮挡/出屏直接干掉
-        -- AddObjectPositionUI(Actor, Path, Offset, SizeAutoContent, OutViewHide, BeOcclusionHide, ShowSelf)
-        local outViewHide = false
-        local beOcclusionHide = false
-        --[[ output log disabled ]]
-
-
-
-
+        -- 仅打工牌启用视野和遮挡剔除，其他共用注册表的区域保持原设置。
+        local isWorkPlate = entry.UIPath == "Asset/Blueprint/Prefabs/UI/districtDisplay/Work.Work_C"
         entry.InstanceIndex = UGCWidgetManagerSystem.AddObjectPositionUI(
             entry.Actor,
             fullPath,
             entry.Offset or DEFAULT_OFFSET,
             true,
-            outViewHide,
-            beOcclusionHide,
+            isWorkPlate, -- OutViewHide
+            isWorkPlate, -- BeOcclusionHide
             true
         )
         ugcprint("【WorkDistrictDisplayRegistry+ShowEntry】分支: AddObjectPositionUI 完成 InstanceIndex="

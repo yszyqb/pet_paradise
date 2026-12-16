@@ -1,0 +1,53 @@
+-- Run from project root with Lua 5.1
+local pc={_PlayerArchiveLoaded=true,_PlayerArchiveTrusted=true,_PlayerArchiveTrustedUID=1,
+ _PlayerArchiveTrustedToken=2,_Phase2State={},HasAuthority=function()return true end,IsPetArchiveReady=function()return true end}
+local day,week="2026-12-16","2026-12-14"
+UGCGameSystem={GetUIDByPlayerController=function()return 1 end,GetPlayerControllerByUID=function()return pc end,GetServerTimeSec=function()return 2 end}
+package.loaded["Script.gamemode.ExpLevelUp"]={GetSessionToken=function()return 2 end}
+package.loaded["Script.gamemode.ControllerExitGame"]={IsPlayerBusinessBlocked=function()return false end}
+package.loaded["Script.Common.PetWheelService"]={GetLocalDateString=function(n)return n==2 and day or week end,GetLocalWeekStartSec=function()return 1 end}
+local server=require("Script.Common.Utils.TaskCenterServer")
+local rules=require("Script.Common.Utils.GrowthTaskSystem")
+local cfg=require("Script.Common.Utils.GrowthTaskConfig")
+local state=assert(server.Current(pc))
+assert(server.Current(pc).weekly.login==1)
+for _,r in ipairs(cfg.Daily) do
+ if r.event=="polish" then for i=1,r.target do assert(server.RecordPetProgress(pc,"polish",3)) end
+ elseif r.event~="login" then assert(server.RecordEvent(pc,r.event,r.target)) end
+end
+local view=rules.GetSnapshot(pc,{areaIndex=1,policy={activity="complete",livePolish=true}})
+for _,r in ipairs(view.daily) do assert(r.complete and not r.claimed,r.id) end
+assert(#view.daily==10 and view.dayActivity==130)
+for _,b in ipairs(view.dailyBoxes) do assert(b.complete) end
+assert(not server.RecordEvent(pc,"login",3))
+pc._PlayerArchiveTrusted=false
+assert(not server.RecordEvent(pc,"work",3))
+pc._PlayerArchiveTrusted=true
+day="2026-12-17"
+assert(server.Current(pc).weekly.login==2 and not state.daily.work and state.weekly.work==15)
+day,week="2026-12-21","2026-12-21"
+assert(server.Current(pc).weekly.login==1 and not state.weekly.work)
+print("daily 10, boxes, dedup, trusted session, day/week OK")
+local archive={}
+local store=package.loaded["Script.gamemode.ControllerExitGame"]
+store.ReadTrustedPlayerArchive=function()return archive,"TrustedArchive",{Verified=true,UID=1,Controller=pc} end
+store.IsArchiveReadContextCurrent=function()return true end
+store.UpdatePlayerArchive=function(_,_,fn)return fn(archive,1) end
+UGCGameSystem.IsUGCPIE=function()return false end
+local t=require("Script.Common.Utils.TitleSystem")
+local titles=require("Script.Common.Utils.TitleConfig")
+assert(t.ApplySnapshot(pc,{},{}))
+local _,_,count=t.GetActiveTotals(pc)
+assert(count==0 and t.GetWearing(pc)=="")
+for _,e in ipairs(titles.LIST) do
+ assert(not t.SetWearing(pc,e.Key))
+ local owned={[e.Key]=true}
+ archive.TitleState={Unlocked=e.Dynamic and {} or owned}
+ assert(t.RefreshDynamic(pc,e.Dynamic and owned or {},{}))
+ assert(t.SetWearing(pc,e.Key) and t.GetWearing(pc)==e.Key)
+ assert(t.SetWearing(pc,"") and t.GetWearing(pc)=="")
+ archive.TitleState=nil
+ assert(t.RefreshDynamic(pc,{},{}))
+ assert(not t.IsUnlocked(pc,e.Key))
+end
+print("titles",#titles.LIST,"OK")

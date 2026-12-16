@@ -2,20 +2,11 @@
 ---@field UTRichTextBlock_0 UUTRichTextBlock
 ---@field UTRichTextBlock_34 UUTRichTextBlock
 --Edit Below--
-local Entertainment = { bInitDoOnce = false } 
+local WorldPlate = require("Script.Common.UI.WorldPlateStyle")
+local CombatBox = {}
 
---[==[ Construct
-function Entertainment:Construct()
-	
+function CombatBox:Construct()
+	pcall(WorldPlate.Area, self, "CombatBox", self.UTRichTextBlock_0, self.UTRichTextBlock_34)
 end
--- Construct ]==]
 
--- function Entertainment:Tick(MyGeometry, InDeltaTime)
-
--- end
-
--- function Entertainment:Destruct()
-
--- end
-
-return Entertainment
+return CombatBox

@@ -127,11 +127,11 @@ function PetChoiceDining:Construct()
     --[[ output log disabled ]]
     if PlayerControllers then
         --[[ output log disabled ]]
-        UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1)
+        if not GuideTargets.Forced() then UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "OnItemSelected", 1) end
     else
         ugcprint("【PetChoiceDining+Construct】错误: PlayerControllers为空，无法默认选中宠物")
     end
-    local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath('TuPian/XuanZheCongWu/XZ10.XZ10')
+    local IconPath2 = UGCGameSystem.GetUGCResourcesFullPath(GuideTargets.Forced() and 'TuPian/XuanZheCongWu/XZ8.XZ8' or 'TuPian/XuanZheCongWu/XZ10.XZ10')
     local Texture2 = UGCObjectUtility.LoadObject(IconPath2)
     --[[ output log disabled ]]
     if self["ButtonImage_" .. 1] and Texture2 then
@@ -196,7 +196,7 @@ function PetChoiceDining:Construct()
         end
         if button then
             button.OnClicked:Add(function()
-                GuideTargets.Pick(self)
+                if not GuideTargets.Pick(self, i, i) then return end
                     self:OnItemSelected(i)
             end)
             --[[ output log disabled ]]
@@ -394,6 +394,7 @@ function PetChoiceDining:LuaInit()
 	-- [Editor Generated Lua] BindingEvent End;
 end
 function PetChoiceDining:Close_OnClicked()
+    if GuideTargets.Forced() then return end
     UGCGameSystem.SetMouseCursorShowState(false)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -531,6 +532,8 @@ end
 --- 点击确认按钮后对当前选择宠物执行区域护理效果。
 ---@return nil 无返回值
 function PetChoiceDining:Button_836_OnClicked()
+    local picked=GuideTargets.Selected(self)
+    if GuideTargets.Forced() and not picked then return end
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
@@ -539,7 +542,9 @@ function PetChoiceDining:Button_836_OnClicked()
             local AreaCareType = self.AreaCareType or PlayerControllers.AreaCareType or DefaultAreaCareType
             local AreaRideType = self.AreaRideType or PlayerControllers.AreaRideType or DefaultAreaRideType
             local PetActor = nil
-            if PlayerControllers.PetStateUI then
+            if picked then
+                PetActor = picked
+            elseif PlayerControllers.PetStateUI then
                 PetActor = PlayerControllers.PetStateUI.PetActor
                 --[[ output log disabled ]]
             else
@@ -601,6 +606,7 @@ function PetChoiceDining:TextBox_Text(ReturnValue)
     return "";
 end
 function PetChoiceDining:Button_112_OnReleased()
+    if GuideTargets.Forced() then return end
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;

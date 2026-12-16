@@ -2672,6 +2672,12 @@ function Pet:StartWork(workArea, count)
     --[[ output log disabled ]]
 
     if self:HasAuthority() then
+        if not workArea then return false end
+        local areas = require("Script.Common.Utils.WorkAreaSystem")
+        local cfg = areas.GetNewArea(workArea)
+        -- 自动续派也必须重新检查转生后的实际等级。
+        local controller = UGCGameSystem.GetPlayerControllerByPlayerPawn(self:GetOwner())
+        if not areas.CheckAssignment(controller, self, workArea) then return false end
         -- 如果宠物已在打工状态，原地重新开始（不清除位置）
         local wasWorking = self.IsWorking
     if wasWorking then
@@ -2690,25 +2696,15 @@ function Pet:StartWork(workArea, count)
         --[[ output log disabled ]]
     end
 
-    if not workArea then
-        ugcprint("[Pet+StartWork] 错误: workArea为nil")
-        return
-    end
     self._AutoCareLastWorkArea = workArea
     self._AutoCareLastWorkCount = math.max(1, math.floor(tonumber(count) or 10))
     self._ManualRecalledFromWork = false
     --[[ output log disabled ]]
 
-    self.PlayerController = UGCGameSystem.GetPlayerControllerByPlayerPawn(self:GetOwner())
-    --[[ output log disabled ]]
-    
-    local workingLevel = (math.floor(UGCAttributeSystem.GetGameAttributeValue(self, "Level") / 10) + 1) / 1.0
-    --[[ output log disabled ]]
-
-    if workingLevel < workArea.Level then
+    self.PlayerController = controller
+    if not cfg and math.floor(UGCAttributeSystem.GetGameAttributeValue(self, "Level") / 10) + 1 < workArea.Level then
         UnrealNetwork.CallUnrealRPC(self.PlayerController, self.PlayerController, "FWDRPC_Call", "ClientDengjibuzou", 1)
-        --[[ output log disabled ]]
-        return
+        return false
     end
 
     --[[ output log disabled ]]
@@ -2766,6 +2762,7 @@ function Pet:StartWork(workArea, count)
         --[[ output log disabled ]]
         
         self.WorkArea = workArea
+        self.NewWorkAreaId = cfg and cfg.AreaId or nil
         self.TimerCount = 0.0
         --[[ output log disabled ]]
 

@@ -6,6 +6,7 @@ local PlayCloseUI = { bInitDoOnce = false }
 local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 
 function PlayCloseUI:Construct()
+	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.CloseBtn, self)
 	--[[ output log disabled ]]
 
 	self:LuaInit();

@@ -84,8 +84,16 @@ BackpackArchiveHelper.PersistItemIDs = {
     [8320032] = true, -- UR 至尊神兽自选箱（(2)期混合存储实体背包白名单）
 }
 
--- 仅持久化实际掉落配置中的碎片。
+-- 新区成品进入实体背包，材料和幸运星砂由 Phase2ArchiveHelper 保存。
 local materials = {}
+local areaConfig = require("Script.Common.Utils.WorkAreaConfig")
+for id in pairs(areaConfig.ITEM_NAMES) do
+    if id ~= areaConfig.SAND_ID and not areaConfig.MATERIAL_IDS[id] then
+        BackpackArchiveHelper.PersistItemIDs[id] = true
+        materials[id] = true
+    end
+end
+
 for _, rows in ipairs(require("Script.Common.Utils.WorkRewardConfig")) do
     for _, row in ipairs(rows) do
         materials[row[1]] = true
@@ -93,10 +101,17 @@ for _, rows in ipairs(require("Script.Common.Utils.WorkRewardConfig")) do
     end
 end
 
+-- 转生保级符和图鉴称号关联实物也按“存档目标 - 当前数量”恢复。
+-- 仅扩展背包恢复范围，不改变打工掉落表、离线奖励范围或虚拟晶石账本。
+local restoreItems = { [8310085] = true, [8310008] = true, [8320031] = true, [8320032] = true }
+for id in pairs(materials) do restoreItems[id] = true end
+BackpackArchiveHelper.PersistItemIDs[8310085] = true
+
 -- 读取失败不能等同于背包为空。
 local function ReadMaterial(pawn, id)
     local ok, value = pcall(UGCBackpackSystemV2.GetItemCountV2, pawn, id)
-    if ok and tonumber(value) and tonumber(value) >= 0 then return math.floor(tonumber(value)) end
+    local n = ok and tonumber(value)
+    if n and n >= 0 and n < math.huge and n == math.floor(n) then return n end
     ugcprint("【BackpackArchiveHelper+ReadMaterial】数量不可用 id=" .. tostring(id))
     return nil
 end
@@ -118,7 +133,7 @@ end
 
 -- 仅在本次登录恢复或操作确认后调用。未确定到账时保留原目标，不在本局盲重发。
 function BackpackArchiveHelper.ApplyOfflineMaterial(pawn, controller, id, target)
-    if not pawn:HasAuthority() or not controller:HasAuthority() or not materials[id] or not target then return nil end
+    if not pawn:HasAuthority() or not controller:HasAuthority() or not restoreItems[id] or not target then return nil end
     local pending = pawn._OfflineMaterialTargets or {}
     pawn._OfflineMaterialTargets = pending
     pending[id] = math.max(target, pending[id] or 0)
@@ -178,7 +193,8 @@ local function SnapshotAllowlist(owner)
                 return UGCBackpackSystemV2.GetItemCountV2(owner, normalizedItemID)
             end)
             local normalizedCount = countOk and tonumber(itemCount) or nil -- 读取失败的道具保持 nil，禁止用 0 覆盖
-            if normalizedCount == nil or normalizedCount < 0 then
+            if normalizedCount == nil or normalizedCount < 0 or normalizedCount ~= normalizedCount
+                or normalizedCount == math.huge or normalizedCount ~= math.floor(normalizedCount) then
                 failedCount = failedCount + 1
                 failedItemIDs[normalizedItemID] = true
                 ugcprint("【BackpackArchiveHelper+SnapshotAllowlist】错误: 道具数量读取失败，本次不写入快照, ItemID=" .. tostring(normalizedItemID) .. ", Value=" .. tostring(itemCount))
@@ -255,7 +271,7 @@ function BackpackArchiveHelper.MergeBackpackIntoArchive(PlayerData, PlayerPawn, 
         mergedSnapshot[snapshotItemID] = snapshotCount
     end
     -- 已发部分允许正常消耗；欠量随实存一起保存，未确认项保留目标。
-    for id in pairs(materials) do
+    for id in pairs(restoreItems) do
         if not failedItemSet[id] then
             local target = (PlayerPawn._OfflineMaterialTargets or {})[id]
             local count = mergedSnapshot[id] or 0
@@ -290,7 +306,7 @@ local function RestoreMissingItems(PlayerPawn, Controller, archivedBackpack)
     for itemID, archivedCount in pairs(archivedBackpack) do
         local normalizedItemID = tonumber(itemID) -- 存档键数值化结果
         local normalizedCount = math.floor(tonumber(archivedCount) or 0) -- 存档数量数值化结果
-        if normalizedItemID and not materials[normalizedItemID] and normalizedItemID > 0 and normalizedCount > 0 then
+        if normalizedItemID and not restoreItems[normalizedItemID] and normalizedItemID > 0 and normalizedCount > 0 then
             local countOk, currentCount = pcall(function()
                 return UGCBackpackSystemV2.GetItemCountV2(PlayerPawn, normalizedItemID)
             end)
@@ -341,7 +357,11 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
     PlayerPawn._OfflineMaterialDebt = {}
     for key, count in pairs(type(archivedBackpack) == "table" and archivedBackpack or {}) do
         local id = tonumber(key)
-        if materials[id] then PlayerPawn._OfflineMaterialTargets[id] = tonumber(count) end
+        local n = tonumber(count)
+        if restoreItems[id] and n and n > 0 and n < math.huge and n == math.floor(n) then
+            local current = PlayerPawn._OfflineMaterialTargets[id] or 0
+            PlayerPawn._OfflineMaterialTargets[id] = math.max(current, n)
+        end
     end
     local targets = PlayerPawn._OfflineMaterialTargets -- 旧轮次延迟回调不能给新局发物
     if type(archivedBackpack) ~= "table" then
@@ -366,24 +386,24 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
         local initOk, initCompleted = pcall(function()
             return UGCBackpackSystemV2.CheckInitPersistCompleted(PlayerPawn)
         end)
-        if not initOk or initCompleted ~= false then
-            -- 初始化已完成（或接口异常时不阻塞，按现有背包差量补发）
+        if initOk and initCompleted ~= false then
             local ok, restoredCount, blockedByCap = RestoreMissingItems(PlayerPawn, Controller, archivedBackpack)
-            if ok and not blockedByCap then
-                pcall(function()
-                    local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper")
-                    Phase2ArchiveHelper.FlushPendingRewards(PlayerPawn, Controller)
-                end)
-            end
-            ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】出口: ok=" .. tostring(ok) .. ", RestoredCount=" .. tostring(restoredCount) .. ", Attempt=" .. tostring(attempt))
             SetRestoreState(Controller, ok == true and RESTORE_STATE_READY or RESTORE_STATE_FAILED)
             if ok then
-                for id in pairs(materials) do
+                -- 先补足存量，再发增量；顺序反过来会把排队奖励抵作旧存量。
+                for id in pairs(restoreItems) do
                     if targets[id] then
                         BackpackArchiveHelper.ApplyOfflineMaterial(PlayerPawn, Controller, id, targets[id])
                     end
                 end
+                if not blockedByCap then
+                    pcall(function()
+                        local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper")
+                        Phase2ArchiveHelper.FlushPendingRewards(PlayerPawn, Controller)
+                    end)
+                end
             end
+            ugcprint("【BackpackArchiveHelper+RestoreBackpackFromArchive】出口: ok=" .. tostring(ok) .. ", RestoredCount=" .. tostring(restoredCount) .. ", Attempt=" .. tostring(attempt))
             return ok, restoredCount
         end
         if attempt < RESTORE_RETRY_MAX_COUNT then

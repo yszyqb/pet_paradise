@@ -2,7 +2,6 @@
 ---@field Txt_Rich UUTRichTextBlock
 --Edit Below--
 local Work_C = { bInitDoOnce = false, TargetWorkArea = nil }
-local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
 local WorkAreaSystem = require("Script.Common.Utils.WorkAreaSystem") -- v5 打工区配置（区名/掉落）
 
 --- 打工区 3DUI 最大显示距离（厘米）
@@ -32,14 +31,16 @@ local WORK_AREA_DEFAULT = { name = "打工区", symbol = "◇", color = "E8E8E8"
 local RICH_FONT_SRC = "/Engine/EngineFonts/Roboto.Roboto"
 
 --- 四条文本的字号 / 颜色（对齐 4 张底图：牌匾是奶油底用深褐字，三条棕底用米白/金字）
-local AREA_TEXT_SIZE = 24
-local AREA_TEXT_COLOR = "5C2B06"
+local AREA_TEXT_SIZE = 22
+local AREA_TEXT_COLOR = "4C2C19"
 local GOLD_TEXT_SIZE = 17
-local GOLD_TEXT_COLOR = "FFDC8A"
+local GOLD_TEXT_COLOR = "FFF1AB"
 local VALUE_TEXT_SIZE = 17
-local VALUE_TEXT_COLOR = "F6E4C4"
-local DROP_TEXT_SIZE = 14
-local DROP_TEXT_COLOR = "F2DFBC"
+local VALUE_TEXT_COLOR = "FFF9EF"
+local DROP_TEXT_SIZE = VALUE_TEXT_SIZE
+local DROP_WIDTH, DROP_HEIGHT = 340, 64
+local DROP_TOP = 175
+local DROP_TEXT_COLOR = "FFF8EB"
 local BAR_TEXT_SHADOW = "3A1400"
 local BAR_TEXT_SHADOW_OFFSET = "1;1"
 
@@ -150,7 +151,10 @@ local function BuildDropText(cfg)
 	local lines = {}
 	for _, drop in ipairs(cfg.Drops) do
 		local itemName = drop.ItemName or tostring(drop.ItemID)
-		lines[#lines + 1] = string.format("%s×%d %d%%", itemName, drop.Count, drop.ChancePercent)
+		local item = string.format("%s ×%d", itemName, drop.Count)
+		local chance = string.format("   %d%%", drop.ChancePercent)
+		lines[#lines + 1] = BuildFontTag(item, DROP_TEXT_SIZE, DROP_TEXT_COLOR, BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET)
+			.. BuildFontTag(chance, DROP_TEXT_SIZE, GOLD_TEXT_COLOR, BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET)
 	end
 	return table.concat(lines, "\n")
 end
@@ -195,6 +199,11 @@ local function SetWorkText(self, widgetName, text)
 	if not ok then
 		return false
 	end
+	if widgetName == "Txt_Drop" then
+		-- 等 Slate 完成排版后再读尺寸。首帧按默认富文本行高保守缩放。
+		self._DropMeasure = 3
+		pcall(function() widget:SetRenderScale({X=0.7,Y=0.7}) end)
+	end
 	self._LastWorkTexts[widgetName] = text
 	return true
 end
@@ -206,10 +215,8 @@ local function ApplyShowDistanceParams(self)
 		-- ObjectPositionWidget 官方参数：MaxShowDistance 控制超出距离后隐藏
 		if self.ParamInfo then
 			self.ParamInfo.MaxShowDistance = WORK_UI_MAX_SHOW_DISTANCE
-			-- 关闭遮挡隐藏，避免站得很近却被建筑/碰撞误判为遮挡而消失
+			self.ParamInfo.BOutScreenHide = true
 			self.ParamInfo.BBeOcclusionHide = true
-			-- 关闭出屏隐藏，避免镜头轻微偏转就整组消失（由引擎 MaxShowDistance 管距离）
-			self.ParamInfo.BOutScreenHide = false
 		end
 		-- DistanceThreshold 仅用于跨阈值事件，保持与显示距离一致，避免误导
 		self.DistanceThreshold = WORK_UI_MAX_SHOW_DISTANCE
@@ -262,7 +269,13 @@ local function RefreshWorkTexts(self)
 	end
 
 	-- 1) 区域名（牌匾）：深褐字，奶油底不加阴影
-	SetWorkText(self, "Txt_Rich", BuildFontTag(BuildAreaName(targetActor, cfg), AREA_TEXT_SIZE, AREA_TEXT_COLOR))
+	local name = BuildAreaName(targetActor, cfg)
+	local index, label = name:match("^(%d+区)·(.+)$")
+	local title = BuildFontTag(name, AREA_TEXT_SIZE, AREA_TEXT_COLOR)
+	if index and label then
+		title = BuildFontTag(index .. " · ", 18, "875122") .. BuildFontTag(label, AREA_TEXT_SIZE, AREA_TEXT_COLOR)
+	end
+	SetWorkText(self, "Txt_Rich", title)
 	-- 2) 金币：金币图标已在底图上，这里只放数值
 	SetWorkText(self, "Txt_Gold", BuildFontTag(FormatNumber(gold), GOLD_TEXT_SIZE, GOLD_TEXT_COLOR,
 		BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET))
@@ -272,14 +285,37 @@ local function RefreshWorkTexts(self)
 	-- 4) 材料掉落：两行，无配置则整条收起
 	local dropText = BuildDropText(cfg)
 	if dropText ~= nil then
-		SetWorkText(self, "Txt_Drop", BuildFontTag(dropText, DROP_TEXT_SIZE, DROP_TEXT_COLOR,
-			BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET))
+		SetWorkText(self, "Txt_Drop", dropText)
 	end
-	SetWidgetCollapsed(GetCachedWidget(self, "Img_Drop"), dropText == nil)
-	SetWidgetCollapsed(GetCachedWidget(self, "Txt_Drop"), dropText == nil)
+	local hasDrop = dropText ~= nil
+	if self._ShownWorkDrops ~= hasDrop then
+		local panel = GetCachedWidget(self, "Img_Drop")
+		local text = GetCachedWidget(self, "Txt_Drop")
+		SetWidgetCollapsed(panel, not hasDrop)
+		SetWidgetCollapsed(text, not hasDrop)
+		if panel and text then self._ShownWorkDrops = hasDrop end
+	end
+end
+
+-- 保留工作牌原金饰与金币图标。加深承托底、给两条掉落留足行高。
+local function StyleWorkBars(self)
+	for _, name in ipairs({"Img_Gold", "Img_Exp", "Img_Drop"}) do
+		local w = GetCachedWidget(self, name)
+		if w then
+			pcall(function() w:SetColorAndOpacity({R=0.64,G=0.72,B=0.84,A=1}) end)
+		end
+	end
+	local bg = GetCachedWidget(self, "Img_Drop")
+	local label = GetCachedWidget(self, "Txt_Drop")
+	if bg and label then
+		bg.Slot:SetSize({X=DROP_WIDTH, Y=DROP_HEIGHT})
+		label.Slot:SetPosition({X=DROP_WIDTH/2, Y=DROP_TOP+DROP_HEIGHT/2})
+		label:SetRenderTransformPivot({X=0.5,Y=0.5})
+	end
 end
 
 function Work_C:Construct()
+	pcall(StyleWorkBars, self)
 	local ok = pcall(function()
 		ApplyShowDistanceParams(self)
 		self:SetRenderTransformPivot({ X = 0.5, Y = 0.5 })
@@ -304,10 +340,49 @@ function Work_C:Event_InitParamEnd()
 	end
 end
 
---- 仅做低频文本补刷，不做距离显隐（显隐交给引擎 MaxShowDistance）
+-- 自动尺寸的富文本在不同设备上可能使用不同的回退字体。只缩小，不放大。
+local function FitDrop(self)
+	local label = GetCachedWidget(self, "Txt_Drop")
+	local size = label:GetDesiredSize()
+	if size.X > 0 and size.Y > 0 then
+		local scale = math.min(1, (DROP_WIDTH-32)/size.X, (DROP_HEIGHT-10)/size.Y)
+		label:SetRenderScale({X=scale,Y=scale})
+	end
+end
+
+-- 引擎只检查锚点。用牌匾的实际像素尺寸还原整块标牌边界，兼容 DPI 和窗口偏移。
+-- 不切换 Visibility，避免离屏以后 Tick 停止，导致转回视野也不再显示。
+local function CheckPlateBounds(self)
+	local k = UGCWidgetUtility or UGCWidgetManagerSystem
+	local viewport = k.GetViewportWidgetGeometry()
+	local frame = GetCachedWidget(self,"Img_Area"):GetCachedGeometry()
+	local p, size = k.GetAbsolutePosition(frame), k.GetAbsoluteSize(frame)
+	local origin, screen = k.GetAbsolutePosition(viewport), k.GetAbsoluteSize(viewport)
+	if size.X <= 0 or size.Y <= 0 or screen.X <= 0 or screen.Y <= 0 then return end
+	-- Img_Area 在画布 (30,0)，尺寸 280×104；无掉落时末行是经验条。
+	local extra = self._ShownWorkDrops and 30*size.X/280 or 0
+	local height = (self._ShownWorkDrops and DROP_TOP+DROP_HEIGHT or 169)*size.Y/104
+	local inside = p.X-extra >= origin.X and p.Y >= origin.Y
+		and p.X+size.X+extra <= origin.X+screen.X and p.Y+height <= origin.Y+screen.Y
+	if self._PlateInside ~= inside then
+		self:SetRenderOpacity(inside and 1 or 0)
+		self._PlateInside = inside
+	end
+end
+
 function Work_C:Tick(MyGeometry, InDeltaTime)
-	local logState = tostring(self.TargetWorkArea) -- 当前绑定打工区状态
-	local ugcprint = LimitedLog.CreateStatePrinter(self, "Tick", logState) -- 状态不变最多输出三条，状态变化后重新放行
+	if self._DropMeasure and self._DropMeasure > 0 then
+		self._DropMeasure = self._DropMeasure - 1
+		pcall(FitDrop, self)
+	end
+	if not self._NoPlateGeometry then
+		local ok = pcall(CheckPlateBounds, self)
+		if not ok then
+			-- 缺少几何接口的运行端保留引擎的出屏与遮挡判定。
+			self._NoPlateGeometry = true
+			if self._PlateInside == false then self:SetRenderOpacity(1) end
+		end
+	end
 	if not self._WorkTextTickAccum then
 		self._WorkTextTickAccum = 0
 	end
@@ -334,6 +409,10 @@ function Work_C:Destruct()
 	self.TargetWorkArea = nil
 	self._WorkWidgetCache = nil
 	self._LastWorkTexts = nil
+	self._ShownWorkDrops = nil
+	self._DropMeasure = nil
+	self._PlateInside = nil
+	self._NoPlateGeometry = nil
 end
 
 -- [Editor Generated Lua] function define Begin:

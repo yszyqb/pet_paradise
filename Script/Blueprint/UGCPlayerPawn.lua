@@ -132,7 +132,7 @@ function UGCPlayerPawn:ugcprint()
     --[[ output log disabled ]]
 end
 
--- 称号 3DUI 蓝图目录（按称号名加载同名 Widget 蓝图）
+-- 称号 3DUI 蓝图目录（复用 YueKa 图片容器）
 local TITLE_WIDGET_DIR = 'Asset/Blueprint/Prefabs/UI/GeRenXingXi/ChenHao/'
 -- 头顶留白（厘米）：取到头部骨骼时，称号锚点落在头部骨骼之上该高度
 local TITLE_HEAD_MARGIN_Z = 40
@@ -175,21 +175,18 @@ function UGCPlayerPawn:ResolveTitleAnchorOffset()
     return { X = 0, Y = 0, Z = offsetZ }
 end
 
---- 挂载称号3DUI：清除旧Widget后，按TitleName加载同名Widget蓝图
---- 蓝图路径: Asset/Blueprint/Prefabs/UI/GeRenXingXi/ChenHao/{TitleName}.{TitleName}_C
---- @param TitleName string 称号名（如 "YueKa"、"PaiHangBan"），传空串则仅清除
+--- 所有带字称号共用一套图片容器。定时重同步相同 Key 时不重启动画。
 function UGCPlayerPawn:SetActiveTitleWidget(TitleName)
-    local hasAuthority = self:HasAuthority() -- 当前 Pawn 是否为服务端权威实例
-    ugcprint("【UGCPlayerPawn+SetActiveTitleWidget】入口: self=" .. tostring(self) .. ", TitleName=" .. tostring(TitleName) .. ", HasAuthority=" .. tostring(hasAuthority))
-    -- 先清除旧的称号Widget
-    self:ClearActiveTitleWidget()
-    if not TitleName or TitleName == "" then
-        ugcprint("【UGCPlayerPawn+SetActiveTitleWidget】分支: 称号名为空，仅清除旧Widget")
+    if self:HasAuthority() then return end
+    if not require("Script.Common.Utils.TitleConfig").Has(TitleName) then
+        self:ClearActiveTitleWidget()
         return
     end
-    local WidgetPath = UGCGameSystem.GetUGCResourcesFullPath(
-        TITLE_WIDGET_DIR .. TitleName .. '.' .. TitleName .. '_C'
-    )
+    if self.ActiveTitleWidgetIndex and self.ActivePlateKey == TitleName then return end
+    self:ClearActiveTitleWidget()
+    self.ActivePlateKey = TitleName
+    self:SetExclusiveTitleText("")
+    local WidgetPath = UGCGameSystem.GetUGCResourcesFullPath(TITLE_WIDGET_DIR .. "YueKa.YueKa_C")
     local anchorOffset = self:ResolveTitleAnchorOffset() -- 本次挂载使用的头顶锚点偏移
     self.ActiveTitleWidgetIndex = UGCWidgetManagerSystem.AddObjectPositionUI(
         self, WidgetPath, anchorOffset, true, false, false, true
@@ -199,6 +196,7 @@ end
 
 --- 清除当前挂载的称号3DUI
 function UGCPlayerPawn:ClearActiveTitleWidget()
+    self.ActivePlateKey = nil
     if self.ActiveTitleWidgetIndex then
         local removedIndex = self.ActiveTitleWidgetIndex -- 本次被卸载的实例索引
         UGCWidgetManagerSystem.RemoveObjectPositionUI(self, self.ActiveTitleWidgetIndex)
@@ -318,7 +316,7 @@ function UGCPlayerPawn:SetExclusiveTitleText(NewText)
     local TitleWidget = UGCWidgetManagerSystem.GetSubWidget(self.ExclusiveTitleInstance, "title")
     -- ugcprint("SetExclusiveTitleText: " .. tostring(TitleWidget))
     if TitleWidget then
-        local SafeText = tostring(NewText or "")
+        local SafeText = self.ActivePlateKey and "" or tostring(NewText or "")
         TitleWidget:SetText(SafeText)
         if TitleWidget.SetVisibility then
             if SafeText == "" then

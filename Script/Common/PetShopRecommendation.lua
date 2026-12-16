@@ -58,8 +58,12 @@ function PetShopRecommendation.Push(pc,event)
         if id and (pc._offersSeen[id] or now<(pc._offerCooldown or 0)) then id=nil end
         if not id and event.Kind~="Bond" and event.Kind~="Init" then return end
         if id then pc._offersSeen[id]=true pc._offerCooldown=now+120 end
-        UnrealNetwork.CallUnrealRPC(pc,pc,"FWDRPC_Call","ClientStarShopOffer",id or 0,missing)
-        ugcprint(tag.."出口 self="..tostring(pc).." HasAuthority=true ID="..tostring(id))
+        -- 转生/洗练后只同步状态（原协议 ID=0 不开页），保留推荐判定、去重和冷却。
+        -- 购买仍由玩家在当前界面主动确认；其它场景照常展示。
+        local quiet=event.Kind=="Rebirth" or event.Kind=="Polish"
+        local displayID=quiet and 0 or id or 0
+        UnrealNetwork.CallUnrealRPC(pc,pc,"FWDRPC_Call","ClientStarShopOffer",displayID,missing)
+        ugcprint(tag.."出口 self="..tostring(pc).." HasAuthority=true ID="..tostring(id).." DisplayID="..tostring(displayID))
     end)
     if not ok then ugcprint(tag.."错误 error="..tostring(err)) end
 end

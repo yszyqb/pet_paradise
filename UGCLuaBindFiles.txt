@@ -418,11 +418,14 @@ Script/Common/ue_struct_custom.lua
 Script/Common/UI/BoostFeedback.lua
 Script/Common/UI/FullScreenHudGuard.lua
 Script/Common/UI/PetMenuRouter.lua
+Script/Common/UI/PetSupplyPrompt.lua
 Script/Common/UI/TipsPopupHelper.lua
+Script/Common/UI/TitlePlate.lua
 Script/Common/UI/UIAnimationManager.lua
 Script/Common/UI/UIMotionKit.lua
 Script/Common/UI/UIUtils.lua
 Script/Common/UI/WorkMotion.lua
+Script/Common/UI/WorldPlateStyle.lua
 Script/Common/Utils/BackpackArchiveHelper.lua
 Script/Common/Utils/BackpackCapacityHelper.lua
 Script/Common/Utils/BonusPool.lua
@@ -456,6 +459,8 @@ Script/Common/Utils/SeasonCardBenefitHelper.lua
 Script/Common/Utils/ShopUseTipSuppressor.lua
 Script/Common/Utils/SignInRedDot.lua
 Script/Common/Utils/SkillItemGrantHelper.lua
+Script/Common/Utils/TaskCenterBridge.lua
+Script/Common/Utils/TaskCenterServer.lua
 Script/Common/Utils/TimeUtils.lua
 Script/Common/Utils/TitleConfig.lua
 Script/Common/Utils/TitleSystem.lua
@@ -555,6 +560,7 @@ Script/UI/PlayUI/TiaoloujiPlayUI.lua
 Script/UI/PowerCharm/PawnFlower.lua
 Script/UI/PowerCharm/PawnPower.lua
 Script/UI/Reborn/RebornUI.lua
+Script/UI/Task/TaskCenter.lua
 Script/UI/Temple/WBP_PetTempleMain.lua
 Script/UI/text1.lua
 Script/UI/Title/TitleBook.lua

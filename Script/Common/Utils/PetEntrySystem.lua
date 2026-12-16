@@ -65,19 +65,11 @@ local function PetLabel(pet)
     return tostring(pet)
 end
 
---- 当前是否服务端；取不到服务端信息时按服务端放行（避免单机 PIE 直接不可用）
---- @return boolean
+-- 写入必须能确认是服务端，未知环境不能默认为可支付。
 local function IsServer()
-    if UGCGameSystem == nil then
-        return true
-    end
-    local ok, isServer = pcall(function()
-        return UGCGameSystem.IsServer()
-    end)
-    if not ok then
-        return true
-    end
-    return isServer ~= false
+    if not UGCGameSystem then return false end
+    local ok, server = pcall(UGCGameSystem.IsServer)
+    return ok and server == true
 end
 
 --- 取宠物主人（优先 Pawn，Gold 属性挂在 Pawn 上）
@@ -108,15 +100,48 @@ local function ResolvePlayerActor(pet)
     return playerPawn or owner
 end
 
-local function ReadGold(playerActor)
-    if playerActor == nil or UGCAttributeSystem == nil then
-        return 0
-    end
+local function RawGold(playerActor)
+    if playerActor == nil or UGCAttributeSystem == nil then return nil end
     local ok, gold = pcall(UGCAttributeSystem.GetGameAttributeValue, playerActor, "Gold")
-    if not ok then
-        return 0
+    gold = ok and tonumber(gold)
+    if gold and gold >= 0 and gold < math.huge then return gold end
+end
+
+-- 正差额表示上次属性舍入少扣的金币，负值表示多扣。所有宠物共用同一玩家账。
+local function GoldState(player)
+    local raw = RawGold(player)
+    if raw == nil then return nil end
+    if not IsServer() then return raw, 0 end
+    local ok, uid = pcall(function()
+        return UGCGameSystem.GetUIDByPlayerPawn(player)
+    end)
+    if not ok or not uid then
+        ok, uid = pcall(function()
+            local pc = UGCGameSystem.GetPlayerControllerByPlayerPawn(player)
+            return pc and UGCGameSystem.GetUIDByPlayerController(pc)
+        end)
     end
-    return Num(gold)
+    if not ok or not uid then return nil end
+    local archive = require("Script.gamemode.PlayerExitGame")
+    local cache = archive.GetCachedPlayerAttributes(uid)
+    return raw, Num(cache and cache.EntryGoldResidual), archive, uid
+end
+
+local function ReadGold(player)
+    local raw, residual = GoldState(player)
+    return raw and math.max(0, raw - residual) or 0, raw ~= nil
+end
+
+-- 按 IEEE 754 单精度最近偶数舍入计算唯一允许的投影，不能按余额比例放宽误差。
+local function ProjectGold(value)
+    if value == 0 then return 0 end
+    local step = 1
+    while value >= 16777216 * step do step = step * 2 end
+    while value < 8388608 * step and step > 2^-149 do step = step / 2 end
+    local scaled = value / step
+    local n = math.floor(scaled)
+    if scaled-n > 0.5 or (scaled-n == 0.5 and n%2 == 1) then n = n+1 end
+    return n * step
 end
 
 --- 写金币并回读校验
@@ -125,47 +150,47 @@ local function WriteGold(playerActor, value)
     if playerActor == nil or UGCAttributeSystem == nil then
         return false
     end
-    local ok = pcall(UGCAttributeSystem.SetGameAttributeValue, playerActor, "Gold", value)
-    if not ok then
-        return false
-    end
-    local readBack = ReadGold(playerActor)
-    return math.abs(readBack - value) < 1
+    if not (value >= 0 and value < math.huge) then return false end
+    local ok, result = pcall(UGCAttributeSystem.SetGameAttributeValue, playerActor, "Gold", value)
+    if not ok or result == false then return false end
+    local readBack = RawGold(playerActor)
+    return readBack == value or readBack == ProjectGold(value), readBack
 end
 
-local function ReadItemCount(playerActor, itemId)
-    if playerActor == nil or UGCBackpackSystemV2 == nil then
-        return 0
-    end
-    local ok, count = pcall(UGCBackpackSystemV2.GetItemCountV2, playerActor, itemId)
-    if not ok then
-        return 0
-    end
-    return Num(count)
+-- 背包读失败不能当作 0：特别是刚好要扣完和部分扣除时。
+local function Inventory(player, id)
+    if not player or not UGCBackpackSystemV2 then return nil end
+    local ok, value = pcall(UGCBackpackSystemV2.GetItemCountV2, player, id)
+    local n = ok and tonumber(value)
+    if n and n >= 0 and n < math.huge and n == math.floor(n) then return n end
+    return nil
 end
 
---- 扣道具并回读校验（要求库存真的减少）
---- @return boolean ok, string|nil err
-local function ConsumeItem(playerActor, itemId, count)
-    if count <= 0 then
-        return true, nil
-    end
-    if playerActor == nil or UGCBackpackSystemV2 == nil then
-        return false, "背包接口不可用"
-    end
-    local before = ReadItemCount(playerActor, itemId)
-    if before < count then
-        return false, "道具不足"
-    end
-    local ok = pcall(UGCBackpackSystemV2.RemoveItemV2, playerActor, itemId, count)
-    if not ok then
-        return false, "扣除道具失败"
-    end
-    local after = ReadItemCount(playerActor, itemId)
-    if after > before - count then
-        return false, "扣除道具未生效"
-    end
-    return true, nil
+local function ReadItemCount(player, id)
+    return Inventory(player, id) or 0
+end
+
+-- 记录本次确实调用过的扣减。只能按可核实的差量补回，不能盲目重试写入。
+local function ConsumeItem(tx, id, need)
+    if need == 0 then return true end
+    local before = Inventory(tx.player, id)
+    if not before then return false, "背包数据未就绪" end
+    if before < need then return false, "道具不足" end
+    tx.items[#tx.items + 1] = { id=id, before=before, need=need }
+    local ok, result = pcall(UGCBackpackSystemV2.RemoveItemV2, tx.player, id, need)
+    if not ok or result == false then return false, "扣除道具失败" end
+    if Inventory(tx.player, id) ~= before - need then return false, "道具扣除核验失败" end
+    return true
+end
+
+local function RestoreItem(tx, item)
+    local after = Inventory(tx.player, item.id)
+    if after == nil then return false end
+    local delta = item.before - after
+    if delta == 0 then return true end
+    if delta < 0 or delta > item.need then return false end
+    pcall(UGCBackpackSystemV2.AddItemV2, tx.player, item.id, delta)
+    return Inventory(tx.player, item.id) == item.before
 end
 
 --- 取原始词条表（不创建，返回空表）
@@ -174,7 +199,39 @@ local function GetEntriesTable(pet)
     if type(entries) ~= "table" then
         return {}
     end
-    return entries
+    local slots = {}
+    for i=1,PetEntryConfig.SLOT_COUNT do slots[i]=entries[i] or entries[tostring(i)] end
+    return slots
+end
+
+-- 旧档支持数字或字符串槽号，但未识别的数据不能作为战力或被付费洗练覆盖。
+local function ValidEntry(e)
+    if type(e) ~= "table" or not PetEntryConfig.GetEntry(e.Id)
+        or not PetEntryConfig.GetQualityByIndex(e.Quality) then return false end
+    local value = tonumber(e.Value)
+    return value ~= nil and value >= 0 and value < math.huge
+end
+
+local function ValidRecords(pet)
+    local rows = PetPersist.Get(pet, PERSIST_ENTRIES)
+    local pity = PetPersist.Get(pet, PERSIST_PITY)
+    if pity ~= nil then
+        if type(pity) ~= "table" then return false end
+        for _,key in ipairs({"NormalNoPurple","NormalNoOrange","NormalNoRed","MythNoRed"}) do
+            if pity[key] ~= nil then
+                local n = tonumber(pity[key])
+                if not n or not (n >= 0 and n < math.huge and n == math.floor(n)) then return false end
+            end
+        end
+    end
+    if rows == nil then return true end
+    if type(rows) ~= "table" then return false end
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        local a, b = rows[i], rows[tostring(i)]
+        if (a ~= nil and b ~= nil) or (a ~= nil and not ValidEntry(a))
+            or (b ~= nil and not ValidEntry(b)) then return false end
+    end
+    return true
 end
 
 --- 转生次数：优先 A 组 RebornSystem，其次 PetPersist 常见字段，最后只读引擎属性兜底
@@ -239,13 +296,100 @@ local function ReadPity(pet)
     return pity
 end
 
-local function WritePity(pet, pity)
-    PetPersist.Set(pet, PERSIST_PITY, {
-        NormalNoPurple = pity.NormalNoPurple,
-        NormalNoOrange = pity.NormalNoOrange,
-        NormalNoRed = pity.NormalNoRed,
-        MythNoRed = pity.MythNoRed,
-    })
+-- 同一玩家的所有宠物共用金币和背包。同步回调重入、上一次补偿仍有疑义时禁止再扣。
+local settling = setmetatable({}, {__mode="k"})
+local review = "洗练结算异常，请先核对余额和材料"
+
+local function RestoreField(pet, field, value)
+    if PetPersist.Get(pet, field) ~= value then
+        pcall(PetPersist.Set, pet, field, value)
+    end
+    return PetPersist.Get(pet, field) == value
+end
+
+local function Residual(tx)
+    local cache = tx.archive.GetCachedPlayerAttributes(tx.uid)
+    return cache and cache.EntryGoldResidual
+end
+
+local function RestoreResidual(tx)
+    if Residual(tx) ~= tx.residual then
+        pcall(tx.archive.SetCachedPlayerAttribute, tx.uid, "EntryGoldResidual", tx.residual)
+    end
+    return Residual(tx) == tx.residual
+end
+
+local function RestoreGold(tx)
+    local now = RawGold(tx.player)
+    if now == tx.before then return true end
+    if now == nil or (now ~= tx.target and now ~= ProjectGold(tx.target)) then return false end
+    WriteGold(tx.player, tx.before)
+    return RawGold(tx.player) == tx.before
+end
+
+local function Rollback(tx)
+    -- 单项恢复抛错也要继续核对其余项目，禁止在不确定时多补。
+    local restored = true
+    local function attempt(fn, ...)
+        local ok, done = pcall(fn, ...)
+        if not ok or done ~= true then restored = false end
+    end
+    if tx.touched then
+        attempt(RestoreField, tx.pet, PERSIST_ENTRIES, tx.oldEntries)
+        attempt(RestoreField, tx.pet, PERSIST_PITY, tx.oldPity)
+        if tx.pool then attempt(PetEntrySystem.RegisterPool, tx.pet) end
+    end
+    if tx.cached then attempt(RestoreResidual, tx) end
+    for i=#tx.items,1,-1 do attempt(RestoreItem, tx, tx.items[i]) end
+    attempt(RestoreGold, tx)
+    return restored
+end
+
+local function Charge(tx)
+    local paid, rawAfter = WriteGold(tx.player, tx.target)
+    if not paid then return false, "扣除金币失败" end
+    local ok, err = ConsumeItem(tx, PetEntryConfig.ITEMS.SoulLock, tx.locks)
+    if not ok then return false, err end
+    ok, err = ConsumeItem(tx, PetEntryConfig.ITEMS.MythStone, tx.stones)
+    if not ok then return false, err end
+
+    -- 必须先求出投影差额，避免单精度大余额吞掉小额洗练费。
+    local residual = tx.debit - (tx.before - rawAfter)
+    tx.cached = true
+    if tx.archive.SetCachedPlayerAttribute(tx.uid, "EntryGoldResidual", residual) ~= true
+        or Residual(tx) ~= residual then return false, "金币差额保存失败" end
+    tx.touched = true
+    if PetPersist.Set(tx.pet, PERSIST_ENTRIES, tx.entries) ~= true
+        or PetPersist.Get(tx.pet, PERSIST_ENTRIES) ~= tx.entries
+        or PetPersist.Set(tx.pet, PERSIST_PITY, tx.pity) ~= true
+        or PetPersist.Get(tx.pet, PERSIST_PITY) ~= tx.pity then
+        return false, "词条或保底保存失败"
+    end
+    tx.pool = true
+    if PetEntrySystem.RegisterPool(tx.pet) ~= true then return false, "词条加成刷新失败" end
+    return true
+end
+
+local function Commit(tx)
+    if settling[tx.player] then return false, settling[tx.player] end
+    tx.oldEntries = PetPersist.Get(tx.pet, PERSIST_ENTRIES)
+    tx.oldPity = PetPersist.Get(tx.pet, PERSIST_PITY)
+    tx.residual = Residual(tx)
+    tx.items = {}
+    tx.target = tx.before - tx.debit
+    settling[tx.player] = "洗练处理中"
+    local called, done, reason = pcall(Charge, tx)
+    if not called or not done then
+        if not Rollback(tx) then
+            settling[tx.player] = review
+            ugcprint("[PetEntrySystem] 洗练回滚无法核验: " .. PetLabel(tx.pet))
+            return false, review
+        end
+        settling[tx.player] = nil
+        return false, (called and reason) or "洗练结算失败"
+    end
+    settling[tx.player] = nil
+    return true
 end
 
 --- 取品质权重数组
@@ -382,7 +526,8 @@ function PetEntrySystem.GetGold(pet)
     if player == nil then
         return 0
     end
-    return ReadGold(player)
+    local gold = ReadGold(player)
+    return gold
 end
 
 --- 读宠物主人某道具数量（客户端只读）
@@ -471,9 +616,9 @@ end
 function PetEntrySystem.GetPower(pet)
     local total = 0
     local entries = GetEntriesTable(pet)
-    for slot = 1, PetEntryConfig.SLOT_COUNT do
+    for slot = 1, PetEntrySystem.GetUnlockedSlotCount(pet) do
         local entry = entries[slot]
-        if type(entry) == "table" then
+        if ValidEntry(entry) then
             local quality = PetEntryConfig.GetQualityByIndex(entry.Quality)
             if quality ~= nil then
                 total = total + Num(quality.Power)
@@ -531,7 +676,7 @@ function PetEntrySystem.GetLockableSlots(pet)
     local candidates = {}
     for slot = 1, unlocked do
         local entry = entries[slot]
-        if type(entry) == "table" then
+        if ValidEntry(entry) then
             local quality = PetEntryConfig.GetQualityByIndex(entry.Quality)
             candidates[#candidates + 1] = {
                 Slot = slot,
@@ -558,6 +703,7 @@ function PetEntrySystem.CanPolish(pet, lockCount, useMythStone)
     if pet == nil then
         return false, "宠物无效", nil
     end
+    if not ValidRecords(pet) then return false, "词条存档格式异常，请先核对", nil end
     -- 只读旧档不能接收词条和保底；先拒绝，不能扣完材料才发现无法写入。
     if PetPersist.CanMutate ~= nil then
         local checked, writable = pcall(PetPersist.CanMutate, pet)
@@ -567,7 +713,7 @@ function PetEntrySystem.CanPolish(pet, lockCount, useMythStone)
     end
     local count = tonumber(lockCount) or 0
     local unlocked = PetEntrySystem.GetUnlockedSlotCount(pet)
-    if count < 0 or count > PetEntryConfig.MAX_LOCK_COUNT then
+    if count ~= math.floor(count) or count < 0 or count > PetEntryConfig.MAX_LOCK_COUNT then
         return false, "锁定数量必须是 0~3", nil
     end
     if unlocked - count < 1 then
@@ -595,7 +741,9 @@ function PetEntrySystem.CanPolish(pet, lockCount, useMythStone)
         return false, "找不到宠物主人", nil
     end
 
-    local gold = ReadGold(player)
+    if settling[player] then return false, settling[player], nil end
+    local gold, ready = ReadGold(player)
+    if not ready then return false, "金币数据未就绪", nil end
     if gold < cost then
         return false, "金币不足", {
             Cost = cost,
@@ -605,7 +753,8 @@ function PetEntrySystem.CanPolish(pet, lockCount, useMythStone)
     end
 
     local soulLockNeed = costDetail.SoulLockCost
-    local soulLockHave = ReadItemCount(player, PetEntryConfig.ITEMS.SoulLock)
+    local soulLockHave = soulLockNeed == 0 and 0 or Inventory(player, PetEntryConfig.ITEMS.SoulLock)
+    if not soulLockHave then return false, "背包数据未就绪", nil end
     if soulLockHave < soulLockNeed then
         return false, "定魂锁不足", {
             Cost = cost,
@@ -617,7 +766,8 @@ function PetEntrySystem.CanPolish(pet, lockCount, useMythStone)
     end
 
     if useMythStone == true then
-        local mythHave = ReadItemCount(player, PetEntryConfig.ITEMS.MythStone)
+        local mythHave = Inventory(player, PetEntryConfig.ITEMS.MythStone)
+        if not mythHave then return false, "背包数据未就绪", nil end
         if mythHave < 1 then
             return false, "神话洗练石不足", {
                 Cost = cost,
@@ -696,8 +846,8 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
             return false, "指定的锁定槽位数量与锁定条数不一致", nil
         end
         for _, rawSlot in ipairs(explicitLockSlots) do
-            local slot = math.floor(Num(rawSlot))
-            if slot < 1 or slot > unlocked then
+            local slot = Num(rawSlot)
+            if slot ~= math.floor(slot) or slot < 1 or slot > unlocked then
                 return false, "锁定的槽位超出已解锁范围", nil
             end
             if type(entries[slot]) ~= "table" then
@@ -720,41 +870,15 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
 
     local player = ResolvePlayerActor(pet)
     local cost = detail.Cost
-    local goldBefore = ReadGold(player)
+    local rawBefore, residual, archive, uid = GoldState(player)
+    if not rawBefore or not archive or not uid then return false, "金币数据未就绪", detail end
+    local goldBefore = rawBefore - residual
+    if goldBefore < cost then return false, "金币不足", detail end
+    local debit = residual + cost
     local soulLockNeed = detail.CostDetail.SoulLockCost
     local mythNeed = myth and 1 or 0
 
-    -- 1) 扣金币（回读校验，失败即终止）
-    if not WriteGold(player, goldBefore - cost) then
-        ugcprint(string.format("【%s】错误: 扣金币失败, pet=%s, cost=%s, gold=%s",
-            funcName, PetLabel(pet), tostring(cost), tostring(goldBefore)))
-        return false, "扣除金币失败", detail
-    end
-
-    -- 2) 扣定魂锁（失败回滚金币）
-    local okSoul, errSoul = ConsumeItem(player, PetEntryConfig.ITEMS.SoulLock, soulLockNeed)
-    if not okSoul then
-        WriteGold(player, goldBefore)
-        ugcprint(string.format("【%s】错误: 扣定魂锁失败, pet=%s, err=%s",
-            funcName, PetLabel(pet), tostring(errSoul)))
-        return false, errSoul, detail
-    end
-
-    -- 3) 扣神话洗练石（失败回滚金币与定魂锁）
-    if mythNeed > 0 then
-        local okMyth, errMyth = ConsumeItem(player, PetEntryConfig.ITEMS.MythStone, mythNeed)
-        if not okMyth then
-            WriteGold(player, goldBefore)
-            if soulLockNeed > 0 and UGCBackpackSystemV2 ~= nil then
-                pcall(UGCBackpackSystemV2.AddItemV2, player, PetEntryConfig.ITEMS.SoulLock, soulLockNeed)
-            end
-            ugcprint(string.format("【%s】错误: 扣神话洗练石失败, pet=%s, err=%s",
-                funcName, PetLabel(pet), tostring(errMyth)))
-            return false, errMyth, detail
-        end
-    end
-
-    -- 4) 保底判定（在摇之前按「本次将是第几次」决定是否强制）
+    -- 预生成结果，避免配置或随机源异常后仍扣费。保底判定（在摇之前按「本次将是第几次」决定是否强制）
     local pity = ReadPity(pet)
     local forceRed = false
     local forceFloor = 0
@@ -772,7 +896,7 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
         end
     end
 
-    -- 5) 逐槽重摇（锁定槽保留）
+    -- 逐槽重摇（锁定槽保留）
     local weights = GetQualityWeights(myth)
     local rolls = {}
     local maxQuality = 0
@@ -807,11 +931,15 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
         end
     end
 
-    -- 6) 落盘 + 保底计数 + 进池
-    PetPersist.Set(pet, PERSIST_ENTRIES, entries)
+    if #rolls ~= unlocked - count then return false, "词条配置异常", detail end
+
+    -- 本次抽取和计数只在副本中；所有扣款、存档缓存与加成都一致才回报成功。
     UpdatePity(pity, myth, maxQuality)
-    WritePity(pet, pity)
-    PetEntrySystem.RegisterPool(pet)
+    local committed, reason = Commit({
+        pet=pet, player=player, archive=archive, uid=uid, before=rawBefore, debit=debit,
+        locks=soulLockNeed, stones=mythNeed, entries=entries, pity=pity,
+    })
+    if not committed then return false, reason, detail end
 
     local result = {
         Cost = cost,
@@ -833,7 +961,7 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
 
     if maxQuality and maxQuality >= 5 then
         local sent, reason = pcall(function()
-            if ReadItemCount(player, PetEntryConfig.ITEMS.SoulLock) < 1 then
+            if Inventory(player, PetEntryConfig.ITEMS.SoulLock) == 0 then
                 local pc = require("Script.Common.Utils.PetSkillTargetHelper").ResolveOwnerController(player)
                 require("Script.Common.PetShopRecommendation").Push(pc, {
                     Kind = "Polish", Quality = maxQuality, ShortOfLocks = true, Committed = true,
@@ -855,15 +983,16 @@ function PetEntrySystem.RegisterPool(pet)
         return false
     end
     local entries = GetEntriesTable(pet)
+    local unlocked = PetEntrySystem.GetUnlockedSlotCount(pet)
     for slot = 1, PetEntryConfig.SLOT_COUNT do
         local sourceKey = SOURCE_PREFIX .. slot
         BonusPool.PetClear(pet, sourceKey)
-        local entry = entries[slot]
-        if type(entry) == "table" then
+        local entry = slot <= unlocked and entries[slot]
+        if ValidEntry(entry) then
             local entryConfig = PetEntryConfig.GetEntry(entry.Id)
             local value = tonumber(entry.Value)
             if entryConfig ~= nil and value ~= nil then
-                BonusPool.PetSet(pet, sourceKey, entryConfig.Category, value)
+                if BonusPool.PetSet(pet, sourceKey, entryConfig.Category, value) == false then return false end
             end
         end
     end
@@ -911,12 +1040,52 @@ function PetEntrySystem.Clear(pet)
     PetPersist.Set(pet, PERSIST_PITY, nil)
 end
 
--- 词条页只读通道。只接受所属 Actor 和非负查询序号，绝不接收客户端下发的词条/花费。
+-- 接入统一的打工、衰减、魅力和账号战力计算。只汇总当前控制器拥有的宠物。
+local progression = require("Script.Common.Utils.PetProgressionCalc")
+progression.RegisterHook("GetPetAffixBonuses", function(_, pet, info)
+    local actor = info.actorRef or pet
+    local factor = info.starLevel >= 4 and 1.1 or 1
+    local function get(key) return BonusPool.PetGet(actor, key) * factor end
+    return { goldAdd=get("Gold"), expAdd=get("Exp"), charmAdd=get("Charm"),
+        workTimeReduce=get("WorkTimeReduce"), decayReduce=get("DecayReduce"), perfectMulAdd=get("PerfectMul") }
+end)
+progression.RegisterHook("GetAccountAffixBonuses", function(_, pets)
+    local score, damage = 0, 0
+    for _, info in ipairs(pets) do
+        if info.actorRef then
+            score = score + PetEntrySystem.GetPower(info.actorRef)
+            damage = damage + BonusPool.PetGet(info.actorRef, "BoxDamage") * (info.starLevel >= 4 and 1.1 or 1)
+        end
+    end
+    return {affixScoreSum=score, boxDmgAdd=damage}
+end)
+
+-- 每次返回一份一次性报价。仅接受锁定掩码和洗练方式，数值由服务端计算。
+local quotes=setmetatable({},{__mode="k"})
+local quoteId=0
 local function SeqOK(n)
     return type(n)=="number" and n>=1 and n<=2147483647 and n==math.floor(n)
 end
 
-function PetEntrySystem.ServerRPC_QueryPetEntry(pc, pet, seq)
+-- 玩家看到的每个已解锁槽和保底也属于报价快照，同价换词条也必须重新确认。
+local function MatchesView(q, pet)
+    local live, unlocked = GetEntriesTable(pet), PetEntrySystem.GetUnlockedSlotCount(pet)
+    for i=1,unlocked do
+        local current, expected = live[i], q.entries[i]
+        if current == nil then
+            if expected.Id ~= "" then return false end
+        elseif not ValidEntry(current) or current.Id ~= expected.Id or
+            tonumber(current.Quality) ~= expected.Quality or tonumber(current.Value) ~= expected.Value then
+            return false
+        end
+    end
+    for k,v in pairs(ReadPity(pet)) do
+        if q.pity[k] ~= v then return false end
+    end
+    return true
+end
+
+local function SendView(pc, pet, seq, message, preserve)
     if not SeqOK(seq) or not pc or not pet or not UnrealNetwork then return false end
     local ok, own = pcall(function()
         if not UGCGameSystem.IsServer() or pc:HasAuthority()~=true then return nil end
@@ -930,6 +1099,7 @@ function PetEntrySystem.ServerRPC_QueryPetEntry(pc, pet, seq)
         return false
     end)
     if not ok or own==nil then return false end
+    if preserve and preserve.pet ~= pet then own=false end
     local entries, pity, count = {}, {}, 0
     if own then
         count=PetEntrySystem.GetRebornCount(pet)
@@ -938,18 +1108,75 @@ function PetEntrySystem.ServerRPC_QueryPetEntry(pc, pet, seq)
         for n=1,PetEntryConfig.SLOT_COUNT do
             local e=source[n]
             local row={Id="",Quality=0,Value=0}
-            if n<=unlocked and type(e)=="table" and type(e.Id)=="string"
-                and PetEntryConfig.GetEntry(e.Id) and PetEntryConfig.GetQualityByIndex(e.Quality) then
+            if n<=unlocked and ValidEntry(e) then
                 row={Id=e.Id,Quality=tonumber(e.Quality),Value=Num(e.Value)}
             end
             entries[n]=row
         end
         pity=ReadPity(pet)
-        pity.SoulLock=ReadItemCount(ResolvePlayerActor(pet),PetEntryConfig.ITEMS.SoulLock)
+        local pawn=ResolvePlayerActor(pet)
+        pity.SoulLock=ReadItemCount(pawn,PetEntryConfig.ITEMS.SoulLock)
+        pity.MythStone=ReadItemCount(pawn,PetEntryConfig.ITEMS.MythStone)
+        pity.Gold=ReadGold(pawn)
+        local prices={}
+        for i=0,3 do
+            prices[i]=PetEntrySystem.GetPolishCost(pet,i)
+            pity["Cost"..i]=prices[i]
+        end
+        -- 延迟重放只能回读当前报价，不应撤销客户端已经收到、尚未使用的新报价。
+        local reuse = preserve and preserve == quotes[pc] and preserve.count == count and MatchesView(preserve, pet)
+        if reuse then
+            for i=0,3 do if prices[i] ~= preserve.prices[i] then reuse=false end end
+        end
+        if reuse then
+            pity.Quote=preserve.id
+        else
+            quoteId=quoteId%2147483647+1
+            pity.Quote=quoteId
+            quotes[pc]={id=quoteId,pet=pet,count=count,prices=prices,entries=entries,pity=pity}
+        end
     end
     local sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"FWDRPC_Call","ClientPetEntryState",
-        pet,own,own and "" or "无法读取该宠物",count,entries,pity,seq)
+        pet,own,own and (message or "") or "无法读取该宠物",count,entries,pity,seq)
     return sent
+end
+
+function PetEntrySystem.ServerRPC_QueryPetEntry(pc,pet,seq)
+    return SendView(pc,pet,seq)
+end
+
+function PetEntrySystem.ServerRPC_PolishPetEntry(pc,pet,seq,choice)
+    if not SeqOK(seq) or not pc or not pet or type(choice)~="table" then return false end
+    local q=quotes[pc]
+    if not q or q.pet~=pet or q.id~=choice.Quote then
+        return SendView(pc,pet,seq,"报价已更新，请重新确认",q)
+    end
+    quotes[pc]=nil
+    if not require("Script.Common.Utils.RebornSystem").CanModifyPet(pc,pet) then
+        return SendView(pc,pet,seq,"宠物存档未就绪，请稍后重试")
+    end
+    local mask=choice.Mask
+    if type(mask)~="number" or mask<0 or mask>15 or mask~=math.floor(mask)
+        or type(choice.Myth)~="boolean" then return SendView(pc,pet,seq,"请选择锁定槽位") end
+    local slots={}
+    for i=1,4 do
+        if math.floor(mask/2^(i-1))%2==1 then slots[#slots+1]=i end
+    end
+    if #slots>3 or q.count~=PetEntrySystem.GetRebornCount(pet) or not MatchesView(q,pet)
+        or q.prices[#slots]~=PetEntrySystem.GetPolishCost(pet,#slots) then
+        return SendView(pc,pet,seq,"费用或槽位已变化，请重新确认")
+    end
+    local called,ok,reason,result=pcall(PetEntrySystem.Polish,pet,#slots,choice.Myth,slots)
+    if not called then
+        ugcprint("[PetEntry] "..tostring(ok))
+        return SendView(pc,pet,seq,"洗练结果异常，请核对")
+    end
+    if ok then
+        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordPetProgress(pc,"polish",result.MaxQuality) end)
+        pcall(function() pc:RefreshTotalCharmValue() end)
+        pcall(function() pc:RefreshAllPetWorkRates() end)
+    end
+    return SendView(pc,pet,seq,ok and "洗练成功" or reason)
 end
 
 local entryObservers=setmetatable({},{__mode="k"})
@@ -958,11 +1185,16 @@ function PetEntrySystem.DetachEntryView(widget)
     entryObservers[widget]=nil
 end
 
-function PetEntrySystem.QueryEntryView(widget,pc,pet)
+function PetEntrySystem.QueryEntryView(widget,pc,pet,choice)
     if not widget or not pc or not pet or not UnrealNetwork then return false end
     entrySeq=entrySeq%2147483647+1
     entryObservers[widget]={actor=pet,seq=entrySeq,pc=pc}
-    local ok,sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"KHDRPC_Call","ServerRPC_QueryPetEntry",pet,entrySeq)
+    local ok,sent
+    if choice then
+        ok,sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"KHDRPC_Call","ServerRPC_PolishPetEntry",pet,entrySeq,choice)
+    else
+        ok,sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"KHDRPC_Call","ServerRPC_QueryPetEntry",pet,entrySeq)
+    end
     if not ok or sent==false then entryObservers[widget]=nil;return false end
     return true
 end

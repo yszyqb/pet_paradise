@@ -234,8 +234,12 @@ function UGCPlayerController:SetWorkArea(workArea, shouldCheckWorkLevel)
     end
     ugcprint("【UGCPlayerController+" .. funcName .. "】关键数据: requiredWorkingLevel=" .. tostring(requiredWorkingLevel) .. ", requiredLevelSource=" .. tostring(requiredLevelSource) .. ", areaLevelReadOk=" .. tostring(areaLevelReadOk) .. ", areaLevelReadError=" .. tostring(areaLevelReadError))
     self.WorkArea = workArea
+    local cfg = needCheckWorkLevel and require("Script.Common.Utils.WorkAreaSystem").GetNewArea(workArea)
     if hasAuthority then
         ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 服务端仅记录打工区域，不调用客户端UI")
+    elseif cfg then
+        -- 客户端不一定已同步宠物转生档，只展示要求，派遣时由服务端检查所选宠物。
+        CF_FWDRPC("ClientShowTiShi", self, string.format("%s  需要%d转、%d级", cfg.DisplayName, cfg.RebornReq, cfg.LevelReq))
     elseif not needCheckWorkLevel then
         ugcprint("【UGCPlayerController+" .. funcName .. "】分支: 当前为清洁、喂食或娱乐区域，跳过普通打工等级提示")
     else

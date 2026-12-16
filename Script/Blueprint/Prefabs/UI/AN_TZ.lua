@@ -161,6 +161,7 @@ end
 --- 初始化停止按钮UI，绑定停止按钮事件。
 ---@return nil 无返回值
 function AN_TZ:Construct()
+	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.Button_73, self)
 --[[ output log disabled ]]
 --[[ output log disabled ]]
 local bOk, ErrorMessage = pcall(function()

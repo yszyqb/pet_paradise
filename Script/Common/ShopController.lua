@@ -47,6 +47,70 @@ local function guard(self, name, fn)
     return ok
 end
 
+-- 引擎环境中不依赖 assert 返回原值，失败仍由 guard 中止当前操作。
+local function checked(value, message)
+    if not value then error(message or "商城依赖未就绪") end
+    return value
+end
+
+-- 主界面预载和实际打开共用一次异步请求。预载只取类，不创建页面或查询商品。
+local shopPath = "Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWJB.ShanDian_CWJB_C"
+function Shop.LoadPage(pc, mode, owner, offerID)
+    if not pc or pc:HasAuthority() then return end
+    local current = _G._ShanDianCWJB
+    if current and UGCObjectUtility.IsObjectValid(current) and current._shopState then
+        if mode == "offer" then Shop.Offer(current, offerID) end
+        return
+    end
+    local pending = pc._shopClassRequest
+    local now = UGCGameSystem.GetTimeSeconds(pc)
+    -- 若引擎没有回调，下次点击可重新发起，旧回调按请求身份丢弃。
+    if pending and now - pending.started < 15 then
+        -- 主动打开优先于推荐，券入口必须保留券模式。
+        if mode == "voucher" or (mode == "main" and pending.mode ~= "voucher") or (mode and not pending.mode) then
+            pending.mode, pending.owner, pending.offerID = mode, owner, offerID
+        end
+        return
+    end
+    local request = {mode=mode, owner=owner, offerID=offerID, started=now}
+    pc._shopClassRequest = request
+    local function loaded(cls)
+        if not UGCObjectUtility.IsObjectValid(pc) or pc._shopClassRequest ~= request then return end
+        pc._shopClassRequest = nil
+        if not cls then log(pc,"LoadPage","商城类加载失败") return end
+        pc._shopPageClass = cls
+        if request.async then log(pc,"LoadPage","异步加载完成 " .. (request.mode or "预载")) end
+        if not request.mode then return end
+        if request.owner and (_G._OpenShopWidget ~= request.owner or not UGCObjectUtility.IsObjectValid(request.owner)) then return end
+        if STExtraGameplayStatics.GetFirstPlayerController(pc) ~= pc then return end
+        guard(pc,"LoadPage",function()
+            local page = checked(UserWidget.NewWidgetObjectBP(pc, cls), "无法创建商城")
+            if request.mode == "voucher" then
+                if not page.SetPaymentMode or not page:SetPaymentMode("voucher") then
+                    UGCWidgetManagerSystem.DestroyWidget(page)
+                    error("券模式设置失败")
+                end
+            elseif request.mode == "offer" then
+                page._offerID = request.offerID
+            end
+            -- Construct 成功后由宿主登记引用，失败时不保留空页面。
+            page:AddToViewport(request.mode == "voucher" and 500 or request.mode == "offer" and 1500 or 1000)
+            return request.mode
+        end)
+    end
+    local cached = pc._shopPageClass
+    if cached and UGCObjectUtility.IsObjectValid(cached) then loaded(cached) return end
+    request.async = true
+    log(pc,"LoadPage","开始异步加载 " .. (mode or "预载"))
+    local ok, err = pcall(function()
+        UGCObjectUtility.AsyncLoadClass(UGCGameSystem.GetUGCResourcesFullPath(shopPath), loaded, nil)
+    end)
+    if not ok then
+        if pc._shopClassRequest == request then pc._shopClassRequest = nil end
+        log(pc,"LoadPage","异步加载异常 " .. tostring(err))
+    end
+end
+
 --- 动效失败立即恢复控件，不影响支付、切页与关闭。
 local function animate(self,widget,mode)
     if not widget or not UGCTweenSystem then return end
@@ -63,18 +127,35 @@ local function show(self, name, on, mode)
     self[name]:SetVisibility(on and (mode or visibility.HitTestInvisible) or visibility.Collapsed)
 end
 
---- 每个宿主只缓存当前会话使用的贴图。
+-- 按当前页请求图片，同图只加载一次。切页或销毁后旧回调不能覆盖新商品。
 local function art(self, widget, key)
-    local cache = self._shopState.textures -- 限定在宿主生命周期
-    if not cache[key] then
-        cache[key] = UGCObjectUtility.LoadObject("/pet_paradise/Asset/UI/ShopFull/" .. key .. "." .. key)
+    local s = self._shopState
+    s.artKeys[widget] = key
+    if s.textures[key] then
+        self[widget]:SetBrushFromTexture(s.textures[key], false)
+        show(self, widget, true)
+        return
     end
-    if cache[key] then
-        self[widget]:SetBrushFromTexture(cache[key], false)
-    else
-        log(self, "art", "错误 贴图缺失 " .. key)
+    show(self, widget, false)
+    if s.loading[key] then return end
+    s.loading[key] = true
+    local function loaded(texture)
+        if not UGCObjectUtility.IsObjectValid(self) or self._shopState ~= s or s.closing then return end
+        s.loading[key] = nil
+        if not texture then log(self, "art", "贴图缺失 " .. key) return end
+        s.textures[key] = texture
+        for name, wanted in pairs(s.artKeys) do
+            if wanted == key then
+                self[name]:SetBrushFromTexture(texture, false)
+                show(self, name, true)
+            end
+        end
     end
-    show(self, widget, cache[key] ~= nil)
+    local ok, err = pcall(UGCObjectUtility.AsyncLoadObject, "/pet_paradise/Asset/UI/ShopFull/" .. key .. "." .. key, loaded, nil)
+    if not ok then
+        s.loading[key] = nil
+        log(self, "art", key .. " 加载异常 " .. tostring(err))
+    end
 end
 
 --- 汇总策划和已上线商品，禁止用 ItemID 推算 ProductID。
@@ -114,7 +195,7 @@ local function listing(tab, filter)
         end
     elseif tab == 4 then
         for _, id in ipairs(Catalog.PassProducts) do
-            local pass = assert(passes[id]) -- 仅接入月卡季卡
+            local pass = checked(passes[id]) -- 仅接入月卡季卡
             add({name=pass[1], id=id, price=pass[2], desc=id == 9000017 and "30天金币+20%、经验+30%、助力上限+5，每日营养剂，赠翻倍卡、基础托管卡及永久称号" or "90天金币+50%、经验+60%、完美倍率2.5，赠收益卡和高级托管卡，每日完美卡、离线托管+8小时", icon=3, pass=true})
         end
     end
@@ -124,7 +205,7 @@ end
 --- 每次打开及提交前重新获取库存和价格，券数异常不能切换币购。
 local function quote(self, item)
     local s = self._shopState -- 入口方式固定
-    local pc = assert(STExtraGameplayStatics.GetFirstPlayerController(self)) -- 本地购买人
+    local pc = checked(STExtraGameplayStatics.GetFirstPlayerController(self)) -- 本地购买人
     local q = {hint=item.hint or "", desc=item.desc or "", price=item.price, mode="coin"} -- 最新快照
     if item.direct then
         q.mode = "oasis"
@@ -271,6 +352,7 @@ local function render(self)
     s.pages = math.max(1, math.ceil(#items / 6))
     s.page = math.min(s.pages, math.max(1, s.page))
     s.visible = {}
+    s.artKeys = {}
     modal(self, false)
     for i = 1, 4 do
         show(self,"ShopTabActive"..i,s.tab==i)
@@ -356,27 +438,27 @@ local function buy(self)
     local wanted,unit=s.quantity,s.unit -- 提交前核对用户实际选中的份数与单价
     local count,current=quantity(self,item,q,wanted)
     if count<1 or count~=wanted or unit~=current then return "数量或价格变化，请重新确认" end
-    local pc = assert(STExtraGameplayStatics.GetFirstPlayerController(self)) -- 当前购买人
+    local pc = checked(STExtraGameplayStatics.GetFirstPlayerController(self)) -- 当前购买人
     modal(self, false)
     s.popup=false
     if item.dialog then
         dismiss(self)
         local path = "Asset/Blueprint/Prefabs/UI/ShanDian/QueRen/" .. item.dialog .. "." .. item.dialog .. "_C"
-        local cls = assert(UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(path))) -- 已有确认页
-        local dialog = assert(UserWidget.NewWidgetObjectBP(pc, cls)) -- 复用原限购、数量、支付与发放检查
+        local cls = checked(UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(path))) -- 已有确认页
+        local dialog = checked(UserWidget.NewWidgetObjectBP(pc, cls)) -- 复用原限购、数量、支付与发放检查
         s.dialog = dialog
         local ok, err = pcall(function()
             dialog:AddToViewport(2000)
             if item.pet then dialog:LoadProductData(item.row, q.mode, self)
             else dialog:LoadProductData(item.row) end
-            assert(dialog._productRowName == item.row and not dialog._loadFailed, "确认页商品载入失败")
+            checked(dialog._productRowName == item.row and not dialog._loadFailed, "确认页商品载入失败")
             if not item.pet and not item.egg then
                 BuyMax.RefreshCountDisplay(dialog,count)
-                assert(dialog._productCount==count,"确认页份数不同步")
+                checked(dialog._productCount==count,"确认页份数不同步")
             end
             if q.mode ~= "voucher" then
-                assert(tonumber(dialog._productPrice) == q.price, "确认页价格变化")
-                if item.id then assert(tonumber(dialog._productItemID) == item.id, "确认页商品编号变化") end
+                checked(tonumber(dialog._productPrice) == q.price, "确认页价格变化")
+                if item.id then checked(tonumber(dialog._productItemID) == item.id, "确认页商品编号变化") end
             end
         end)
         if not ok then dismiss(self) error(err) end
@@ -465,11 +547,16 @@ end
 function Shop.Bind(self, voucherMode)
     if self._shopState then return true end
     local s = {tab=voucherMode and 3 or 1, page=1, filter=voucherMode and 3 or 1, voucher=voucherMode,
-        textures={}, bindings={}, background={}} -- 页面状态仅属于当前实例
+        textures={}, loading={}, bindings={}, background={}} -- 页面状态仅属于当前实例
     self._shopState = s
     local ok = guard(self, "Bind", function()
         local function bind(name, action, foreground) -- 保留回调以便精确解绑
-            local control = assert(self[name], "缺少按钮 " .. name)
+            local control = self[name]
+            if not control and self.GetWidgetFromName then
+                control = self:GetWidgetFromName(name)
+                if control then self[name] = control end
+            end
+            if not control or not control.OnClicked then error("缺少商城按钮或点击事件 " .. name) end
             local function callback()
                 if self._shopState == s and not s.busy and not s.closing then
                     s.busy = true
@@ -550,7 +637,7 @@ end
 --- 只在空闲时展示服务端已匹配的推荐，每次只展示一个。
 function Shop.Offer(self, id)
     return guard(self,"Offer",function()
-        local s = assert(self._shopState)
+        local s = checked(self._shopState)
         if s.selected or s.dialog or s.busy or s.closing or s.voucher then return "跳过正在操作的页面" end
         for i,item in ipairs(listing(1,1)) do
             if item.id == id and item.reason then

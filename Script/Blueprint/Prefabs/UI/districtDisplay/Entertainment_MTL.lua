@@ -2,6 +2,7 @@
 ---@field UTRichTextBlock_0 UUTRichTextBlock
 ---@field UTRichTextBlock_34 UUTRichTextBlock
 --Edit Below--
+local WorldPlate = require("Script.Common.UI.WorldPlateStyle")
 local Entertainment_MTL_C = { bInitDoOnce = false }
 
 --- 娱乐区-摩天轮 3DUI 最大显示距离（厘米），与打工区一致
@@ -33,6 +34,7 @@ local function ApplyShowDistanceParams(self)
 end
 
 function Entertainment_MTL_C:Construct()
+	pcall(WorldPlate.Area, self, "Entertainment_MTL", self.UTRichTextBlock_34, self.UTRichTextBlock_0)
 	ugcprint("【Entertainment_MTL+Construct】=== 开始[摩天轮3DUI Construct] ===")
 	ApplyShowDistanceParams(self)
 	ugcprint("【Entertainment_MTL+Construct】=== [摩天轮3DUI Construct]完毕 ===")
@@ -52,7 +54,7 @@ function Entertainment_MTL_C:LuaInit()
 		return
 	end
 	self.bInitDoOnce = true
-	ugcprint("【Entertainment_MTL+LuaInit】=== 完成[仅挂载显示，不改文本] ===")
+	ugcprint("【Entertainment_MTL+LuaInit】=== 完成[挂载区域提示] ===")
 end
 
 return Entertainment_MTL_C

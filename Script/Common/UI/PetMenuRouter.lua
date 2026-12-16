@@ -4,9 +4,8 @@ local Guard = require("Script.Common.UI.FullScreenHudGuard")
 local TAG = "OpenShop.PetSystems"
 local ENTRY = "Asset/UI/Entry/PetEntryUI.PetEntryUI_C"
 local TITLE = "Asset/Blueprint/Prefabs/UI/Title/TitleUI.TitleUI_C"
-local OLD_PERSONAL = "Asset/Blueprint/Prefabs/UI/GeRenXingXi/GeRenXinXi.GeRenXinXi_C"
 local REBORN = "Asset/Blueprint/Prefabs/UI/Reborn/RebornUI.RebornUI_C"
-local paths = {entry=ENTRY,reborn=REBORN,title=TITLE,legacy=TITLE}
+local paths = {entry=ENTRY,reborn=REBORN,title=TITLE}
 local active
 
 local function valid(o)
@@ -34,6 +33,7 @@ local function release(state)
         if not ok then ugcprint("[PetMenuRouter] HUD 还原异常") end
     end
     active = nil
+    Guard.ReturnToTask(state.page)
 end
 
 function Router.Returned(widget)
@@ -62,11 +62,6 @@ local function create(state)
     if not pc then return false end
     state.pc = pc
     local cls = load(paths[state.mode])
-    -- 仅保留原「成就」按钮已有的兼容回退。新「称号」缺资源时绝不误打开个人信息。
-    if not cls and state.mode == "legacy" then
-        cls = load(OLD_PERSONAL)
-        state.personal = true
-    end
     if not cls then return false end
     local page = UserWidget.NewWidgetObjectBP(pc, cls)
     if not valid(page) then return false end
@@ -76,24 +71,22 @@ local function create(state)
         local entry = require("Script.UI.Entry.PetEntryUI")
         if not entry.SetMenuMode(page, state.mode, nil) then return false end
     end
-    if not state.personal then
-        pcall(function() state.visibility = state.owner:GetVisibility() end)
-        pcall(function() state.focused = state.button:HasUserFocus(pc) end)
-        state.guard = true
-        Guard.Enter(TAG)
-        if active ~= state then return false end
-    end
+    pcall(function() state.visibility = state.owner:GetVisibility() end)
+    pcall(function() state.focused = state.button:HasUserFocus(pc) end)
+    state.guard = true
+    Guard.Enter(TAG)
+    if active ~= state then return false end
     if page:AddToViewport(1000) == false or active ~= state then return false end
-    if state.personal then release(state) end
     return true
 end
 
-function Router.Open(owner, mode, button)
+function Router.Open(owner, mode, button, taskTag)
     if not paths[mode] or not valid(owner) or owner ~= _G._OpenShopWidget or owner.bMenuExpanded == false then
         return nil
     end
     if active and active.page and not active.closing and not valid(active.page) then release(active) end
-    if active or Guard.IsActive() then return nil end
+    if active then return nil end
+    if Guard.IsActive() and not ((mode=="entry" or mode=="reborn") and Guard.IsTaskOwner(taskTag)) then return nil end
     local state = {owner=owner, mode=mode, button=button}
     active = state
     local ok, opened = pcall(create, state)

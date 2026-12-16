@@ -5,6 +5,7 @@ local RebornConfig = require("Script.Common.Utils.RebornConfig")
 
 local RebornUI = {}
 local MenuRouter = require("Script.Common.UI.PetMenuRouter")
+local Supply = require("Script.Common.UI.PetSupplyPrompt")
 
 local LOG_PREFIX = "【RebornUI+"
 
@@ -232,7 +233,7 @@ function RebornUI.BuildView(pet)
             MultCP = "战力 " .. RebornUI.FormatMultiplier(state.CPMultiplier),
             NextUnlockLabel = "下一转解锁",
             NextUnlock = state.NextUnlock,
-            KeepTalisman = "使用转生保级符（保留 " .. tostring(math.floor(RebornConfig.KEEP_LEVEL_RATIO * 100)) .. "% 需求等级）",
+            KeepTalisman = "使用转生保级符（少扣 " .. tostring(math.floor(RebornConfig.KEEP_LEVEL_RATIO * 100)) .. "% 等级）",
             RebornBtn = state.IsMax and "已满 20 转" or "转 生",
             Tips = tips,
         },
@@ -419,63 +420,63 @@ local function firstText(...)
 end
 
 -- 不把显示顺序当成仓位索引。头像、昵称和品质必须属于同一只真实 Actor。
+local PetRoster = require("Script.UI.Entry.PetEntryUI")
 local function collect()
-    local pc = RebornUI.GetLocalPC()
-    local list, index, ware, byActor = {}, {}, field(pc,"WarehouseData"), {}
-    local meta = field(pc,"_ClientPetMetaBySlot") or {}
-    if type(ware)=="table" then
-        for slot,e in pairs(ware) do
-            local p = field(e,"PetActor")
-            if p then byActor[p]={slot=slot,entry=e} end
-        end
-    end
-    local helper = try(require, "Script.Common.Utils.PetSkillTargetHelper")
-    local master = try(require, "Script.Common.PetMasterConfig")
-    local actors = try(field(helper,"GetPetActorList"),pc) or {}
-    for _,p in ipairs(actors) do
-        if valid(p) then
-            local ref=byActor[p] or {}
-            local e=ref.entry
-            local path=firstText(field(p,"PetPath"),field(e,"PetPath"),field(e,"Path"))
-            local key=field(p,"PetKey") or field(e,"PetKey") or field(field(meta,ref.slot),"petKey")
-            local cfg=try(field(master,"ResolvePetConfig"), path, key, field(e,"UI3D"))
-            local tier=cfg and try(field(master,"GetTierConfig"),cfg.TierId)
-            list[#list+1]={actor=p,slot=tonumber(ref.slot) or math.huge,
-                name=firstText(field(p,"Name"),field(e,"Name"),field(cfg,"DisplayName")) or "宠物",
-                icon=field(e,"TexturePath"),path=field(cfg,"IconPath"),quality=field(tier,"DisplayName")}
-        end
-    end
-    table.sort(list,function(a,b)
-        if a.slot~=b.slot then return a.slot<b.slot end
-        return tostring(a.actor)<tostring(b.actor)
-    end)
+    local list,index=PetRoster.OwnedList(nil,true),{}
     for i,d in ipairs(list) do index[d.actor]=i end
     return list,index
 end
 
-local function image(widget, name, d)
-    local im = FindWidget(widget,name)
-    local texture
-    if d and im then
-        if type(d.icon)=="userdata" and valid(d.icon) then texture=d.icon end
-        for _,path in ipairs({d.icon or false,d.path or false}) do
-            if not texture and type(path)=="string" and path~="" then
-                local cache=widget.RBTextures
-                local full=try(field(UGCGameSystem,"GetUGCResourcesFullPath"),path)
-                texture=cache[path] or (full and try(field(UGCObjectUtility,"LoadObject"),full))
-                if texture then cache[path]=texture end
-            end
+local function image(widget,name,item)
+    local w=FindWidget(widget,name)
+    if not w then return end
+    if item then
+        pcall(function()
+            w:SetRenderOpacity(1)
+            w:SetColorAndOpacity({R=1,G=1,B=1,A=1})
+        end)
+    end
+    if not PetRoster.PaintIcon(w,item) and item then
+        widget.RBRetryImages=true
+    end
+end
+
+-- 所有中心点使用 1920×1080 设计坐标；按实际文字高度收紧原来的高空白槽。
+local function layout(widget)
+    local centers={
+        Title={1010,76,380,66},Mode={133,57,142,38},
+        PetName={469,220,220,46},PetCount={480,379,158,46},
+        Level={750,214,284,44},RebornCount={1668,211,304,54},
+        Requirements={719,317,218,46},RequiredLevel={767,381,278,54},
+        GoldCost={1141,379,170,48},CrystalCost={1420,379,122,54},
+        BoostTitle={1040,500,274,52},KeepTalisman={1690,337,274,54},
+        MultGold={810,586,164,48},MultExp={1105,586,164,48},MultCP={1400,586,164,48},
+        LevelLabel={798,718,344,52},NextTag={1338,718,344,52},
+        BeforeLv={798,796,344,56},AfterLv={1338,796,344,58},
+        RebornBtn={1152,970,328,68},Tips={1068,873,880,30},
+        NextUnlock={1700,820,344,36},KeepHint={1702,500,240,44},
+        BoostInfo={1702,560,218,42},LabelLevel={1742,435,170,52},
+        LabelGold={1742,672,180,50},LabelCrystal={1742,729,210,40},
+        ModalTitle={960,332,670,44},Cancel={788,712,300,34},Confirm={1132,712,300,34}
+    }
+    for i=1,4 do centers["ModalLine"..i]={960,368+53*i,680,32} end
+    for key,p in pairs(centers) do
+        local text=FindWidget(widget,"Txt_"..key)
+        if text then
+            pcall(function()
+                text.Slot:SetAlignment({X=.5,Y=.5})
+                text.Slot:SetPosition({X=p[1],Y=p[2]})
+                text.Slot:SetSize({X=p[3],Y=p[4]})
+            end)
+            -- 水平居中沿用蓝图的 Center，槽位中心与底图对齐。
         end
     end
-    widget.RBImages=widget.RBImages or {}
-    if texture and widget.RBImages[name]~=texture then
-        if pcall(function() im:SetBrushFromTexture(texture,false) end) then widget.RBImages[name]=texture
-        else texture=nil end
-    end
-    shown(widget,name,texture~=nil)
+    set(widget,"BoostTitle","转生倍率")
+    set(widget,"Requirements","下转需求")
 end
 
 local function roster(widget)
+    widget.RBRetryImages=false
     local pets=widget.RBPets or {}
     local selected=widget.RBIndex or 1
     local start=math.floor((selected-1)/12)*12
@@ -483,7 +484,7 @@ local function roster(widget)
     local many=#pets>12
     for _,n in ipairs({"Btn_Prev","Btn_Next","Txt_Roster","Txt_Quality"}) do shown(widget,n,many) end
     set(widget,"PetName",it and it.name or "暂无宠物")
-    set(widget,"PetCount",many and ((start/12+1).." / "..math.ceil(#pets/12)) or #pets.." 只")
+    set(widget,"PetCount",many and ((math.floor(start/12)+1).." / "..math.ceil(#pets/12)) or #pets.." 只")
     image(widget,"Img_PetPortrait",it)
     for n=1,12 do
         local suffix=string.format("%02d",n)
@@ -502,11 +503,17 @@ local function quote(widget, pet)
     local xp=attr(pet,RebornConfig.EXP_ATTR)
     local cap=attr(pet,RebornConfig.EXP_MAX_ATTR)
     v.ExperiencePercent=(xp and cap and cap>0) and math.min(1,xp/cap) or 0
-    v.Gold=attr(owner,RebornConfig.GOLD_ATTR)
-    v.Crystal=item(owner,RebornConfig.ITEM_CRYSTAL)
-    v.KeepCount=item(owner,RebornConfig.ITEM_KEEP_LEVEL)
+    local balances=widget.RBBalances or {}
+    -- 服务器同步同一玩家的舍入差额；属性更新时仍用实时余额，避免旧查询覆盖新金币。
+    local raw,residual=attr(owner,RebornConfig.GOLD_ATTR),tonumber(balances.GoldResidual)
+    v.Gold=raw and residual and math.max(0,raw-residual) or tonumber(balances.Gold) or raw
+    v.Crystal=tonumber(balances.Crystal)
+    v.KeepCount=tonumber(balances.Keep) or item(owner,RebornConfig.ITEM_KEEP_LEVEL)
     v.Keep=widget.UseKeepLevelTalisman==true
-    v.After=v.IsMax and v.Level or (v.Keep and math.max(1,math.floor(v.RequiredLevel*RebornConfig.KEEP_LEVEL_RATIO)) or 1)
+    v.After=v.Level
+    if not v.IsMax and v.Level>=v.RequiredLevel then
+        v.After=RebornConfig.GetLevelAfter(v.Level,v.RequiredLevel,v.Keep)
+    end
     if widget.RBLevelSync and v.Level~=widget.RBLevelSync then v.Reason="等级同步中，请稍候"
     elseif widget.RBPending then v.Reason="转生请求处理中，请稍候"
     elseif widget.RBReady~=pet then v.Reason="转生数据尚未同步，请刷新"
@@ -516,7 +523,8 @@ local function quote(widget, pet)
     elseif v.Gold<v.GoldCost then v.Reason="还差 "..RebornUI.FormatGold(v.GoldCost-v.Gold).." 金币"
     elseif (v.Crystal or 0)<v.CrystalCost then v.Reason="还差 "..(v.CrystalCost-v.Crystal).." 枚转生晶石"
     elseif v.Keep and (v.KeepCount or 0)<1 then v.Reason="保级符不足，可关闭保级后重试"
-    elseif not v.CanReborn then v.Reason=v.ErrorText or "暂不可转生" end
+    end
+    v.CanReborn=v.Reason==nil
     return v
 end
 
@@ -526,11 +534,32 @@ local function shownNumber(n,fmt) return n~=nil and fmt(n) or "—" end
 -- 交接稿的勾选框是两个独立选项，不在客户端推测角色资源。
 local function keepLabels(widget,v)
     local ratio=RebornConfig.KEEP_LEVEL_RATIO
-    set(widget,"KeepHint","保留 "..math.floor(100*ratio).."%")
-    set(widget,"BoostInfo",(v and not v.IsMax) and level(math.max(1,math.floor(v.RequiredLevel*ratio))) or "—")
-    set(widget,"NextUnlock",v and ("保级符持有 "..shownNumber(v.KeepCount,tostring)) or "")
+    set(widget,"KeepHint","少扣 "..math.floor(100*ratio).."%")
+    local required=v and not v.IsMax and v.RequiredLevel
+    set(widget,"BoostInfo",required and ("扣 "..RebornConfig.GetLevelCost(required,true).." 级") or "—")
+    set(widget,"LabelCrystal",required and ("扣 "..required.." 级") or "—")
+    set(widget,"NextUnlock",v and ("晶石 "..shownNumber(v.Crystal,tostring).." · 保级符 "..shownNumber(v.KeepCount,tostring)) or "")
     shown(widget,"Img_KeepOn",v and v.Keep)
     shown(widget,"Img_KeepOff",not (v and v.Keep))
+end
+
+-- 只复用标题栏和原有轮询，不创建遮罩或第二个计时器。
+-- 与底部条件提示分开：查询回包和属性同步不会提前抹掉成功回执。
+local receipts=setmetatable({},{__mode="k"})
+local function clearReceipt(widget)
+    local r=receipts[widget]
+    receipts[widget]=nil
+    if r and r.ticks then set(widget,"Title",r.title) end
+end
+
+local function showReceipt(widget,r,count,lv)
+    if not r or not widget.RBTimer then return false end
+    local title=FindWidget(widget,"Txt_Title")
+    r.title=firstText(try(field(title,"GetText"),title)) or "宠物转生"
+    if not set(widget,"Title","转生成功") then return false end
+    r.ticks=8 -- 复用 0.5 秒刷新周期，约 4 秒后恢复页名。
+    r.summary="第 "..count.." 转  ·  "..level(r.before).." → "..level(lv)
+    return true
 end
 
 function RebornUI.ApplyView(widget,view)
@@ -542,13 +571,16 @@ function RebornUI.ApplyView(widget,view)
     if not v then
         for _,s in ipairs({"RebornCount","Level","RequiredLevel","GoldCost","CrystalCost","BeforeLv","AfterLv","MultGold","MultExp","MultCP"}) do set(widget,s,"—") end
         set(widget,"Tips","暂无可用宠物，可尝试刷新")
-        set(widget,"RebornBtn","转生预览")
+        set(widget,"RebornBtn","暂无宠物")
         expBar(widget,0)
         return 0
     end
-    set(widget,"Level","当前 "..level(v.Level))
+    local receipt=receipts[widget]
+    local confirmed=receipt and receipt.ticks and receipt.pet==v.Pet and receipt or nil
+    local displayedLevel=widget.RBLevelSync or v.Level
+    set(widget,"Level","当前 "..level(displayedLevel))
     set(widget,"RebornCount","转 "..v.Count.." / "..RebornConfig.MAX_TIMES)
-    expBar(widget,v.ExperiencePercent)
+    expBar(widget,widget.RBLevelSync and 0 or v.ExperiencePercent)
     set(widget,"RequiredLevel",v.IsMax and "已满转" or level(v.RequiredLevel))
     set(widget,"GoldCost",v.IsMax and "—" or RebornUI.FormatGold(v.GoldCost))
     set(widget,"CrystalCost",v.IsMax and "—" or tostring(v.CrystalCost))
@@ -558,10 +590,10 @@ function RebornUI.ApplyView(widget,view)
     for _,k in ipairs({"Gold","Exp","CP"}) do
         set(widget,"Mult"..k,RebornUI.FormatMultiplier(v[k.."Multiplier"]))
     end
-    set(widget,"BeforeLv",level(v.Level))
-    set(widget,"AfterLv",level(v.After))
-    set(widget,"RebornBtn",v.IsMax and "已达上限" or widget.RBPending and "处理中" or v.Reason and "转生预览" or "确认转生")
-    set(widget,"Tips",v.Reason or "确认后扣除材料，当前经验清零")
+    set(widget,"BeforeLv",level(confirmed and confirmed.before or displayedLevel))
+    set(widget,"AfterLv",confirmed and level(confirmed.after) or (not v.IsMax and v.Level<v.RequiredLevel and "—" or level(v.After)))
+    set(widget,"RebornBtn",v.IsMax and "已达上限" or widget.RBPending and "处理中" or v.Reason and "查看条件" or "立即转生")
+    set(widget,"Tips",confirmed and confirmed.summary or v.Reason or ("实际扣 "..(v.Level-v.After).." 级，当前经验清零"))
 
     return #RebornUI.CONTROLS
 end
@@ -602,6 +634,9 @@ local function choose(widget,i)
     local pets=widget.RBPets or {}
     local d=pets[i]
     if not d then return end
+    clearReceipt(widget)
+    widget.RBBalances=nil
+    widget.RBImageAttempts=0
     widget.RBIndex=i
     widget.RBLevelSync=nil
     widget.RebornPet=d.actor
@@ -617,20 +652,46 @@ local function choose(widget,i)
     return v
 end
 
+-- 保级符可选。仅响应玩家明确尝试使用或已勾选后库存减少，不自动选中、购买或转生。
+local function keepOffer(widget,v)
+    if not v or v.IsMax or widget.RBReady~=v.Pet or widget.RBLevelSync
+        or not widget.RBBalances or tonumber(widget.RBBalances.Keep)==nil then
+        set(widget,"Tips","保级符数量未同步，请刷新")
+        return
+    end
+    local q=Supply.Quote(RebornConfig.ITEM_KEEP_LEVEL,v.KeepCount,1)
+    modal(widget,"转生保级符不足",{
+        "本次需要 1 枚，当前持有 0 枚",
+        "可选道具，不使用也能转生",
+        q.block or q.price,
+        "购买后请重新选择是否保级"
+    },{supply=q,Pet=v.Pet,Count=v.Count})
+    set(widget,"Confirm",q.block and "刷新" or "确认购买")
+end
+
 local function preview(widget)
     if widget.RBPending or widget.RBDialog then return end
+    clearReceipt(widget)
     local p=widget.RebornPet
     local v=RebornUI.Refresh(widget)
     if not v then set(widget,"Tips","请先选择宠物");return end
     if v.IsMax then set(widget,"Tips","已达转生上限");return end
     local d=widget.RBPets[widget.RBIndex]
     if not d or d.actor~=p then return end
+    if Supply.Busy(RebornUI.GetLocalPC()) then set(widget,"Tips","正在等待购买结果");return end
+    if v.Keep and v.KeepCount==0 then keepOffer(widget,v);return end
     local plan
     if not v.Reason then plan=v end
+    local line=v.Level<v.RequiredLevel and ("需达到 "..level(v.RequiredLevel).." 才能转生")
+        or (level(v.Level).." → "..level(v.After).."，扣 "..(v.Level-v.After).." 级，经验清零")
+    if v.Reason and widget.RBReady==p and not widget.RBLevelSync and not widget.RBPending and v.Level>=v.RequiredLevel then
+        if v.Gold and v.Gold<v.GoldCost then line="金币可通过宠物打工获得"
+        elseif v.Crystal and v.Crystal<v.CrystalCost then line="转生晶石可在 11～13 区打工获得" end
+    end
     modal(widget,v.Reason and "暂不可转生" or "确认转生",{
         d.name.."  ·  "..v.Count.." 转 → 第 "..(v.Count+1).." 转",
         "消耗 "..RebornUI.FormatGold(v.GoldCost).." 金币、"..v.CrystalCost.." 枚转生晶石",
-        level(v.Level).." → "..level(v.After).."，经验清零",
+        line,
         v.Reason or (v.Keep and "另消耗 1 枚转生保级符" or "本次不使用保级符")
     },plan)
 end
@@ -641,6 +702,29 @@ function RebornUI.OnClickReborn(widget,useKeepTalisman)
     local before=widget.RBDialog
     if not before then preview(widget);return false end
     dismiss(widget)
+    if before.supply then
+        local q=before.supply
+        local pc=RebornUI.GetLocalPC()
+        local v=quote(widget,widget.RebornPet)
+        if not v or not widget.RBActive or v.Pet~=before.Pet or v.Count~=before.Count
+            or widget.RBReady~=v.Pet or v.KeepCount~=0 or v.IsMax or q.block then
+            if v and widget.RBActive then RebornSystem.RequestQuery(pc,v.Pet) end
+            set(widget,"Tips","请刷新材料后再确认")
+            return false
+        end
+        local sent,why=Supply.Confirm(widget,q,function(paid)
+            if not widget.RBActive or widget.RebornPet~=v.Pet or widget.RBPending then return end
+            if paid then
+                widget.UseKeepLevelTalisman=false
+                RebornSystem.RequestQuery(pc,v.Pet)
+                set(widget,"Tips","正在核对保级符，到账后请重新选择")
+            else
+                set(widget,"Tips",paid==nil and "订单状态待核实，请勿重复购买" or "未完成购买")
+            end
+        end)
+        if not sent then set(widget,"Tips",why) end
+        return false
+    end
     if before.readOnly then return false end
     local v=RebornUI.Refresh(widget)
     local _,index=collect()
@@ -651,11 +735,13 @@ function RebornUI.OnClickReborn(widget,useKeepTalisman)
         set(widget,"Tips","宠物或材料发生变化，请重新确认")
         return false
     end
+    receipts[widget]={pet=v.Pet,before=v.Level,expected=v.Count+1}
     widget.RBPending=v.Pet
     widget.RBWait=0
     RebornUI.Refresh(widget)
     local sent=try(RebornSystem.RequestReborn,RebornUI.GetLocalPC(),v.Pet,v.Keep)
     if not sent then
+        clearReceipt(widget)
         widget.RBPending=nil
         RebornUI.Refresh(widget)
         set(widget,"Tips","请求未发出，请刷新后重试")
@@ -668,9 +754,10 @@ function RebornUI.OnToggleKeepTalisman(widget,checked)
     if not widget or widget.RBPending or widget.RBDialog then return false end
     local v=quote(widget,widget.RebornPet)
     if not v or v.IsMax then return false end
+    if receipts[widget] then clearReceipt(widget); RebornUI.Refresh(widget) end
     if checked==nil then checked=not widget.UseKeepLevelTalisman end
     if checked and (v.KeepCount or 0)<1 then
-        set(widget,"Tips","没有可用的转生保级符")
+        keepOffer(widget,v)
         return false
     end
     widget.UseKeepLevelTalisman=checked==true
@@ -679,32 +766,55 @@ function RebornUI.OnToggleKeepTalisman(widget,checked)
 end
 
 
-function RebornUI.OnRebornResult(widget,pet,code,errText,count,levelValue)
+function RebornUI.OnRebornResult(widget,pet,code,errText,count,levelValue,balances)
     if not widget or not widget.RBActive or not pet or widget.RebornPet~=pet then return end
     if code==RebornSystem.RESULT_QUERY and widget.RBPending then return end
+    local receipt=receipts[widget]
+    local missingKeep=code==RebornSystem.RESULT_FAIL and widget.RBPending==pet
+        and widget.UseKeepLevelTalisman and balances and tonumber(balances.Keep)==0
+        and errText==RebornConfig.GetErrorText(RebornConfig.ERR.KEEP)
+    if code==RebornSystem.RESULT_OK and receipt then
+        if receipt.ticks or count<receipt.expected then return true end -- 重复/旧回包不能结束新请求。
+    end
     if code~=RebornSystem.RESULT_QUERY then
-        if widget.RBPending~=pet then return end
+        if widget.RBPending~=pet and code~=RebornSystem.RESULT_FAIL then return end
         widget.RBPending=nil
         dismiss(widget)
     end
     if code==RebornSystem.RESULT_FAIL then
+        clearReceipt(widget)
         widget.RBReady=nil
         RebornUI.Refresh(widget)
         set(widget,"Tips",firstText(errText) or "转生失败，请刷新")
+        if missingKeep then
+            widget.RBBalances=balances
+            widget.RBReady=pet
+            local current=RebornUI.Refresh(widget)
+            keepOffer(widget,current)
+        end
         return
     end
+    widget.RBBalances=balances
+    if balances then Supply.Observe(RebornUI.GetLocalPC(),RebornConfig.ITEM_KEEP_LEVEL,balances.Keep) end
     widget.RBReady=pet
+    local presented=false
     if code==RebornSystem.RESULT_OK then
         widget.UseKeepLevelTalisman=false
         widget.RBLevelSync=tonumber(levelValue)
+        if receipt and count==receipt.expected and receipt.pet==pet then
+            receipt.after=widget.RBLevelSync
+            presented=showReceipt(widget,receipt,count,receipt.after)
+        end
+        if not presented then clearReceipt(widget) end
+    elseif code==RebornSystem.RESULT_QUERY and widget.RBLevelSync and RebornSystem.GetLevel(pet)==levelValue then
+        widget.RBLevelSync=nil
     end
     RebornUI.Refresh(widget)
-    if code==RebornSystem.RESULT_OK then
+    if code==RebornSystem.RESULT_OK and not presented then
         set(widget,"Tips","转生成功 · 第 "..tostring(count).." 转")
-        set(widget,"Level","当前 "..level(levelValue))
-        expBar(widget,0)
     end
     trace("Result code="..tostring(code)..", count="..tostring(count))
+    return presented
 end
 
 local function poll(widget)
@@ -712,6 +822,7 @@ local function poll(widget)
     if widget.RBPending then
         widget.RBWait=(widget.RBWait or 0)+1
         if widget.RBWait>=20 then
+            clearReceipt(widget)
             widget.RBPending=nil
             widget.RBReady=nil
             set(widget,"Tips","请求未确认，请刷新核对，勿重复提交")
@@ -720,24 +831,51 @@ local function poll(widget)
     end
     local p=widget.RebornPet
     if not p or widget.RBDialog then return end
+    if widget.RBRetryImages and (widget.RBImageAttempts or 0)<6 then
+        widget.RBImageAttempts=(widget.RBImageAttempts or 0)+1
+        local list,index=collect()
+        if index[p] then widget.RBPets=list; widget.RBIndex=index[p]; roster(widget) end
+    end
     if not valid(p) then
+        clearReceipt(widget)
         widget.RBReady=nil
         widget.RebornPet=nil
         RebornUI.ApplyView(widget,nil)
         set(widget,"Tips","宠物已变化，请刷新")
         return
     end
+    local r=receipts[widget]
+    if r and r.ticks then
+        r.ticks=r.ticks-1
+        if r.ticks<=0 then
+            clearReceipt(widget)
+            RebornUI.Refresh(widget)
+        end
+    end
     local lv=RebornSystem.GetLevel(p)
     if widget.RBLevelSync and lv~=widget.RBLevelSync then
-        set(widget,"Tips","等待服务端属性同步，可刷新核对")
+        if not receipts[widget] then set(widget,"Tips","等待服务端属性同步，可刷新核对") end
+        widget.RBQueryTicks=(widget.RBQueryTicks or 0)+1
+        if widget.RBQueryTicks>=10 then
+            widget.RBQueryTicks=0
+            RebornSystem.RequestQuery(RebornUI.GetLocalPC(),p)
+        end
         return
     end
-    widget.RBLevelSync=nil
+    if widget.RBLevelSync then
+        widget.RBLevelSync=nil
+        RebornUI.Refresh(widget)
+    end
     local xp,cap=attr(p,RebornConfig.EXP_ATTR),attr(p,RebornConfig.EXP_MAX_ATTR)
     expBar(widget,(xp and cap and cap>0) and xp/cap or 0)
     local owner=try(field(UGCActorComponentUtility,"GetOwner"),p)
-    local key=table.concat({tostring(lv),tostring(attr(owner,RebornConfig.GOLD_ATTR)),tostring(item(owner,RebornConfig.ITEM_CRYSTAL)),tostring(item(owner,RebornConfig.ITEM_KEEP_LEVEL))},":")
-    if widget.RBLast and widget.RBLast~=key then RebornUI.Refresh(widget) end
+    local key=table.concat({tostring(lv),tostring(attr(owner,RebornConfig.GOLD_ATTR)),tostring(field(widget.RBBalances,"Crystal")),tostring(item(owner,RebornConfig.ITEM_KEEP_LEVEL))},":")
+    widget.RBQueryTicks=(widget.RBQueryTicks or 0)+1
+    if widget.RBQueryTicks>=10 or (widget.RBLast and widget.RBLast~=key) then
+        widget.RBQueryTicks=0
+        RebornUI.Refresh(widget)
+        RebornSystem.RequestQuery(RebornUI.GetLocalPC(),p)
+    end
     widget.RBLast=key
 end
 
@@ -790,10 +928,12 @@ end
 
 function RebornUI.Open(widget,pet)
     if not widget or widget.RBPending then return nil end
+    clearReceipt(widget)
     controls(widget)
     widget.RBActive=true
-    widget.RBTextures=widget.RBTextures or {}
+    layout(widget)
     widget.RBLast=nil
+    widget.RBQueryTicks=0
     widget.RBLevelSync=nil
     dismiss(widget)
     RebornUI.BindResultEvent(widget)
@@ -817,17 +957,19 @@ end
 
 function RebornUI.Close(widget)
     if not widget then return end
+    clearReceipt(widget)
+    Supply.Close(widget)
     widget.RBActive=false
     RebornUI.UnbindResultEvent(widget)
     if widget.RBTimer and UGCGameSystem then try(UGCGameSystem.ClearTimer,widget,widget.RBTimer) end
     widget.RBTimer=nil
     widget.RBPets=nil
-    widget.RBTextures=nil
+    widget.RBBalances=nil
     widget.RBDialog=nil
     widget.RBPending=nil
     widget.RBReady=nil
     widget.RebornPet=nil
-    widget.RBImages=nil
+    widget.RBRetryImages=nil
     MenuRouter.Returned(widget)
     trace("Close")
 end

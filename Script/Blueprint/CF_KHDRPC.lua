@@ -868,6 +868,8 @@ end
 --- @param PetActor AActor 待护理的宠物Actor
 --- @param afterMovementDelay boolean 是否已完成点击后的0.2秒等待
 function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, PetActor, afterMovementDelay)
+    if not NewPlayerTutorialRewardState.CanSubmit(self, AreaCareType, PetActor) then return false end
+    if NewPlayerTutorialRewardState.RequiredStep(self) and AreaCareType == "Play" and AreaRideType ~= "FerrisWheel" then return false end
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
@@ -1048,6 +1050,7 @@ function CF_KHDRPC.ServerRPC_ApplyAreaCare(self, AreaCareType, AreaRideType, Pet
                 else
                     --[[ output log disabled ]]
                 end
+                pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(self, "care", 1) end)
                 -- 喂食/清洁护理成功后，通知客户端播放对应护理动画
                 if AreaCareType == "Feed" or AreaCareType == "Clean" then
                     --[[ output log disabled ]]
@@ -1109,6 +1112,7 @@ end
 --- @param AreaCareType string 护理类型
 --- @param AreaRideType string 游乐设施类型
 function CF_KHDRPC.ServerRPC_StopAreaCare(self, AreaCareType, AreaRideType)
+    if NewPlayerTutorialRewardState.RequiredStep(self) and (self.CurrentAreaCareType ~= AreaCareType or not self._AreaCarePetActor or (AreaCareType ~= "Play" and self._AreaCareTimer)) then return false end
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     local bOk, ErrorMessage = pcall(function()
@@ -2195,6 +2199,7 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
         return false
     end
 
+    if not NewPlayerTutorialRewardState.CanTravel(self, areaName) then return false end
     local targetPosition = TUTORIAL_TELEPORT_POSITIONS[areaName] -- 当前区域基础坐标
     if not targetPosition then
         ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】错误: 未知目标区域，areaName=" .. tostring(areaName))
@@ -2405,6 +2410,13 @@ end
 --- @return boolean granted 是否成功发放奖励
 function CF_KHDRPC.ServerRPC_ClaimTutorialReward(self, claimReason)
     if not self or not self:HasAuthority() or self._TutorialClaimBusy then return false end
+    local step = NewPlayerTutorialRewardState.RequiredStep(self)
+    if claimReason == "skip" then
+        -- 仅为确实存在的新手状态开放结束或幂等重试；完整通关检查不变。
+        if not NewPlayerTutorialRewardState.Get(self) then return false end
+    else
+        if claimReason ~= "complete" or (step and step ~= 7) then return false end
+    end
     self._TutorialClaimBusy = true
     local called, ok, reason, pet, gold = pcall(NewPlayerTutorialRewardState.Claim, self, claimReason, "TutorialPanel")
     self._TutorialClaimBusy = nil
@@ -2417,8 +2429,8 @@ function CF_KHDRPC.ServerRPC_ClaimTutorialReward(self, claimReason)
     return ok == true
 end
 
-function CF_KHDRPC.ServerRPC_TutorialWorkChoice(self)
-    if self and self:HasAuthority() then NewPlayerTutorialRewardState.Checkpoint(self, "WorkChoice") end
+function CF_KHDRPC.ServerRPC_TutorialPick(self, area, index)
+    return NewPlayerTutorialRewardState.Pick(self, area, index)
 end
 
 --- 服务端RPC：从金币商城购买物品
@@ -2553,6 +2565,7 @@ end
 --- @param targetActor AActor 目标宠物Actor
 --- @return boolean 是否成功应用
 function CF_KHDRPC.ServerRPC_ApplyAdvancedCare(self, careType, targetActor)
+    if NewPlayerTutorialRewardState.RequiredStep(self) then return false end
     if not self:HasAuthority() then
         return false
     end
@@ -2575,6 +2588,7 @@ end
 --- @param targetActor AActor 目标宠物Actor
 --- @return boolean 是否成功应用
 function CF_KHDRPC.ServerRPC_ApplyBasicCare(self, careType, targetActor)
+    if NewPlayerTutorialRewardState.RequiredStep(self) then return false end
     if not self:HasAuthority() then
         return false
     end
@@ -2730,7 +2744,7 @@ function CF_KHDRPC.OnGoldChanged(self, DeltaGold)
         local ExclusiveTitleText = BuildExclusiveTitleTextByUID(GlobalActor, TargetUID)
         local wearing = require("Script.Common.Utils.TitleSystem").GetWearing(self)
         local chosen = require("Script.Common.Utils.TitleConfig").Get(wearing)
-        if chosen then ExclusiveTitleText = chosen.Name end
+        if chosen then ExclusiveTitleText = "" end
         BroadcastExclusiveTitleTextToClients(TargetUID, ExclusiveTitleText)
     end, 1.0, false)
     self:CheckPlayerRankingFirstPlace()
@@ -2918,6 +2932,8 @@ end
 --- @param PetActor AActor 要打工的宠物Actor
 --- @return boolean 是否成功开始打工
 function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
+    if not NewPlayerTutorialRewardState.CanSubmit(self, "Work", PetActor) then return false end
+    if NewPlayerTutorialRewardState.RequiredStep(self) and (not WorkArea or (tonumber(WorkArea.Level) or 1) > 1) then return false end
     local hasAuthority = self and self:HasAuthority() or false -- 当前调用是否位于服务端权威端
     ugcprint("【CF_KHDRPC+StartWork】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", WorkArea=" .. tostring(WorkArea) .. ", WorkCount=" .. tostring(WorkCount) .. ", PetActor=" .. tostring(PetActor))
     if hasAuthority then
@@ -2976,6 +2992,12 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
             end
             ugcprint("【CF_KHDRPC+StartWork】分支: 宠物四项状态均大于0，继续开始打工流程")
         end
+        -- 换区前先检查，拒绝派遣时保留原任务。
+        local allowed, reason = require("Script.Common.Utils.WorkAreaSystem").CheckAssignment(self, resolvedPetActor, WorkArea)
+        if not allowed then
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", reason)
+            return false
+        end
         if resolvedPetActor.IsWorking == true and resolvedPetActor.WorkArea == WorkArea then
             --[[ output log disabled ]]
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物已在当前区域打工。")
@@ -2999,8 +3021,9 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
         resolvedPetActor.Player = playerPawn
         --[[ output log disabled ]]
         local startWorkOk, startWorkError = pcall(function()
-            resolvedPetActor:StartWork(WorkArea, requestedWorkCount, self.BaseWorkGold, self.BaseWorkExp)
+            return resolvedPetActor:StartWork(WorkArea, requestedWorkCount, self.BaseWorkGold, self.BaseWorkExp)
         end) -- 宠物开始打工调用结果及错误信息
+        if startWorkOk and startWorkError == false then return false end
         if not startWorkOk then
             ugcprint("【CF_KHDRPC+StartWork】错误: " .. tostring(startWorkError))
             UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientShowTiShi", "宠物开始打工失败。")
@@ -3153,23 +3176,14 @@ function CF_KHDRPC.ServerRPC_SetSelectedChenHao(self, TitleName)
             return isUnlocked
         end)
         local accepted = validateOk and validateResult == true -- 本次服务端是否接受称号选择请求
-        local effectiveTitle = accepted and requestedTitle or "" -- 服务端最终生效的称号名称
-        if not validateOk then
-            ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】错误: 校验称号资格异常, TitleName=" .. requestedTitle .. ", Error=" .. tostring(validateResult))
-        elseif not accepted then
-            ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】分支: 拒绝未解锁称号并清空选择, TitleName=" .. requestedTitle)
+        -- 旧个人资料页通过原资格检查后，也走图鉴的存档和广播流程。
+        -- 拒绝请求时只回传实际佩戴位，撤回客户端预览。
+        if accepted then
+            CF_KHDRPC.ServerRPC_TitleBook(self, "wear", requestedTitle)
+        else
+            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientBroadcastSelectedChenHao",
+                self.PlayerKey, self.SelectedChenHao or "")
         end
-        local playerKey = self.PlayerKey -- 当前玩家用于客户端定位 Pawn 的 PlayerKey
-        self.SelectedChenHao = effectiveTitle
-        local allPCs = UGCGameSystem.GetAllPlayerController() or {} -- 当前需要接收权威称号状态的控制器列表
-        for _, pc in pairs(allPCs) do
-            if pc then
-                UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", "ClientBroadcastSelectedChenHao", playerKey, effectiveTitle)
-            else
-                ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】错误: 广播目标控制器为空, PlayerKey=" .. tostring(playerKey))
-            end
-        end
-        ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】出口: Accepted=" .. tostring(accepted) .. ", EffectiveTitle=" .. effectiveTitle .. ", PlayerKey=" .. tostring(playerKey))
     else
         ugcprint("【CF_KHDRPC+ServerRPC_SetSelectedChenHao】错误: 非服务端收到客户端到服务端 RPC, self=" .. tostring(self) .. ", TitleName=" .. requestedTitle)
     end
@@ -3523,6 +3537,7 @@ function CF_KHDRPC.ServerRPC_UpgradeTalent(self, attrName)
 					local ok, err = pcall(function() -- 属性写入保护结果与失败错误信息
 						UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, "Gold", currentGold - price)
 						UGCAttributeSystem.SetGameAttributeValue(PlayerPawn, attrName, newValue)
+						pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(self, "talent", 1) end)
 						if config.currentAttribute then
 							--[[ output log disabled ]]
 
@@ -3779,6 +3794,7 @@ function CF_KHDRPC.ServerRPC_BoostPet(self, PetActor)
         ugcprint("[ServerRPC_BoostPet] 助力记录失败")
         return
     end
+    pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(self, "assist", 1) end)
     -- 给助力玩家发金币奖励：商业化测试用例「帮助助力方：获得对方宠物当次打工同等金币奖励」
     -- 即 宠物GoldRate × 区域基础金币 × 1.0，比例常量由 PowerCharmManager.GetBoosterGoldRate 提供。
     local goldRate = UGCAttributeSystem.GetGameAttributeValue(PetActor, "GoldRate") or 1.0
@@ -4078,12 +4094,14 @@ function CF_KHDRPC.ServerRPC_TitleBook(self, action, key)
     local actor = TryCall(GetGlobalActor, nil)
     local held, confirmed = {}, {}
     for _, entry in ipairs(config.DYNAMIC_LIST) do
-        local rank = TryCall(function()
-            local data = actor and actor:GetPlayerRankData(uid, entry.RankSlot, 0)
-            return data and tonumber(data.Rank)
+        local data = TryCall(function()
+            return actor and actor:GetPlayerRankData(uid, entry.RankSlot, 0)
         end, nil)
-        if type(rank) == "number" then confirmed[entry.Key] = true end
-        if rank == 1 then held[entry.Key] = true end
+        local rank = data and tonumber(data.Rank)
+        local score = data and tonumber(data.Score)
+        -- 空榜可能返回占位第一名。缺少积分时不覆盖原有佩戴存档。
+        if rank and (rank ~= 1 or score) then confirmed[entry.Key] = true end
+        if rank == 1 and score and score > 0 then held[entry.Key] = true end
     end
     local before = titles.GetWearing(self)
     local ok = titles.RefreshDynamic(self, held, confirmed)
@@ -4097,8 +4115,15 @@ function CF_KHDRPC.ServerRPC_TitleBook(self, action, key)
         if titles.IsUnlocked(self, entry.Key) then owned[#owned + 1] = entry.Key end
     end
     UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTitleBook", current, ok == true, action, table.concat(owned, ","))
-    if before ~= current or (ok and (item or action == "wear")) then
-        BroadcastExclusiveTitleTextToClients(uid, item and item.Name or "")
+    -- 广播服务端实际佩戴位，兼容迟加入玩家的 SelectedChenHao 重放。
+    if before ~= current or self.SelectedChenHao ~= current or action == "wear" then
+        self.SelectedChenHao = current
+        for _, pc in pairs(UGCGameSystem.GetAllPlayerController() or {}) do
+            if pc then
+                UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", "ClientBroadcastSelectedChenHao", self.PlayerKey, current)
+            end
+        end
+        if before ~= current or item then BroadcastExclusiveTitleTextToClients(uid, "") end
     end
 end
 
@@ -4110,6 +4135,10 @@ end
 
 function CF_KHDRPC.ServerRPC_Reborn(self, pet, keep, expected)
     return require("Script.Common.Utils.RebornSystem").ServerRPC_Reborn(self, pet, keep, expected)
+end
+
+function CF_KHDRPC.ServerRPC_PolishPetEntry(self, pet, seq, choice)
+    return require("Script.Common.Utils.PetEntrySystem").ServerRPC_PolishPetEntry(self, pet, seq, choice)
 end
 
 function CF_KHDRPC.ServerRPC_QueryPetEntry(self, pet, seq)
@@ -4413,6 +4442,11 @@ function CF_KHDRPC.ServerRPC_OpenShopGift(self, itemID)
         return false, "未登记的商城礼包"
     end)
     ugcprint(prefix .. (ok and " 出口 result=" or " 错误退出 error=") .. tostring(result) .. " reason=" .. tostring(reason))
+end
+
+--- 仅允许本人请求任务中心进度。除序号外的任何附加参数均拒绝。
+function CF_KHDRPC.ServerRPC_QueryTaskProgressV2(self, seq, ...)
+    return require("Script.Common.Utils.TaskCenterBridge").ServerRPC_QueryTaskProgressV2(self, seq, ...)
 end
 
 return CF_KHDRPC

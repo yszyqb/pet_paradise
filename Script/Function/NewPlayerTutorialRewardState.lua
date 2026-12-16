@@ -709,9 +709,37 @@ function NewPlayerTutorialRewardState.IncludeFirstPet(pc, data)
 end
 
 -- 只从服务端已确认的行为推进，旧档缺少 GuideStep 时从欢迎页开始。
+local areas = {"Feed","Clean","Play","Work","Work","SurpriseBox"}
+function NewPlayerTutorialRewardState.RequiredStep(pc)
+    local state=pc and pc._NewPlayerTutorialRewardState
+    if state and state.Stage=="adopted" then return tonumber(state.GuideStep) or 0 end
+end
+
+function NewPlayerTutorialRewardState.Pick(pc,area,index)
+    local step=NewPlayerTutorialRewardState.RequiredStep(pc)
+    if not step or not pc:HasAuthority() or step<1 or step>5 or areas[step]~=area then return false end
+    local row=type(index)=="number" and pc.WarehouseData and pc.WarehouseData[index]
+    if not row or not row.PetActor then return false end
+    pc._TutorialPick={area=area,pet=row.PetActor}
+    if step==4 then NewPlayerTutorialRewardState.Checkpoint(pc,"WorkChoice") end
+    return true
+end
+
+function NewPlayerTutorialRewardState.CanSubmit(pc,area,pet)
+    local step=NewPlayerTutorialRewardState.RequiredStep(pc)
+    if not step then return true end
+    local pick=pc._TutorialPick
+    return step~=4 and areas[step]==area and pick~=nil and pick.area==area and pick.pet==pet
+end
+
+function NewPlayerTutorialRewardState.CanTravel(pc,area)
+    local step=NewPlayerTutorialRewardState.RequiredStep(pc)
+    return step~=nil and (step==0 and area=="Feed" or areas[step]==area)
+end
+
 local transitions = {
     Feed = {1,2}, Clean = {2,3}, Play = {3,4}, WorkChoice = {4,5},
-    Work = {4,6}, Income = {6,7}, Start = {0,1},
+    Work = {5,6}, Income = {6,7}, Start = {0,1},
 }
 function NewPlayerTutorialRewardState.Checkpoint(pc, event, amount)
     if not pc or not pc:HasAuthority() or not pc._PlayerArchiveLoaded or pc._ArchiveExitStarted then return false end
@@ -721,6 +749,11 @@ function NewPlayerTutorialRewardState.Checkpoint(pc, event, amount)
     local step = tonumber(current.GuideStep) or 0
     if step < edge[1] or step >= edge[2] then return false end
     if event == "Income" and (tonumber(amount) or 0) <= 0 then return false end
+    if event=="Work" or event=="WorkChoice" or event=="Feed" or event=="Clean" or event=="Play" then
+        local pick=pc._TutorialPick
+        if not pick or not pick.pet or pick.area~=areas[step] then return false end
+    end
+    if event~="WorkChoice" then pc._TutorialPick=nil end
     local function advance(state, data)
         if state.Stage ~= "adopted" or state.GuideStep >= edge[2] then return false end
         state.GuideStep = edge[2]

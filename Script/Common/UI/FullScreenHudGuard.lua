@@ -173,6 +173,24 @@ function FullScreenHudGuard.IsActive()
     return next(_activeTags) ~= nil
 end
 
+-- 仅允许由唯一持锁的任务页打开子页，不能穿过别的全屏弹层。
+function FullScreenHudGuard.IsTaskOwner(tag)
+    if type(tag)~="string" or not tag:match("^TaskCenter%.") or not _activeTags[tag] then return false end
+    for key in pairs(_activeTags) do if key~=tag then return false end end
+    return true
+end
+
+-- 回程票绑定具体页面；主菜单直接打开的实例没有票，重复析构也不会多次返回。
+function FullScreenHudGuard.ReturnToTask(page)
+    if not page then return end
+    local ok,ticket=pcall(function() return page.TaskReturnTicket end)
+    if not ok or not ticket then return end
+    page.TaskReturnTicket=nil
+    local resume=ticket.resume
+    ticket.resume=nil
+    if resume and not pcall(resume) then ugcprint('[TaskCenter] 返回任务页时回调异常') end
+end
+
 --- 重置内部状态（仅离线单元测试使用）
 function FullScreenHudGuard._ResetForTest()
     _activeTags = {}

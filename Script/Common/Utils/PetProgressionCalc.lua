@@ -215,6 +215,8 @@ end
 --- @param pet userdata|table|nil
 --- @return table info `{ petKey, petPath, level, starLevel, rebirthLevel, rebirthExtraMul, behavior, cfg, tier }`
 function PetProgressionCalc.ResolvePetInfo(pc, pet)
+    -- 账号聚合会把本函数产出的描述表再传回，保留原始宠物引用和小写字段。
+    if type(pet) == "table" and pet.tier and pet.petPath and pet.level then return pet end
     local petPath = nil
     local petKey = nil
     local level = 1
@@ -293,6 +295,7 @@ function PetProgressionCalc.ResolvePetInfo(pc, pet)
     local cfg = PetMasterConfig.ResolvePetConfig(petPath, petKey)
     local tier = PetMasterConfig.GetTierConfig(cfg and cfg.TierId or "Tier_1")
     return {
+        actorRef = not IsDescriptorTable(pet) and pet or nil,
         petKey = cfg and cfg.PetKey or petKey,
         petPath = petPath or (cfg and cfg.PetPath) or "",
         level = math.max(1, math.floor(level)),

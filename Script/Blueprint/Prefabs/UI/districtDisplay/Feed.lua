@@ -2,6 +2,7 @@
 ---@field UTRichTextBlock_0 UUTRichTextBlock
 ---@field UTRichTextBlock_34 UUTRichTextBlock
 --Edit Below--
+local WorldPlate = require("Script.Common.UI.WorldPlateStyle")
 local Feed_C = { bInitDoOnce = false }
 
 --- 喂食区 3DUI 最大显示距离（厘米），与打工区一致
@@ -34,6 +35,7 @@ local function ApplyShowDistanceParams(self)
 end
 
 function Feed_C:Construct()
+	pcall(WorldPlate.Area, self, "Feed", self.UTRichTextBlock_34, self.UTRichTextBlock_0)
 	ugcprint("【Feed+Construct】=== 开始[喂食区3DUI Construct] ===")
 	ApplyShowDistanceParams(self)
 	ugcprint("【Feed+Construct】=== [喂食区3DUI Construct]完毕 ===")
@@ -53,7 +55,7 @@ function Feed_C:LuaInit()
 		return
 	end
 	self.bInitDoOnce = true
-	ugcprint("【Feed+LuaInit】=== 完成[仅挂载显示，不改文本] ===")
+	ugcprint("【Feed+LuaInit】=== 完成[挂载区域提示] ===")
 end
 
 return Feed_C

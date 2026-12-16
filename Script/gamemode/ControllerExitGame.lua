@@ -852,8 +852,9 @@ local function IsArchiveOperationVisible(record, archiveData)
             return false, "attribute_hours_mismatch"
         end
         for _, drop in ipairs(record.ApplyPlan and record.ApplyPlan.OfflineDrops or {}) do
-            local bag = archiveData.PlayerBackpack or {} -- 兼容数字及字符串键
-            if drop.target and tonumber(bag[drop.itemId] or bag[tostring(drop.itemId)]) ~= drop.target then
+            local field, key = require("Script.Common.Utils.WorkAreaConfig").GetWalletKey(drop.itemId)
+            local bag = archiveData[field or "PlayerBackpack"] or {}
+            if drop.target and tonumber(bag[key or drop.itemId] or bag[tostring(drop.itemId)]) ~= drop.target then
                 return false, "offline_material_mismatch:" .. tostring(drop.itemId)
             end
         end
@@ -1646,6 +1647,7 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             Behavior = (srcItem and srcItem.Behavior) or fallback.Behavior or 1,
             WorkCount = (srcItem and srcItem.WorkCount) or fallback.WorkCount or 0,
             NameCount = (srcItem and srcItem.NameCount) or fallback.NameCount or 0,
+            NewWorkAreaId = (srcItem and srcItem.NewWorkAreaId) or fallback.NewWorkAreaId,
             BaseWorkGold = (srcItem and srcItem.BaseWorkGold) or fallback.BaseWorkGold or 10,
             BaseWorkExp = (srcItem and srcItem.BaseWorkExp) or fallback.BaseWorkExp or 10,
             IsSupremeArea = (srcItem and srcItem.IsSupremeArea) or fallback.IsSupremeArea or 0,
@@ -1693,6 +1695,7 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             PetItem.WorkCount = ControllerExitGame.GetAttrSafe(PetActorRef, "WorkCount", PetItem.WorkCount)
             PetItem.WorkPerfectTime = ControllerExitGame.GetAttrSafe(PetActorRef, "WorkPerfectCard", PetItem.WorkPerfectTime)
             PetItem.CharmValue = ControllerExitGame.GetAttrSafe(PetActorRef, "CharmValue", PetItem.CharmValue)
+            PetItem.NewWorkAreaId = PetActorRef.NewWorkAreaId
             PetItem.BaseWorkGold = ControllerExitGame.GetAttrSafe(PetActorRef, "BaseWorkGold", PetItem.BaseWorkGold)
             PetItem.BaseWorkExp = ControllerExitGame.GetAttrSafe(PetActorRef, "BaseWorkExp", PetItem.BaseWorkExp)
             PetItem.IsSupremeArea = ControllerExitGame.GetAttrSafe(PetActorRef, "IsSupremeArea", PetItem.IsSupremeArea)

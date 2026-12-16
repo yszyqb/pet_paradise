@@ -34,6 +34,7 @@
 ---@field XQ UImage
 ---@field XQ_1 UImage
 --Edit Below--
+local FullScreenHudGuard = require("Script.Common.UI.FullScreenHudGuard")
 local WidgetLayoutHelper = require("Script.Common.Utils.WidgetLayoutHelper") -- 主界面布局统一切换器（幂等 + 失败重试 + 延迟兜底）
 ---@class TianFu_C:UAEUserWidget
 ---@field DGSC UImage
@@ -91,6 +92,31 @@ local TALENT_CONFIG = {
 
 -- 基础升级价格（金币）
 local BASE_PRICE = 10000
+
+-- 给主界面提供同口径的只读报价：不使用乐观更新的 TalentCache，也不提前实例化天赋页。
+function TianFu.GetUpgradeAttributes()
+	local keys = {}
+	for name in pairs(TALENT_CONFIG) do keys[#keys + 1] = name end
+	return keys
+end
+
+function TianFu.GetCheapestUpgrade(pawn)
+	if not pawn then return nil end
+	local cheapest
+	for name, cfg in pairs(TALENT_CONFIG) do
+		local value = UGCAttributeSystem.GetGameAttributeValue(pawn, name)
+		-- 未同步的值不能按初始等级报价；单项已满时仍检查其它天赋。
+		if type(value) == "number" and value >= cfg.initialValue and value < math.huge
+			and (not cfg.maxLimit or value + cfg.increment <= cfg.maxLimit) then
+			local level = math.floor((value - cfg.initialValue) / cfg.increment + 0.5)
+			local price = math.floor((cfg.basePrice or BASE_PRICE) * ((cfg.priceMultiplier or 1.1) ^ level))
+			if price > 0 and price < math.huge and (not cheapest or price < cheapest) then
+				cheapest = price
+			end
+		end
+	end
+	return cheapest
+end
 
 local TALENT_ROW_DATA = {
 	TX = { Name = "神兽体魄", Introduction = "每一等级宠物体型提升1%", PropertyName = "PetSizeAddRate" },
@@ -693,9 +719,10 @@ function TianFu:Image_422_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnV
 	--ugcprint(string.format("【TianFu+Image_422_OnMouseButtonDownEvent】=== 开始[关闭天赋UI] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
 	local defaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
 	--ugcprint(string.format("【TianFu+Image_422_OnMouseButtonDownEvent】数据层: defaultLayoutPath=%s", tostring(defaultLayoutPath)))
-	WidgetLayoutHelper.SetLayout(defaultLayoutPath)
+	if not self.TaskReturnTicket or not FullScreenHudGuard.IsActive() then WidgetLayoutHelper.SetLayout(defaultLayoutPath) end
 	--ugcprint("【TianFu+Image_422_OnMouseButtonDownEvent】分支: 已恢复默认主界面控件布局")
 	UGCWidgetManagerSystem.HideWidget(self)
+	FullScreenHudGuard.ReturnToTask(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	--ugcprint("【TianFu+Image_422_OnMouseButtonDownEvent】=== [关闭天赋UI]完毕 ===")
 return nil
@@ -845,6 +872,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function TianFu:Destruct()
+	FullScreenHudGuard.ReturnToTask(self)
 	UIMotionKit.Release(self)
 end
 

@@ -41,6 +41,7 @@ local function ForceHide(self, reason)
         self:SetVisibility(ESlateVisibility.Collapsed)
         if self.title then
             self.title:SetText("")
+            self._LastPowerDisplayText = nil -- 重进范围时相同文案仍要恢复
         end
     end)
     --[[ output log disabled ]]
@@ -124,7 +125,11 @@ local function UpdateDisplayText(widget)
         displayText = "可助力"
     end
     if widget._LastPowerDisplayText ~= displayText then
-        widget.title:SetText(displayText)
+        local rich = ""
+        if displayText ~= "" then
+            rich = string.format('<font src="/Engine/EngineFonts/Roboto.Roboto" size="14" color="FFDF83" use_shadow="1" shadow_color="28313BFF" shadow_offset="1;1">%s</>', displayText)
+        end
+        widget.title:SetText(rich)
         widget._LastPowerDisplayText = displayText
         --[[ output log disabled ]]
     end

@@ -15,6 +15,7 @@ Phase2ArchiveHelper.TOP_LEVEL_KEYS = {
 
 -- 预留给后续期数透传的顶层表键，避免旧运行态写回时丢失已存在数据
 Phase2ArchiveHelper.PASSTHROUGH_KEYS = {
+    "WorkMaterials", -- 新区掉落的虚拟材料，键为道具编号字符串
     "ShopBenefits", -- 限时权益、使用上限与领取日期
     "AutoCareEndTime",
     "EquippedTitle",
@@ -186,6 +187,7 @@ function Phase2ArchiveHelper.NormalizeState(source)
                         itemId = itemId,
                         count = count,
                         source = tostring(entry.source or "phase2"),
+                        confirmRequired = entry.confirmRequired == true or nil,
                     }
                 end
             end
@@ -252,6 +254,44 @@ function Phase2ArchiveHelper.MergeIntoArchive(playerData, controller)
 end
 
 -- ==================== SoulWallet 虚拟账本原子操作 ====================
+
+-- 材料没有实体背包行。扣除失败不改变余额，退款使用同一入口。
+function Phase2ArchiveHelper.ChangeWorkMaterial(controller, id, delta)
+    -- 只接受可精确表示的整数；异常账本不可当作空钱包覆盖。
+    local limit = 9007199254740991
+    if not controller or not require("Script.Common.Utils.WorkAreaConfig").MATERIAL_IDS[id]
+        or type(delta) ~= "number" or delta ~= delta or math.abs(delta) > limit
+        or delta ~= math.floor(delta) then return false, 0 end
+    if controller._Phase2State ~= nil and type(controller._Phase2State) ~= "table" then return false, 0 end
+    local state = Phase2ArchiveHelper.GetControllerState(controller)
+    if state.WorkMaterials ~= nil and type(state.WorkMaterials) ~= "table" then return false, 0 end
+    local items = state.WorkMaterials or {}
+    -- 同一 ID 的数字键与字符串键不可混用（与 GM 检查一致）。
+    if items[id] ~= nil then return false, 0 end
+    local key = tostring(id)
+    local count = tonumber(items[key])
+    if items[key] == nil then count = 0 end
+    if not count or count ~= count or count < 0 or count > limit or count ~= math.floor(count) then
+        return false, 0
+    end
+    if delta < -count or delta > limit - count then return false, count end
+    local nextCount = count + delta
+    if delta ~= 0 then
+        items[key] = nextCount
+        state.WorkMaterials = items
+    end
+    return true, nextCount
+end
+
+function Phase2ArchiveHelper.GrantWorkDrop(pawn, controller, id, count, source)
+    local cfg = require("Script.Common.Utils.WorkAreaConfig")
+    if id == cfg.SAND_ID then
+        return Phase2ArchiveHelper.AddLuckyStarSand(Phase2ArchiveHelper.GetControllerState(controller), count)
+    elseif cfg.MATERIAL_IDS[id] then
+        return Phase2ArchiveHelper.ChangeWorkMaterial(controller, id, count)
+    end
+    return Phase2ArchiveHelper.GrantItemOrEnqueue(pawn, controller, id, count, source)
+end
 
 function Phase2ArchiveHelper.AddLuckyStarSand(state, delta)
     if type(state) ~= "table" then return 0 end
@@ -408,6 +448,29 @@ function Phase2ArchiveHelper.GrantItemOrEnqueue(playerPawn, controller, itemId, 
     return granted > 0 and "Granted" or "Invalid", granted, 0
 end
 
+-- 图鉴称号的组合奖只认实际到账差额。物品已添加后接口仍可能抛错。
+local dexItems = { DexMilestone_5 = 8310008, DexMilestone_10 = 8320031, DexMilestone_15 = 8320032 }
+local function VerifiedDexCount(owner, id)
+    local ok, n = pcall(function() return UGCBackpackSystemV2.GetItemCountV2(owner, id) end)
+    if ok and type(n) == "number" and n >= 0 and n < math.huge and n == math.floor(n) then return n end
+end
+
+local function DeliverDexItem(owner, id, qty, entry)
+    if entry.confirmRequired then return 0, true end
+    local before = VerifiedDexCount(owner, id)
+    if not before or (owner._OfflineMaterialTargets or {})[id] then return 0 end
+    local called, ok, n, code = pcall(BackpackCapacityHelper.TryAddItem, owner, id, qty, entry.source)
+    if called and (code == "Blocked" or code == "NotReady" or code == "Invalid") then return 0 end
+    local after = VerifiedDexCount(owner, id)
+    if after and after >= before and after <= before + qty then
+        local actual = after - before
+        if not (called and (ok or code == "Partial") and tonumber(n) and tonumber(n) > actual) then return actual end
+    end
+    -- 实物可能已发。标记待核对，序列化后也禁止再次盲发。
+    ugcprint("【Phase2ArchiveHelper】图鉴待发道具到账无法确认: " .. tostring(entry.source))
+    return 0, true
+end
+
 --- 登录读档且背包恢复完成后，尝试补发 PendingRewardItems 中的待发道具
 --- @param playerPawn userdata|nil
 --- @param controller userdata|table
@@ -428,12 +491,15 @@ function Phase2ArchiveHelper.FlushPendingRewards(playerPawn, controller)
         local id = ToSafeNonNegativeInt(entry.itemId, 0)
         local qty = ToSafeNonNegativeInt(entry.count, 0)
         if id > 0 and qty > 0 then
-            local ok, actualGranted = BackpackCapacityHelper.TryAddItem(targetOwner, id, qty, entry.source or "PendingRewardItems")
-            local granted = ToSafeNonNegativeInt(actualGranted, 0)
-            if ok and granted == 0 then
-                granted = qty
+            local granted, confirmRequired
+            if dexItems[entry.source] == id then
+                granted, confirmRequired = DeliverDexItem(targetOwner, id, qty, entry)
+            else
+                local ok, actualGranted = BackpackCapacityHelper.TryAddItem(targetOwner, id, qty, entry.source or "PendingRewardItems")
+                granted = ToSafeNonNegativeInt(actualGranted, 0)
+                if ok and granted == 0 then granted = qty end
+                granted = math.min(qty, granted)
             end
-            granted = math.min(qty, granted)
             flushedCount = flushedCount + granted
             local left = qty - granted
             if left > 0 then
@@ -441,6 +507,7 @@ function Phase2ArchiveHelper.FlushPendingRewards(playerPawn, controller)
                     itemId = id,
                     count = left,
                     source = entry.source or "PendingRewardItems",
+                    confirmRequired = confirmRequired,
                 }
             end
         end

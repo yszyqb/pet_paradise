@@ -380,8 +380,8 @@ local function EnsureTutorialUI(controller)
             function() -- 继续按钮回调
                 NewPlayerTutorial.OnTutorialPanelNext(controller)
             end,
-            function() -- 跳过按钮回调
-                NewPlayerTutorial.Skip(controller)
+            function(_,confirmed) -- 跳过按钮回调
+                return NewPlayerTutorial.Skip(controller,confirmed)
             end
         )
     end)
@@ -482,6 +482,7 @@ local function ShowMessage(controller, message, duration, title, stepText, curre
     local tutorialEnded = IsTutorialClosed(state) or state.stage == "complete" -- 是否不再切回教程布局
     local compact = state.stage == "care" or state.stage == "work_ready" or state.stage == "surprise_box"
     TutorialMissionTracker.SetGuideMode(not state.handoffDone)
+    TutorialMissionTracker.Focus(compact and state.guideArea or nil)
     if compact then
         RestoreGameplayWidgetLayout(controller)
     elseif not tutorialEnded then
@@ -498,6 +499,8 @@ local function ShowMessage(controller, message, duration, title, stepText, curre
             tutorialUI.GuideCompact = compact
             tutorialUI.GuidePending = state.rewardPending
             tutorialUI.GuideSkipRetry = state.stage == "skipped_pending"
+            tutorialUI.GuideCanSkip = state.started and not state.handoffDone and not state.rewardConfirmed
+                and (not state.skipped or tutorialUI.GuideSkipRetry)
             local updateOk = tutorialUI:UpdateStep(title, stepText, message, currentStep, totalSteps)
             if not updateOk then
                 error("NewPlayerTutorialUI.UpdateStep返回失败")
@@ -909,7 +912,7 @@ function NewPlayerTutorial.OnRewardResult(controller, success, reason, petStatus
     if pendingReason == "skip" then
         state.skipped = true
         state.stage = "skipped_pending"
-        local message = "跳过已提交，但奖励尚未确认到账。请稍后再次点击【跳过】重试。" -- 跳过回执失败提示
+        local message = "跳过已提交，但奖励尚未确认到账。请稍后点击【重试跳过】。" -- 跳过回执失败提示
         local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "奖励发放未完成", BuildStepText(8), 8, TUTORIAL_TOTAL_STEPS)
         ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: 跳过回执未完成，保留重试入口, Shown=" .. tostring(shown) .. ", Reason=" .. tostring(reason))
         return false
@@ -1007,55 +1010,38 @@ function NewPlayerTutorial.OnTutorialPanelNext(controller)
         ugcprint("【NewPlayerTutorial+OnTutorialPanelNext】数据: Handoff=" .. tostring(handedOff) .. ", openReason=complete")
         return handedOff
     else
-        local hidden = HideTutorialUI(controller) -- 当前提示隐藏结果
-        --[[ output log disabled ]]
-        return hidden
+        return false
     end
 end
 
 --- 处理跳过新手引导。
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @return boolean skipped 是否成功标记跳过
-function NewPlayerTutorial.Skip(controller)
-    --[[ output log disabled ]]
-    if not IsClientController(controller, "Skip") then
-        ugcprint("【NewPlayerTutorial+Skip】错误: 端侧校验未通过，未跳过引导")
+function NewPlayerTutorial.Skip(controller, confirmed)
+    if confirmed~=true or not IsClientController(controller,"Skip") then return false end
+    local state=GetTutorialState(controller)
+    if not state.started or state.handoffDone or state.rewardConfirmed or state.rewardPending
+        or (state.skipped and state.stage~="skipped_pending") then return false end
+
+    -- 先设占用，快速重复点击也只发送一次；等待原服务端幂等发奖回执。
+    local previousStage=state.stage
+    state.stage="skipping"
+    state.pendingRewardReason="skip"
+    state.rewardPending=true
+    if not RequestTutorialReward(controller,"skip") then
+        state.stage=previousStage
+        state.pendingRewardReason=nil
+        state.rewardPending=false
         return false
     end
-    local state = GetTutorialState(controller) -- 当前玩家的本局引导状态
-    if state.rewardPending == true then
-        ugcprint("【NewPlayerTutorial+Skip】分支: 跳过奖励回执等待中，忽略重复点击")
-        return true
+    if not state.handoffDone and state.rewardPending then
+        WatchReward(controller,state)
+        ShowMessage(controller,"正在确认新手奖励，请稍候。",TUTORIAL_MESSAGE_DURATION,
+            "正在结束新手教程",BuildStepText(8),8,TUTORIAL_TOTAL_STEPS)
     end
-    state.started = true
-    state.skipped = true
-    state.stage = "skipped_pending"
-    state.pendingRewardReason = "skip"
-    controller._NewPlayerTutorialPendingShow = nil -- 跳过时清掉孵化期间延迟的旧引导，避免关蛋后又把面板弹回来
-    controller._NewPlayerTutorialHatchSuspendedPrompt = nil
-    controller._NewPlayerTutorialActivePrompt = nil
-    TutorialMissionTracker.Finish() -- 跳过引导：本次对局不再显示常驻任务提示
-    local rewardRequested = RequestTutorialReward(controller, "skip") -- 跳过教程后的奖励请求结果
-    state.rewardPending = rewardRequested == true
-    if not rewardRequested then
-        state.pendingRewardReason = nil
-        local failedMessage = "跳过奖励请求发送失败，请检查网络后再次点击【跳过】重试。" -- 跳过请求发送失败提示
-        local failedShown = ShowMessage(controller, failedMessage, TUTORIAL_MESSAGE_DURATION, "奖励发放未完成", BuildStepText(8), 8, TUTORIAL_TOTAL_STEPS)
-        ugcprint("【NewPlayerTutorial+Skip】错误: 跳过奖励请求发送失败，保留重试入口")
-        return false
-    end
-    -- 回执未到前不隐藏面板、不打开百科；收到服务端确认后才统一收尾。
-    WatchReward(controller, state)
-    local message = "已提交跳过，奖励正在发放确认中，请稍候。" -- 等待回执期间的跳过提示
-    local shown = ShowMessage(controller, message, TUTORIAL_MESSAGE_DURATION, "跳过新手引导", BuildStepText(8), 8, TUTORIAL_TOTAL_STEPS)
-    ugcprint("【NewPlayerTutorial+Skip】数据: rewardRequested=" .. tostring(rewardRequested) .. ", 等待服务端回执, claimReason=skip, self=" .. tostring(controller))
-    ugcprint("【NewPlayerTutorial+Skip】=== [跳过新手引导]完毕：等待回执 ===")
-    return shown
+    return true
 end
 
---- 处理一次打工开始事件。
---- @param controller UGCPlayerController_C 当前玩家控制器
---- @return boolean handled 是否被本次引导处理
 function NewPlayerTutorial.OnWorkStarted(controller)
     --[[ output log disabled ]]
     if not IsClientController(controller, "OnWorkStarted") then

@@ -1206,26 +1206,7 @@ function CF_FWDRPC.ClientOpenOasisPetVoucherPage(self)
     end
     self._oasisPetShopPage = nil
 
-    local PageClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWJB.ShanDian_CWJB_C'))
-    if not PageClass then
-        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 无法加载 ShanDian_CWJB 类")
-        return nil
-    end
-    local page = UserWidget.NewWidgetObjectBP(self, PageClass)
-    if not page then
-        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 无法创建 ShanDian_CWJB 实例")
-        return nil
-    end
-    local modeOk = page.SetPaymentMode and page:SetPaymentMode("voucher") or false -- 券模式设置结果
-    if not modeOk then
-        ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】错误: 券模式设置失败，销毁本次页面")
-        UGCWidgetManagerSystem.HideWidget(page)
-        UGCWidgetManagerSystem.DestroyWidget(page)
-        return nil
-    end
-    page:AddToViewport(500)
-    self._oasisPetShopPage = page
-    ugcprint("【CF_FWDRPC+ClientOpenOasisPetVoucherPage】出口: 已打开券模式宠物页, Mode=voucher")
+    require("Script.Common.ShopController").LoadPage(self, "voucher")
     return nil
 end
 
@@ -1505,6 +1486,8 @@ function CF_FWDRPC.ClientBroadcastSelectedChenHao(self, PlayerKey, TitleName)
     else
         _G.GlobalSelectedTitleMap = _G.GlobalSelectedTitleMap or {}
         local strKey = tostring(PlayerKey) -- 用于称号映射表的标准字符串 PlayerKey
+        -- 旧个人信息界面还会写入数字键，避免定时刷新复活已卸下的称号。
+        if tonumber(strKey) then _G.GlobalSelectedTitleMap[tonumber(strKey)] = nil end
         if effectiveTitle ~= "" then
             _G.GlobalSelectedTitleMap[strKey] = effectiveTitle
         else
@@ -3063,8 +3046,8 @@ function CF_FWDRPC.ClientTitleBook(self, key, ok, action, ownedKeys)
 end
 
 -- 与服务端显式白名单对应，冷启动时即能接收查询回执。
-function CF_FWDRPC.ClientRebornResult(self, pet, code, errText, count, level)
-    return require("Script.Common.Utils.RebornSystem").ClientRebornResult(self, pet, code, errText, count, level)
+function CF_FWDRPC.ClientRebornResult(self, pet, code, errText, count, level, balances)
+    return require("Script.Common.Utils.RebornSystem").ClientRebornResult(self, pet, code, errText, count, level, balances)
 end
 
 function CF_FWDRPC.ClientPetEntryState(self, pet, ok, errText, reborn, data, pity, seq)
@@ -3502,17 +3485,14 @@ function CF_FWDRPC.ClientStarShopOffer(self,id,missing)
         ugcprint(tag.."入口 self="..tostring(self).." HasAuthority=false ID="..tostring(id))
         self._shopMissingSSR=missing==true
         if not id or id==0 then return end
-        local page=_G._ShanDianCWJB
-        if page and UGCObjectUtility.IsObjectValid(page) and page._shopState then
-            require("Script.Common.ShopController").Offer(page,id)
-            return
-        end
-        local path="Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWJB.ShanDian_CWJB_C"
-        page=assert(UserWidget.NewWidgetObjectBP(self,UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(path))))
-        page._offerID=id
-        page:AddToViewport(1500)
+        require("Script.Common.ShopController").LoadPage(self, "offer", nil, id)
     end)
     ugcprint(tag..(ok and "出口" or "错误 error="..tostring(err)))
+end
+
+--- 仅响应本控制器尚未完成的任务中心请求，不合并客户端暂存进度。
+function CF_FWDRPC.ClientTaskProgressV2(self, seq, status, wire)
+    return require("Script.Common.Utils.TaskCenterBridge").ClientTaskProgressV2(self, seq, status, wire)
 end
 
 return CF_FWDRPC

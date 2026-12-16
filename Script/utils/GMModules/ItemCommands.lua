@@ -436,4 +436,314 @@ function ItemCommands.S_PrintEquipSlots(self, param, PC)
     end
 end
 
+-- 只接原生自定义 GM 的服务端回调；不挂登录，不接收目标 UID、物品 ID、数量或权限参数。
+-- 只给触发命令的 PIE 角色，整次操作固定同一个 UID 和读档会话。
+local KIT_FIELD = "PIETestSupplyV1"
+local LOCK = { id = 8310083, name = "定魂锁", target = 200 }
+local STONE = { id = 8310084, name = "神话洗练石", target = 100 }
+local KEEP = { id = 8310085, name = "转生保级符", target = 30 }
+local CRYSTAL = { id = 8320045, name = "转生晶石", target = 10000 }
+local PRESETS = { Start = { STONE, LOCK, KEEP, CRYSTAL }, Wash = { STONE }, Entry = { LOCK }, Reborn = { KEEP, CRYSTAL } }
+local kitBusy = false
+
+local function Authorized(pc, uid)
+    return pc ~= nil and UGCGameSystem.IsServer() == true and UGCGameSystem.IsUGCPIE() == true
+        and pc:HasAuthority() == true and UGCGameSystem.IsEnableGM(pc) == true
+        and uid and uid > 0 and tonumber(UGCGameSystem.GetUIDByPlayerController(pc)) == uid
+        and Context.GetPCByUID(uid) == pc and pc._PlayerArchiveLoaded == true
+        and pc._ArchiveExitStarted ~= true
+end
+
+local function Current(s)
+    return Authorized(s.pc, s.uid) and s.store.IsArchiveReadContextCurrent(s.pc, s.ctx) == true
+        and s.store.HasUnresolvedArchiveOperation(s.uid) == false
+end
+
+local function ReadKitArchive(s)
+    local data, code, ctx = s.store.ReadTrustedPlayerArchive(s.pc, "PIETestSupply", s.ctx)
+    if code ~= "TrustedArchive" or type(data) ~= "table" or type(ctx) ~= "table"
+        or ctx.Verified ~= true or ctx.Source ~= "Platform" or ctx.Controller ~= s.pc
+        or tonumber(ctx.UID) ~= s.uid or not ctx.SessionToken then return nil end
+    s.ctx = s.ctx or ctx
+    if Current(s) then return data end
+end
+
+local function ValidCount(n)
+    return type(n) == "number" and n >= 0 and n < math.huge and math.floor(n) == n
+end
+
+local function BagReady(s)
+    return Current(s) and s.pawn ~= nil and Context.GetPlayerPawnByPC(s.pc) == s.pawn
+        and s.pawn:HasAuthority() == true and tonumber(UGCGameSystem.GetUIDByPlayerPawn(s.pawn)) == s.uid
+        and s.pc._BackpackRestoreState == "Ready"
+        and UGCBackpackSystemV2.CheckInitPersistCompleted(s.pawn) == true
+end
+
+local function Count(s, item)
+    if item == CRYSTAL then
+        local state = s.pc._Phase2State
+        if type(state) ~= "table" then return nil end
+        if state.WorkMaterials == nil then return 0 end
+        if type(state.WorkMaterials) ~= "table" then return nil end
+        local key = tostring(item.id)
+        if state.WorkMaterials[item.id] ~= nil then return nil end
+        local value = state.WorkMaterials[key]
+        if value == nil then return 0 end
+        return value
+    end
+    return UGCBackpackSystemV2.GetItemCountV2(s.pawn, item.id)
+end
+
+local function Registered(item)
+    if item == CRYSTAL then
+        return require("Script.Common.Utils.RebornConfig").ITEM_CRYSTAL == item.id
+            and require("Script.Common.Utils.WorkAreaConfig").MATERIAL_IDS[item.id] == true
+    end
+    local ids = require("Script.Common.Utils.PetEntryConfig").ITEMS
+    local expected = (item == KEEP and require("Script.Common.Utils.RebornConfig").ITEM_KEEP_LEVEL)
+        or (item == STONE and ids.MythStone) or (item == LOCK and ids.SoulLock)
+    return item.id == expected and UGCItemSystemV2.GetItemNameV2(item.id) == item.name
+end
+
+-- 测试预设按缺额补足，不叠加。先用严格整档更新预留本批次并读回；异常或部分到账时
+-- 保留待核对标志，禁止连点重发。只改本批次对应字段，绝不覆盖其他玩法的快照。
+local function SaveKit(s, pending)
+    local seq = s.serial
+    local ok = s.store.UpdatePlayerArchive(s.pc, "PIETestSupply", function(data, uid)
+        if tonumber(uid) ~= s.uid or not BagReady(s) then return false end
+        local old = data[KIT_FIELD]
+        if pending then
+            if seq == 1 then
+                if old ~= nil then return false end
+            elseif type(old) ~= "table" or old.Seq ~= seq - 1 or old.Pending ~= false
+                or old.UID ~= s.uid or old.Initialized ~= s.initialized then return false end
+        else
+            if type(old) ~= "table" or old.Seq ~= seq or old.Pending ~= true
+                or old.UID ~= s.uid or old.Action ~= s.action or old.Initialized ~= s.initialized then return false end
+            for _, row in ipairs(s.plan) do
+                local item = row.item
+                if Count(s, item) ~= row.after then return false end
+                if item == CRYSTAL then
+                    if data.WorkMaterials ~= nil and type(data.WorkMaterials) ~= "table" then return false end
+                    local wallet = data.WorkMaterials or {}
+                    if wallet[item.id] ~= nil then return false end
+                    wallet[tostring(item.id)] = row.after
+                    data.WorkMaterials = wallet
+                else
+                    if data.PlayerBackpack ~= nil and type(data.PlayerBackpack) ~= "table" then return false end
+                    local bag = data.PlayerBackpack or {}
+                    bag[tostring(item.id)] = nil
+                    bag[item.id] = row.after
+                    data.PlayerBackpack = bag
+                end
+            end
+        end
+        data[KIT_FIELD] = { UID = s.uid, Seq = seq, Action = s.action, Pending = pending,
+            Initialized = s.initialized or (not pending and s.action == "Start") }
+        return true
+    end, true)
+    if ok ~= true then return false end
+    local saved = ReadKitArchive(s)
+    local stamp = saved and saved[KIT_FIELD]
+    if type(stamp) ~= "table" or stamp.UID ~= s.uid or stamp.Seq ~= seq
+        or stamp.Action ~= s.action or stamp.Pending ~= pending
+        or stamp.Initialized ~= (s.initialized or (not pending and s.action == "Start")) then return false end
+    if not pending then
+        for _, row in ipairs(s.plan) do
+            local id = row.item.id
+            local ledger = saved[row.item == CRYSTAL and "WorkMaterials" or "PlayerBackpack"]
+            if type(ledger) ~= "table" or (ledger[id] or ledger[tostring(id)]) ~= row.after then return false end
+        end
+    end
+    return true
+end
+
+local function StockLine(s, data, stamp)
+    if not BagReady(s) then return false, "背包还未就绪，请等待角色加载完成" end
+    local parts = {}
+    local status = stamp and (stamp.Pending and "待核对" or (stamp.Initialized and "已初始化" or "未初始化")) or "未初始化"
+    for _, item in ipairs(PRESETS.Start) do
+        local n = Count(s, item)
+        parts[#parts + 1] = item.name .. (ValidCount(n) and tostring(n) or "待同步")
+    end
+    return true, tostring(s.uid) .. " · " .. status .. "：" .. table.concat(parts, "，")
+end
+
+local function Supply(s, data, stamp)
+    if s.action == "Start" and s.initialized then return false, "本档已初始化；消耗后请分别点补足" end
+    if not BagReady(s) then return false, "请等待背包恢复完成" end
+    local capacity = require("Script.Common.Utils.BackpackCapacityHelper")
+    s.serial = (stamp and stamp.Seq or 0) + 1
+    s.plan = {}
+    for _, item in ipairs(PRESETS[s.action]) do
+        if not Registered(item) then return false, item.name .. "注册不符，请核对物品表" end
+        local n = Count(s, item)
+        if not ValidCount(n) then return false, item.name .. "数量未同步" end
+        local ledger = data[item == CRYSTAL and "WorkMaterials" or "PlayerBackpack"]
+        if ledger ~= nil and type(ledger) ~= "table" then return false, item.name .. "存档结构异常" end
+        if item == CRYSTAL then
+            if ledger and (ledger[item.id] ~= nil or (s.pc._Phase2State.WorkMaterials == nil
+                and ledger[tostring(item.id)] ~= nil)) then return false, "转生晶石尚未同步" end
+        elseif (s.pawn._OfflineMaterialUnknown or {})[item.id]
+            or (s.pawn._OfflineMaterialTargets or {})[item.id]
+            or ((s.pawn._OfflineMaterialDebt or {})[item.id] or 0) > 0 then
+            return false, item.name .. "有离线补发待确认"
+        end
+        if n < item.target then
+            if item ~= CRYSTAL and capacity.CheckGrantBlocked(s.pawn, item.id) ~= false then
+                return false, "请先整理背包，未补发"
+            end
+            s.plan[#s.plan + 1] = { item = item, before = n, after = item.target }
+        end
+    end
+    if #s.plan == 0 and s.action ~= "Start" then return true, "库存已足，未重复发放" end
+    if not SaveKit(s, true) then return false, "补给登记未确认，未发放；请先查看测试补给" end
+    local parts = {}
+    for _, row in ipairs(s.plan) do
+        local item, amount = row.item, row.after - row.before
+        if not BagReady(s) or Count(s, item) ~= row.before then
+            return false, "背包或会话已改变，补给待核对，请勿重领"
+        end
+        local ok
+        if item == CRYSTAL then
+            ok = require("Script.Common.Utils.Phase2ArchiveHelper").ChangeWorkMaterial(s.pc, item.id, amount)
+        else
+            local added, code
+            ok, added, code = capacity.TryAddItem(s.pawn, item.id, amount, "PIETestSupply")
+            ok = ok == true and added == amount and code == "Granted"
+        end
+        if not ok or Count(s, item) ~= row.after then
+            return false, item.name .. "未全额确认，已暂停，请查看补给并核对"
+        end
+        parts[#parts + 1] = item.name .. "+" .. tostring(amount)
+    end
+    if not SaveKit(s, false) then return false, "到账后存档未确认，请查看补给，勿重复领取" end
+    return true, (#parts == 0 and "库存已足，已完成初始化" or table.concat(parts, "，"))
+end
+
+local function TestTitle(s, data, param)
+    local cfg = require("Script.Common.Utils.TitleConfig")
+    local key = type(param) == "string" and param:match("^%s*(.-)%s*$") or ""
+    if key == "" then return false, "填写称号全名或 Key，例如 图鉴达人 / Dex_5" end
+    local entry = cfg.Get(key)
+    if not entry then
+        for _, row in ipairs(cfg.LIST) do
+            if row.Name == key then
+                if entry then return false, "存在同名称号，请输入 Key" end
+                entry = row
+            end
+        end
+    end
+    if not entry then return false, "没有这个称号，请检查全名或 Key" end
+    if entry.Dynamic then return false, "排行榜称号随名次生效，不可永久发放" end
+    local titles = require("Script.Common.Utils.TitleSystem")
+    local state = data.TitleState
+    if s.ctx.Detail == "shape_normalized" or (state ~= nil and
+        (type(state) ~= "table" or type(state.Unlocked) ~= "table")) then
+        return false, "称号存档形态不一致，未改动"
+    end
+    if not Current(s) or titles.RegisterPool(s.pc) ~= true then return false, "称号池尚未就绪" end
+    -- 原系统保存整份称号快照。池内缺少任何已有称号都不能继续，防止覆盖已有进度。
+    for owned, value in pairs(state and state.Unlocked or {}) do
+        if value ~= true or not cfg.Get(owned) or not titles.IsPermanentUnlocked(s.pc, owned) then
+            return false, "已解锁称号与存档不一致，请重新加载"
+        end
+    end
+    if titles.IsPermanentUnlocked(s.pc, entry.Key) then return true, "已拥有：" .. entry.Name end
+    if not Current(s) or titles.Unlock(s.pc, entry.Key) ~= true then return false, "称号未能确认解锁" end
+    local saved = ReadKitArchive(s)
+    local verified = saved and saved.TitleState and saved.TitleState.Unlocked
+    if not verified or verified[entry.Key] ~= true then return false, "称号写入待核对，请勿重复操作" end
+    return true, "已解锁「" .. entry.Name .. "」，请重新打开称号页"
+end
+
+local function TestAllTitles(s, data)
+    local cfg = require("Script.Common.Utils.TitleConfig")
+    local titles = require("Script.Common.Utils.TitleSystem")
+    local function ValidState(state)
+        return state == nil or (type(state) == "table" and type(state.Unlocked) == "table")
+    end
+    if s.ctx.Detail == "shape_normalized" or not ValidState(data.TitleState) then
+        return false, "称号存档形态不一致，未改动"
+    end
+    -- 一次合并永久称号，保留佩戴和其他字段。动态称号只在当前控制器上模拟。
+    local missing = false
+    for _, entry in ipairs(cfg.LIST) do
+        if not entry.Dynamic and (not data.TitleState or data.TitleState.Unlocked[entry.Key] ~= true) then
+            missing = true
+            break
+        end
+    end
+    if missing then
+        local ok = s.store.UpdatePlayerArchive(s.pc, titles.SAVE_REASON, function(latest, uid)
+            if tonumber(uid) ~= s.uid or not Current(s) or not ValidState(latest.TitleState) then return false end
+            local state = latest.TitleState or { Unlocked = {}, Wearing = "" }
+            for _, entry in ipairs(cfg.LIST) do
+                if not entry.Dynamic then state.Unlocked[entry.Key] = true end
+            end
+            latest.TitleState = state
+            return true
+        end, true)
+        if ok ~= true then return false, "全部称号写档失败" end
+        data = ReadKitArchive(s)
+    end
+    local unlocked = data and data.TitleState and data.TitleState.Unlocked
+    for _, entry in ipairs(cfg.LIST) do
+        if not entry.Dynamic and (not unlocked or unlocked[entry.Key] ~= true) then
+            return false, "称号写入待核对：" .. entry.Name
+        end
+    end
+    if not Current(s) then return false, "角色会话已改变" end
+    s.pc._PIETestAllTitlesUID = s.uid
+    if not titles.RefreshDynamic(s.pc, {}, {}) then return false, "称号刷新失败" end
+    for _, entry in ipairs(cfg.LIST) do
+        if not titles.IsUnlocked(s.pc, entry.Key) then return false, "称号未生效：" .. entry.Name end
+    end
+    return true, "已解锁全部 " .. tostring(#cfg.LIST) .. " 个称号，榜单称号仅本局有效，请重新打开称号页"
+end
+
+local function RunTestCommand(pc, action, param)
+    local uid = pc and tonumber(UGCGameSystem.GetUIDByPlayerController(pc))
+    if not Authorized(pc, uid) then return false, "仅限已完成读档的本地 PIE 授权 GM 本人" end
+    local s = { pc = pc, uid = uid, action = action, store = require("Script.gamemode.ControllerExitGame") }
+    local data = ReadKitArchive(s)
+    if not data then return false, "存档尚未确认；新测试档请先正常保存并重进" end
+    if action == "AllTitles" then return TestAllTitles(s, data) end
+    local stamp = data[KIT_FIELD]
+    if stamp ~= nil and (type(stamp) ~= "table" or stamp.UID ~= s.uid or not ValidCount(stamp.Seq)
+        or stamp.Seq < 1 or type(stamp.Initialized) ~= "boolean" or type(stamp.Pending) ~= "boolean") then
+        return false, "测试补给记录异常，已停止"
+    end
+    s.pawn = Context.GetPlayerPawnByPC(pc)
+    if action == "Status" then return StockLine(s, data, stamp) end
+    if stamp and stamp.Pending then return false, "上次补给待核对，请先查看测试补给，禁止重发" end
+    if action == "Title" then return TestTitle(s, data, param) end
+    s.initialized = stamp ~= nil and stamp.Initialized == true
+    return Supply(s, data, stamp)
+end
+
+local function TestCommand(pc, action, param)
+    if kitBusy then return false, "正在处理，请勿连点" end
+    kitBusy = true
+    local executed, success, msg = pcall(RunTestCommand, pc, action, param)
+    kitBusy = false
+    if not executed then success, msg = false, "测试补给校验或执行异常，请查看数量，勿重复操作" end
+    pcall(function()
+        if UGCGameSystem.IsServer() and UGCGameSystem.IsUGCPIE() and pc then
+            ugcprint("【测试补给】" .. action .. "：" .. msg)
+            UGCWidgetManagerSystem.ShowTipsUIByServer(msg, pc)
+        end
+    end)
+    return success, msg
+end
+
+function ItemCommands.S_PIETestSupplyStatus(self, param, PC) return TestCommand(PC, "Status") end
+function ItemCommands.S_PIETestSupplyStart(self, param, PC) return TestCommand(PC, "Start") end
+function ItemCommands.S_PIETestSupplyWash(self, param, PC) return TestCommand(PC, "Wash") end
+function ItemCommands.S_PIETestSupplyEntry(self, param, PC) return TestCommand(PC, "Entry") end
+function ItemCommands.S_PIETestSupplyReborn(self, param, PC) return TestCommand(PC, "Reborn") end
+function ItemCommands.S_PIETestGrantTitle(self, param, PC) return TestCommand(PC, "Title", param) end
+
+function ItemCommands.S_PIETestUnlockAllTitles(self, param, PC) return TestCommand(PC, "AllTitles") end
+
 return ItemCommands

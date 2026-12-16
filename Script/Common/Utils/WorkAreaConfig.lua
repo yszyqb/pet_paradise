@@ -28,6 +28,16 @@ WorkAreaConfig.ITEM_NAMES = {
     [8310084] = "神话洗练石成品",
 }
 
+-- 表 14 的 8320007、8320008 在本项目对应 PetEntryConfig 的 8310083、8310084。
+WorkAreaConfig.SAND_ID = 8320020
+WorkAreaConfig.MATERIAL_IDS = { [8320041]=true, [8320042]=true, [8320043]=true, [8320045]=true }
+
+-- 离线结算和确认读档共用同一个账本位置，实体成品仍走背包。
+function WorkAreaConfig.GetWalletKey(id)
+    if id == WorkAreaConfig.SAND_ID then return "SoulWallet", "LuckyStarSand" end
+    if WorkAreaConfig.MATERIAL_IDS[id] then return "WorkMaterials", tostring(id) end
+end
+
 --- 构造一条掉落配置
 --- @param itemId number 道具 ItemID
 --- @param count number 数量

@@ -835,6 +835,7 @@ function PetWheelService.HandleSpinRequest(controller, drawCount)
             end
         end
 
+        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(controller, "spin", #results) end)
         SaveArchiveNow(controller, "SpinPetWheel_" .. tostring(count))
         local syncPayload = PetWheelService.BuildClientSyncPayload(controller, nowSec)
         pcall(function()

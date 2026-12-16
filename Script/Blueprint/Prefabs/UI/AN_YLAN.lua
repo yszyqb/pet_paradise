@@ -22,6 +22,7 @@ end
 ---@return nil 无返回值
 local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function AN_YLAN:Construct()
+	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.Button_73, self)
     GuideTargets.Entry("Play", self)
 	--[[ output log disabled ]]
 	self.Button_73.OnClicked:Add(self.Button_73_OnClicked, self);
@@ -81,6 +82,13 @@ end
 --- 点击按钮后弹出进入打工区后原来的选择宠物UI。
 ---@return nil 无返回值
 function AN_YLAN:Button_73_OnClicked()
+    -- 试玩中途替换脚本可能仍引用旧版引导模块；不能调用缺失接口，也不能绕过选宠校验。
+    if not GuideTargets.Allowed or not GuideTargets.Forced or not GuideTargets.Selected then
+        require("Script.Common.UI.TipsPopupHelper").Show(UGCGameSystem.GetLocalPlayerController(),"引导已更新，请退出本局后重新进入。",3,nil,1200)
+        return
+    end
+    if not GuideTargets.Allowed("Play", self) then return end
+    if GuideTargets.Forced() and self.AreaRideType and self.AreaRideType~="FerrisWheel" then return end
 	--[[ output log disabled ]]
 		if IsAnyUIOpen() then
 			--[[ output log disabled ]]
@@ -97,8 +105,8 @@ function AN_YLAN:Button_73_OnClicked()
 			PetChoiceUI = UserWidget.NewWidgetObjectBP(PlayerController, Class)
 				--[[ output log disabled ]]
 				if PetChoiceUI then
-					PetChoiceUI.AreaCareType = self.AreaCareType or PlayerController.AreaCareType or "Play"
-					PetChoiceUI.AreaRideType = self.AreaRideType or PlayerController.AreaRideType or "FerrisWheel"
+					PetChoiceUI.AreaCareType = GuideTargets.Forced() and "Play" or (self.AreaCareType or PlayerController.AreaCareType or "Play")
+					PetChoiceUI.AreaRideType = GuideTargets.Forced() and "FerrisWheel" or (self.AreaRideType or PlayerController.AreaRideType or "FerrisWheel")
 					PetChoiceUI.EntryButtonWidget = self
 					PlayerController.CurrentAreaEntryButtonWidget = self
 					--[[ output log disabled ]]

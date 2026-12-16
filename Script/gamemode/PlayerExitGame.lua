@@ -321,6 +321,9 @@ function PlayerExitGame.MergePlayerAttributes(PlayerData, PlayerPawn, playerUID,
     local cachedAttributes = PlayerExitGame.GetCachedPlayerAttributes(playerUID) -- 当前 UID 的最新属性缓存
     local existingAttributes = mergedData["PlayerAttributes"] or {} -- 存档中已有的玩家属性数据
     local playerAttributes = {} -- 即将写回完整存档的玩家属性纯 Lua 表
+    -- 与 Gold 同一快照提交，不能把此扩展键放进引擎属性白名单。
+    playerAttributes.EntryGoldResidual = (cachedAttributes and cachedAttributes.EntryGoldResidual)
+        or existingAttributes.EntryGoldResidual
     for _, attrName in ipairs(PlayerAttributeNames) do
         local attributeDefaultValue = PlayerExitGame.GetPlayerAttributeDefaultValue(attrName) -- 当前属性业务默认值
         local zeroAllowed = PlayerExitGame.IsZeroValueAllowed(attrName) -- 当前属性是否允许合法 0 值
