@@ -3,6 +3,7 @@
 --Edit Below--
 local Work_C = { bInitDoOnce = false, TargetWorkArea = nil }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local WorkAreaSystem = require("Script.Common.Utils.WorkAreaSystem") -- v5 打工区配置（区名/掉落）
 
 --- 打工区 3DUI 最大显示距离（厘米）
 --- 必须写到 ParamInfo.MaxShowDistance，这是 ObjectPositionWidget 真正的显示距离字段
@@ -29,12 +30,18 @@ local WORK_AREA_DEFAULT = { name = "打工区", symbol = "◇", color = "E8E8E8"
 
 --- 富文本字体资源：与宠物名/称号 3DUI 用的是同一个（Roboto，CJK 与符号由 DroidSansFallback 回退）
 local RICH_FONT_SRC = "/Engine/EngineFonts/Roboto.Roboto"
---- 信息行三色：标签词暖白 / 数值金 / 分隔符暗（只有标题变色，信息行固定这套）
-local INFO_LABEL_COLOR = "EFE7D6"
-local INFO_VALUE_COLOR = "FFD75E"
-local INFO_SEP_COLOR = "8B8171"
---- 信息行阴影色（深棕，1px 偏移）
-local INFO_SHADOW = "2B1400"
+
+--- 四条文本的字号 / 颜色（对齐 4 张底图：牌匾是奶油底用深褐字，三条棕底用米白/金字）
+local AREA_TEXT_SIZE = 24
+local AREA_TEXT_COLOR = "5C2B06"
+local GOLD_TEXT_SIZE = 17
+local GOLD_TEXT_COLOR = "FFDC8A"
+local VALUE_TEXT_SIZE = 17
+local VALUE_TEXT_COLOR = "F6E4C4"
+local DROP_TEXT_SIZE = 14
+local DROP_TEXT_COLOR = "F2DFBC"
+local BAR_TEXT_SHADOW = "3A1400"
+local BAR_TEXT_SHADOW_OFFSET = "1;1"
 
 --- 读取非蓝图变量控件（数值控件由 UMG 侧新增，未声明为蓝图变量）
 --- @param self Work_C
@@ -59,6 +66,25 @@ local function GetChildWidget(self, widgetName)
 	return widget
 end
 
+--- 缓存控件查找（每帧/每秒刷新时不重复走 FindWidget）
+--- @param self Work_C
+--- @param widgetName string
+--- @return UWidget|nil
+local function GetCachedWidget(self, widgetName)
+	if self._WorkWidgetCache == nil then
+		self._WorkWidgetCache = {}
+	end
+	local cached = self._WorkWidgetCache[widgetName]
+	if cached ~= nil then
+		return cached
+	end
+	local widget = GetChildWidget(self, widgetName)
+	if widget ~= nil then
+		self._WorkWidgetCache[widgetName] = widget
+	end
+	return widget
+end
+
 --- 数字格式化：整数去掉小数点，非整数保留一位小数（金币 250.0 → 250）
 --- @param value number|string|nil
 --- @return string
@@ -70,103 +96,113 @@ local function FormatNumber(value)
 	return string.format("%.1f", num)
 end
 
---- 生成一行富文本（统一字体、阴影；shadow 传 6 位 RGB，自动补 FF 透明度）
+--- 生成一段富文本（统一字体；shadow 传 6 位 RGB，自动补 FF 透明度；不传 shadow 则不加阴影）
 --- @param text string 文本
 --- @param size number 字号
 --- @param color string 前景色 RRGGBB
---- @param shadow string 阴影色 RRGGBB
---- @param shadowOffset string 阴影偏移 "X;Y"
+--- @param shadow string|nil 阴影色 RRGGBB
+--- @param shadowOffset string|nil 阴影偏移 "X;Y"
 --- @return string
 local function BuildFontTag(text, size, color, shadow, shadowOffset)
+	if shadow == nil then
+		return string.format(
+			'<font src="%s" size="%d" color="%s">%s</>',
+			RICH_FONT_SRC,
+			size,
+			color,
+			text
+		)
+	end
 	return string.format(
 		'<font src="%s" size="%d" color="%s" use_shadow="1" shadow_color="%sFF" shadow_offset="%s">%s</>',
 		RICH_FONT_SRC,
 		size,
 		color,
 		shadow,
-		shadowOffset,
+		shadowOffset or "1;1",
 		text
 	)
 end
 
---- 组装打工区 3DUI 富文本：上行「符号 + 区名 + 符号」（按等级配色），
---- 中间一个 4px 空行做呼吸，下行「等级需求 · 金币 · 经验」（三段上色）
---- @param targetActor AActor|nil 绑定的打工区 Actor
---- @return string 带富文本标签的文本
-local function BuildWorkRichText(targetActor)
-	local level = 0 -- 打工区等级
-	local exp = 0 -- 基础打工经验
-	local gold = 0 -- 基础打工金币
+--- 区域名：v5 配置优先（"11区·星辰矿场"），老区回落到等级称呼
+--- @param targetActor AActor|nil
+--- @param cfg table|nil WorkAreaConfig 区域配置
+--- @return string
+local function BuildAreaName(targetActor, cfg)
+	if cfg ~= nil and cfg.DisplayName ~= nil and cfg.DisplayName ~= "" then
+		return cfg.DisplayName
+	end
+	local level = 0
 	if targetActor then
 		level = tonumber(targetActor.Level) or 0
-		exp = targetActor.BaseWorkExp or 0
-		gold = targetActor.BaseWorkGold or 0
 	end
-
-	local tier = WORK_AREA_TIERS[level] or WORK_AREA_DEFAULT -- 当前等级对应的名称/符号/配色
-	-- 宠物打工等级需求：Pet:StartWork 用 floor(宠物Level / 10) + 1 与 workArea.Level 比较
-	local requiredPetLevel = 0
-	if level > 0 then
-		requiredPetLevel = (level - 1) * 10
-	end
-
-	-- 标题行：符号用同档浅色，名字用主色，左右对称（照旧资源 Work_2~12 的排法）
-	local titleLine = BuildFontTag(tier.symbol .. " ", 24, tier.light, tier.shadow, "2;2")
-		.. BuildFontTag(tier.name .. " ", 24, tier.color, tier.shadow, "2;2")
-		.. BuildFontTag(tier.symbol, 24, tier.light, tier.shadow, "2;2")
-
-	-- 4px 空行：两行之间留出呼吸，避免贴死（生图实测行距 ≈ 标题字高的 0.216，24 号下约 5px）
-	local gapLine = BuildFontTag(" ", 5, INFO_LABEL_COLOR, INFO_SHADOW, "1;1")
-
-	-- 信息行：标签暖白 / 数值金 / 分隔符暗，三段上色（字号比按生图实测 0.694，24×0.694≈17）
-	local infoLine = BuildFontTag("等级需求 ", 17, INFO_LABEL_COLOR, INFO_SHADOW, "1;1")
-		.. BuildFontTag(FormatNumber(requiredPetLevel), 17, INFO_VALUE_COLOR, INFO_SHADOW, "1;1")
-		.. BuildFontTag(" · ", 17, INFO_SEP_COLOR, INFO_SHADOW, "1;1")
-		.. BuildFontTag("金币 ", 17, INFO_LABEL_COLOR, INFO_SHADOW, "1;1")
-		.. BuildFontTag(FormatNumber(gold), 17, INFO_VALUE_COLOR, INFO_SHADOW, "1;1")
-		.. BuildFontTag(" · ", 17, INFO_SEP_COLOR, INFO_SHADOW, "1;1")
-		.. BuildFontTag("经验 ", 17, INFO_LABEL_COLOR, INFO_SHADOW, "1;1")
-		.. BuildFontTag(FormatNumber(exp), 17, INFO_VALUE_COLOR, INFO_SHADOW, "1;1")
-
-	return titleLine .. "\n" .. gapLine .. "\n" .. infoLine
+	local tier = WORK_AREA_TIERS[level] or WORK_AREA_DEFAULT
+	return tier.name
 end
 
---- 把富文本写入 Txt_Rich
---- @param self Work_C
---- @param richText string 富文本内容
---- @return boolean 是否写入成功
-local function SetWorkRichText(self, richText)
-	local widget = self.Txt_Rich
-	if not widget then
-		widget = GetChildWidget(self, "Txt_Rich")
+--- 材料掉落两行文本（最多两条，按配置顺序）；无配置返回 nil
+--- @param cfg table|nil
+--- @return string|nil
+local function BuildDropText(cfg)
+	if cfg == nil or type(cfg.Drops) ~= "table" or #cfg.Drops == 0 then
+		return nil
 	end
-	if not widget then
-		ugcprint("【Work+SetWorkRichText】错误: Txt_Rich 控件不存在")
-		return false
+	local lines = {}
+	for _, drop in ipairs(cfg.Drops) do
+		local itemName = drop.ItemName or tostring(drop.ItemID)
+		lines[#lines + 1] = string.format("%s×%d %d%%", itemName, drop.Count, drop.ChancePercent)
 	end
-	-- 内容没变就不重设，避免每秒一次的富文本重排
-	if self._LastWorkRichText == richText then
-		return true
+	return table.concat(lines, "\n")
+end
+
+--- 设置控件显隐（1 = Collapsed，0 = Visible）
+--- @param widget UWidget|nil
+--- @param collapsed boolean
+local function SetWidgetCollapsed(widget, collapsed)
+	if widget == nil then
+		return
 	end
-	local ok, err = pcall(function()
-		widget:SetText(richText)
+	local target = collapsed and 1 or 0
+	local ok = pcall(function()
+		widget.Visibility = target
 	end)
 	if not ok then
-		ugcprint("【Work+SetWorkRichText】错误: 设置富文本失败, err=" .. tostring(err))
+		pcall(function()
+			widget:SetVisibility(target)
+		end)
+	end
+end
+
+--- 写入一条文本（内容没变就不重设，避免每秒重排）
+--- @param self Work_C
+--- @param widgetName string 控件名
+--- @param text string 富文本
+--- @return boolean
+local function SetWorkText(self, widgetName, text)
+	local widget = GetCachedWidget(self, widgetName)
+	if widget == nil then
 		return false
 	end
-	self._LastWorkRichText = richText
+	if self._LastWorkTexts == nil then
+		self._LastWorkTexts = {}
+	end
+	if self._LastWorkTexts[widgetName] == text then
+		return true
+	end
+	local ok = pcall(function()
+		widget:SetText(text)
+	end)
+	if not ok then
+		return false
+	end
+	self._LastWorkTexts[widgetName] = text
 	return true
 end
 
 --- 安全设置引擎侧显示距离参数
 --- @param self Work_C
 local function ApplyShowDistanceParams(self)
-	-- ugcprint("【Work+ApplyShowDistanceParams】=== 开始[设置显示距离] ===")
-	-- ugcprint("【Work+ApplyShowDistanceParams】数据: targetDistance=" .. tostring(WORK_UI_MAX_SHOW_DISTANCE)
-	-- 	.. ", self=" .. tostring(self))
-
-	local ok, err = pcall(function()
+	local ok = pcall(function()
 		-- ObjectPositionWidget 官方参数：MaxShowDistance 控制超出距离后隐藏
 		if self.ParamInfo then
 			self.ParamInfo.MaxShowDistance = WORK_UI_MAX_SHOW_DISTANCE
@@ -174,31 +210,14 @@ local function ApplyShowDistanceParams(self)
 			self.ParamInfo.BBeOcclusionHide = true
 			-- 关闭出屏隐藏，避免镜头轻微偏转就整组消失（由引擎 MaxShowDistance 管距离）
 			self.ParamInfo.BOutScreenHide = false
-			-- ugcprint("【Work+ApplyShowDistanceParams】分支: 已写 ParamInfo.MaxShowDistance="
-			-- 	.. tostring(self.ParamInfo.MaxShowDistance)
-			-- 	.. ", BBeOcclusionHide=" .. tostring(self.ParamInfo.BBeOcclusionHide)
-			-- 	.. ", BOutScreenHide=" .. tostring(self.ParamInfo.BOutScreenHide))
-		else
-			-- ugcprint("【Work+ApplyShowDistanceParams】分支: ParamInfo 为空")
 		end
-
 		-- DistanceThreshold 仅用于跨阈值事件，保持与显示距离一致，避免误导
 		self.DistanceThreshold = WORK_UI_MAX_SHOW_DISTANCE
-		-- ugcprint("【Work+ApplyShowDistanceParams】分支: DistanceThreshold="
-		-- 	.. tostring(self.DistanceThreshold))
 	end)
-
-	if not ok then
-		-- ugcprint("【Work+ApplyShowDistanceParams】错误: " .. tostring(err))
-		-- ugcprint("【Work+ApplyShowDistanceParams】=== [设置显示距离]完毕：失败 ===")
-		return false
-	end
-
-	-- ugcprint("【Work+ApplyShowDistanceParams】=== [设置显示距离]完毕：成功 ===")
-	return true
+	return ok
 end
 
---- 从目标打工区读取并刷新 3DUI 富文本（区名 + 等级需求/金币/经验）
+--- 从目标打工区读取并刷新 3DUI 四条文本（区域 / 金币 / 经验 / 材料掉落）
 --- @param self Work_C
 local function RefreshWorkTexts(self)
 	local targetActor = self.TargetWorkArea
@@ -212,69 +231,77 @@ local function RefreshWorkTexts(self)
 		end
 	end
 
-	if not targetActor then
-		-- 绑定还没完成时先显示占位文本，避免 3DUI 空白
-		SetWorkRichText(self, BuildWorkRichText(nil))
-		return
-	end
-
-	-- Level 字段为空时用 GameAttribute 兜底，并回写字段供后续 Tick 直接使用
-	if targetActor.Level == nil then
-		local okLevel, levelResult = pcall(function()
-			return UGCAttributeSystem.GetGameAttributeValue(targetActor, "Level")
+	local cfg = nil
+	local level = 0
+	local gold = 0
+	local exp = 0
+	if targetActor then
+		-- Level 字段为空时用 GameAttribute 兜底，并回写字段供后续 Tick 直接使用
+		if targetActor.Level == nil then
+			local okLevel, levelResult = pcall(function()
+				return UGCAttributeSystem.GetGameAttributeValue(targetActor, "Level")
+			end)
+			targetActor.Level = (okLevel and levelResult ~= nil) and levelResult or 0
+		end
+		level = tonumber(targetActor.Level) or 0
+		gold = targetActor.BaseWorkGold or 0
+		exp = targetActor.BaseWorkExp or 0
+		local areaId = nil
+		local okArea = pcall(function()
+			areaId = targetActor.AreaId
 		end)
-		if okLevel and levelResult ~= nil then
-			targetActor.Level = levelResult
-		else
-			targetActor.Level = 0
+		if okArea and areaId ~= nil then
+			cfg = WorkAreaSystem.GetAreaConfig(areaId)
 		end
 	end
 
-	SetWorkRichText(self, BuildWorkRichText(targetActor))
+	-- v5 区按配置表展示（蓝图实例上的 BaseWorkGold/BaseWorkExp 可能还没按 v5 校正）
+	if cfg ~= nil then
+		gold = cfg.BaseGold
+		exp = cfg.BaseExp
+	end
+
+	-- 1) 区域名（牌匾）：深褐字，奶油底不加阴影
+	SetWorkText(self, "Txt_Rich", BuildFontTag(BuildAreaName(targetActor, cfg), AREA_TEXT_SIZE, AREA_TEXT_COLOR))
+	-- 2) 金币：金币图标已在底图上，这里只放数值
+	SetWorkText(self, "Txt_Gold", BuildFontTag(FormatNumber(gold), GOLD_TEXT_SIZE, GOLD_TEXT_COLOR,
+		BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET))
+	-- 3) 经验：底图无图标，带「经验」前缀
+	SetWorkText(self, "Txt_Exp", BuildFontTag("经验 " .. FormatNumber(exp), VALUE_TEXT_SIZE, VALUE_TEXT_COLOR,
+		BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET))
+	-- 4) 材料掉落：两行，无配置则整条收起
+	local dropText = BuildDropText(cfg)
+	if dropText ~= nil then
+		SetWorkText(self, "Txt_Drop", BuildFontTag(dropText, DROP_TEXT_SIZE, DROP_TEXT_COLOR,
+			BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET))
+	end
+	SetWidgetCollapsed(GetCachedWidget(self, "Img_Drop"), dropText == nil)
+	SetWidgetCollapsed(GetCachedWidget(self, "Txt_Drop"), dropText == nil)
 end
 
 function Work_C:Construct()
-	-- ugcprint("【Work+Construct】=== 开始[Work 3DUI Construct] ===")
-	-- ugcprint("【Work+Construct】数据: self=" .. tostring(self)
-	-- 	.. ", 目标显示距离=" .. tostring(WORK_UI_MAX_SHOW_DISTANCE))
-
-	local ok, err = pcall(function()
+	local ok = pcall(function()
 		ApplyShowDistanceParams(self)
 		self:SetRenderTransformPivot({ X = 0.5, Y = 0.5 })
 	end)
-	if ok then
-		-- ugcprint("【Work+Construct】分支: Construct 参数设置成功")
-	else
-		-- ugcprint("【Work+Construct】错误: " .. tostring(err))
+	if not ok then
+		-- 保持静默：参数失败不影响显示
 	end
-	-- ugcprint("【Work+Construct】=== [Work 3DUI Construct]完毕 ===")
 end
 
 --- ObjectPositionWidget 初始化完成回调：绑定目标打工区并刷新文本
 --- 注意：不要在这里/Tick 里手动 SetVisibility，会与引擎 Event_UpdateVisibility 抢控制权，
 --- 导致"镜头转过来闪一下全显示然后消失"或"靠近了也不显示"
 function Work_C:Event_InitParamEnd()
-	-- ugcprint("【Work+Event_InitParamEnd】=== 开始[初始化打工区3DUI文本] ===")
-	-- ugcprint("【Work+Event_InitParamEnd】数据: self=" .. tostring(self))
-
-	local ok, err = pcall(function()
+	local ok = pcall(function()
 		-- 再次确保显示距离写入（InitParam 后 ParamInfo 可能被引擎刷新）
 		ApplyShowDistanceParams(self)
-
-		local targetActor = self:GetTargetActor()
-		self.TargetWorkArea = targetActor
-		-- ugcprint("【Work+Event_InitParamEnd】数据: targetActor=" .. tostring(targetActor)
-		-- 	.. ", MaxShowDistance=" .. tostring(self.ParamInfo and self.ParamInfo.MaxShowDistance)
-		-- 	.. ", DistanceToPlayer=" .. tostring(self.DistanceToPlayer))
+		self.TargetWorkArea = self:GetTargetActor()
 		RefreshWorkTexts(self)
 	end)
-
 	if not ok then
-		-- ugcprint("【Work+Event_InitParamEnd】错误: " .. tostring(err))
-	else
-		-- ugcprint("【Work+Event_InitParamEnd】分支: 初始化成功")
+		-- 保持静默
 	end
-	-- ugcprint("【Work+Event_InitParamEnd】=== [初始化打工区3DUI文本]完毕 ===")
 end
 
 --- 仅做低频文本补刷，不做距离显隐（显隐交给引擎 MaxShowDistance）
@@ -290,25 +317,23 @@ function Work_C:Tick(MyGeometry, InDeltaTime)
 	end
 	self._WorkTextTickAccum = 0
 
-	local ok, err = pcall(function()
+	local ok = pcall(function()
 		if not self.TargetWorkArea then
 			self.TargetWorkArea = self:GetTargetActor()
 		end
 		if self.TargetWorkArea then
 			RefreshWorkTexts(self)
-		else
-			-- ugcprint("【Work+Tick】分支: TargetWorkArea 仍为空，等待下次")
 		end
 	end)
 	if not ok then
-		-- ugcprint("【Work+Tick】错误: " .. tostring(err))
+		-- 保持静默
 	end
 end
 
 function Work_C:Destruct()
-	-- ugcprint("【Work+Destruct】=== 开始[销毁Work 3DUI] ===")
 	self.TargetWorkArea = nil
-	-- ugcprint("【Work+Destruct】=== [销毁Work 3DUI]完毕 ===")
+	self._WorkWidgetCache = nil
+	self._LastWorkTexts = nil
 end
 
 -- [Editor Generated Lua] function define Begin:
@@ -318,7 +343,6 @@ function Work_C:LuaInit()
 	end
 	self.bInitDoOnce = true;
 	-- BindingProperty 对 ObjectPositionWidget 不可靠，文本改由 Event_InitParamEnd/Tick 直接 SetText
-	-- ugcprint("【Work+LuaInit】=== 完成[跳过BindingProperty，改用SetText] ===")
 end
 
 -- [Editor Generated Lua] function define End;

@@ -498,7 +498,7 @@ function PetEntrySystem.GetPolishCost(pet, lockCount)
     end
     local reborn = PetEntrySystem.GetRebornCount(pet)
     local baseCost = PetEntryConfig.GetBasePolishCost(reborn)
-    local reduce = 0
+    local reduce = require("Script.Common.Utils.TitleSystem").ServerPetBonus(pet, "PolishCostReduce")
     local okPool, poolReduceAccount = pcall(BonusPool.AccountGet, BonusPool.CAT.PolishCostReduce)
     if okPool then
         reduce = reduce + Num(poolReduceAccount)
@@ -557,6 +557,13 @@ end
 function PetEntrySystem.CanPolish(pet, lockCount, useMythStone)
     if pet == nil then
         return false, "宠物无效", nil
+    end
+    -- 只读旧档不能接收词条和保底；先拒绝，不能扣完材料才发现无法写入。
+    if PetPersist.CanMutate ~= nil then
+        local checked, writable = pcall(PetPersist.CanMutate, pet)
+        if not checked or writable ~= true then
+            return false, "宠物存档只读，无法洗练", nil
+        end
     end
     local count = tonumber(lockCount) or 0
     local unlocked = PetEntrySystem.GetUnlockedSlotCount(pet)
@@ -824,9 +831,16 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
         funcName, PetLabel(pet), detail.CostDetail.RebornCount, unlocked, count, tostring(myth),
         tostring(cost), #rolls, maxQuality))
 
-    if maxQuality and maxQuality>=5 and ReadItemCount(player,8310083)<1 then
-        local pc=require("Script.Common.Utils.PetSkillTargetHelper").ResolveOwnerController(player)
-        require("Script.Common.PetShopRecommendation").Push(pc,{Kind="Polish",Quality=maxQuality,ShortOfLocks=true,Committed=true})
+    if maxQuality and maxQuality >= 5 then
+        local sent, reason = pcall(function()
+            if ReadItemCount(player, PetEntryConfig.ITEMS.SoulLock) < 1 then
+                local pc = require("Script.Common.Utils.PetSkillTargetHelper").ResolveOwnerController(player)
+                require("Script.Common.PetShopRecommendation").Push(pc, {
+                    Kind = "Polish", Quality = maxQuality, ShortOfLocks = true, Committed = true,
+                })
+            end
+        end)
+        if not sent then ugcprint("【PetEntrySystem+Polish】商城推荐失败: " .. tostring(reason)) end
     end
     return true, nil, result
 end
@@ -895,6 +909,94 @@ function PetEntrySystem.Clear(pet)
     end
     PetPersist.Set(pet, PERSIST_ENTRIES, nil)
     PetPersist.Set(pet, PERSIST_PITY, nil)
+end
+
+-- 词条页只读通道。只接受所属 Actor 和非负查询序号，绝不接收客户端下发的词条/花费。
+local function SeqOK(n)
+    return type(n)=="number" and n>=1 and n<=2147483647 and n==math.floor(n)
+end
+
+function PetEntrySystem.ServerRPC_QueryPetEntry(pc, pet, seq)
+    if not SeqOK(seq) or not pc or not pet or not UnrealNetwork then return false end
+    local ok, own = pcall(function()
+        if not UGCGameSystem.IsServer() or pc:HasAuthority()~=true then return nil end
+        if not UGCObjectUtility.IsObjectValid(pet) then return false end
+        local pawn=UGCGameSystem.GetPlayerPawnByPlayerController(pc)
+        if not pawn or ResolvePlayerActor(pet)~=pawn then return false end
+        local targets=require("Script.Common.Utils.PetSkillTargetHelper")
+        for _,actor in ipairs(targets.GetPetActorList(pc)) do
+            if actor==pet then return true end
+        end
+        return false
+    end)
+    if not ok or own==nil then return false end
+    local entries, pity, count = {}, {}, 0
+    if own then
+        count=PetEntrySystem.GetRebornCount(pet)
+        local unlocked=PetEntrySystem.GetUnlockedSlotCount(pet)
+        local source=GetEntriesTable(pet)
+        for n=1,PetEntryConfig.SLOT_COUNT do
+            local e=source[n]
+            local row={Id="",Quality=0,Value=0}
+            if n<=unlocked and type(e)=="table" and type(e.Id)=="string"
+                and PetEntryConfig.GetEntry(e.Id) and PetEntryConfig.GetQualityByIndex(e.Quality) then
+                row={Id=e.Id,Quality=tonumber(e.Quality),Value=Num(e.Value)}
+            end
+            entries[n]=row
+        end
+        pity=ReadPity(pet)
+        pity.SoulLock=ReadItemCount(ResolvePlayerActor(pet),PetEntryConfig.ITEMS.SoulLock)
+    end
+    local sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"FWDRPC_Call","ClientPetEntryState",
+        pet,own,own and "" or "无法读取该宠物",count,entries,pity,seq)
+    return sent
+end
+
+local entryObservers=setmetatable({},{__mode="k"})
+local entrySeq=0
+function PetEntrySystem.DetachEntryView(widget)
+    entryObservers[widget]=nil
+end
+
+function PetEntrySystem.QueryEntryView(widget,pc,pet)
+    if not widget or not pc or not pet or not UnrealNetwork then return false end
+    entrySeq=entrySeq%2147483647+1
+    entryObservers[widget]={actor=pet,seq=entrySeq,pc=pc}
+    local ok,sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"KHDRPC_Call","ServerRPC_QueryPetEntry",pet,entrySeq)
+    if not ok or sent==false then entryObservers[widget]=nil;return false end
+    return true
+end
+
+function PetEntrySystem.ClientPetEntryState(pc,pet,ok,errText,reborn,entries,pity,seq)
+    if not SeqOK(seq) or not pc or not pet or pc:HasAuthority()~=false then return false end
+    for widget,q in pairs(entryObservers) do
+        if q.pc==pc and q.seq==seq and q.actor==pet then
+            entryObservers[widget]=nil
+            local applied=pcall(widget.ReceiveEntryView,widget,pet,ok,errText,reborn,entries,pity)
+            return applied
+        end
+    end
+    return false
+end
+
+-- 仅用于非 Actor 的预览数据。重用正式品质、数值区间与普通保底，绝不修改背包或存档。
+function PetEntrySystem.PreviewNormalRoll(pity,locked)
+    local floorQuality=1
+    local limits=PetEntryConfig.PITY.Normal
+    if pity.NormalNoRed+1>=limits.RedAt then floorQuality=PetEntryConfig.QUALITY_SP
+    elseif pity.NormalNoOrange+1>=limits.OrangeAt then floorQuality=PetEntryConfig.MIN_QUALITY_UR
+    elseif pity.NormalNoPurple+1>=limits.PurpleAt then floorQuality=PetEntryConfig.MIN_QUALITY_SSR end
+    local out,best={},0
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        if not locked[i] then
+            local q=RollQuality(GetQualityWeights(false),floorQuality)
+            out[i]=BuildEntry(RollEntryId(),q)
+            best=math.max(best,q)
+            floorQuality=1
+        end
+    end
+    if best>0 then UpdatePity(pity,false,best) end
+    return out
 end
 
 return PetEntrySystem

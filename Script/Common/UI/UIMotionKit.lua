@@ -1704,4 +1704,15 @@ function UIMotionKit.Release(Owner)
     return Count
 end
 
+-- 共用现有补间生命周期，避免引导层自己逐帧 Tick。
+function UIMotionKit.GuideLoop(owner, duration, update)
+    local easing = ResolveEasing("Linear")
+    if easing == nil then return nil end
+    return StartTween(owner, "GuideLoop", "guide_paw", function()
+        return UGCTweenSystem.TweenFloatValue(0, 1, duration, easing, function(_, t)
+            update(t)
+        end, GetConfig(0, -1, false))
+    end, true)
+end
+
 return UIMotionKit

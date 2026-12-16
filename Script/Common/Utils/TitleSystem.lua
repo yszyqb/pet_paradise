@@ -361,7 +361,14 @@ function TitleSystem.RegisterPool(player)
         state.Wearing = ""
     end
 
-    local activeCount = TitleSystem.ApplyPool(state, DynamicHeld[tostring(uid)])
+    -- 服务端进程共用一个账号池。个人佩戴项由结算按 UID 读取，避免串到其他玩家。
+    local activeCount
+    if HasAuthority(controller) then
+        local _, _, count = TitleSystem.GetActiveTotals(player)
+        activeCount = count
+    else
+        activeCount = TitleSystem.ApplyPool(state, DynamicHeld[tostring(uid)])
+    end
     LastUID = uid
     Log("RegisterPool 出口: UID=" .. tostring(uid) ..
         ", Unlocked=" .. tostring(table.concat((function()
@@ -513,22 +520,32 @@ end
 ---        ③ { Ranks = { [3] = 1 } } 或数组 { "PaiHangBan" }
 --- @return boolean ok 是否完成刷新
 --- @return table held 本次持有表
-function TitleSystem.RefreshDynamic(player, rankSnapshot)
+function TitleSystem.RefreshDynamic(player, rankSnapshot, confirmedRanks)
     local uid = ResolveUID(player)
     if uid == nil then
         return false, {}
     end
 
     local held = NormalizeDynamic(rankSnapshot)
+    local controller = ResolveController(player)
+    if HasAuthority(controller) then
+        local archived = LoadStateFromArchive(uid)
+        if not archived then
+            States[tostring(uid)] = nil
+            DynamicHeld[tostring(uid)] = nil
+            return false, {}
+        end
+        States[tostring(uid)] = archived
+    end
     DynamicHeld[tostring(uid)] = held
 
     local state = GetState(uid, true)
     -- 佩戴的动态称号掉榜 → 立刻摘掉并写档（否则池里会留一条幽灵加成）
     local wearing = state.Wearing or ""
     if wearing ~= "" and TitleConfig.IsDynamic(wearing) and held[wearing] ~= true then
-        local controller = ResolveController(player)
         state.Wearing = ""
-        if HasAuthority(controller) then
+        -- 榜单尚未就绪时仅暂停展示，不以查询失败为由覆盖玩家存档。
+        if HasAuthority(controller) and (not confirmedRanks or confirmedRanks[wearing]) then
             SaveState(controller, state)
         end
         Log("RefreshDynamic 分支: 佩戴的排行榜称号掉榜，自动摘下, UID=" .. tostring(uid) .. ", Key=" .. tostring(wearing))
@@ -610,6 +627,34 @@ function TitleSystem.GetActiveTotals(player)
         end
     end
     return totals, wearTotals, activeCount
+end
+
+-- 仅合并当前玩家的可用称号。礼盒金币独立于打工金币。
+function TitleSystem.GetProgressionBonuses(player)
+    if not player then return nil end
+    local collect, wear = TitleSystem.GetActiveTotals(player)
+    local entry = TitleConfig.Get(TitleSystem.GetWearing(player))
+    local all = {}
+    local function add(values)
+        for k,v in pairs(values or {}) do all[k]=(all[k] or 0)+v end
+    end
+    add(collect)
+    if entry and entry.Key=="PaiHangBan" then wear.BoxGold,wear.Gold=wear.Gold,nil end
+    add(wear)
+    for _,t in ipairs(TitleConfig.LIST) do
+        if next(t.Special) and TitleSystem.IsUnlocked(player,t.Key) then add(t.Special) end
+    end
+    if entry and TitleSystem.IsUnlocked(player,entry.Key) then add(entry.WearSpecial) end
+    return {goldAdd=all.Gold, expAdd=all.Exp, charmAdd=all.Charm, boxDmgAdd=all.BoxDamage,
+        statusMaxAdd=all.AttrCapAdd, workTimeReduce=all.WorkTimeReduce, offlineAdd=all.Offline, effects=all}
+end
+
+-- 客户端账号池已有称号加成。服务端需要另外读取单个宠物主人的贡献。
+function TitleSystem.ServerPetBonus(pet, category)
+    local owner = require("Script.Common.Utils.PetEntrySystem").GetPlayerActor(pet)
+    local controller = ResolveController(owner)
+    if not HasAuthority(controller) then return 0 end
+    return TitleSystem.GetProgressionBonuses(controller).effects[category] or 0
 end
 
 --- 审计对照：逐分类算「本表录入值」与「策划审计值」的差

@@ -20,7 +20,9 @@ end
 
 --- 初始化打开打工区提示UI，绑定按钮事件。
 ---@return nil 无返回值
+local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function AN_QXAN:Construct()
+    GuideTargets.Entry("Clean", self)
 	--[[ output log disabled ]]
 	self.Button_73.OnClicked:Add(self.Button_73_OnClicked, self);
 	--[[ output log disabled ]]
@@ -113,5 +115,9 @@ function AN_QXAN:Button_73_OnClicked()
 end
 
 -- [Editor Generated Lua] function define End;
+
+function AN_QXAN:Destruct()
+    GuideTargets.RemoveEntry("Clean", self)
+end
 
 return AN_QXAN

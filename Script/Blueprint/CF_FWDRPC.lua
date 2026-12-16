@@ -489,24 +489,22 @@ function CF_FWDRPC.ClientOpenWorkingAreaUI(self, WorkArea, UIPath)
             --[[ output log disabled ]]
             if Class then
                 --[[ output log disabled ]]
-                -- 按钮与创建它的区域配对：同一区域重复打开时保留现有按钮，避免重建
-                if self.CurrentWorkingAreaBtn and self.CurrentWorkingAreaBtnArea == WorkArea then
-                    self:SetWorkArea(WorkArea)
+                if self.CurrentWorkingAreaBtn then
+                    --[[ output log disabled ]]
+                    UGCWidgetManagerSystem.HideWidget(self.CurrentWorkingAreaBtn)
+                    UGCWidgetManagerSystem.DestroyWidget(self.CurrentWorkingAreaBtn)
+                    self.CurrentWorkingAreaBtn = nil
                 else
-                    if self.CurrentWorkingAreaBtn then
-                        UGCWidgetManagerSystem.HideWidget(self.CurrentWorkingAreaBtn)
-                        UGCWidgetManagerSystem.DestroyWidget(self.CurrentWorkingAreaBtn)
-                        self.CurrentWorkingAreaBtn = nil
-                        self.CurrentWorkingAreaBtnArea = nil
-                    end
-                    self.CurrentWorkingAreaBtn = UserWidget.NewWidgetObjectBP(self, Class)
-                    if self.CurrentWorkingAreaBtn then
-                        self.CurrentWorkingAreaBtn:AddToViewport(50)
-                        self.CurrentWorkingAreaBtnArea = WorkArea
-                        self:SetWorkArea(WorkArea)
-                    else
-                        ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】错误: 打工区UI创建失败")
-                    end
+                    --[[ output log disabled ]]
+                end
+                self.CurrentWorkingAreaBtn = UserWidget.NewWidgetObjectBP(self, Class)
+                --[[ output log disabled ]]
+                if self.CurrentWorkingAreaBtn then
+                    self.CurrentWorkingAreaBtn:AddToViewport(50)
+                    self:SetWorkArea(WorkArea)
+                    --[[ output log disabled ]]
+                else
+                    ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】错误: 打工区UI创建失败")
                 end
             else
                 ugcprint("【CF_FWDRPC+ClientOpenWorkingAreaUI】错误: UI类加载失败, Path=" .. tostring(Path))
@@ -534,13 +532,13 @@ function CF_FWDRPC.ClientCloseWorkingAreaUI(self, WorkArea)
             --[[ output log disabled ]]
         else
             --[[ output log disabled ]]
-            -- 旧区域的关闭不能销毁新区域按钮：按钮归属区域与传入区域一致时才关闭
-            local btnArea = self.CurrentWorkingAreaBtnArea
-            if self.CurrentWorkingAreaBtn and (btnArea == nil or btnArea == WorkArea) then
+            if self.CurrentWorkingAreaBtn then
                 UGCWidgetManagerSystem.HideWidget(self.CurrentWorkingAreaBtn)
                 UGCWidgetManagerSystem.DestroyWidget(self.CurrentWorkingAreaBtn)
                 self.CurrentWorkingAreaBtn = nil
-                self.CurrentWorkingAreaBtnArea = nil
+                --[[ output log disabled ]]
+            else
+                --[[ output log disabled ]]
             end
         end
     end)
@@ -683,46 +681,6 @@ function CF_FWDRPC.ClientOpenChongWuChouQu(self, modelName, petName, isFirstAdop
     end)
     if not enqueueOk or enqueueResult ~= true then
         ugcprint("【CF_FWDRPC+ClientOpenChongWuChouQu】分支: 孵化展示未入队, modelName=" .. tostring(modelName) .. ", petName=" .. tostring(petName) .. ", Result=" .. tostring(enqueueResult))
-    end
-    return nil
-end
-
---- 客户端：新手教程奖励服务端回执；成功后才收尾，失败保留可重试状态。
---- @param self UGCPlayerController_C 控制器实例
---- @param success boolean 服务端是否确认宠物与金币都已结算
---- @param reason string 结果说明
---- @param petStatus string 宠物状态
---- @param goldStatus string 金币状态
---- @return nil
-function CF_FWDRPC.ClientTutorialRewardResult(self, success, reason, petStatus, goldStatus)
-    if not self then
-        return nil
-    end
-    local callOk, callResult = pcall(function()
-        return NewPlayerTutorial.OnRewardResult(self, success == true, tostring(reason or ""), tostring(petStatus or ""), tostring(goldStatus or ""))
-    end)
-    if callOk then
-        ugcprint("【CF_FWDRPC+ClientTutorialRewardResult】数据: Success=" .. tostring(success) .. ", Reason=" .. tostring(reason) .. ", Pet=" .. tostring(petStatus) .. ", Gold=" .. tostring(goldStatus) .. ", Handled=" .. tostring(callResult))
-    else
-        ugcprint("【CF_FWDRPC+ClientTutorialRewardResult】错误: 客户端处理教程回执异常, Error=" .. tostring(callResult))
-    end
-    return nil
-end
-
---- 客户端：登录恢复「已领养、未结束」的教程入口。
---- @param self UGCPlayerController_C 控制器实例
---- @return nil
-function CF_FWDRPC.ClientResumeTutorialAfterAdopt(self)
-    if not self then
-        return nil
-    end
-    local callOk, callResult = pcall(function()
-        return NewPlayerTutorial.ResumeAfterAdopt(self)
-    end)
-    if callOk then
-        ugcprint("【CF_FWDRPC+ClientResumeTutorialAfterAdopt】数据: Resumed=" .. tostring(callResult))
-    else
-        ugcprint("【CF_FWDRPC+ClientResumeTutorialAfterAdopt】错误: 恢复教程入口异常, Error=" .. tostring(callResult))
     end
     return nil
 end
@@ -1278,12 +1236,10 @@ end
 ---@param totalSettledCount number 总结算次数
 ---@param remainingOfflineHours number 结算后剩余离线时长
 ---@param petCount number 本次处理的宠物数量
----@param processing boolean|nil 服务端是否仍处于持久化处理中；true 时只提示处理中，不展示结算与到账
 ---@return nil 无返回值
-function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount, processing)
+function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount)
     local funcName = "C_ShowOfflineWorkGoldTips" -- 当前函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否为服务端权威实例
-    local isProcessing = processing == true -- 服务端是否仍处于持久化处理中；旧 5 参调用为 nil，按既有成功提示处理
     local goldValue = math.floor(tonumber(totalGold) or 0) -- 归一化后的金币收益
     local expValue = math.floor(tonumber(totalExp) or 0) -- 归一化后的经验收益
     local settledValue = math.floor(tonumber(totalSettledCount) or 0) -- 归一化后的结算次数
@@ -1299,14 +1255,6 @@ function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSet
 
     if hasAuthority then
         ugcprint("【CF_FWDRPC+" .. funcName .. "】分支: 异常服务端端侧，禁止访问客户端 UI API")
-    elseif isProcessing then
-        local tipOk, tipError = pcall(function() -- 处理中中性提示调用保护结果及错误信息
-            TipsPopupHelper.Show(self, "离线收益处理中，请稍候", 3)
-        end)
-        ugcprint("【CF_FWDRPC+" .. funcName .. "】数据: Processing=true, tipOk=" .. tostring(tipOk) .. ", error=" .. tostring(tipError))
-        if not tipOk then
-            ugcprint("【CF_FWDRPC+" .. funcName .. "】错误: 处理中提示异常, error=" .. tostring(tipError))
-        end
     else
         local uiOk, uiError = pcall(function() -- 客户端离线收益 UI 调用保护结果及错误信息
             local playerPawn = UGCGameSystem.GetPlayerPawnByPlayerController(self) -- 当前玩家 Pawn
@@ -1705,7 +1653,7 @@ end
 --- 客户端：标记指定宠物已助力（本地缓存，刷新头顶显示用）
 --- @param self UGCPlayerController_C 控制器实例
 --- @param PetActor AActor 已助力的宠物Actor
-function CF_FWDRPC.ClientMarkPetBoosted(self, PetActor)
+function CF_FWDRPC.ClientMarkPetBoosted(self, PetActor, boosterName, boostStack)
     if self:HasAuthority() then
         return
     end
@@ -1714,6 +1662,16 @@ function CF_FWDRPC.ClientMarkPetBoosted(self, PetActor)
     end
     _G._LocalBoostedPets = _G._LocalBoostedPets or {}
     _G._LocalBoostedPets[tostring(PetActor)] = true
+
+    -- 【G6】即时助力反馈：宠物头顶飘字「助力 +5%（N/10）」
+    -- 飘字资源缺失时 BoostFeedback 内部自动降级为屏幕提示，不阻断助力主流程。
+    local okRequire, BoostFeedback = pcall(require, "Script.Common.UI.BoostFeedback")
+    if okRequire and type(BoostFeedback) == "table" and type(BoostFeedback.Play) == "function" then
+        local okPlay, playError = pcall(BoostFeedback.Play, PetActor, boosterName, boostStack)
+        if not okPlay then
+            ugcprint("【CF_FWDRPC+ClientMarkPetBoosted】错误: 助力飘字播放失败, error=" .. tostring(playError))
+        end
+    end
 end
 
 --- 客户端：清空本地助力标记数据
@@ -3086,6 +3044,42 @@ function CF_FWDRPC.ClientSyncRankPrivacyState(self, uid, state)
         saved = RankPrivacyHelper.SetLocalState(self, effectiveState)
     end
     ugcprint("【CF_FWDRPC+ClientSyncRankPrivacyState】出口: UID=" .. tostring(effectiveUID) .. ", State=" .. tostring(effectiveState) .. ", Saved=" .. tostring(saved))
+end
+
+function CF_FWDRPC.ClientTitleBook(self, key, ok, action, ownedKeys)
+    if self:HasAuthority() then return end
+    local titles = require("Script.Common.Utils.TitleSystem")
+    local config = require("Script.Common.Utils.TitleConfig")
+    local unlocked, held = {}, {}
+    for name in string.gmatch(ownedKeys or "", "[^,]+") do
+        local entry = config.Get(name)
+        if entry then
+            if entry.Dynamic then held[name]=true else unlocked[name]=true end
+        end
+    end
+    titles.ApplySnapshot(self,{Unlocked=unlocked,Wearing=key},held)
+    local view = self.TitleBookView
+    if view then view:ReceiveTitle(titles.GetWearing(self), ok, action) end
+end
+
+-- 与服务端显式白名单对应，冷启动时即能接收查询回执。
+function CF_FWDRPC.ClientRebornResult(self, pet, code, errText, count, level)
+    return require("Script.Common.Utils.RebornSystem").ClientRebornResult(self, pet, code, errText, count, level)
+end
+
+function CF_FWDRPC.ClientPetEntryState(self, pet, ok, errText, reborn, data, pity, seq)
+    local entries = require("Script.Common.Utils.PetEntrySystem")
+    if type(entries.ClientPetEntryState) == "function" then
+        return entries.ClientPetEntryState(self, pet, ok, errText, reborn, data, pity, seq)
+    end
+end
+
+function CF_FWDRPC.ClientResumeTutorialAfterAdopt(self, step, income)
+    if self and not self:HasAuthority() then NewPlayerTutorial.ResumeAfterAdopt(self, step, income) end
+end
+
+function CF_FWDRPC.ClientTutorialRewardResult(self, success, reason, pet, gold)
+    if self and not self:HasAuthority() then NewPlayerTutorial.OnRewardResult(self, success, reason, pet, gold) end
 end
 
 --- 客户端：同步（2）期轮盘保底、星砂账本、图鉴与仓库槽位 PetKey 元数据。

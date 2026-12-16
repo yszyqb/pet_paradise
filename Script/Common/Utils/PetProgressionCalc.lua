@@ -522,7 +522,8 @@ function PetProgressionCalc.GetAccountPools(pc, context)
     end
 
     -- 称号/词条外部钩子（跨期预留）
-    local titleHook = _externalHooks.GetTitleBonuses and _externalHooks.GetTitleBonuses(pc, state) or nil
+    local titleHook = _externalHooks.GetTitleBonuses and _externalHooks.GetTitleBonuses(pc, state)
+        or require("Script.Common.Utils.TitleSystem").GetProgressionBonuses(pc)
     local affixAccountHook = _externalHooks.GetAccountAffixBonuses and _externalHooks.GetAccountAffixBonuses(pc, ownedPets) or nil
 
     local titleGold = titleHook and SafeNumber(titleHook.goldAdd, 0) or 0
@@ -566,6 +567,7 @@ function PetProgressionCalc.GetAccountPools(pc, context)
         offlineDropUnlocked = t5Lv >= 5,
         autoCarePermanent = t6Lv >= 1,
         titleOfflineAdd = titleOfflineAdd,
+        titlePerfectAdd = titleHook and titleHook.effects and titleHook.effects.PerfectMul or 0,
         ownedPets = ownedPets,
         dex = dex,
     }
@@ -710,6 +712,7 @@ function PetProgressionCalc.ComputeFinalWorkReward(pc, pet, baseGold, baseExp, o
     local oldOnlineExp = math.floor(math.max(0, SafeNumber(baseExp, 0)) * math.max(0, SafeNumber(oldExpRate, 1)))
 
     local buffMul = math.max(1.0, SafeNumber(opts.buffMul, 1.0))
+    if opts.isPerfect and not opts.isOffline then buffMul = buffMul + acc.titlePerfectAdd end
     local isCrit = false
     if not opts.isOffline and opts.allowTemple3Crit ~= false and acc.temple3CritChance > 0 then
         local roll = opts.critRoll or math.random()

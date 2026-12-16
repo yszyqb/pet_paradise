@@ -417,6 +417,7 @@ Script/Common/ue_enum_custom.lua
 Script/Common/ue_struct_custom.lua
 Script/Common/UI/BoostFeedback.lua
 Script/Common/UI/FullScreenHudGuard.lua
+Script/Common/UI/PetMenuRouter.lua
 Script/Common/UI/TipsPopupHelper.lua
 Script/Common/UI/UIAnimationManager.lua
 Script/Common/UI/UIMotionKit.lua
@@ -532,6 +533,7 @@ Script/UI/CreateUI/TestButton5.lua
 Script/UI/dengjibuzou.lua
 Script/UI/Dex/WBP_PetDex.lua
 Script/UI/ditu.lua
+Script/UI/Entry/PetEntryUI.lua
 Script/UI/EquipmentCooling.lua
 Script/UI/ItemPadAgain.lua
 Script/UI/KongQiQian.lua
@@ -555,6 +557,7 @@ Script/UI/PowerCharm/PawnPower.lua
 Script/UI/Reborn/RebornUI.lua
 Script/UI/Temple/WBP_PetTempleMain.lua
 Script/UI/text1.lua
+Script/UI/Title/TitleBook.lua
 Script/UI/Title/TitleUI.lua
 Script/UI/Wheel/WBP_PetSelectBox.lua
 Script/UI/Wheel/WBP_PetWheel.lua

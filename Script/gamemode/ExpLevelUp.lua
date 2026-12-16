@@ -888,6 +888,7 @@ function ExpLevelUp.OnPetActorEndPlay(actor)
         for entryIndex = 1, #bucket.Entries do
             local entry = bucket.Entries[entryIndex]
             if entry.Actor == actor then
+                require("Script.Common.Utils.PetPersist").Detach(entry, actor)
                 entry.Actor = nil
                 if entry.Record and entry.Record.PetActor == actor then
                     entry.Record.PetActor = nil

@@ -387,6 +387,7 @@ function WorkAreaSystem.RollDrops(areaId, pet, randomFn)
     local rand = randomFn or math.random
     local bonus = BonusPool.AccountGet(BonusPool.CAT.DropRate)
     if pet ~= nil then
+        bonus = bonus + require("Script.Common.Utils.TitleSystem").ServerPetBonus(pet, "DropRate")
         bonus = bonus + BonusPool.PetGet(pet, BonusPool.CAT.DropRate)
     end
     local multiplier = 1 + bonus

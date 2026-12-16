@@ -106,12 +106,27 @@ end
 --- 登记主界面实例（OpenShop:Construct 调用），并立刻补上尚未显示的引导任务。
 --- @param host UUserWidget OpenShop 主界面实例
 --- @return boolean registered 是否完成登记
+local guideMode, previousVisibility = false, nil
+function TutorialMissionTracker.SetGuideMode(active)
+    guideMode = active == true
+    if not IsWidgetValid(Host) then return end
+    if guideMode then
+        if previousVisibility == nil then previousVisibility = Host:GetVisibility() end
+        Host:SetVisibility(ESlateVisibility.Collapsed)
+    elseif previousVisibility ~= nil then
+        Host:SetVisibility(previousVisibility)
+        previousVisibility = nil
+    end
+end
+
 function TutorialMissionTracker.Register(host)
     if not IsWidgetValid(host) then
         ugcprint("【TutorialMissionTracker+Register】错误: 主界面实例无效，未登记")
         return false
     end
+    if Host ~= host then previousVisibility = nil end
     Host = host
+    TutorialMissionTracker.SetGuideMode(guideMode)
     TextWidget = nil -- 换了实例，控件缓存作废
     local applied = ApplyText() -- 补显示当前任务（已跳过/完成时会把控件收起）
     ugcprint("【TutorialMissionTracker+Register】数据: applied=" .. tostring(applied) .. ", text=" .. tostring(GetActiveText()) .. ", finished=" .. tostring(Finished))
@@ -184,5 +199,53 @@ end
 function TutorialMissionTracker.GetMission()
     return GetActiveText()
 end
+
+-- 由真实区域入口和选择界面登记目标，避免在屏幕上写死按钮坐标。
+local entries = {}
+local choice
+function TutorialMissionTracker.Entry(area, widget)
+    entries[area] = widget
+end
+
+function TutorialMissionTracker.RemoveEntry(area, widget)
+    if entries[area] == widget then entries[area] = nil end
+end
+
+function TutorialMissionTracker.Choice(area, widget)
+    choice = widget and {area=area, widget=widget, picked=false} or nil
+end
+
+function TutorialMissionTracker.Pick(widget)
+    if choice and choice.widget == widget then choice.picked=true end
+end
+
+function TutorialMissionTracker.CloseChoice(widget)
+    if choice and choice.widget == widget then choice=nil end
+end
+
+local function visible(widget)
+    if not IsWidgetValid(widget) then return false end
+    local ok, shown=pcall(function()
+        if widget.IsInViewport and not widget:IsInViewport() then return false end
+        local v=widget:GetVisibility()
+        return v ~= ESlateVisibility.Collapsed and v ~= ESlateVisibility.Hidden
+    end)
+    return ok and shown
+end
+
+function TutorialMissionTracker.Target(area)
+    if choice and visible(choice.widget) then
+        if choice.area~=area then return nil end
+        local w=choice.widget
+        local selecting=not choice.picked and visible(w.Button_1)
+        local button=selecting and w.Button_1 or w.Button_836
+        if visible(button) then return button,selecting end
+        return nil
+    end
+    local w=entries[area]
+    if visible(w) and visible(w.Button_73) then return w.Button_73 end
+    return nil
+end
+
 
 return TutorialMissionTracker

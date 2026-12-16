@@ -59,6 +59,7 @@ local function ApplyAreaConfig(self)
 	self.BaseWorkGold = cfg.BaseGold
 	self.BaseWorkExp = cfg.BaseExp
 	self.IsSupremeArea = cfg.IsSupremeArea == true
+	self.AreaId = cfg.AreaId
 	pcall(function()
 		UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", cfg.WorkingLevelReq)
 	end)

@@ -115,7 +115,9 @@ local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将
 
 --- 初始化区域宠物选择UI，读取仓库数据、绑定槽位按钮并设置默认选中状态。
 ---@return nil 无返回值
+local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function PetChoice1:Construct()
+    GuideTargets.Choice(self.AreaCareType or "Feed", self)
 	self:InitMotion()
     --[[ output log disabled ]]
     local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态，用于确认本函数运行在客户端UI侧
@@ -254,7 +256,8 @@ function PetChoice1:Construct()
                     SlotButton.OnClicked:Add(function()
                         --[[ output log disabled ]]
                         --[[ output log disabled ]]
-                        self:OnItemSelected(BoundIndex)
+                        GuideTargets.Pick(self)
+                    self:OnItemSelected(BoundIndex)
                         --[[ output log disabled ]]
                     end)
                     --[[ output log disabled ]]
@@ -786,6 +789,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function PetChoice1:Destruct()
+    GuideTargets.CloseChoice(self)
 	UIMotionKit.Release(self)
 end
 

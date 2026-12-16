@@ -8,6 +8,7 @@ local PlayerExitGame = require("Script.gamemode.PlayerExitGame") -- 玩家属性
 local ExpLevelUp = require("Script.gamemode.ExpLevelUp") -- 宠物等级经验阈值唯一来源，供 100 级及以上旧档恢复重算
 local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 重连读档前处理上一代退出冻结快照
 local NewPlayerTutorialRewardState = require("Script.Function.NewPlayerTutorialRewardState") -- 新手教程奖励持久状态（登录恢复入口）
+local PetPersist = require("Script.Common.Utils.PetPersist")
 local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper") -- （2）期存档扩展与混合存储
 local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc") -- 表 21 数值加算池与四维上限算子
 local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠统一主配置真源
@@ -318,7 +319,7 @@ local function ResetRuntimePetState(Controller)
     for actorKey, petActor in pairs(uniquePetActors) do -- 遍历并销毁去重后的旧宠物Actor
         local destroyOk, destroyError = pcall(function() -- 当前旧宠物Actor销毁结果与错误信息
             require("Script.Common.Utils.BonusPool").ClearPet(petActor)
-            require("Script.Common.Utils.PetPersist").Clear(petActor)
+            PetPersist.Clear(petActor)
             UGCActorComponentUtility.DestroyActor(petActor)
         end)
         if destroyOk then
@@ -653,10 +654,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             end
             Actor.PlayerController = Controller
             -- 先清同名旧实例缓存，再从本行恢复，登录结算前重建词条池。
-            local persist = require("Script.Common.Utils.PetPersist")
-            persist.Clear(Actor)
-            persist.BindFromArchiveRow(Pet, Actor)
-            require("Script.Common.Utils.PetEntrySystem").RegisterPool(Actor)
+            PetPersist.Clear(Actor)
             local restoredLevel = math.max(1, math.floor(tonumber(Pet.Level) or 1)) -- 从存档恢复的宠物等级（0/负数/非数字一律按 1 级处理，避免 0 级宠物把战力算成「纯魅力」）
             -- 四维恢复前先统一实体及仓库记录，真实缩小保留至正常复原。
             local restoredReducing = PetProgressionCalc.ResolveReducing(Pet.Level, Pet.Size, Pet.Reducing)
@@ -667,7 +665,10 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 ugcprint("【PetActorDic+恢复体型】纠正缩小标记 Level=" .. restoredLevel .. " Size=" .. tostring(Pet.Size))
             end
             local restoredStarLevel = math.max(0, math.min(5, math.floor(tonumber(Pet.StarLevel) or 0)))
-            local restoredRebirthLevel = math.max(0, math.floor(tonumber(Pet.RebirthLevel) or 0))
+            -- 此处 Pet 与新建 Actor 的来源槽 i 一一对应；不通过运行时数组位置猜身份。
+            if not PetPersist.BindFromArchiveRow(Pet, Actor) then error("pet_extra_bind_failed:" .. tostring(i)) end
+            require("Script.Common.Utils.PetEntrySystem").RegisterPool(Actor)
+            local restoredRebirthLevel = PetPersist.ReadRebirth(Pet)
             Phase2ArchiveHelper.SetPetRuntimeMeta(Controller, Actor, {
                 PetKey = resolvedPetKey,
                 StarLevel = restoredStarLevel,

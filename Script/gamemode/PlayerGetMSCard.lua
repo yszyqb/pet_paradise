@@ -120,6 +120,9 @@ local function SaveCardArchivePatch(PlayerController, reason, sourceData, overri
         if effectiveData.EverBoughtMonthlyCard ~= nil then
             latestData.EverBoughtMonthlyCard = effectiveData.EverBoughtMonthlyCard == true
         end
+        if effectiveData.TitleBoostApplied ~= nil then
+            latestData.TitleBoostApplied = effectiveData.TitleBoostApplied
+        end
         if effectiveData.MonthlyBoostApplied ~= nil then
             latestData.MonthlyBoostApplied = effectiveData.MonthlyBoostApplied == true
         end
@@ -549,6 +552,15 @@ local function ComputeMonthlyBoostPlan(PlayerController, PlayerPawn, PlayerData,
     else
         ugcprint("【PlayerGetMSCard+ComputeMonthlyBoostPlan】分支: 月卡助力上限状态无需变化")
     end
+    -- 独立记录称号贡献，跨日刷新前只应用差额，避免重登叠加。
+    local bonuses = require("Script.Common.Utils.TitleSystem").GetProgressionBonuses(PlayerController)
+    local titleBoost = bonuses and bonuses.effects.BoostLimitAdd or 0
+    local delta = titleBoost - (tonumber(PlayerData.TitleBoostApplied) or 0)
+    if delta ~= 0 then
+        newBoostLimit, newBoostNum = ApplyBoostDelta(newBoostLimit, newBoostNum, delta)
+        dataChanged = true
+    end
+    plan.TitleBoostApplied = titleBoost
     local newBoostRefreshDate = nil -- 本次需要写入的刷新日期
     if staleBoostDate then
         newBoostRefreshDate = NowDateInfo
@@ -608,6 +620,7 @@ local function CommitMonthlyBoostData(PlayerData, plan)
         return false
     end
     PlayerData.MonthlyBoostApplied = plan.NewMonthlyBoostApplied == true
+    PlayerData.TitleBoostApplied = plan.TitleBoostApplied
     PlayerData.PlayerAttributes = type(PlayerData.PlayerAttributes) == "table" and PlayerData.PlayerAttributes or {} -- 助力业务需要保存的玩家属性表
     PlayerData.PlayerAttributes.BoostLimit = plan.NewBoostLimit
     PlayerData.PlayerAttributes.BoostNum = plan.NewBoostNum

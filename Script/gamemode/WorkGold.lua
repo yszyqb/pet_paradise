@@ -297,7 +297,7 @@ function WorkGold:Execute(...)
 
     ugcprint("【WorkGold+Execute】关键数据: self=" .. tostring(self) .. ", Pet=" .. tostring(self.Pet) .. ", HasAuthority=" .. tostring(hasAuthority) .. ", BaseWorkGold=" .. tostring(baseGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", GoldRate=" .. tostring(goldRate) .. ", ExpRate=" .. tostring(expRate))
 
-    -- 完美打工次数仍由结算脚本记录，不再参与倍率计算。
+    -- 完美判定同时用于每日次数与佩戴称号的专属倍率。
     local accPoolsForPerfect = PetProgressionCalc.GetAccountPools(playerController)
     local isPerfect = (accPoolsForPerfect and accPoolsForPerfect.autoCarePermanent == true)
         or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
@@ -333,7 +333,7 @@ function WorkGold:Execute(...)
         goldRate,
         expRate,
         boostGoldRate,
-        { isOffline = false }
+        { isOffline = false, isPerfect = isPerfect }
     )
     ugcprint("【WorkGold+Execute】结算结果: BaseWorkGold=" .. tostring(baseGold) .. ", GoldRate=" .. tostring(goldRate) .. ", FinalGold=" .. tostring(finalGold) .. ", BaseWorkExp=" .. tostring(baseExp) .. ", ExpRate=" .. tostring(expRate) .. ", FinalExp=" .. tostring(finalExp) .. ", AccGoldPool=" .. tostring(rewardDetail and rewardDetail.accountGoldPool) .. ", PetGoldPool=" .. tostring(rewardDetail and rewardDetail.petGoldPool) .. ", IsCrit=" .. tostring(rewardDetail and rewardDetail.isCrit))
 
