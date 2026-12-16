@@ -15,7 +15,7 @@ end
 function S.Care(pc)
     local a=pc and pc._Phase2State
     local b=a and a.ShopBenefits
-    return b and math.max(b.week or 0,b.month or 0)>now() or false
+    return a and math.max(b and b.week or 0,b and b.month or 0,a.AutoCareEndTime or 0)>now() or false
 end
 --- 香炉不叠乘，优先自身倍率。
 function S.Rate(pc)
@@ -105,7 +105,9 @@ local function use(pc,idx)
         local level,_,cap=experience().GetAuthoritativeValues(pc,nil,pet)
         if idx==1 then
             apply=function()
-                if level<1000 then assert(experience().SetAuthoritativeLevel(pc,pet,level+1,true))
+                if level<1000 then
+                    assert(experience().SetAuthoritativeLevel(pc,pet,level+1,true))
+                    pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordLevels(pc,level,level+1) end)
                 else assert(experience().ApplyExperience(pc,pet,math.max(5000000,math.floor(cap*0.2)))) end
             end
         elseif idx==2 then

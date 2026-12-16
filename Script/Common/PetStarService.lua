@@ -436,6 +436,7 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
         return false, "save_failed"
     end
 
+    pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(controller,"starUp",1) end)
     -- 刷新全队打工倍率（让 2 星 -0.2s / 3 星 +0.3x / 5 星全队 15% 共鸣即时生效）与魅力/CP/排行榜/图鉴
     pcall(function()
         local structList = controller.PetDataStrct

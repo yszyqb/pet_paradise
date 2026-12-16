@@ -887,6 +887,22 @@ function RebornSystem.CanModifyPet(pc, pet)
     return ValidTarget(pc, pet) and HasTrustedSession(pc, pet) and PetPersist.CanMutate(pet)
 end
 
+--- 主界面普通转生红点。只在 DS 读取本人登记宠物和实际账本，保级符为可选项。
+function RebornSystem.HasRebornReady(pc)
+    if not pc or IsServerContext() ~= true or not pc:HasAuthority()
+        or pc._PlayerArchiveTrusted ~= true or pc._ArchiveExitStarted then return false end
+    local entries = require("Script.gamemode.ExpLevelUp").GetProgressEntries(pc)
+    for _, entry in ipairs(entries or {}) do
+        local pet = entry.Actor
+        -- 只有满足数值条件的候选才需要完整核验会话和仓位。
+        if pet and not InFlight[pet] and UGCObjectUtility.IsObjectValid(pet)
+            and RebornSystem.CanReborn(pet) and RebornSystem.CanModifyPet(pc, pet) then
+            return true
+        end
+    end
+    return false
+end
+
 --- 只接受与发起确认时转生次数一致的请求，重放、重复提交和过期请求不扣费。
 function RebornSystem.ServerRPC_Reborn(pc, pet, useKeepTalisman, expected)
     local funcName = "ServerRPC_Reborn"

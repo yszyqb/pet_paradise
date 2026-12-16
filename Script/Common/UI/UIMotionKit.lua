@@ -1719,6 +1719,7 @@ end
 -- 只接入宠物乐园主界面和场景快捷键，不给其他弹窗/原生 HUD 全局挂钩。
 -- 点击图片常在同一帧就打开全屏页。用一枚不参与命中的短触点提示，不推迟原业务回调。
 local HUD_PRESS_TIME, HUD_RING_TIME = 0.085, 0.14
+UIMotionKit.HudPressTime = HUD_PRESS_TIME
 
 local function hudReady(widget)
     if not IsWidgetValid(widget) or not widget:GetIsEnabled() then return false end
@@ -1756,7 +1757,7 @@ end
 local function showHudRing(button)
     local host = _G._OpenShopWidget
     if not IsWidgetValid(host) or not UGCTweenSystem then return end
-    local k = UGCWidgetUtility or UGCWidgetManagerSystem
+    local k = UGCWidgetManagerSystem or UGCWidgetUtility
     local viewport, g = k.GetViewportWidgetGeometry(), button:GetCachedGeometry()
     local p, s = k.GetAbsolutePosition(g), k.GetAbsoluteSize(g)
     local a = k.AbsoluteToLocal(viewport, p)

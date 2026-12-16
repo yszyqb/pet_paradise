@@ -29,6 +29,8 @@ function WorkingArea:ReceiveBeginPlay()
 
 	if self:HasAuthority() ~= true then
 		self:StartLocalZoneSampler()
+    else
+        self.ZoneSampleTimer=require("Script.Common.Utils.TaskCenterServer").WatchArea(self,3)
 	end
 end
 

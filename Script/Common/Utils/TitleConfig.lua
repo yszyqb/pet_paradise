@@ -323,17 +323,17 @@ TitleConfig.LIST = {
         Role = "赛季中 R 排面",
     },
     {
-        Key = "VIP_198", Name = "黄金赞助人", Category = "累充尊享",
-        Obtain = "累计充值达到 198 元（1980 绿洲币）",
+        Key = "VIP_198", Name = "黄金赞助人", Category = "累计消费",
+        ShopSpendTargetCoins = 1980,
         Duration = TitleConfig.STATE_PERMANENT, Dynamic = false,
         Collect = { Gold = 0.08, Offline = 0.08 },
         Wear = { Exp = 0.10, DropRate = 0.05 },
         Visual = "尊贵黑金流光",
-        Role = "盘活 198 累充锚点",
+        Role = "商店累计消费 198 元档",
     },
     {
-        Key = "VIP_648", Name = "星海大亨", Category = "累充尊享",
-        Obtain = "累计充值达到 648 元（6480 绿洲币）",
+        Key = "VIP_648", Name = "星海大亨", Category = "累计消费",
+        ShopSpendTargetCoins = 6480,
         Duration = TitleConfig.STATE_PERMANENT, Dynamic = false,
         Collect = { Gold = 0.15, Exp = 0.15, BoxDamage = 0.25 },
         Wear = { Gold = 0.15 },
@@ -350,6 +350,11 @@ local PermanentList = {}
 local DynamicList = {}
 for orderIndex, entry in ipairs(TitleConfig.LIST) do
     entry.Order = orderIndex
+    -- 只描述商店实付门槛，按绿洲币累计，显示时才换算；不以充值记录推导进度。
+    if entry.ShopSpendTargetCoins then
+        local coins = entry.ShopSpendTargetCoins
+        entry.Obtain = string.format("商店累计消费达到 %d 元（%d 绿洲币）", coins / 10, coins)
+    end
     entry.Collect = entry.Collect or {}
     entry.Wear = entry.Wear or {}
     entry.Special = entry.Special or {}
@@ -371,7 +376,7 @@ TitleConfig.DYNAMIC_LIST = DynamicList
 -- 界面页签顺序（按分类）
 TitleConfig.CATEGORY_ORDER = {
     "商业化", "实时排行", "转生成就", "图鉴成就", "新手成长",
-    "词条成就", "升星成就", "社交活跃", "活跃签到", "赛季通行证", "累充尊享",
+    "词条成就", "升星成就", "社交活跃", "活跃签到", "赛季通行证", "累计消费",
 }
 
 -- 策划审计值（A29 原文），只用于对照输出，禁止用于结算

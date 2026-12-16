@@ -460,6 +460,7 @@ Script/Common/Utils/ShopUseTipSuppressor.lua
 Script/Common/Utils/SignInRedDot.lua
 Script/Common/Utils/SkillItemGrantHelper.lua
 Script/Common/Utils/TaskCenterBridge.lua
+Script/Common/Utils/TaskCenterRewards.lua
 Script/Common/Utils/TaskCenterServer.lua
 Script/Common/Utils/TimeUtils.lua
 Script/Common/Utils/TitleConfig.lua
@@ -474,6 +475,7 @@ Script/Common/Utils/WorkDistrictDisplayActor.lua
 Script/Common/Utils/WorkDistrictDisplayRegistry.lua
 Script/Common/Utils/WorkIncomeCalculator.lua
 Script/Common/Utils/WorkingAreaDisplayMount.lua
+Script/Common/Utils/WorkingAreaZone.lua
 Script/Common/Utils/WorkRewardConfig.lua
 Script/Common/Utils/WorkTimedCardHelper.lua
 Script/Function/GameSessionTestService.lua

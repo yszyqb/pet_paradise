@@ -5,6 +5,11 @@ local animated = {PaiHangBan=true, RankCharm1=true, RankCP1=true, Rebirth_20=tru
     Dex_15=true, Affix_Red4=true, Star_Max1=true, VIP_648=true}
 local cache = {}
 
+-- 动图来自牌面的实际逐帧资源；与 TitleConfig.Dynamic 的实时榜资格不同。
+function Plate.IsAnimated(key)
+    return animated[key] == true
+end
+
 function Plate.Bind(image,key)
     if not image or not Config.Has(key) then return nil end
     local state = {image=image,key=key,time=0,frame=-1,animated=animated[key]}

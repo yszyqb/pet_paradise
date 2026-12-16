@@ -573,6 +573,13 @@ local function RunOfflineOperation(playerController, playerPawn, preciseExitTime
   if not marked then
     return false, "mark_failed:" .. tostring(markReason)
   end
+  -- 离线结算投影时业务仍封锁，确认整批后只计一次实际升级差。
+  pcall(function()
+    local tasks=require("Script.Common.Utils.TaskCenterServer")
+    for _,pet in ipairs(record.ApplyPlan.Pets or {}) do
+      tasks.RecordLevels(playerController,pet.OldLevel,pet.Level)
+    end
+  end)
   playerController._LoadedArchiveExitTime = nil
   FlushOfflineTempleDrops(playerController, playerPawn, record.ApplyPlan.OfflineDrops)
   NotifyOfflineWorkGoldTips(playerController, record.ApplyPlan.TotalGold, record.ApplyPlan.TotalExp, record.ApplyPlan.TotalSettledCount, record.ApplyPlan.OfflineIncomeTime, record.ApplyPlan.PetCount, record.ApplyPlan.HasWorkingPet, false)

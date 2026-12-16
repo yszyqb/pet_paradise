@@ -3044,12 +3044,85 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
     end
 end
 
+-- 打工区地图落点来自已核对的《打工区位置.txt》，只接受区号，不接受网络坐标。
+local ATLAS_WORK_POINTS = {
+    [1] = {X=-35933.007812,Y=-6717.389648,Z=-22.189941},
+    [2] = {X=-37521.152344,Y=-6717.389648,Z=-22.189941},
+    [3] = {X=-36137.015625,Y=-4452.572266,Z=-22.189941},
+    [4] = {X=-37379.378906,Y=-4452.572266,Z=-22.189941},
+    [5] = {X=-35330.359375,Y=-180.594238,Z=476.404053},
+    [6] = {X=-38080.003906,Y=-180.594238,Z=476.404541},
+    [7] = {X=-35160.085938,Y=2711.019043,Z=476.404785},
+    [8] = {X=-36883.640625,Y=-593.536255,Z=724.638550},
+    [9] = {X=-38055.511719,Y=2711.019043,Z=476.404785},
+    [10] = {X=-36710.292969,Y=9581.191406,Z=1940.498779},
+    [11] = {X=-35409.054688,Y=58714.343750,Z=3403.336670},
+    [12] = {X=-37249.691406,Y=62705.523438,Z=3403.336426},
+    [13] = {X=-41283.078125,Y=62389.093750,Z=3403.336426},
+    [14] = {X=-40361.156250,Y=58693.445312,Z=3403.334473},
+    [15] = {X=-44890.746094,Y=58693.445312,Z=3403.334473},
+    [16] = {X=-46040.546875,Y=62437.871094,Z=3403.334717},
+    [17] = {X=-50301.359375,Y=62437.871094,Z=3403.334717},
+    [18] = {X=-58807.410156,Y=62951.234375,Z=3403.334717},
+    [19] = {X=-58807.410156,Y=61363.523438,Z=3403.334717},
+    [20] = {X=-63258.582031,Y=62198.214844,Z=3403.334717},
+}
+
+-- 打工门槛只影响地图牌文字色；传送不派遣宠物，也不改变既有门槛。
+-- 只返回 20 位状态，不返回宠物档案，不拼接不同宠物的等级和转生。
+local function AtlasUnlockMask(pets, getProgress, config)
+    local maxLevel = 0
+    local unlocked = {}
+    for _, pet in ipairs(pets) do
+        local level, reborn = getProgress(pet)
+        level = tonumber(level) or 0
+        if level > 0 then
+            maxLevel = math.max(level, maxLevel)
+            reborn = tonumber(reborn) or 0
+            for n = 11,20 do
+                local cfg = config.Get(n)
+                if cfg and level >= cfg.LevelReq and reborn >= cfg.RebornReq then unlocked[n] = true end
+            end
+        end
+    end
+    local mask = 0
+    for n = 1,20 do
+        if (n <= 10 and maxLevel >= math.max(1, (n - 1) * 10)) or unlocked[n] then
+            mask = mask + 2 ^ (n - 1)
+        end
+    end
+    return mask
+end
+
+function CF_KHDRPC.MapAtlasWorkUnlocks(self, seq)
+    if not self or not self:HasAuthority() or type(seq) ~= "number" or
+        seq < 1 or seq > 1048576 or seq ~= math.floor(seq) then return end
+    local now = UGCGameSystem.GetServerTimeSec()
+    if self._AtlasUnlockLastQuery and now - self._AtlasUnlockLastQuery < 0.5 then return end
+    self._AtlasUnlockLastQuery = now
+    if self._PlayerArchiveLoaded ~= true then return end
+    local pets = require("Script.Common.Utils.PetSkillTargetHelper").GetPetActorList(self)
+    local config = require("Script.Common.Utils.WorkAreaConfig")
+    local exp = require("Script.gamemode.ExpLevelUp")
+    local reborn = require("Script.Common.Utils.RebornSystem")
+    local mask = AtlasUnlockMask(pets,function(pet)
+        local actor = ResolveOwnedPetActor(self,pet)
+        if not actor then return end
+        local level = exp.GetAuthoritativeValues(self,nil,actor)
+        if not level then return end
+        return level, reborn.GetRebornCount(actor)
+    end,config)
+    UnrealNetwork.CallUnrealRPC(self,self,"FWDRPC_Call","ClientMapAtlasWorkUnlocks",seq,mask)
+end
+
 --- 服务端：传送玩家到指定地图地点
 --- @param self UGCPlayerController_C 玩家控制器
---- @param num number 1=打工 / 2=清洗 / 3=用餐区 / 4=娱乐区
+--- @param num number 1=原打工入口 / 2=清洗 / 3=用餐区 / 4=娱乐区 / 5=摩天轮 / 101..120=打工区 1..20
 function CF_KHDRPC.Map(self, num)
+    if not self or not self:HasAuthority() or type(num) ~= "number" or num ~= math.floor(num) then return end
     local capturedFollowPets = nil
-    local mapTargetLocation = nil
+    local mapTargetLocation = ATLAS_WORK_POINTS[num - 100]
+    if not mapTargetLocation and (num < 1 or num > 5) then return end
     if self and self:HasAuthority() then
         RestoreMovementBeforeTutorialTeleport(self)
         capturedFollowPets = CaptureFollowPetsForMapTeleport(self)
@@ -3067,6 +3140,10 @@ function CF_KHDRPC.Map(self, num)
         mapTargetLocation = { X = 24050.417969, Y = 40459.285156, Z = 300 }
     elseif num == 4 then
         mapTargetLocation = { X = 19119.066406, Y = 37994.769531, Z = 275.316925 }
+    elseif num == 5 then
+        -- 复用现有新手引导的摩天轮入口坐标，落在当前摩天轮触发盒内。
+        local point = TUTORIAL_TELEPORT_POSITIONS.Play
+        mapTargetLocation = { X = point.X, Y = point.Y, Z = point.Z }
     end
     if mapTargetLocation then
         PlayerCharacter:K2_SetActorLocation(mapTargetLocation)
@@ -4085,7 +4162,17 @@ end
 
 -- 只允许操作发送者自己的佩戴位，所有属性和可用性由服务端决定。
 function CF_KHDRPC.ServerRPC_TitleBook(self, action, key)
-    if not self:HasAuthority() or (action ~= "sync" and action ~= "wear") then return end
+    if not self:HasAuthority() then return end
+    if action=="viewed" then
+        if type(key)~="number" or key<1 or key>=math.huge or key~=math.floor(key) then return end
+        local titles=require("Script.Common.Utils.TitleSystem")
+        local called,confirmed=pcall(titles.SyncViewed,self,key)
+        if called and confirmed then titles.SendSnapshot(self,action,true) end
+        return
+    end
+    if action=="open" then
+        if type(key)~="number" or key<1 or key>2147483647 or key~=math.floor(key) then return end
+    elseif action~="sync" and action~="wear" then return end
     local config = require("Script.Common.Utils.TitleConfig")
     local titles = require("Script.Common.Utils.TitleSystem")
     local uid = UGCGameSystem.GetUIDByPlayerController(self)
@@ -4104,17 +4191,14 @@ function CF_KHDRPC.ServerRPC_TitleBook(self, action, key)
         if rank == 1 and score and score > 0 then held[entry.Key] = true end
     end
     local before = titles.GetWearing(self)
-    local ok = titles.RefreshDynamic(self, held, confirmed)
+    local ok = titles.RefreshDynamic(self, held, confirmed, true)
+    if ok then pcall(titles.SyncViewed,self,nil,confirmed) end
     if action == "wear" then
         ok = ok and type(key) == "string" and (key == "" or config.Has(key)) and titles.SetWearing(self, key)
     end
     local current = titles.GetWearing(self) or ""
     local item = config.Get(current)
-    local owned = {}
-    for _, entry in ipairs(config.LIST) do
-        if titles.IsUnlocked(self, entry.Key) then owned[#owned + 1] = entry.Key end
-    end
-    UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientTitleBook", current, ok == true, action, table.concat(owned, ","))
+    titles.SendSnapshot(self,action,ok,action=="open" and key or nil)
     -- 广播服务端实际佩戴位，兼容迟加入玩家的 SelectedChenHao 重放。
     if before ~= current or self.SelectedChenHao ~= current or action == "wear" then
         self.SelectedChenHao = current
@@ -4444,7 +4528,7 @@ function CF_KHDRPC.ServerRPC_OpenShopGift(self, itemID)
     ugcprint(prefix .. (ok and " 出口 result=" or " 错误退出 error=") .. tostring(result) .. " reason=" .. tostring(reason))
 end
 
---- 仅允许本人请求任务中心进度。除序号外的任何附加参数均拒绝。
+--- 本人查询仅传序号。领取另传类别、目标和页面日周键，桥接层校验参数及当前周期。
 function CF_KHDRPC.ServerRPC_QueryTaskProgressV2(self, seq, ...)
     return require("Script.Common.Utils.TaskCenterBridge").ServerRPC_QueryTaskProgressV2(self, seq, ...)
 end

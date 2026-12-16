@@ -3,6 +3,10 @@
 -- 未知的活跃入账时点、引导开放条件及回溯口径不作推断。无数据时保留整套策划供预览。
 local Config = require("Script.Common.Utils.GrowthTaskConfig")
 local System = {}
+function System.LiveContext(s,area,canClaim)
+    return {state=s,server=true,day=s.day,week=s.week,areaIndex=area,canClaim=canClaim,
+        policy={activity="complete",livePolish=true,guideEnabled=true,guide15=true,guideTargets={3,3,3,3,3,3,2}}}
+end
 local groups={daily="daily",weekly="weekly",dailyBox="dailyBoxes",weeklyBox="weeklyBoxes",guide="guide"}
 local function isTable(v) return type(v)=="table" end
 local function tab(v) if isTable(v) then return v end return {} end
@@ -42,7 +46,7 @@ local function validPeriod(day,week)
 end
 function System.NewState(day,week)
     if not validPeriod(day,week) then return nil,"period" end
-    return {day=day,week=week,daily={},weekly={},guide7d={},
+    return {day=day,week=week,loginDays=0,daily={},weekly={},guide7d={},
         claimed={daily={},dailyBox={},weekly={},weeklyBox={},guide={}}}
 end
 local function synced(s)
@@ -64,6 +68,13 @@ function System.RollPeriod(player,ctx)
     ctx=tab(ctx)
     local s,err=serverState(player,ctx)
     if not s then return nil,err end
+    -- 旧档只能证实本周已登录的天数，先迁移再清周数据。断登不补天。
+    if s.loginDays==nil then
+        local weekDays=n(s.weekly.login)
+        s.loginDays=math.max(s.daily.login==1 and 1 or 0,weekDays<=7 and weekDays or 0)
+    elseif not integer(s.loginDays) then
+        return nil,"invalid_login_days"
+    end
     if s.day~=ctx.day then
         s.day,s.daily,s.dayActivity=ctx.day,{},nil
         s.claimed.daily,s.claimed.dailyBox={},{}
@@ -131,6 +142,7 @@ function System.OnEvent(player,key,value,ctx)
     if not s then return false,err end
     if key=="login" then
         if s.daily.login==1 then return false,"same_day" end
+        s.loginDays=math.min(2147483647,s.loginDays+1)
         value=1
     end
     if daily[key] then add(s.daily,key,value) end
@@ -192,6 +204,7 @@ local function boxes(config,points,known,s,out,ctx)
 end
 local function guideList(s,out,ctx)
     local rows=copy(Config.Guide)
+    out.loginDays=out.ready and integer(s.loginDays) and s.loginDays or nil
     local policy=tab(ctx.policy)
     local bucket=copy(tab(s.guide7d))
     local total=0
@@ -213,7 +226,13 @@ local function guideList(s,out,ctx)
         r.complete=known and r.progress>=required
         if not known or policy.guideEnabled~=true then r.unavailable="成长奖励暂未开放" end
         decorate(r,s,out,ctx)
-        if r.claimed then r.complete=true end
+        if r.claimed then
+            r.complete=true
+        elseif not out.loginDays or out.loginDays<r.day then
+            r.locked=true
+            r.complete,r.claimable=false,false
+            r.unavailable=out.loginDays and ("累计登录 "..r.day.." 天解锁") or "登录天数待同步"
+        end
     end
     out.guideDone=total
     return rows
@@ -254,10 +273,10 @@ function System.PlanClaim(player,category,id,ctx)
                 ((category=="daily" or category=="dailyBox") and s.day or s.week)
             return {category=category,id=id,period=period,key=category..":"..period..":"..id,
                 rewards=r.rewards,gold=r.gold,activity=r.activity,titleKey=r.titleKey,
-                autoCareSeconds=r.autoCareSeconds,previewOnly=true}
+                autoCareSeconds=r.autoCareSeconds}
         end
     end
     return nil,"unknown_id"
 end
-function System.Claim() return false,"grant_disabled" end
+
 return System

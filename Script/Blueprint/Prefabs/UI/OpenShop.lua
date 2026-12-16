@@ -60,7 +60,7 @@ local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
 local UIUtils = require("Script.Common.UI.UIUtils") -- 【项9】仓库UI实例缓存，用于防重复打开
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local TutorialMissionTracker = require("Script.Common.Utils.TutorialMissionTracker") -- 新手引导「当前任务」常驻提示（本界面 NowMisson）
-local DailyTaskRedDot = require("Script.Common.Utils.DailyTaskRedDot") -- 每日任务可领取时，在任务入口图标右下角显示红点
+local DailyTaskRedDot = require("Script.Common.Utils.DailyTaskRedDot") -- 任务和活跃宝箱共用任务入口红点
 local SignInRedDot = require("Script.Common.Utils.SignInRedDot") -- 签到可签到时，在签到入口图标右下角显示红点
 local PetDexService = require("Script.Common.Service.PetDexService") -- 宠物图鉴：红点监听与客户端缓存
 local AVATAR_RETRY_INTERVAL = 1.0 -- 玩家头像数据未就绪时的重试间隔（秒）
@@ -109,7 +109,17 @@ local function ResolveOpenShopWidget(Owner, WidgetName)
 	return nil
 end
 
---- 绑定入口点击事件，兼容 UButton(OnClicked) 与 UImage(OnMouseButtonDownEvent)，带防重复绑定标记。
+-- 图片入口没有 OnPressed。只尝试播放反馈，原点击函数仍在当前回调中立即开页。
+-- 不用计时器保存开页函数或指针事件；即使动效、控件查询失败也不能拦住导航。
+local function PlayEntryFeedback(owner, name)
+	if owner ~= _G._OpenShopWidget then return end
+	pcall(function()
+		local icon = ResolveOpenShopWidget(owner, name)
+		if icon then UIMotionKit.HudTap(owner, icon) end
+	end)
+end
+
+--- 图鉴、轮盘、圣殿在蓝图中都是 Image，不能读取 OnClicked。
 ---@param Owner table OpenShop 实例
 ---@param WidgetName string 控件名
 ---@param BoundFlag string 防重复标记字段名
@@ -134,17 +144,13 @@ local function BindEntryClickByName(Owner, WidgetName, BoundFlag, Handler)
 		end
 	end
 	if string.find(className, "Button", 1, true) then
-		Owner[BoundFlag] = true
-		pcall(function() w.OnClicked:Add(Handler, Owner) end)
+		Owner[BoundFlag] = pcall(function() w.OnClicked:Add(Handler, Owner) end)
 	elseif string.find(className, "Image", 1, true) then
-		Owner[BoundFlag] = true
-		pcall(function() w.OnMouseButtonDownEvent:Bind(Handler, Owner) end)
-	elseif w.OnClicked then
-		Owner[BoundFlag] = true
-		pcall(function() w.OnClicked:Add(Handler, Owner) end)
+		Owner[BoundFlag] = pcall(function() w.OnMouseButtonDownEvent:Bind(Handler, Owner) end)
 	elseif w.OnMouseButtonDownEvent then
-		Owner[BoundFlag] = true
-		pcall(function() w.OnMouseButtonDownEvent:Bind(Handler, Owner) end)
+		Owner[BoundFlag] = pcall(function() w.OnMouseButtonDownEvent:Bind(Handler, Owner) end)
+	elseif w.OnClicked then
+		Owner[BoundFlag] = pcall(function() w.OnClicked:Add(Handler, Owner) end)
 	end
 end
 --- 安全隐藏区按钮（入口按钮/停止按钮/打工按钮），避免这些视口按钮盖住OpenShop。
@@ -376,8 +382,8 @@ end
 
 -- 天赋是第一排常驻入口，不计入第二、三排的折叠汇总红点。
 -- 复制既有红点画刷，在相同 Canvas 上创建独立 Image；不移走其它入口的控件。
-local function CreateTalentDot(owner)
-	local icon = ResolveOpenShopWidget(owner, "Image_36")
+local function CreateMenuDot(owner, name)
+	local icon = ResolveOpenShopWidget(owner, name)
 	local sample = ResolveOpenShopWidget(owner, "Image_PetTempleRedDot")
 	if not icon or not icon.Slot or not sample or not sample.Brush then return nil end
 	local canvas = icon:GetParent()
@@ -460,7 +466,7 @@ function OpenShop:BindTalentRedDot()
 	self:UnbindTalentRedDot()
 	local ok, rules = pcall(require, "Script.Blueprint.Prefabs.UI.TianFu.TianFu")
 	if not ok or not rules or not rules.GetUpgradeAttributes then return end
-	local created, dot = pcall(CreateTalentDot, self)
+	local created, dot = pcall(CreateMenuDot, self, "Image_36")
 	if not created or not dot then
 		ugcprint("【OpenShop】天赋红点未能创建，不影响主界面点击")
 		return
@@ -479,7 +485,38 @@ function OpenShop:BindTalentRedDot()
 	if not ready then ReleaseTalentWatch(state) end
 end
 
+-- 末排根据可见入口重新排布，角标位置跟随实际槽位。
+local function UpdateMenuDot(self, name, wanted)
+	local dots = self._systemDots
+	if not dots then return end
+	local icon = ResolveOpenShopWidget(self, name)
+	local dot = dots[name]
+	local show = wanted and self.bMenuExpanded ~= false and icon and icon:GetVisibility() == ESlateVisibility.Visible
+	if show then
+		if not dot then
+			dot = CreateMenuDot(self, name)
+			if not dot then return end
+			dots[name] = dot
+		end
+		local pos, size = icon.Slot:GetPosition(), icon.Slot:GetSize()
+		dot.Slot:SetPosition({X=pos.X, Y=pos.Y + size.Y - 20})
+	end
+	if dot then dot:SetVisibility(show and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed) end
+end
+
+function OpenShop:RefreshSystemDots()
+	if not self._systemDots then return end
+	local ok, unread = pcall(function()
+		return require("Script.Common.Utils.TitleSystem").HasUnread(UGCGameSystem.GetLocalPlayerController())
+	end)
+	if ok then self._titleRedDotWantShow = unread == true end
+	pcall(UpdateMenuDot, self, "Button_MenuTitle", self._titleRedDotWantShow)
+	pcall(UpdateMenuDot, self, "Button_MenuPetPolish", self._rebornRedDotWantShow)
+	self:RefreshCollapseToggleRedDot()
+end
+
 function OpenShop:Construct()
+	self._systemDots = {}
 	_G._OpenShopWidget = self
 	self:InitMotion()
 	--[[ output log disabled ]]
@@ -532,8 +569,7 @@ function OpenShop:Construct()
 	-- 登记为主界面「当前任务」提示宿主：新手引导未完成时，文字常驻在 NowMisson 上；
 	-- 本界面晚于引导创建时会由 Register 立即补显示，已跳过/完成则保持收起。
 	TutorialMissionTracker.Register(self)
-	-- 每日任务红点：主界面任务入口图标右下角常驻提示，任务页 RenWuLan 的条目红点同时保留；
-	-- 两处各自按同一条件（计数达标且未领取）独立判定，属性变化委托互不干扰。
+	-- 同步服务端任务快照及转生资格。
 	DailyTaskRedDot.Register(self)
 	-- 签到红点：签到活动今日可签时，主界面签到入口图标右下角常驻提示，判定口径与签到界面 Tab 红点一致。
 	SignInRedDot.Register(self)
@@ -544,6 +580,7 @@ function OpenShop:Construct()
 	self:BindPetTempleRedDot()
 	self:BindTalentRedDot()
 	self:BindPetDexEntry()
+	self:RefreshSystemDots()
 	-- 入场结束后异步预载商城。提前点击时复用同一请求，不自动打开界面。
 	UGCGameSystem.SetTimer(self, function()
 		if _G._OpenShopWidget ~= self or not UGCObjectUtility.IsObjectValid(self) then return end
@@ -581,6 +618,10 @@ function OpenShop:UniformEntryButtonSizes()
 end
 --- 销毁 OpenShop 界面，并清理头像重试定时器及恢复区按钮。
 function OpenShop:Destruct()
+	for _, dot in pairs(self._systemDots or {}) do
+		pcall(function() dot:RemoveFromParent() end)
+	end
+	self._systemDots, self._titleRedDotWantShow, self._rebornRedDotWantShow = nil, nil, nil
 	pcall(UIMotionKit.RemoveHudRing, self)
 	if _G._OpenShopWidget == self then
 		_G._OpenShopWidget = nil
@@ -653,13 +694,15 @@ function OpenShop:Destruct()
 end
 
 --- 刷新折叠开关按钮（ShouQiZhanKai）的汇总红点（Image_ShouQiRedDot）：
---- 仅当菜单处于折叠态且折叠区内任一入口（每日任务/神殿/图鉴/抽奖）存在红点时亮起，展开或全部无红点时熄灭。
+--- 仅当菜单处于折叠态且折叠区内任一入口（任务/称号/转生/神殿/图鉴/抽奖）存在红点时亮起，展开或全部无红点时熄灭。
 function OpenShop:RefreshCollapseToggleRedDot()
 	local dot = ResolveOpenShopWidget(self, "Image_ShouQiRedDot")
 	if not dot or not IsMailDotObjectValid(dot) then
 		return
 	end
 	local hasAny = (self._renWuRedDotWantShow == true)
+		or (self._titleRedDotWantShow == true)
+		or (self._rebornRedDotWantShow == true)
 		or (self._petTempleRedDotWantShow == true)
 		or (self._petDexRedDotWantShow == true)
 		or (self._petWheelRedDotWantShow == true)
@@ -747,7 +790,7 @@ function OpenShop:SetMenuExpanded(bExpanded)
 	self:RefreshPetTempleRedDot()
 	self:RefreshPetDexRedDot()
 	self:RefreshPetWheelRedDot()
-	self:RefreshCollapseToggleRedDot()
+	self:RefreshSystemDots()
 end
 
 --- 收起/展开按钮点击：切换第 2、3 排的显示。
@@ -813,12 +856,12 @@ function OpenShop:LuaInit()
 	
 end
 function OpenShop:Image_56_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	pcall(UIMotionKit.HudTap, self, ResolveOpenShopWidget(self, "Image_56"))
+	PlayEntryFeedback(self, "Image_56")
 	ShopV2Manager:OpenMainUI();
 end
 --- 打开任务界面 RenWu_1
 function OpenShop:Image_62_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	pcall(UIMotionKit.HudTap, self, self.RenWu)
+	PlayEntryFeedback(self, "RenWu")
 	-- ugcprint("[OpenShop+Image_62_OnMouseButtonDownEvent] === 开始[打开任务界面] ===")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -840,7 +883,7 @@ function OpenShop:Image_62_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Return
 	return nil
 end
 function OpenShop:Image_117_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	pcall(UIMotionKit.HudTap, self, self.QianDao)
+	PlayEntryFeedback(self, "QianDao")
 	SignInEventManager:OpenMainUI();
 end
 local WAREHOUSE_CLICK_DEBOUNCE_SEC = 0.35 -- 仓库入口防抖窗口，防止触屏连点或短时间重复弹窗
@@ -864,6 +907,7 @@ local function DestroyExtraWarehouseInstances(List, KeepWarehouse)
 end
 
 function OpenShop:Image_119_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	PlayEntryFeedback(self, "ChanKu")
 	-- 重入锁：防止 AddToViewport / Construct 执行期间再次触发创建第二个仓库实例
 	if self._isOpeningWarehouse then
 		return nil
@@ -883,7 +927,6 @@ function OpenShop:Image_119_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 		self._lastWarehouseOpenTime = NowSec
 	end
 
-	pcall(UIMotionKit.HudTap, self, self.ChanKu)
 	self._isOpeningWarehouse = true
 	local OpenOk, OpenError = pcall(function()
 		local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
@@ -974,12 +1017,12 @@ function OpenShop:Image_119_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 	return nil
 end
 function OpenShop:Image_120_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	pcall(UIMotionKit.HudTap, self, self.BeiBao)
+	PlayEntryFeedback(self, "BeiBao")
 	-- 默认打开背包+装备栏，不自动展开仓库；仓库仍可在背包界面内手动切换
 	UGCBackpackSystemV2.OpenBackpackPanelStyle(0, 1)
 end
 function OpenShop:ProfitImg_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	pcall(UIMotionKit.HudTap, self, ResolveOpenShopWidget(self, "ProfitImg"))
+	PlayEntryFeedback(self, "ProfitImg")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	local TimeItemClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/TimeItem.TimeItem_C'))
 	if not TimeItemClass then
@@ -995,7 +1038,7 @@ function OpenShop:ProfitImg_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retur
 	return nil
 end
 function OpenShop:Image_0_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	pcall(UIMotionKit.HudTap, self, self.DiTu)
+	PlayEntryFeedback(self, "DiTu")
     local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self);
 	local PetStateUIClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/ditu.ditu_C'));
 	if not PetStateUIClass then
@@ -1024,7 +1067,7 @@ function OpenShop:WorkIncome_Text(ReturnValue)
 end
 --- 打开商店页面 ShanDian_CW
 function OpenShop:Shangcheng_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue, legacy)
-	if not legacy then pcall(UIMotionKit.HudTap, self, self.Shangcheng) end
+	if not legacy then PlayEntryFeedback(self, "Shangcheng") end
 	-- ugcprint("[OpenShop+Shangcheng_OnMouseButtonDownEvent] === 开始[打开商店宠物页] ===")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -1039,7 +1082,7 @@ function OpenShop:Button_90_OnClicked()
 	return self:Shangcheng_OnMouseButtonDownEvent(nil, nil, nil, true)
 end
 function OpenShop:PaiHangBan_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	pcall(UIMotionKit.HudTap, self, self.PaiHangBan)
+	PlayEntryFeedback(self, "PaiHangBan")
     -- ugcprint("【OpenShop+PaiHangBan_OnMouseButtonDownEvent】=== 开始打开排行榜 ===")
     local success, err = pcall(function()
         RankingListManager:OpenRankingList()
@@ -1141,7 +1184,6 @@ function OpenShop:TextBlock_79_Text(ReturnValue)
 end
 --- 打开天赋加点界面 TianFu
 local function openTalent(self)
-	pcall(UIMotionKit.HudTap, self, self.Image_36)
 	-- ugcprint("[OpenShop+Image_36_OnMouseButtonDownEvent] === 开始[打开天赋加点界面] ===")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -1166,6 +1208,7 @@ local function openTalent(self)
 	return TianFuUI
 end
 function OpenShop:Image_36_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
+	PlayEntryFeedback(self, "Image_36")
 	openTalent(self)
 	return nil
 end
@@ -1193,7 +1236,7 @@ function OpenShop:TextBlock_0_Text(ReturnValue)
 	return "今日剩余助力次数："..BoostNumText.." / "..BoostLimitText.."次";
 end
 function OpenShop:Image_69_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	pcall(UIMotionKit.HudTap, self, self.Image_69)
+	PlayEntryFeedback(self, "Image_69")
 	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self) -- 当前玩家控制器
 	--[[ output log disabled ]]
@@ -1237,7 +1280,7 @@ function OpenShop:Image_69_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Return
 	return nil;
 end
 function OpenShop:HelpBtn_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
-	pcall(UIMotionKit.HudTap, self, self.HelpBtn)
+	PlayEntryFeedback(self, "HelpBtn")
 	--[[ output log disabled ]]
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
@@ -1624,10 +1667,6 @@ end
 
 --- 打开宠物抽奖轮盘 UI（WBP_PetWheel），复用/防重打开。
 local function openWheel(self)
-	local btn = ResolveOpenShopWidget(self, "Button_PetWheel")
-	if btn then
-		pcall(UIMotionKit.HudTap, self, btn)
-	end
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		return nil
@@ -1660,6 +1699,7 @@ local function openWheel(self)
 	return WheelUI
 end
 function OpenShop:OnPetWheelClicked()
+	PlayEntryFeedback(self, "Button_PetWheel")
 	openWheel(self)
 	return nil
 end
@@ -1764,10 +1804,6 @@ end
 
 --- 打开宠物图鉴 UI（WBP_PetDex），复用/防重打开。
 local function openDex(self)
-	local btn = ResolveOpenShopWidget(self, "Button_PetDex")
-	if btn then
-		pcall(UIMotionKit.HudTap, self, btn)
-	end
 	local pc = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not pc then
 		return nil
@@ -1800,6 +1836,7 @@ local function openDex(self)
 	return ui
 end
 function OpenShop:OnPetDexClicked(MyGeometry, MouseEvent)
+	PlayEntryFeedback(self, "Button_PetDex")
 	openDex(self)
 	return nil
 end
@@ -1816,10 +1853,7 @@ end
 
 --- 打开神宠圣殿独立 UI（WBP_PetTemple），单实例防重打开。
 function OpenShop:OnPetTempleClicked()
-	local btn = ResolveOpenShopWidget(self, "Button_PetTemple")
-	if btn then
-		pcall(UIMotionKit.HudTap, self, btn)
-	end
+	PlayEntryFeedback(self, "Button_PetTemple")
 	local PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
 	if not PlayerController then
 		return nil

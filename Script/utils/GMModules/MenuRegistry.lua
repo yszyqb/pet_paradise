@@ -57,6 +57,9 @@ function MenuRegistry.BuildMenu(DebugUI)
             },
         },
         ["测试补给"] = {
+            ["任务中心"] = {
+                { UGCGMUI.ItemTypeEnum.TextInput, { { "设置累计登录天数 [天数]" }, { "仅当前 PIE 测试角色，随正常存档保存。输入 0 全锁，7 全开，不改签到和周常。" }, "7" }, "S_PIETestSetLoginDays" },
+            },
             ["道具与称号"] = {
                 { UGCGMUI.ItemTypeEnum.Button, { { "查看测试补给" }, { "仅本地 PIE 的授权 GM；当前角色。显示现有数量、初始领取状态。" } }, "S_PIETestSupplyStatus" },
                 { UGCGMUI.ItemTypeEnum.Button, { { "初始化测试补给（限一次）" }, { "仅当前 PIE 角色。补至神话洗练石100、定魂锁200、转生保级符30、晶石10000。不重复领。" } }, "S_PIETestSupplyStart" },
