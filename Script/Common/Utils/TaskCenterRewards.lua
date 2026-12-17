@@ -98,7 +98,11 @@ local function stage(data,pc,pawn,plan,s)
         elseif r.id==Config.BoxShardId then
             inc(tx.progress,"ssrBoxShards",r.count)
         else
-            local id=assert(Config.PhysicalIds[r.id],"任务奖励物品映射缺失")
+            -- PIE 调试器可能包装 assert 且不透传返回值，编号必须直接取自配置。
+            local id=Config.PhysicalIds[r.id]
+            if type(id)~="number" or id<=0 or id~=math.floor(id) then
+                return nil,"invalid_item_id:"..tostring(r.id)
+            end
             local cap=require("Script.Common.Utils.BackpackCapacityHelper")
             local ok,before=pcall(UGCBackpackSystemV2.GetItemCountV2,pawn,id)
             if not ok or type(before)~="number" or before<0 or before~=math.floor(before)
@@ -106,7 +110,9 @@ local function stage(data,pc,pawn,plan,s)
                 or (pawn._OfflineMaterialUnknown or {})[id] or (pawn._OfflineMaterialTargets or {})[id]
                 or ((pawn._OfflineMaterialDebt or {})[id] or 0)>0 then
                 tx.queue=tx.queue or copy(phase.PendingRewardItems or {})
-                assert(Archive.EnqueuePendingReward({PendingRewardItems=tx.queue},id,r.count,source),"任务道具写入待补发队列失败")
+                if not Archive.EnqueuePendingReward({PendingRewardItems=tx.queue},id,r.count,source) then
+                    return nil,"queue_failed:"..tostring(id)..":"..tostring(r.count)
+                end
                 data.PendingRewardItems=tx.queue
             else
                 local bag=data.PlayerBackpack or {}

@@ -109,6 +109,33 @@ local function ResolveOpenShopWidget(Owner, WidgetName)
 	return nil
 end
 
+-- System menu coordinates are relative to the existing top-right canvas anchor.
+-- Column 1 is the rightmost. The textures already share the same painted frame;
+-- scale the cell, the artwork and its native hit target independently of DPI.
+local MENU_SIZE, MENU_RIGHT, MENU_TOP = 100, -216, 4
+local MENU_DOT_SIZE, MENU_DOT_INSET = 21, 20
+local MENU_ROWS = {
+    {"ChanKu", "BeiBao", "HelpBtn", "DiTu", "Shangcheng", "QianDao"},
+    {"PaiHangBan", "Image_36", "Image_69", "RenWu", "Button_PetTemple", "Button_PetDex"},
+    {"Button_PetWheel", "Button_MenuPetPolish", "Button_MenuTitle", "Button_MenuPetEntry"},
+}
+local MENU_DOTS = {
+    QianDao="Image_QianDaoRedDot", RenWu="Image_RenWuRedDot",
+    Button_PetTemple="Image_PetTempleRedDot", Button_PetDex="Image_PetDexRedDot",
+    Button_PetWheel="Image_PetWheelRedDot",
+}
+local function PlaceMenuCell(owner, name, widget, row, col)
+    local x, y = MENU_RIGHT - (col-1)*MENU_SIZE, MENU_TOP + (row-1)*MENU_SIZE
+    widget.Slot:SetSize({X=MENU_SIZE,Y=MENU_SIZE})
+    widget.Slot:SetPosition({X=x,Y=y})
+    local dot = MENU_DOTS[name] and ResolveOpenShopWidget(owner, MENU_DOTS[name])
+    if dot and dot.Slot then
+        dot.Slot:SetSize({X=MENU_DOT_SIZE,Y=MENU_DOT_SIZE})
+        dot.Slot:SetPosition({X=x,Y=y+MENU_SIZE-MENU_DOT_INSET})
+    end
+end
+
+
 -- 图片只支持指针按下。复用转生按钮的原生类型接收按下、释放与点击，
 -- 原图仍留在原 Canvas 槽位供引导、红点和折叠布局使用。
 local function SyncMenuHits(owner)
@@ -149,39 +176,36 @@ local function BindMenuImages(owner)
     local class = UGCObjectUtility.GetObjectClass(sample)
     if not outer or not class then return end
     owner._MenuHits = {}
-    -- 末列为蓝图缩放的后备值，部分环境不能从 Lua 读取 RenderTransform。
     local entries = {
-        {"QianDao", owner.Image_117_OnMouseButtonDownEvent, .89},
-        {"Shangcheng", owner.Shangcheng_OnMouseButtonDownEvent, .93},
-        {"Image_36", owner.Image_36_OnMouseButtonDownEvent, .90},
-        {"HelpBtn", owner.HelpBtn_OnMouseButtonDownEvent, .92},
-        {"BeiBao", owner.Image_120_OnMouseButtonDownEvent, .95},
-        {"ChanKu", owner.Image_119_OnMouseButtonDownEvent, .97},
-        {"Button_PetDex", owner.OnPetDexClicked, 1},
-        {"Button_PetTemple", owner.OnPetTempleClicked, 1},
-        {"RenWu", owner.Image_62_OnMouseButtonDownEvent, .95},
-        {"Image_69", owner.Image_69_OnMouseButtonDownEvent, .95},
-        {"DiTu", owner.Image_0_OnMouseButtonDownEvent, .90},
-        {"PaiHangBan", owner.PaiHangBan_OnMouseButtonDownEvent, .90},
-        {"Button_PetWheel", owner.OnPetWheelClicked, 1},
-        {"ShouQiZhanKai", owner.ShouQiZhanKai_OnMouseButtonDownEvent, 1},
+        {"QianDao", owner.Image_117_OnMouseButtonDownEvent},
+        {"Shangcheng", owner.Shangcheng_OnMouseButtonDownEvent},
+        {"Image_36", owner.Image_36_OnMouseButtonDownEvent},
+        {"HelpBtn", owner.HelpBtn_OnMouseButtonDownEvent},
+        {"BeiBao", owner.Image_120_OnMouseButtonDownEvent},
+        {"ChanKu", owner.Image_119_OnMouseButtonDownEvent},
+        {"Button_PetDex", owner.OnPetDexClicked},
+        {"Button_PetTemple", owner.OnPetTempleClicked},
+        {"RenWu", owner.Image_62_OnMouseButtonDownEvent},
+        {"Image_69", owner.Image_69_OnMouseButtonDownEvent},
+        {"DiTu", owner.Image_0_OnMouseButtonDownEvent},
+        {"PaiHangBan", owner.PaiHangBan_OnMouseButtonDownEvent},
+        {"Button_PetWheel", owner.OnPetWheelClicked},
+        {"ShouQiZhanKai", owner.ShouQiZhanKai_OnMouseButtonDownEvent},
     }
     for _, entry in ipairs(entries) do
-        local name, action, base = entry[1], entry[2], entry[3]
+        local name, action = entry[1], entry[2]
         local icon = ResolveOpenShopWidget(owner, name)
         if icon and icon.Slot and action then
             local hit
             local ok, err = pcall(function()
-                local read, scale = pcall(function() return icon.RenderTransform.Scale.X end)
-                if read and type(scale) == "number" and scale > 0 then base = scale end
                 hit = UGCObjectUtility.NewObject(outer, class, "")
                 hit:SetVisibility(ESlateVisibility.Collapsed)
                 hit:SetBackgroundColor({R=1,G=1,B=1,A=0})
-                hit:SetRenderScale({X=base,Y=base})
+                hit:SetRenderScale({X=1,Y=1})
                 local slot = icon:GetParent():AddChildToCanvas(hit)
                 slot:SetLayout(icon.Slot:GetLayout())
                 slot:SetZOrder(icon.Slot:GetZOrder()+1)
-                local item = {hit=hit, icon=icon, base=base, action=action}
+                local item = {hit=hit, icon=icon, base=1, action=action}
                 BindMenuPress(owner, item)
                 item.click = function()
                     if owner == _G._OpenShopWidget and icon:GetVisibility() == ESlateVisibility.Visible
@@ -488,9 +512,9 @@ local function CreateMenuDot(owner, name)
 		local pos, size = icon.Slot:GetPosition(), icon.Slot:GetSize()
 		local slot = canvas:AddChildToCanvas(dot)
 		slot:SetLayout(icon.Slot:GetLayout())
-		slot:SetSize({X = 21, Y = 21})
+		slot:SetSize({X = MENU_DOT_SIZE, Y = MENU_DOT_SIZE})
 		-- 与签到/圣殿相同的右上锚点、(1,0) 对齐和右下角偏移。
-		slot:SetPosition({X = pos.X, Y = pos.Y + size.Y - 20})
+		slot:SetPosition({X = pos.X, Y = pos.Y + size.Y - MENU_DOT_INSET})
 		slot:SetZOrder(icon.Slot:GetZOrder() + 1)
 	end)
 	if ok then return dot end
@@ -593,7 +617,7 @@ local function UpdateMenuDot(self, name, wanted)
 			dots[name] = dot
 		end
 		local pos, size = icon.Slot:GetPosition(), icon.Slot:GetSize()
-		dot.Slot:SetPosition({X=pos.X, Y=pos.Y + size.Y - 20})
+		dot.Slot:SetPosition({X=pos.X, Y=pos.Y + size.Y - MENU_DOT_INSET})
 	end
 	if dot then dot:SetVisibility(show and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed) end
 end
@@ -666,23 +690,9 @@ function OpenShop:Construct()
 		self:ScheduleAvatarInitRetry()
 	end
 	self._PetMenuBindings = self._PetMenuBindings or {}
-	-- 地图常驻首排，天赋移入第二排；在创建红点与透明点击层前交换原生槽位。
-	-- 同一实例再次 Construct 时不反向交换。
-	local map, talent = self.DiTu, self.Image_36
-	if map and map.Slot and talent and talent.Slot then
-		local mapPos, talentPos = map.Slot:GetPosition(), talent.Slot:GetPosition()
-		if mapPos.Y > talentPos.Y then
-			map.Slot:SetPosition(talentPos)
-			talent.Slot:SetPosition(mapPos)
-		end
-	end
-	-- 旧成就入口与称号重复，排行榜上移补位。
+	self:UniformEntryButtonSizes()
 	local oldEntry = ResolveOpenShopWidget(self, "ChenHao")
 	if oldEntry then oldEntry:SetVisibility(ESlateVisibility.Collapsed) end
-	local ranking = ResolveOpenShopWidget(self, "PaiHangBan")
-	if ranking and ranking.Slot then
-		ranking.Slot:SetPosition({X=-216,Y=104})
-	end
 	BindPetMenu(self, "Button_MenuPetEntry", self.OnMenuPetEntry, true)
 	BindPetMenu(self, "Button_MenuTitle", self.OnMenuTitle, true)
 	BindPetMenu(self, "Button_MenuPetPolish", self.OnMenuPetReborn, true)
@@ -710,7 +720,6 @@ function OpenShop:Construct()
 	end
 	self:LuaInit();
 	self:BindCollapseToggle(); -- 收起/展开按钮绑定（默认展开）
-	self:UniformEntryButtonSizes();
 	self:PlayEntryEntrance();
 	-- 登记为主界面「当前任务」提示宿主：新手引导未完成时，文字常驻在 NowMisson 上；
 	-- 本界面晚于引导创建时会由 Register 立即补显示，已跳过/完成则保持收起。
@@ -744,16 +753,13 @@ end
 --- 根因：本界面此前完全未接动效，是 PIE 中"看不到 UI 动效"的直接原因。
 --- @return nil 无返回值
 function OpenShop:PlayEntryEntrance()
-	local Entries = {
-		self.RenWu, self.QianDao, self.ChanKu, self.BeiBao, self.DiTu,
-		self.PaiHangBan, self.Shangcheng, self.Image_36, self.HelpBtn,
-		ResolveOpenShopWidget(self, "Button_PetWheel"),
-		ResolveOpenShopWidget(self, "Button_PetTemple"),
-		ResolveOpenShopWidget(self, "Button_PetDex"),
-		ResolveOpenShopWidget(self, "Button_MenuPetEntry"),
-		ResolveOpenShopWidget(self, "Button_MenuTitle"),
-		ResolveOpenShopWidget(self, "Button_MenuPetPolish"),
-	}
+    local Entries = {}
+    for _, row in ipairs(MENU_ROWS) do
+        for _, name in ipairs(row) do
+            local w = ResolveOpenShopWidget(self, name)
+            if w then Entries[#Entries + 1] = w end
+        end
+    end
 	local Count = UIMotionKit.PlayListStagger(self, Entries)
 	ugcprint("【OpenShop+PlayEntryEntrance】数据: 入场项数=" .. tostring(Count))
 end
@@ -761,10 +767,20 @@ end
 --- 新版入口槽位已统一为 100×100，不再覆盖 RenderScale。
 ---@return number 成功统一尺寸的按钮数
 function OpenShop:UniformEntryButtonSizes()
-	local Entries = {}
-	local Count = UIMotionKit.UniformizeRenderScale(self, Entries)
-	ugcprint("【OpenShop+UniformEntryButtonSizes】数据: 统一尺寸项数=" .. tostring(Count))
-	return Count
+    local count = 0
+    for row, names in ipairs(MENU_ROWS) do
+        for col, name in ipairs(names) do
+            local widget = ResolveOpenShopWidget(self, name)
+            if widget and widget.Slot then
+                PlaceMenuCell(self, name, widget, row, col)
+                widget:SetRenderScale({X=1,Y=1})
+                widget:SetRenderTranslation({X=0,Y=0})
+                if widget.SetRenderTransformPivot then widget:SetRenderTransformPivot({X=.5,Y=.5}) end
+                count = count + 1
+            end
+        end
+    end
+    return count
 end
 --- 销毁 OpenShop 界面，并清理头像重试定时器及恢复区按钮。
 function OpenShop:Destruct()
@@ -882,31 +898,19 @@ end
 
 -- 末排复用原本的右上锚点及右对齐槽，将抽奖放在仓库、排行同一列。
 -- 子图标与文字随按钮一起动。抽奖红点是单独的 Canvas 槽，按按钮右下角同步。
-local LastRowFromRight = {
-	"Button_PetWheel", "Button_MenuPetPolish", "Button_MenuTitle", "Button_MenuPetEntry"
-}
 function OpenShop:AlignLastMenuRow()
-	if self.bMenuExpanded == false then return end
-	local edge, top, pitch = -216, 208, 100
-	local upper = ResolveOpenShopWidget(self, "ChanKu")
-	if upper and upper.Slot then
-		local ok, pos = pcall(function() return upper.Slot:GetPosition() end)
-		if ok and pos and type(pos.X) == "number" then edge = pos.X end
-	end
-	for _, name in ipairs(LastRowFromRight) do
-		local widget = ResolveOpenShopWidget(self, name)
-		if widget and widget.Slot then
-			local ok, vis = pcall(function() return widget:GetVisibility() end)
-			if not ok or (vis ~= ESlateVisibility.Collapsed and vis ~= ESlateVisibility.Hidden) then
-				widget.Slot:SetPosition({X=edge, Y=top})
-				if name == "Button_PetWheel" then
-					local dot = ResolveOpenShopWidget(self, "Image_PetWheelRedDot")
-					if dot and dot.Slot then dot.Slot:SetPosition({X=edge, Y=top+80}) end
-				end
-				edge = edge - pitch
-			end
-		end
-	end
+    if self.bMenuExpanded == false then return end
+    local col = 1
+    for _, name in ipairs(MENU_ROWS[3]) do
+        local widget = ResolveOpenShopWidget(self, name)
+        if widget and widget.Slot then
+            local vis = widget:GetVisibility()
+            if vis ~= ESlateVisibility.Collapsed and vis ~= ESlateVisibility.Hidden then
+                PlaceMenuCell(self, name, widget, 3, col)
+                col = col + 1
+            end
+        end
+    end
 end
 
 --- 主界面右侧面板收起/展开：控制第 2、3 排入口（含神殿/图鉴/抽奖）与可折叠底框 GKBG 的可见性，
