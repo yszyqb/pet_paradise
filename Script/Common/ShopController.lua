@@ -56,6 +56,31 @@ local function checked(value, message)
     return value
 end
 
+local OVERLAY_SLOT_NAME = "UI.UISlot.MainUISlot_Low"
+local OVERLAY_SLOT_ZORDER = 10
+
+local function attachOverlaySlot(self)
+    local s = self and self._shopState
+    if not s or s.addedToSlot then return true end
+    local ok, err = pcall(function()
+        UGCWidgetManagerSystem.AddToSlot(self, OVERLAY_SLOT_NAME, OVERLAY_SLOT_ZORDER)
+    end)
+    if ok then
+        s.addedToSlot = true
+    end
+    log(self, "attachOverlaySlot", "slot=" .. OVERLAY_SLOT_NAME .. " z=" .. tostring(OVERLAY_SLOT_ZORDER) .. " ok=" .. tostring(ok) .. " err=" .. tostring(err))
+    return ok
+end
+
+local function detachOverlaySlot(self, s)
+    if not s or not s.addedToSlot then return end
+    s.addedToSlot = false
+    local ok, err = pcall(function()
+        UGCWidgetManagerSystem.RemoveFromSlot(self)
+    end)
+    log(self, "detachOverlaySlot", "slot=" .. OVERLAY_SLOT_NAME .. " ok=" .. tostring(ok) .. " err=" .. tostring(err))
+end
+
 -- 主界面预载和实际打开共用一次异步请求。预载只取类，不创建页面或查询商品。
 local shopPath = "Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWJB.ShanDian_CWJB_C"
 function Shop.LoadPage(pc, mode, owner, offerID, wantedQty, itemHint)
@@ -756,6 +781,7 @@ end
 function Shop.Unbind(self)
     local s = self._shopState -- 生命周期保护
     if not s then return end
+    detachOverlaySlot(self, s)
     if s.balanceTimer and UGCGameSystem and UGCGameSystem.ClearTimer then
         pcall(UGCGameSystem.ClearTimer, self, s.balanceTimer)
     end
@@ -804,6 +830,11 @@ function Shop.Close(self, reason)
             if not (FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive()) then
                 Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C"))
             end
+            pcall(function()
+                if self.RemoveFromViewport then
+                    self:RemoveFromViewport()
+                end
+            end)
             UGCWidgetManagerSystem.HideWidget(self)
             UGCWidgetManagerSystem.DestroyWidget(self)
         end)
@@ -1056,6 +1087,9 @@ function Shop.OpenProduct(self, productID, wantedQty, itemHint)
         s.tab, s.page, s.filter = foundTab, math.ceil(foundIndex / 6), 1
         render(self)
         detail(self, foundItem, wantedQty)
+        if FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive() then
+            attachOverlaySlot(self)
+        end
         return targetID
     end)
 end
