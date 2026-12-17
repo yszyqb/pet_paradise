@@ -67,12 +67,14 @@ function WorkingArea:ReceiveBeginPlay()
 
 	-- 仅延迟一次：补等级字段 + 客户端本地 PC 引用；不再反复 forceRemount 抖动 UI
 	local DelayDelegate = ObjectExtend.CreateDelegate(self, function()
-		if self.WorkingLevel == nil then
-			self.WorkingLevel = 1
+		if self:HasAuthority() == true then
+			if self.WorkingLevel == nil then
+				self.WorkingLevel = 1
+			end
+			local okAttr, errAttr = pcall(function()
+				UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", self.WorkingLevel)
+			end)
 		end
-		local okAttr, errAttr = pcall(function()
-			UGCAttributeSystem.SetGameAttributeValue(self, "WorkingLevel", self.WorkingLevel)
-		end)
 		--[[ output log disabled ]]
 
 		EnsureActorVisibleForUI(self)

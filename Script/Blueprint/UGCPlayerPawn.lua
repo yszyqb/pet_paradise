@@ -86,47 +86,6 @@ function UGCPlayerPawn:ReceiveBeginPlay()
     -- 注册玩家属性变化监听（服务端），将属性值缓存到 Pawn 本地变量
     -- 确保玩家退出时属性组件清理后，仍能从缓存中读取正确的属性值进行存档
     self:RegisterPlayerAttributeListeners()
-
-
-    local AttackModifyDelegate = ObjectExtend.CreateDelegate(self,
-        function()
-            --[[ output log disabled ]]
-            self:ModifyPlayerAttack()
-        end
-    )
-    KismetSystemLibrary.K2_SetTimerDelegateForLua(AttackModifyDelegate, self, 3, false)
-    --[[ output log disabled ]]
-end
-
--- 延迟回调：增加玩家攻击力
-function UGCPlayerPawn:ModifyPlayerAttack()
-    --[[ output log disabled ]]
-    --[[ output log disabled ]]
-    local bOk, ErrorMessage = pcall(function()
-        if self:HasAuthority() then
-            --[[ output log disabled ]]
-            -- 工程使用全局静态模块 UGCAttributeSystem，而非 self:GetUGCAttributeSystem()；
-            -- 若玩家不存在 Attack 属性则安全跳过，避免 nil 方法调用报错。
-            if UGCAttributeSystem and UGCAttributeSystem.ModifyAttribute then
-                pcall(function()
-                    UGCAttributeSystem.ModifyAttribute(self, "Attack", 50)
-                end)
-            else
-                ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】错误: UGCAttributeSystem 不可用")
-            end
-        else
-            --[[ output log disabled ]]
-        end
-        self.AttackModifyTimer = nil
-        --[[ output log disabled ]]
-    end)
-    ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】数据: bOk=" .. tostring(bOk) .. ", ErrorMessage=" .. tostring(ErrorMessage))
-    if bOk then
-        --[[ output log disabled ]]
-    else
-        ugcprint("【UGCPlayerPawn+ModifyPlayerAttack】错误: " .. tostring(ErrorMessage))
-    end
-    --[[ output log disabled ]]
 end
 
 function UGCPlayerPawn:ugcprint()

@@ -1461,12 +1461,17 @@ function CF_FWDRPC.ClientUpdateUI3D(self, ui3dName)
         local warehouseUI = UIUtils.LoadedUIWidgets["text1"] -- 当前已打开的仓库 UI 实例
         --[[ output log disabled ]]
 
-        if warehouseUI and warehouseUI.UI3D and warehouseUI.UI3D.SetModelName then
+        if not warehouseUI then
+            return nil
+        end
+
+        if warehouseUI.UI3D and warehouseUI.UI3D.SetModelName then
             --[[ output log disabled ]]
             warehouseUI.UI3D:SetModelName(ui3dName)
             --[[ output log disabled ]]
         else
-            ugcprint("【CF_FWDRPC+ClientUpdateUI3D】错误: 仓库UI、UI3D或SetModelName无效")
+            local reasonText = warehouseUI.UI3D and "SetModelName无效" or "UI3D无效"
+            ugcprint("【CF_FWDRPC+ClientUpdateUI3D】错误: 仓库UI已打开但" .. reasonText)
             ugcprint("【CF_FWDRPC+ClientUpdateUI3D】=== [客户端更新3D展示模型]完毕：失败(UI无效) ===")
         end
     end

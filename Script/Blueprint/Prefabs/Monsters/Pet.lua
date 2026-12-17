@@ -3158,6 +3158,7 @@ function Pet:ApplyPetScale(baseScale)
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
+        self._FallbackSkeletalMeshScaled = false
         local MeshClass = nil -- 客户端骨骼网格组件类型，用于兜底缩放
         local findClassOk, findClassError = pcall(function()
             MeshClass = UGCObjectUtility.FindClass("SkeletalMeshComponent")
@@ -3235,6 +3236,7 @@ function Pet:ApplyPetScale(baseScale)
                         --[[ output log disabled ]]
                     end
                 end
+                self._FallbackSkeletalMeshScaled = (scaledCount > 0)
                 --[[ output log disabled ]]
             else
                 ugcprint("【Pet+ApplyPetScale】错误: 获取骨骼网格组件列表失败")
@@ -3274,6 +3276,10 @@ end
 ---@param retryCount number 当前重试次数
 function Pet:RetryScaleDisplayMesh(finalScale, retryCount)
     --[[ output log disabled ]]
+    if UE and UE.IsValid and not UE.IsValid(self) then
+        self.ScaleRetryTimer = nil
+        return
+    end
     local hasAuthority = self and self:HasAuthority() or false -- 当前宠物实例是否具有服务端权限
     local currentRetryCount = tonumber(retryCount) or 1 -- 当前缩放重试次数
     local retrySucceeded = false -- 本次是否成功缩放显示组件
@@ -3283,7 +3289,10 @@ function Pet:RetryScaleDisplayMesh(finalScale, retryCount)
         --[[ output log disabled ]]
     elseif currentRetryCount > 5 then
         self.ScaleRetryTimer = nil
-        ugcprint("【Pet+RetryScaleDisplayMesh】错误: 客户端显示组件连续5次未就绪，停止重试")
+        if self._FallbackSkeletalMeshScaled == true then
+            return
+        end
+        ugcprint("【Pet+RetryScaleDisplayMesh】错误: 客户端显示组件连续5次未就绪，停止重试, actor=" .. tostring(self))
     else
         --[[ output log disabled ]]
         local retryBottomAnchorZ = GetActorBottomZ(self) -- 本次显示网格重试前的底部世界 Z

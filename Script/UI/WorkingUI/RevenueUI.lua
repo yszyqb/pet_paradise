@@ -105,8 +105,6 @@ function RevenueUI:UpdateOfflineIncome(totalGold, totalExp, settledCount, remain
 			self.TextBlock_Title:SetText(OFFLINE_INCOME_TITLE_TEXT)
 			EnsureTitleLayout(self.TextBlock_Title, funcName)
 			--[[ output log disabled ]]
-		else
-			ugcprint("【RevenueUI+" .. funcName .. "】错误: TextBlock_Title 不可用")
 		end
 		if self.TextBlock_SettledCount and self.TextBlock_SettledCount.SetText then
 			self.TextBlock_SettledCount:SetText("本次结算 " .. tostring(settledValue) .. " 次")
