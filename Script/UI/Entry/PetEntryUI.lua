@@ -16,7 +16,6 @@ local PetTargets = require("Script.Common.Utils.PetSkillTargetHelper")
 
 local VIS_COLLAPSED = 1
 
-local TEXTURE_DIR = "/pet_paradise/Asset/UI/Entry/Textures/"
 -- 左侧宠物列表 = 滚动框（Scroll_Grid → Size_Grid → Canvas_Grid），下面是内容坐标系（相对 Canvas_Grid）
 local CELL_COL_X = { 8, 150 }
 local CELL_TOP = 6
@@ -29,7 +28,9 @@ local METER_TRACK_WIDTH = 394
 local METER_TRACK_HEIGHT = 21
 local CHIP_X = { 937.25, 1113.55, 1293.85, 1472.9 }
 local CHIP_Y = 746
-local ROW_VALUE_HEX = { "#8A400C", "#774524", "#774524", "#774524" }
+local RANK_INK = {"#795A3C","#237549","#2B6292","#79529C","#9D5311","#A63429"}
+local RANK_ACCENT = {"#8C6036","#29704A","#2A73AA","#7744A5","#AB5E0A","#B93225"}
+local RANK_HOLD = {0.65,0.80,1.00,1.25,1.65,2.10}
 
 
 -- ============================ 小工具 ============================
@@ -289,15 +290,189 @@ end
 local Supply=require("Script.Common.UI.PetSupplyPrompt")
 local ShowNotice,OpenSupply,Request
 
+local MAX_AUTO = PetEntrySystem.AUTO_MAX or 10
+local AUTO_DELAY=1.8
+local UI={}
+local HideDialog
+local function CountKnown(value)
+    return type(value)=="number" and value>=0 and value<math.huge
+end
+
+local function GoldText(value)
+    local s=string.format("%.0f",value)
+    local result=s:reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
+    return result
+end
+
+local function Bit(mask,slot)
+    return math.floor(mask/2^(slot-1))%2==1
+end
+
+local function LockMask(self)
+    if #self.LockOrder~=self.LockCount then return nil end
+    local set, mask={},0
+    for _,i in ipairs(self.LockOrder) do
+        if set[i] or not self.EntrySnapshot or self.EntrySnapshot.Count<PetEntryConfig.GetSlotUnlockReborn(i)
+            or not FilledRow(self.EntrySnapshot,i) then return nil end
+        set[i]=true;mask=mask+2^(i-1)
+    end
+    return mask
+end
+
+local function OwnEntry(entries,i)
+    return entries and (entries[i] or entries[tostring(i)])
+end
+
+local function Identical(a,b)
+    return a and b and a.Id==b.Id and a.Quality==b.Quality and a.Value==b.Value
+end
+
+local function AlreadyGood(snap,mask,target)
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        local e=OwnEntry(snap.Entries,i)
+        local q=type(e)=="table" and PetEntryConfig.GetEntry(e.Id) and PetEntryConfig.GetQualityByIndex(e.Quality)
+        if not Bit(mask,i) and snap.Count>=PetEntryConfig.GetSlotUnlockReborn(i) and q and q.Index>=target then return true end
+    end
+    return false
+end
+
+local function AutoCheck(self,plan)
+    local snap=self.EntrySnapshot
+    if self._PetPageLeaving or self.Pet~=plan.pet or not ValidPet(plan.pet) then return "宠物已切换" end
+    if not snap or not CountKnown(snap.Pity.Quote) or snap.Pity.Quote==0 then return "报价未同步" end
+    if snap.Count~=plan.reborn or LockMask(self)~=plan.mask then return "槽位已变化" end
+    local cost=snap.Pity["Cost"..self.LockCount]
+    if not CountKnown(cost) or cost~=plan.cost then return "费用已变化" end
+    if snap.Pity.GoldKnown~=true or not CountKnown(snap.Pity.Gold) then return "金币未同步" end
+    if snap.Pity.SoulLockKnown~=true or not CountKnown(snap.Pity.SoulLock) then return "定魂锁未同步" end
+    if snap.Pity.Gold<cost then return "金币不足" end
+    if snap.Pity.SoulLock<plan.locks then return "定魂锁不足" end
+    if plan.myth then
+        if snap.Pity.MythStoneKnown~=true or not CountKnown(snap.Pity.MythStone) then return "神话洗练石未同步" end
+        if snap.Pity.MythStone<1 then return "神话洗练石不足" end
+    end
+    if Supply.Busy(UGCGameSystem.GetLocalPlayerController()) then return "购买订单未结束" end
+end
+
+local function EndAuto(self,reason)
+    local plan=self.AutoRun
+    if not plan then return end
+    self.AutoRun=nil
+    plan.stop=reason
+    self.AutoStatus=reason
+    local labels={["已达目标"]="已达目标",["已到预算上限"]="达到上限",["金币不足"]="金币不足",["定魂锁不足"]="定魂锁不足",["神话洗练石不足"]="神话洗练石不足"}
+    self.AutoFooter=labels[reason] or "自动已停止"
+    local footerPlan={}
+    self.AutoFooterToken=footerPlan
+    pcall(UGCGameSystem.SetTimer,self,function()
+        if not self._PetPageLeaving and self.AutoFooterToken==footerPlan then self.AutoFooter=nil;self:Refresh() end
+    end,2.5,false)
+end
+
+local AutoStep,ReceiveAuto
+local function MarkReceipt(self,action,snap)
+    local p=snap and snap.Pity
+    if not action or not action.choice or not p or p.RolledQuote~=action.choice.Quote
+        or p.RolledMask~=action.choice.Mask or p.RolledMyth~=action.choice.Myth
+        or p.RolledStone~=(action.choice.Myth and 1 or 0) then return false end
+    local mask=p.RolledSlots
+    if not CountKnown(mask) or mask==0 or mask>15 or mask~=math.floor(mask) then return false end
+    local max=0
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        if Bit(mask,i) then
+            local row=OwnEntry(snap.Entries,i)
+            local tier=p["RolledTier"..i]
+            if Bit(p.RolledMask,i) or not row or row.Quality~=tier or not PetEntryConfig.GetQualityByIndex(tier)
+                or not PetEntryConfig.GetEntry(row.Id) or not CountKnown(row.Value) then return false end
+            max=math.max(max,tier)
+        end
+    end
+    if max~=p.RolledQuality then return false end
+    local accent, groups={}, {}
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        local a,b=OwnEntry(action.before,i),OwnEntry(snap.Entries,i)
+        local quality=b and PetEntryConfig.GetEntry(b.Id) and PetEntryConfig.GetQualityByIndex(b.Quality)
+        if Bit(mask,i) and not Bit(p.RolledMask,i) and quality and not Identical(a,b) then
+            local rank=quality.Index
+            accent[i]=true
+            groups[rank]=groups[rank] or {}
+            groups[rank][#groups[rank]+1]=i
+        end
+    end
+    self.EntryAccent=next(accent) and accent or nil
+    for rank,slots in pairs(groups) do
+        local changed=slots
+        local function release()
+            if not self._PetPageLeaving and self.EntryAccent==accent then
+                for _,i in ipairs(changed) do accent[i]=nil end
+                if not next(accent) then self.EntryAccent=nil end
+                self:Refresh()
+            end
+        end
+        local ok,timer=pcall(UGCGameSystem.SetTimer,self,release,RANK_HOLD[rank],false)
+        if not ok or timer==false then release() end
+    end
+    return true
+end
+
+AutoStep=function(self,plan)
+    if self.AutoRun~=plan or self.EntryPending or (self.DialogOpen and not self.ResultOpen) then return end
+    if plan.done>=MAX_AUTO then EndAuto(self,"已到预算上限");self:Refresh();UI.Result(self,plan);return end
+    local ended=AutoCheck(self,plan)
+    if ended then EndAuto(self,ended);self:Refresh();UI.Result(self,plan);return end
+    local quote=self.EntrySnapshot.Pity.Quote
+    if quote==plan.lastQuote then EndAuto(self,"未收到新报价");self:Refresh();UI.Result(self,plan);return end
+    plan.lastQuote=quote
+    Request(self,{Quote=quote,Mask=plan.mask,Myth=plan.myth,Auto=true,ExpectedCost=plan.cost,
+        AutoID=plan.id,AutoStart=plan.done==0},plan)
+end
+
+ReceiveAuto=function(self,action,receipt,err)
+    local plan=action.plan
+    local running=self.AutoRun==plan
+    local snap=self.EntrySnapshot
+    local p=snap and snap.Pity
+    local quality=receipt and p.RolledQuality
+    if receipt and p.RolledCost==plan.cost and p.RolledLocks==plan.locks
+        and p.RolledStone==(plan.myth and 1 or 0) and type(quality)=="number"
+        and PetEntryConfig.GetQualityByIndex(quality) and p.Quote~=action.choice.Quote then
+        plan.done=plan.done+1
+    else
+        if running then EndAuto(self,err and err~="" and err~="洗练成功" and err or "本次结果未确认")
+        else self.AutoStatus="已停止 · 本次结果待核对" end
+        return false
+    end
+    if not running then self.AutoStatus=plan.stop or "已停止";return true end
+    if quality>=plan.target then EndAuto(self,"已达红色神话");return true end
+    if plan.done>=MAX_AUTO then EndAuto(self,"已到预算上限");return true end
+    local ended=AutoCheck(self,plan)
+    if ended then EndAuto(self,ended);return true end
+    if p.AutoContinue~=true then EndAuto(self,"下一笔报价未确认");return true end
+    local ok, timer=pcall(UGCGameSystem.SetTimer,self,function() AutoStep(self,plan) end,AUTO_DELAY,false)
+    if not ok or timer==false then EndAuto(self,"无法排入下一次") end
+    return true
+end
+
 function PetEntryUI:ReceiveEntryView(pet, ok, err, reborn, entries, pity)
     if self._PetPageLeaving or self.Pet~=pet then return end
+    local action=self.EntryAction
+    local pending=type(pity)=="table" and pity.PendingQuote
+    local resolved=type(pity)=="table" and pity.ResolvedQuote
+    local saved=self.EntryRecovery
+    if saved and saved.choice.Quote==resolved then
+        if saved.pet==pet then action=saved end
+        self.EntryRecovery=nil
+    end
+    self.EntryAction=nil
     self.EntryPending=false
     self.EntrySnapshot=nil
     if ValidPet(pet) and ok==true and type(entries)=="table" and type(pity)=="table" and tonumber(reborn) then
         self.EntrySnapshot={Entries=entries,Pity=pity,Count=tonumber(reborn)}
         local pc=UGCGameSystem.GetLocalPlayerController()
-        Supply.Observe(pc,PetEntryConfig.ITEMS.SoulLock,pity.SoulLock)
-        Supply.Observe(pc,PetEntryConfig.ITEMS.MythStone,pity.MythStone)
+        if pity.SoulLockKnown==true then Supply.Observe(pc,PetEntryConfig.ITEMS.SoulLock,pity.SoulLock) end
+        -- 旧试玩协议没有石头读回标记；只用于手动旧流程显示，不能开启自动神话。
+        if pity.EntryUIProtocol~=2 and type(pity.MythStone)=="number" then pity.MythStoneKnown=true end
+        if pity.MythStoneKnown==true then Supply.Observe(pc,PetEntryConfig.ITEMS.MythStone,pity.MythStone) end
         -- 报价变化时只保留仍已解锁且有词条的锁位。
         local snap=self.EntrySnapshot
         self.LockCount=math.min(self.LockCount,LockCap(snap))
@@ -314,15 +489,62 @@ function PetEntryUI:ReceiveEntryView(pet, ok, err, reborn, entries, pity)
     else
         self.EntryStatus="点击重试"
     end
+    if pending and action and action.choice and pending==action.choice.Quote then
+        self.EntryRecovery=action
+        if action.plan then EndAuto(self,"本次结果待核对") end
+        self.EntryStatus="刷新核对"
+        HideDialog(self)
+        self:Refresh()
+        ShowNotice(self,"本次仍在确认，请刷新核对，不会重扣")
+        return
+    end
+    -- 当前联机试玩 DS 可能仍用启动时的脚本快照。仅给旧版已确认回执补显示字段，
+    -- 绝不赋予旧 DS 自动神话权限、重复结算、或从普通查询制造结果。
+    local p=self.EntrySnapshot and self.EntrySnapshot.Pity
+    if p and p.EntryUIProtocol~=2 and action and action.choice
+        and p.ResolvedQuote==action.choice.Quote and p.RolledQuote==action.choice.Quote
+        and p.RolledMask==action.choice.Mask and type(p.RolledSlots)=="number"
+        and not (action.plan and action.choice.Myth) then
+        p.RolledMyth=action.choice.Myth
+        p.RolledStone=p.RolledMyth and 1 or 0
+        local lockCount=0
+        for i=1,PetEntryConfig.SLOT_COUNT do
+            local row=OwnEntry(self.EntrySnapshot.Entries,i)
+            if Bit(p.RolledSlots,i) and row then p["RolledTier"..i]=row.Quality end
+            if Bit(p.RolledMask,i) then lockCount=lockCount+1 end
+        end
+        p.RolledLocks=LockSoulCost(lockCount)
+        p.AutoContinue=false
+    end
+    local receipt=MarkReceipt(self,action,self.EntrySnapshot)
+    if action and action.plan then
+        local valid=ReceiveAuto(self,action,receipt,err)
+        local switch=self.AutoSwitch
+        self.AutoSwitch=nil
+        if switch then HideDialog(self);self:SetPet(switch);return end
+        self:Refresh()
+        local description=err and err~="" and err~="洗练成功" and err or "本次未确认，请刷新核对"
+        UI.Result(self,action.plan,valid and UI.Receipt(self,action,self.EntrySnapshot) or description)
+        return
+    end
     self:Refresh()
+    if receipt then
+        UI.Result(self,nil,UI.Receipt(self,action,self.EntrySnapshot),action.choice.Myth and "神话洗练结果" or "普通洗练结果")
+        return
+    end
     if err and err~="" then
         if self.EntrySnapshot and (err=="定魂锁不足" or err=="神话洗练石不足") and OpenSupply(self) then return end
         ShowNotice(self,err=="金币不足" and "金币不足，可通过打工获得" or err)
     end
 end
 
+local function EntryNeedsReview()
+    return PetEntrySystem.HasPendingEntryCommit and
+        PetEntrySystem.HasPendingEntryCommit(UGCGameSystem.GetLocalPlayerController())
+end
+
 local function CanRoll(self)
-    return not self._PetPageLeaving and not self.EntryPending and self.EntrySnapshot~=nil
+    return not EntryNeedsReview() and not self._PetPageLeaving and not self.EntryPending and self.EntrySnapshot~=nil
         and self.EntrySnapshot.Pity.Quote~=nil and ValidPet(self.Pet)
 end
 
@@ -339,15 +561,21 @@ function PetEntryUI:BuildView()
         local e=open and (data.Entries[i] or data.Entries[tostring(i)])
         local kind=e and PetEntryConfig.GetEntry(e.Id)
         local quality=kind and PetEntryConfig.GetQualityByIndex(e.Quality)
-        local label=not data and (self.PetCount==0 and "—" or "待同步") or (open and "未洗练" or ("第 "..need.." 转解锁"))
-        v.Rows[i]={Name=quality and kind.Name or label,Value=quality and PetEntryConfig.FormatValue(e.Id,e.Value) or "",
-            Power=quality and quality.Power or 0,Unlocked=open,Hex=quality and quality.Index~=1 and quality.Hex or "#856546"}
+        local label=not data and (self.PetCount==0 and "—" or "待同步") or (open and "未洗练" or ("第"..need.."转解锁"))
+        local value=quality and PetEntryConfig.FormatValue(e.Id,e.Value) or ""
+        local effect=quality and (kind.EffectLabel.." "..value) or ""
+        if quality and kind.Unit=="Decay" then
+            effect="四维衰减减缓 "..value:gsub("^%-","")
+        end
+        if i==4 and not open and data then label="未解锁" end
+        v.Rows[i]={Name=quality and kind.Name or label,Value=effect,Grade=quality and quality.Name or "",
+            Category=quality and kind.Category,Rank=quality and quality.Index,Power=quality and quality.Power or 0,Unlocked=open}
     end
     if data then
         local pity=data.Pity
         v.NormalCurrent,v.NormalMax=tonumber(pity.NormalNoRed) or 0,PetEntryConfig.PITY.Normal.RedAt
         v.MythMax=PetEntryConfig.PITY.Myth.RedAt
-        v.MythLeft=math.max(0,v.MythMax-(tonumber(pity.MythNoRed) or 0))
+        v.MythCurrent=math.max(0,math.min(v.MythMax,math.floor(tonumber(pity.MythNoRed) or 0)))
         v.SoulOwned=tonumber(pity.SoulLock) or 0
     end
     return v
@@ -401,15 +629,38 @@ function PetEntryUI.PaintIcon(w,item)
     return painted==true
 end
 
--- 未解锁时沿用原锁图；解锁后遮掉烘焙锁图，仅显示这一行的真实值。
+-- 第四格的解锁底图没有徽章。复用其上方的锁定图层，锁定时恢复整行高亮。
+local ENTRY_BADGES={
+    Gold={"Gold",1}, Exp={"Exp",2}, WorkTimeReduce={"WorkTimeReduce",3},
+    PerfectMul={"PerfectMul",2}, BoxDamage={"BoxDamage",3}, Charm={"Charm",2},
+    DecayReduce={"AttrCapAdd",2}, Offline={"Offline",1},
+}
 local function Fourth(self,view)
-    local open=view.Rows[4].Unlocked
-    for _,k in ipairs({"Txt_Tilde","Txt_Reborn"}) do SetShown(Widget(self,k),not open,true) end
-    for _,k in ipairs({"Img_Row4Bg","Txt_Slot4","Txt_Name4","Txt_Val4","Txt_Pow4"}) do SetShown(Widget(self,k),open,true) end
+    local row=view.Rows[4]
+    local open=row.Unlocked
+    SetShown(Widget(self,"Txt_Tilde"),false,true)
+    SetShown(Widget(self,"Txt_Reborn"),not open and not view.Unavailable,true)
     SetText(Widget(self,"Txt_Tilde"),"未解锁")
-    SetText(Widget(self,"Txt_Reborn"),view.Unavailable and (view.PetCount==0 and "—" or "待同步") or ("转生 "..PetEntryConfig.GetSlotUnlockReborn(4).." 次"))
-    SetText(Widget(self,"Txt_Slot4"),"4")
-    SetTextColor(Widget(self,"Txt_Slot4"),"#916641")
+    SetText(Widget(self,"Txt_Reborn"),"转生 "..PetEntryConfig.GetSlotUnlockReborn(4).." 次后解锁")
+    SetShown(Widget(self,"Txt_Slot4"),false,true)
+    local white={R=1,G=1,B=1,A=1}
+    local bg=Widget(self,"Img_Row4Bg")
+    if open and bg and bg.SetColorAndOpacity then bg:SetColorAndOpacity(white) end
+    SetShown(bg,open,true)
+    local image=Widget(self,"Img_RowLock4")
+    local badge=ENTRY_BADGES[row.Category]
+    local slot=CanvasSlot(image)
+    if not (open and badge and slot and image.SetBrushFromTexture) then
+        SetShown(image,false,true)
+        return
+    end
+    local locked=self.Locked[4]==true
+    local name=locked and ("T_locked"..badge[2]) or ("TB_"..badge[1])
+    local folder=locked and "Asset/UI/Entry/Textures/" or "Asset/PhotoUI/TitleBook/"
+    slot:SetPosition(locked and {X=922,Y=523} or {X=944,Y=534})
+    slot:SetSize(locked and {X=924,Y=116} or {X=96,Y=96})
+    image:SetColorAndOpacity(not locked and row.Category=="Exp" and {R=0.27,G=1,B=1,A=1} or white)
+    PetEntryUI.PaintIcon(image,{icon=folder..name.."."..name})
 end
 
 function PetEntryUI:Refresh()
@@ -425,23 +676,38 @@ function PetEntryUI:Refresh()
         SetText(Widget(self, "Txt_Name" .. row), data.Name)
         SetText(Widget(self, "Txt_Val" .. row), data.Value)
         SetText(Widget(self, "Txt_Pow" .. row), data.Unlocked and (data.Power or 0) or "—")
-        SetTextColor(Widget(self, "Txt_Name" .. row), data.Hex or "#856546")
-        SetTextColor(Widget(self, "Txt_Val" .. row), ROW_VALUE_HEX[row])
-        -- 行锁定黄卡：只认「已锁 + 档位内」的行
-        SetVisible(Widget(self, "Img_RowLock" .. row), self.Locked[row] == true)
+        local rank=data.Rank
+        local emphasis=rank and self.EntryAccent and self.EntryAccent[row]
+        local grade=data.Grade or ""
+        if emphasis then grade=grade.." · 新" end
+        local ink=rank and (emphasis and RANK_ACCENT[rank] or RANK_INK[rank]) or "#856546"
+        SetText(Widget(self,"Txt_Grade"..row),grade)
+        SetShown(Widget(self,"Txt_Grade"..row),rank~=nil,true)
+        SetShown(Widget(self,"Txt_Name"..row),true,true)
+        SetShown(Widget(self,"Txt_Val"..row),true,true)
+        SetShown(Widget(self,"Txt_Pow"..row),true,true)
+        local label=Widget(self,"Txt_Grade"..row)
+        if not label and emphasis then SetText(Widget(self,"Txt_Pow"..row),data.Grade) end
+        SetTextColor(Widget(self,"Txt_Pow"..row),emphasis and ink or "#9F815E")
+        SetTextColor(Widget(self,"Txt_Name"..row),rank and ink or "#67472C")
+        SetTextColor(Widget(self,"Txt_Grade"..row),ink)
+        SetTextColor(Widget(self,"Txt_Val"..row),(emphasis and rank>=3) and ink or "#774524")
+        if row~=4 then
+            SetShown(Widget(self,"Img_RowLock"..row),data.Unlocked and self.Locked[row]==true,true)
+        end
         total = total + (tonumber(data.Power) or 0)
     end
     SetText(Widget(self, "Txt_TotalPower"), view.Unavailable and "—" or view.Total or total)
 
     SetText(Widget(self, "Txt_NormalPity"), view.Unavailable and "—" or string.format("%d / %d", view.NormalCurrent, view.NormalMax))
-    SetText(Widget(self, "Txt_MythPity"), view.Unavailable and "—" or string.format("%d 次", view.MythLeft))
+    SetText(Widget(self, "Txt_MythPity"), view.Unavailable and "—" or string.format("%d / %d", view.MythCurrent, view.MythMax))
     local normalRatio = 0
     if (view.NormalMax or 0) > 0 then
         normalRatio = (view.NormalCurrent or 0) / view.NormalMax
     end
     local mythRatio = 0
     if (view.MythMax or 0) > 0 then
-        mythRatio = (view.MythLeft or 0) / view.MythMax
+        mythRatio = (view.MythCurrent or 0) / view.MythMax
     end
     SetMeterRatio(self, "Canvas_MeterNormal", normalRatio)
     SetMeterRatio(self, "Canvas_MeterMyth", mythRatio)
@@ -449,7 +715,7 @@ function PetEntryUI:Refresh()
     -- 档位：黄卡位置 + 文字颜色 + 洗练费用 / 定魂锁
     local chipSel = Widget(self, "Img_ChipSel")
     if self.LockCount >= 0 then
-        SetVisible(chipSel, true)
+        SetShown(chipSel, true, true)
         local index = self.LockCount + 1
         local chipSlot = CanvasSlot(chipSel)
         if chipSlot ~= nil then
@@ -463,23 +729,33 @@ function PetEntryUI:Refresh()
     for index = 1, 4 do
         local lockCount = index - 1
         local active = self.LockCount == lockCount
-        SetTextColor(Widget(self, "Txt_ChipL" .. lockCount), active and "#D36007" or "#B5906A")
-        SetTextColor(Widget(self, "Txt_ChipM" .. lockCount), active and "#D36007" or "#B5906A")
+        SetTextColor(Widget(self, "Txt_ChipL" .. lockCount), active and "#B25208" or "#845E38")
+        if not self._ModeTabsOpen then
+            SetTextColor(Widget(self, "Txt_ChipM" .. lockCount), active and "#B25208" or "#845E38")
+        end
     end
     local effectiveLock = math.max(self.LockCount, 0)
     SetText(Widget(self, "Txt_Cost"), FormatCost(self:CostOf(effectiveLock)))
-    SetText(Widget(self, "Txt_SoulCost"), string.format("×%d", tonumber(view.SoulOwned) or 0))
+    SetText(Widget(self, "Txt_SoulCost"), self.EntrySnapshot and self.EntrySnapshot.Pity.SoulLockKnown and string.format("×%d",view.SoulOwned) or "—")
 
+    local run=self.AutoRun
     local canRoll=CanRoll(self)
-    SetText(Widget(self,"Txt_Polish"),self.EntryPending and "处理中" or canRoll and "洗练词条" or self.EntryStatus or "同步中")
+    local review=not self.EntryPending and EntryNeedsReview()
+    SetShown(Widget(self,"Txt_AutoState"),false,true)
+    SetShown(Widget(self,"Btn_Auto"),false,false)
+    SetShown(Widget(self,"Img_AutoBg"),false,true)
+    SetShown(Widget(self,"Txt_Auto"),false,true)
+    SetText(Widget(self,"Txt_Polish"),run and "停止洗练"
+        or self.EntryPending and "处理中" or review and "刷新核对" or self.AutoFooter
+        or canRoll and "洗练词条" or self.EntryStatus or "同步中")
     if not canRoll then
         SetText(Widget(self,"Txt_Cost"),"—")
         SetText(Widget(self,"Txt_SoulCost"),"—")
     end
-    SetShown(Widget(self,"Btn_Polish"),not self.EntryPending and self.Pet~=nil,false)
+    SetShown(Widget(self,"Btn_Polish"),run~=nil or (not self.EntryPending and self.Pet~=nil),false)
     for i=0,3 do
-        SetShown(Widget(self,"Btn_Chip"..i),canRoll,false)
-        SetShown(Widget(self,"Btn_Row"..i),canRoll and view.Rows[i+1].Unlocked,false)
+        SetShown(Widget(self,"Btn_Chip"..i),self._ModeTabsOpen or (canRoll and not run),false)
+        SetShown(Widget(self,"Btn_Row"..i),canRoll and not run and view.Rows[i+1].Unlocked,false)
     end
 
     -- 宠物列表：只在可见数量变化时才动控件（首次必刷）
@@ -533,7 +809,7 @@ end
 
 --- ① 选档位：多余的行会被解掉（与网页稿一致：只保留前 N 条已锁）
 function PetEntryUI:SelectLockCount(lockCount)
-    if not CanRoll(self) or not PetEntryConfig.GetLockRule(lockCount) then return end
+    if self.AutoRun or not CanRoll(self) or not PetEntryConfig.GetLockRule(lockCount) then return end
     if self.DialogOpen then return end
     local cap=LockCap(self.EntrySnapshot)
     if lockCount>cap then
@@ -547,7 +823,7 @@ end
 
 --- ② 行锁定开关
 function PetEntryUI:ToggleRow(row)
-    if not CanRoll(self) then return end
+    if self.AutoRun or not CanRoll(self) then return end
     if not self.DialogOpen and not FilledRow(self.EntrySnapshot,row) then
         ShowNotice(self,"空槽不可锁定");return
     end
@@ -581,30 +857,357 @@ end
 
 --- ③ 选宠物：换宠时清掉档位与锁定（与网页稿一致）
 function PetEntryUI:SelectPet(index)
-    if self.DialogOpen or self.EntryPending then return end
+    if self.DialogOpen then return end
     local item=self.RealPets[index]
-    if item then self:SetPet(item.actor) end
+    if not item or item.actor==self.Pet then return end
+    if self.AutoRun then EndAuto(self,"切换宠物") end
+    if self.EntryPending then
+        if self.EntryAction and self.EntryAction.plan then self.AutoSwitch=item.actor;self:Refresh() end
+        return
+    end
+    self:SetPet(item.actor)
 end
 
--- 弹窗期间借用第四行透明按钮作为方式切换热区，关闭后还原。
-local function ModeButton(self,open)
-    local button=Widget(self,"Btn_Row3")
-    local slot=CanvasSlot(button)
+-- 复用蓝图的奶油色对话框和本项目的圆角按钮资源。
+-- 同一 Canvas 的四枚原生透明按钮变成独立页签，关窗恢复，不借用词条行。
+local MODES={"普通洗练","神话洗练","自动·普通","自动·神话"}
+local WHITE={R=1,G=1,B=1,A=1}
+local RED={R=0.76,G=0.115,B=0.115,A=1}
+function UI.Place(w,x,y,width,height,z)
+    local slot=CanvasSlot(w)
     if not slot then return end
-    slot:SetPosition(open and {X=650,Y=452} or {X=933,Y=531})
-    slot:SetSize(open and {X=620,Y=108} or {X=900,Y=106})
-    slot:SetZOrder(open and 15 or 6)
-    SetShown(button,open or (CanRoll(self) and self.EntrySnapshot.Count>=PetEntryConfig.GetSlotUnlockReborn(4)),false)
+    slot:SetPosition({X=x,Y=y})
+    slot:SetSize({X=width,Y=height})
+    if z then slot:SetZOrder(z) end
+end
+
+function UI.Font(w,size)
+    if not w then return end
+    pcall(function()
+        local f=w.Font
+        if f and f.Size~=size then f.Size=size; w:SetFont(f) end
+    end)
+end
+
+-- 新控件只作视觉装饰，不能拦截点击。旧引擎不支持创建时仍保留原生文字与按钮。
+function UI.Decor(self,key,sample)
+    self._EntryDecor=self._EntryDecor or {}
+    local cache=self._EntryDecor
+    if cache[key]~=nil then return cache[key] or nil end
+    local w
+    local ok=pcall(function()
+        local source=Widget(self,sample)
+        local outer=UGCObjectUtility.GetObjectOuter(source)
+        local cls=UGCObjectUtility.GetObjectClass(source)
+        if not outer or not cls then return end
+        w=UGCObjectUtility.NewObject(outer,cls,"")
+        if not w then return end
+        w:SetVisibility(VIS_COLLAPSED)
+        if sample:sub(1,3)=="Txt" then
+            w:SetFont(source.Font)
+            w.Justification=1
+            w.VerticalJustification=source.VerticalJustification
+        else
+            w:SetBrush(source.Brush)
+        end
+        assert(source:GetParent():AddChildToCanvas(w))
+    end)
+    if not ok and w then pcall(function() w:RemoveFromParent() end); w=nil end
+    cache[key]=w or false
+    return w
+end
+
+function UI.Edge(self,key,x,y,width,height,z,alpha)
+    local w=UI.Decor(self,key,"Img_Mask")
+    if w then
+        UI.Place(w,x,y,width,height,z)
+        w:SetColorAndOpacity({R=0.54,G=0.26,B=0.075,A=alpha})
+        SetShown(w,true,true)
+    end
+end
+
+-- 清晰的锁定档位边框，保留可切换的原始高亮，未选边框不挡按钮。
+function UI.ChipBorders(self)
+    for n=1,4 do
+        local edge=UI.Decor(self,"chipEdge"..n,"Img_ChipSel")
+        if edge then
+            UI.Place(edge,math.floor(CHIP_X[n]+0.5),CHIP_Y,150,116,1)
+            edge:SetColorAndOpacity({R=1,G=1,B=1,A=0.34})
+            SetShown(edge,true,true)
+        end
+    end
+end
+
+function UI.Modes(self,selected)
+    if not selected and not self._ModeTabsOpen then return end
+    self._ModeTabsOpen=selected~=nil
+    local snap=self.EntrySnapshot
+    local upgraded=snap and snap.Pity.EntryUIProtocol==2
+    for i,name in ipairs(MODES) do
+        local base="Txt_ChipM"..(i-1)
+        local label=UI.Decor(self,"tabLabel"..i,"Txt_DlgCancel")
+        local borrowed=not label
+        label=label or Widget(self,base)
+        local button=Widget(self,"Btn_Chip"..(i-1))
+        local bg=UI.Decor(self,"tabBg"..i,"Img_BtnCancel")
+        local active=selected==i
+        if selected and i==4 and not upgraded then
+            SetShown(button,false,false)
+            SetShown(label,false,true)
+            SetShown(bg,false,true)
+        elseif selected then
+            local x=(upgraded and 505 or 622)+(i-1)*234
+            UI.Place(button,x,375,208,74,16)
+            SetShown(button,true,false)
+            UI.Place(label,x,375,208,74,15)
+            UI.Font(label,22)
+            SetText(label,(not bg and active) and ("【"..name.."】") or name)
+            SetTextColor(label,active and i>=3 and bg and "#FFF8ED" or (i>=3 and "#A82D27" or active and "#713606" or "#704927"))
+            SetShown(label,true,true)
+            if bg then
+                UI.Place(bg,x,375,208,74,14)
+                local src=Widget(self,active and "Img_BtnOk" or "Img_BtnCancel")
+                if src and src.Brush then bg:SetBrush(src.Brush) end
+                bg:SetColorAndOpacity(active and i>=3 and RED or WHITE)
+                SetShown(bg,true,true)
+            end
+        else
+            UI.Place(button,CHIP_X[i],CHIP_Y,150,116,6)
+            SetShown(button,CanRoll(self) and not self.AutoRun,false)
+            if borrowed then
+                UI.Place(label,CHIP_X[i],809.5,150,38,3)
+                UI.Font(label,29)
+                SetText(label,"×"..tostring(PetEntryConfig.GetLockRule(i-1).GoldMultiplier))
+                SetTextColor(label,self.LockCount==i-1 and "#B25208" or "#845E38")
+            else SetShown(label,false,true) end
+            SetShown(bg,false,true)
+        end
+    end
+end
+
+function UI.DialogFrame(self,kind)
+    local notice=kind=="notice"
+    local result=kind=="result"
+    local y=notice and 358 or result and 240 or 241
+    local w=notice and 720 or result and 976 or 980
+    local h=1080-2*y
+    local center=notice or result
+    local by=notice and 596 or result and 708 or 688
+    local title=Widget(self,"Txt_DlgTitle")
+    local body=Widget(self,"Txt_DlgCost")
+    UI.Place(Widget(self,"Img_Dialog"),960-w/2,y,w,h,11)
+    UI.Place(title,990-w/2,y+36,w-60,56,13)
+    UI.Font(title,32)
+    SetTextColor(title,result and self.AutoRun and "#A12821" or "#6D3D1D")
+    UI.Place(body,992-w/2,notice and 458 or result and 344 or 479,w-64,
+        notice and 120 or result and 286 or 132,13)
+    UI.Font(body,notice and 21 or result and 19 or 21)
+    SetTextColor(body,"#644126")
+    for _,name in ipairs({"Img_Mask","Img_Dialog","Txt_DlgTitle","Txt_DlgCost"}) do
+        SetShown(Widget(self,name),true,name~="Img_Mask")
+    end
+    for _,prefix in ipairs({"Img_BtnCancel","Txt_DlgCancel","Btn_DlgCancel"}) do
+        local el=Widget(self,prefix)
+        UI.Place(el,732,by,210,80)
+        SetShown(el,not center,prefix~="Btn_DlgCancel")
+    end
+    for _,prefix in ipairs({"Img_BtnOk","Txt_DlgConfirm","Btn_DlgConfirm"}) do
+        local el=Widget(self,prefix)
+        UI.Place(el,center and 836 or 978,by,center and 248 or 210,80)
+        SetShown(el,true,prefix~="Btn_DlgConfirm")
+    end
+    local red=(result and self.AutoRun) or self.AutoConfig
+    local ok=Widget(self,"Img_BtnOk")
+    if ok and ok.SetColorAndOpacity then ok:SetColorAndOpacity(red and RED or WHITE) end
+    UI.Font(Widget(self,"Txt_DlgCancel"),22)
+    UI.Font(Widget(self,"Txt_DlgConfirm"),22)
+    SetTextColor(Widget(self,"Txt_DlgConfirm"),red and "#FFF9ED" or "#69340D")
+    UI.Edge(self,"line",986-w/2,by-22,w-52,2,12,0.38)
+    local eyebrow=UI.Decor(self,"eyebrow","Txt_DlgCancel")
+    if eyebrow then
+        UI.Place(eyebrow,720,y+15,480,25,14)
+        UI.Font(eyebrow,14)
+        SetText(eyebrow,notice and "· 宠物词条提示 ·" or result and "· 洗练回执 ·" or "· 宠物词条 ·")
+        SetTextColor(eyebrow,"#80562F")
+        SetShown(eyebrow,true,true)
+    end
+end
+
+-- 实际报价无损缩写；有散数的报价不抹掉尾数。
+function UI.Money(amount)
+    if not CountKnown(amount) then return "—" end
+    if amount>=1e8 and amount%1000000==0 then return (string.format("%.2f",amount/1e8):gsub("0+$",""):gsub("%.$","")).."亿" end
+    if amount>=1e4 and amount%100==0 then return (string.format("%.2f",amount/1e4):gsub("0+$",""):gsub("%.$","")).."万" end
+    return GoldText(amount)
+end
+
+local MATERIAL_STYLE={
+    gold={name="金币",icon="Asset/TuPian/Warehouse/WorkRate/Coin.Coin",ink="#8C510D"},
+    soul={name="定魂锁",icon="Asset/UI/ShopFull/T_ShopIcon22.T_ShopIcon22",ink="#745022"},
+    myth={name="神话洗练石",icon="Asset/UI/ShopFull/T_ShopIcon23.T_ShopIcon23",ink="#9B342F"},
+}
+local function Material(key,value,note)
+    local m=MATERIAL_STYLE[key]
+    return {name=m.name,icon=m.icon,ink=m.ink,value=value,note=note}
+end
+
+function UI.HideSpend(self)
+    local c=self._EntryDecor or {}
+    for i=1,3 do
+        for _,prefix in ipairs({"spendBack","spendIcon","spendTitle","spendValue","spendNote"}) do
+            SetShown(c[prefix..i] or nil,false,true)
+        end
+    end
+end
+
+function UI.DrawSpend(self,spec,receipt)
+    if type(spec)~="table" or #spec<1 then UI.HideSpend(self);return false end
+    local measured={}
+    for i,item in ipairs(spec) do
+        local card={data=item}
+        card.back=UI.Decor(self,"spendBack"..i,"Img_BtnCancel")
+        card.icon=UI.Decor(self,"spendIcon"..i,"Img_BtnCancel")
+        card.title=UI.Decor(self,"spendTitle"..i,"Txt_DlgCancel")
+        card.value=UI.Decor(self,"spendValue"..i,"Txt_DlgCancel")
+        card.note=UI.Decor(self,"spendNote"..i,"Txt_DlgCancel")
+        if not card.title or not card.value then UI.HideSpend(self);return false end
+        measured[i]=card
+    end
+    local w=#measured==1 and 360 or #measured==2 and 300 or 278
+    local gap=16
+    local origin=960-(w*#measured+gap*(#measured-1))/2
+    local top=receipt and 618 or 481
+    local height=receipt and 66 or 122
+    for i,item in ipairs(measured) do
+        local x=origin+(i-1)*(w+gap)
+        local d=item.data
+        local tex=LoadIconTexture(d.icon)
+        local haveIcon=false
+        if item.icon and tex then
+            haveIcon=pcall(function()item.icon:SetBrushFromTexture(tex,false);item.icon:SetColorAndOpacity(WHITE)end)
+        end
+        local margin=haveIcon and (receipt and 53 or 75) or 10
+        if item.back then
+            UI.Place(item.back,x,top,w,height,14)
+            item.back:SetColorAndOpacity({R=1,G=0.91,B=0.77,A=0.83})
+        end
+        SetShown(item.back,true,true)
+        if haveIcon then UI.Place(item.icon,x+12,top+(receipt and 14 or 34),receipt and 37 or 50,receipt and 37 or 50,15) end
+        SetShown(item.icon,haveIcon,true)
+        UI.Place(item.title,x+margin,top+5,w-margin-12,receipt and 25 or 36,15)
+        UI.Place(item.value,x+margin,top+(receipt and 28 or 38),w-margin-12,receipt and 34 or 48,15)
+        UI.Font(item.title,receipt and 15 or 20)
+        UI.Font(item.value,receipt and 19 or 26)
+        SetText(item.title,d.name)
+        SetText(item.value,d.value)
+        SetTextColor(item.title,"#674221")
+        SetTextColor(item.value,d.ink)
+        SetShown(item.title,true,true)
+        SetShown(item.value,true,true)
+        if item.note then
+            UI.Place(item.note,x+margin,top+81,w-margin-12,30,15)
+            UI.Font(item.note,15)
+            SetText(item.note,d.note or "")
+            SetTextColor(item.note,"#755334")
+            SetShown(item.note,not receipt and d.note~=nil,true)
+        end
+    end
+    local c=self._EntryDecor or {}
+    for i=#measured+1,3 do
+        for _,prefix in ipairs({"spendBack","spendIcon","spendTitle","spendValue","spendNote"}) do
+            SetShown(c[prefix..i] or nil,false,true)
+        end
+    end
+    return true
+end
+
+function UI.PaintSpend(self)
+    local p=self.Spend
+    if not p then UI.HideSpend(self);return end
+    local shown=UI.DrawSpend(self,p.cards,false)
+    local w=Widget(self,"Txt_DlgCost")
+    if shown then
+        UI.Place(w,530,616,860,38,13)
+        UI.Font(w,17)
+        SetText(w,p.rule)
+    else
+        UI.Place(w,527,478,866,150,13)
+        UI.Font(w,21)
+        SetText(w,p.plain)
+    end
+    SetShown(w,true,true)
+end
+
+function UI.ClearRows(self,from)
+    local d=self._EntryDecor or {}
+    for i=from or 1,4 do
+        for _,k in ipairs({"receiptBack","receiptName","receiptEffect","receiptTier"}) do
+            SetShown(d[k..i] or nil,false,true)
+        end
+    end
+end
+
+function UI.DrawRows(self,receipt)
+    if type(receipt)~="table" or #receipt.entries<1 then UI.ClearRows(self);return false end
+    local rows={}
+    for i,data in ipairs(receipt.entries) do
+        local row={data=data}
+        row.back=UI.Decor(self,"receiptBack"..i,"Img_BtnCancel")
+        row.name=UI.Decor(self,"receiptName"..i,"Txt_DlgCancel")
+        row.effect=UI.Decor(self,"receiptEffect"..i,"Txt_DlgCancel")
+        row.tier=UI.Decor(self,"receiptTier"..i,"Txt_DlgCancel")
+        if not row.name or not row.effect or not row.tier then UI.ClearRows(self);return false end
+        rows[i]=row
+    end
+    for i,v in ipairs(rows) do
+        local y=365+(i-1)*58
+        local e=v.data
+        local tint=RANK_INK[e.rank]
+        if v.back then
+            UI.Place(v.back,522,y,876,50,14)
+            v.back:SetColorAndOpacity({R=1,G=0.94,B=0.86,A=0.78})
+            SetShown(v.back,true,true)
+        end
+        for _,part in ipairs({
+            {v.name,540,290,"槽 "..e.slot.."   "..e.name,"#613A23",22},
+            {v.effect,832,343,e.effect,tint,21},
+            {v.tier,1180,190,e.grade,tint,23},
+        }) do
+            UI.Place(part[1],part[2],y,part[3],50,15)
+            UI.Font(part[1],part[6])
+            SetText(part[1],part[4])
+            SetTextColor(part[1],part[5])
+            SetShown(part[1],true,true)
+        end
+    end
+    UI.ClearRows(self,#rows+1)
+    return true
+end
+
+function UI.ModeFee(self)
+    local pity=self.EntrySnapshot.Pity
+    local count=LockSoulCost(self.LockCount)
+    local shown=pity.SoulLockKnown==true and CountKnown(pity.SoulLock)
+    local start=shown and tostring(pity.SoulLock) or "—"
+    local after=shown and count<=pity.SoulLock and tostring(pity.SoulLock-count) or "—"
+    local locks="定魂锁 "..start.." → "..after
+    local cost="金币 "..UI.Money(self:CostOf(self.LockCount)).."   ·   "..locks
+    if self.UseMyth then
+        local n=pity.MythStoneKnown==true and tonumber(pity.MythStone)
+        local show=n and (n.." → "..math.max(0,n-1)) or "待同步"
+        return cost.."\n神话洗练石 "..show.."   ·   必出稀有或更高品质"
+    end
+    return cost.."\n已锁定 "..self.LockCount.." 条   ·   只更新未锁定的词条"
 end
 
 -- 快购只补齐当前选择的缺口；两种都缺时一次只报价一件商品。
 local function shortage(self)
     local pity=self.EntrySnapshot.Pity
     local locks=LockSoulCost(self.LockCount)
-    if locks>0 and (tonumber(pity.SoulLock) or -1)<locks then
+    if locks>0 and pity.SoulLockKnown==true and (tonumber(pity.SoulLock) or -1)<locks then
         return PetEntryConfig.ITEMS.SoulLock,"定魂锁",pity.SoulLock,locks
     end
-    if self.UseMyth and (tonumber(pity.MythStone) or -1)<1 then
+    if self.UseMyth and pity.MythStoneKnown==true and (tonumber(pity.MythStone) or -1)<1 then
         return PetEntryConfig.ITEMS.MythStone,"神话洗练石",pity.MythStone,1
     end
 end
@@ -615,32 +1218,49 @@ local function DialogText(self)
     if item then
         local q=Supply.Quote(item,have,need)
         self.EntryOffer=q
-        local tip=q.block or q.price
-        local label=q.count and ("持有 "..q.have.."/"..q.need.."，补 "..q.count.." 个") or name
-        local gold=tonumber(self.EntrySnapshot.Pity.Gold)
-        local hint=gold and gold<self:CostOf(self.LockCount) and "金币也不足，打工可获得"
-            or (self.UseMyth and "点此切回普通洗练" or "购买后需再次确认洗练")
+        local tip=q.block or q.price or "价格待同步"
+        local added=q.count and ("补足 ×"..q.count) or "数量待核对"
+        local label="持有 "..tostring(q.have or "—").." / 需要 "..tostring(q.need or "—")
+        local hint=q.block or "补充后返回本页，洗练需另行确认"
+        self.Spend={cards={Material(item==PetEntryConfig.ITEMS.SoulLock and "soul" or "myth",added,label)},
+            rule=tip.." · "..hint,plain=name.." · "..label.."\n"..added.." · "..tip.."\n"..hint}
         SetText(Widget(self,"Txt_DlgTitle"),name.."不足")
-        SetText(Widget(self,"Txt_DlgCost"),label.." · "..tip.."\n"..hint)
         SetText(Widget(self,"Txt_DlgCancel"),"取消")
         SetText(Widget(self,"Txt_DlgConfirm"),q.block and "刷新" or "确认购买")
+        UI.PaintSpend(self)
         return
     end
-    local pity=self.EntrySnapshot.Pity
-    local myth=self.UseMyth
-    local fee=string.format("%.0f 金币",self:CostOf(self.LockCount))
-    if self.LockCount>0 then fee=fee.." · 定魂锁 ×"..LockSoulCost(self.LockCount) end
-    if myth then fee=fee.." · 神话石 ×1" end
-    SetText(Widget(self,"Txt_DlgTitle"),myth and "神话洗练" or "普通洗练")
-    SetText(Widget(self,"Txt_DlgCost"),fee.."\n点击切换方式 · 神话洗练石持有 "..tostring(pity.MythStone or 0))
+    local p=self.EntrySnapshot.Pity
+    local locks=LockSoulCost(self.LockCount)
+    local cards={
+        Material("gold",UI.Money(self:CostOf(self.LockCount)),p.GoldKnown and ("持有 "..UI.Money(p.Gold)) or "持有待同步"),
+        Material("soul","消耗 ×"..locks,p.SoulLockKnown and ("持有 ×"..tostring(p.SoulLock)) or "持有待同步"),
+    }
+    if self.UseMyth then
+        cards[#cards+1]=Material("myth","消耗 ×1",p.MythStoneKnown and ("持有 ×"..tostring(p.MythStone)) or "持有待同步")
+    end
+    self.Spend={cards=cards,rule=self.UseMyth and "仅出稀有及以上；锁定槽不会被覆盖" or "只更新未锁定的槽位",plain=UI.ModeFee(self)}
+    SetText(Widget(self,"Txt_DlgTitle"),"洗练词条")
     SetText(Widget(self,"Txt_DlgCancel"),"取消")
-    SetText(Widget(self,"Txt_DlgConfirm"),"确认洗练")
+    SetText(Widget(self,"Txt_DlgConfirm"),self.UseMyth and "神话洗练" or "普通洗练")
+    UI.PaintSpend(self)
 end
 
-local function HideDialog(self)
-    if self.DialogOpen and not self.EntryNotice then ModeButton(self,false) end
+HideDialog=function(self)
+    UI.Modes(self,nil)
+    UI.HideSpend(self)
+    UI.ClearRows(self)
+    if self._EntryDecor then
+        SetShown(self._EntryDecor.line or nil,false,true)
+        SetShown(self._EntryDecor.eyebrow or nil,false,true)
+    end
+    self.Spend=nil
+    self.ResultOpen=nil
+    self.ResultPlan=nil
+    self.ResultBody=nil
     self.EntryOffer=nil
     self.EntryNotice=nil
+    self.AutoConfig=nil
     self.DialogOpen = false
     SetVisible(Widget(self, "Img_Mask"), false)
     SetVisible(Widget(self, "Img_Dialog"), false)
@@ -654,21 +1274,101 @@ local function HideDialog(self)
     SetVisible(Widget(self, "Btn_DlgConfirm"), false)
 end
 
--- 结果提示与确认共用词条页底板。提示只有一个居中按钮，不能发起洗练。
 local function ShowDialog(self,notice)
     self.DialogOpen=true
-    for _,name in ipairs({"Img_Mask","Img_Dialog","Txt_DlgTitle","Txt_DlgCost"}) do
-        SetVisible(Widget(self,name),true)
+    UI.DialogFrame(self,notice and "notice" or "select")
+    if not notice then
+        UI.Modes(self,self.AutoConfig and (self.AutoConfig.myth and 4 or 3) or self.UseMyth and 2 or 1)
+        UI.PaintSpend(self)
+    else
+        UI.HideSpend(self)
+        UI.ClearRows(self)
     end
-    for _,name in ipairs({"Img_BtnCancel","Txt_DlgCancel","Btn_DlgCancel"}) do
-        SetVisible(Widget(self,name),not notice)
+end
+
+-- 回执展示与下一轮计时相互独立；只有 Stop 或服务端结果能结束当前计划。
+local function ResultEffect(kind,e)
+    local value=PetEntryConfig.FormatValue(e.Id,e.Value)
+    if kind.Unit=="Decay" then return "四维衰减减缓 "..value:gsub("^%-","") end
+    return (kind.EffectLabel or kind.Name).." "..value
+end
+
+function UI.Receipt(self,action,snap)
+    local p=snap.Pity
+    local rows,lines={},{}
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        if Bit(p.RolledSlots,i) and not Bit(action.choice.Mask,i) then
+            local e=OwnEntry(snap.Entries,i)
+            local grade=PetEntryConfig.GetQualityByIndex(p["RolledTier"..i])
+            local kind=e and PetEntryConfig.GetEntry(e.Id)
+            if not kind or not grade or e.Quality~=grade.Index then return "本次结果待核对" end
+            local effect=ResultEffect(kind,e)
+            rows[#rows+1]={slot=i,rank=grade.Index,grade=grade.Name,name=kind.Name,effect=effect}
+            lines[#lines+1]="槽 "..i.."   "..grade.Name.." · "..kind.Name.."   "..effect
+        end
     end
-    for _,name in ipairs({"Img_BtnOk","Txt_DlgConfirm","Btn_DlgConfirm"}) do
-        local w=Widget(self,name)
-        local slot=CanvasSlot(w)
-        if slot then slot:SetPosition({X=notice and 880 or 973,Y=598}) end
-        SetVisible(w,true)
+    local soul="消耗 ×"..tostring(p.RolledLocks or 0)
+    if CountKnown(action.lockBefore) and p.SoulLockKnown and CountKnown(p.SoulLock) then
+        soul=soul.."  ·  余 "..p.SoulLock
     end
+    local coins="−"..UI.Money(p.RolledCost)
+    local costs={Material("gold",coins),Material("soul",soul)}
+    if p.RolledMyth then costs[#costs+1]=Material("myth","消耗 ×1"..(p.MythStoneKnown and ("  ·  余 "..p.MythStone) or "")) end
+    lines[#lines+1]="金币 "..coins.."  ·  定魂锁 "..soul..(p.RolledMyth and "  ·  神话洗练石 ×1" or "")
+    return {entries=rows,spend=costs,plain=table.concat(lines,"\n")}
+end
+
+function UI.Result(self,plan,body,manualTitle)
+    if self._PetPageLeaving then return end
+    self.DialogOpen=true
+    self.ResultPlan=plan
+    self.ResultOpen=true
+    if body then self.ResultBody=body end
+    local running=plan and self.AutoRun==plan
+    local waiting=plan and not running and self.EntryPending
+    local mode=plan and (plan.myth and "神话" or "普通")
+    local heading=manualTitle or (running and "自动洗练 · "..mode or (plan and plan.stop) or "洗练结果")
+    UI.DialogFrame(self,"result")
+    SetText(Widget(self,"Txt_DlgTitle"),heading)
+    local view=self.ResultBody
+    local cardOK,spendOK
+    if type(view)=="table" and not waiting then
+        cardOK=UI.DrawRows(self,view)
+        spendOK=cardOK and UI.DrawSpend(self,view.spend,true)
+    else
+        UI.ClearRows(self)
+    end
+    if not spendOK then UI.HideSpend(self) end
+    if cardOK and not spendOK then UI.ClearRows(self);cardOK=false end
+    local w=Widget(self,"Txt_DlgCost")
+    local text=type(view)=="table" and view.plain or view
+    if cardOK then
+        UI.Place(w,530,319,860,37,13)
+        UI.Font(w,15)
+        text=running and "上一次已确认 · 只刷未锁槽 · 出红即停" or "显示已确认的洗练结果 · 锁定槽保留"
+    end
+    SetText(w,waiting and "已停止后续洗练，正在确认本次结果" or text or "等待服务端洗练回执")
+    SetText(Widget(self,"Txt_DlgConfirm"),running and "停止洗练" or waiting and "等待结果" or "知道了")
+end
+
+function UI.Stop(self)
+    local plan=self.AutoRun
+    if not plan then return end
+    EndAuto(self,"已手动停止")
+    self:Refresh()
+    if self.ResultOpen then UI.Result(self,plan) end
+end
+
+function UI.Mode(self,mode)
+    if not self.DialogOpen or self.EntryNotice or self.ResultOpen or not CanRoll(self) then return end
+    self.EntryOffer=nil
+    self.AutoConfig=nil
+    self.UseMyth=mode==2
+    if mode>=3 then self:OpenAutoDialog(true,mode==4);return end
+    DialogText(self)
+    UI.DialogFrame(self,"select")
+    UI.Modes(self,mode)
+    UI.PaintSpend(self)
 end
 
 ShowNotice=function(self,message)
@@ -689,13 +1389,84 @@ end
 OpenSupply=function(self)
     if self.DialogOpen or not CanRoll(self) or not shortage(self) then return false end
     DialogText(self)
-    ModeButton(self,true)
     ShowDialog(self,false)
     return true
 end
 
+local function PaintAutoDialog(self)
+    local plan=self.AutoConfig
+    if not plan then return end
+    local blocked=AutoCheck(self,plan)
+    local p=self.EntrySnapshot.Pity
+    local totalGold=UI.Money(plan.cost*MAX_AUTO)
+    local totalLock=plan.locks*MAX_AUTO
+    local cards={Material("gold","上限 "..totalGold,"每笔 "..UI.Money(plan.cost)),
+        Material("soul","上限 ×"..totalLock,"每笔 ×"..plan.locks)}
+    local rule=blocked or "出红即停 · 停止后不再提交 · 不自动购买"
+    local text="出红即停 · 不自动购买\n金币上限 "..totalGold.."   ·   定魂锁上限 ×"..totalLock
+    if plan.myth then
+        cards[#cards+1]=Material("myth","上限 ×"..MAX_AUTO,
+            p.MythStoneKnown and ("持有 ×"..p.MythStone.." · 每笔 ×1") or "持有待同步")
+        text=text.."\n神话洗练石上限 ×"..MAX_AUTO
+    end
+    if blocked then text=text.."\n"..blocked end
+    self.Spend={cards=cards,rule=rule,plain=text}
+    SetText(Widget(self,"Txt_DlgTitle"),plan.myth and "自动洗练 · 神话" or "自动洗练 · 普通")
+    SetText(Widget(self,"Txt_DlgCancel"),"取消")
+    SetText(Widget(self,"Txt_DlgConfirm"),blocked and "不可开始" or "开始自动")
+    UI.PaintSpend(self)
+end
+
+function PetEntryUI:OpenAutoDialog(embedded,myth)
+    if self.AutoRun then UI.Stop(self);return end
+    if self.ResultOpen or self.EntryNotice then return end
+    if (self.DialogOpen and not embedded) or not CanRoll(self) then return end
+    local snap=self.EntrySnapshot
+    local mask=LockMask(self)
+    if mask==nil then ShowNotice(self,"请先完成当前档位的锁定选择");return end
+    if myth and snap.Pity.EntryUIProtocol~=2 then
+        if embedded then HideDialog(self) end
+        ShowNotice(self,"当前试玩使用旧版服务，重新试玩后可用自动神话")
+        return
+    end
+    local plan={pet=self.Pet,mask=mask,cost=snap.Pity["Cost"..self.LockCount],
+        locks=LockSoulCost(self.LockCount),reborn=snap.Count,done=0,target=PetEntryConfig.QUALITY_SP,myth=myth==true}
+    local stopped=AutoCheck(self,plan)
+    if stopped and not embedded then ShowNotice(self,stopped.."，未开始自动洗练");return end
+    if not CountKnown(plan.cost) then
+        if embedded then HideDialog(self) end
+        ShowNotice(self,"费用未同步，未开始自动洗练");return
+    end
+    self.EntryOffer=nil
+    self.UseMyth=false
+    self.Spend=nil
+    self.AutoConfig=plan
+    ShowDialog(self,false)
+    PaintAutoDialog(self)
+end
+
+local function ConfirmAuto(self)
+    local plan=self.AutoConfig
+    if not plan or not plan.target then return end
+    local ended=AutoCheck(self,plan)
+    HideDialog(self)
+    if ended then ShowNotice(self,ended.."，未开始自动洗练");return end
+    if AlreadyGood(self.EntrySnapshot,plan.mask,plan.target) then
+        ShowNotice(self,"可洗槽已达到目标，未覆盖现有词条")
+        return
+    end
+    self.AutoStatus=nil
+    self.AutoFooter=nil
+    self.AutoFooterToken=nil
+    plan.id=self.EntrySnapshot.Pity.Quote
+    self.AutoRun=plan
+    UI.Result(self,plan)
+    AutoStep(self,plan)
+end
+
 --- ④ 打开洗练确认弹窗
 function PetEntryUI:OpenPolishDialog()
+    if self.AutoRun then self:OpenAutoDialog();return end
     if self.EntryPending or self.DialogOpen then return end
     if not CanRoll(self) then self:SetPet(self.Pet);return end
     if #self.LockOrder~=self.LockCount then
@@ -705,11 +1476,14 @@ function PetEntryUI:OpenPolishDialog()
     if Supply.Busy(UGCGameSystem.GetLocalPlayerController()) then ShowNotice(self,"请等待本次购买结果");return end
     self.UseMyth=false
     DialogText(self)
-    ModeButton(self,true)
     ShowDialog(self,false)
 end
 
-Request=function(self,choice)
+Request=function(self,choice,plan)
+    if self.EntryPending or self._PetPageLeaving then return end
+    local p=self.EntrySnapshot and self.EntrySnapshot.Pity
+    self.EntryAction={choice=choice,pet=self.Pet,plan=plan,before=self.EntrySnapshot and self.EntrySnapshot.Entries,
+        lockBefore=p and p.SoulLockKnown and p.SoulLock}
     self.EntryPending=true
     self:Refresh()
     local pc=UGCGameSystem.GetLocalPlayerController()
@@ -719,18 +1493,37 @@ Request=function(self,choice)
         if self.RequestIndex~=index or not self.EntryPending or self._PetPageLeaving then return end
         PetEntrySystem.DetachEntryView(self)
         self.EntryPending=false
+        if choice and PetEntrySystem.HasPendingEntryCommit(pc) then self.EntryRecovery=self.EntryAction end
+        self.EntryAction=nil
         self.EntrySnapshot=nil
         self.EntryStatus="刷新核对"
+        if plan then
+            EndAuto(self,"本次结果待核对")
+            HideDialog(self)
+            self.AutoStatus="已停止 · 本次结果待核对"
+            local switch=self.AutoSwitch
+            self.AutoSwitch=nil
+            if switch then self:SetPet(switch);return end
+        end
         self:Refresh()
         ShowNotice(self,choice and "未收到洗练结果，请刷新核对" or "词条同步失败，请点击重试")
     end
     if not PetEntrySystem.QueryEntryView(self,pc,self.Pet,choice) then failed()
-    elseif self.EntryPending then UGCGameSystem.SetTimer(self,failed,10,false) end
+    elseif self.EntryPending then
+        local ok,timer=pcall(UGCGameSystem.SetTimer,self,failed,10,false)
+        if not ok or timer==false then failed() end
+    end
 end
 
 function PetEntryUI:ConfirmPolish()
+    if self.ResultOpen then
+        if self.AutoRun then UI.Stop(self)
+        elseif not self.EntryPending then HideDialog(self) end
+        return
+    end
     if self.EntryNotice then HideDialog(self);return end
     if not self.DialogOpen or not CanRoll(self) then return end
+    if self.AutoConfig then ConfirmAuto(self);return end
     local pity=self.EntrySnapshot.Pity
     local q=self.EntryOffer
     if q then
@@ -746,7 +1539,7 @@ function PetEntryUI:ConfirmPolish()
             Request(self)
             local seq=self.RequestIndex
             UGCGameSystem.SetTimer(self,function()
-                if not self._PetPageLeaving and self.Pet==pet and self.RequestIndex==seq
+                if not self._PetPageLeaving and not self.AutoRun and not self.AutoConfig and self.Pet==pet and self.RequestIndex==seq
                     and not self.EntryPending and not self.DialogOpen and self.EntrySnapshot
                     and shortage(self)==item then Request(self) end
             end,2,false)
@@ -754,9 +1547,13 @@ function PetEntryUI:ConfirmPolish()
         if not sent then ShowNotice(self,why) end
         return
     end
+    if (LockSoulCost(self.LockCount)>0 and pity.SoulLockKnown~=true)
+        or (self.UseMyth and pity.MythStoneKnown~=true) then
+        HideDialog(self);ShowNotice(self,"材料未同步，请刷新核对");return
+    end
     if shortage(self) then DialogText(self);return end
-    local mask=0
-    for _,row in ipairs(self.LockOrder) do mask=mask+2^(row-1) end
+    local mask=LockMask(self)
+    if mask==nil then HideDialog(self);ShowNotice(self,"锁位已变化，请重新选择");return end
     HideDialog(self)
     Request(self,{Quote=pity.Quote,Mask=mask,Myth=self.UseMyth==true})
 end
@@ -817,11 +1614,13 @@ function PetEntryUI:LuaInit()
     end
     place("Txt_PetName",474,70,280,42)
     place("Img_Hero",469,339,280,280)
-    place("Txt_DlgCost",650,454,620,106)
-    place("Txt_Tilde",1046,554,260,52)
-    place("Txt_Pow4",1695,554,132,48)
-    for i=1,3 do place("Txt_Pow"..i,1695,206+(i-1)*116,132,48) end
+    place("Txt_NormalPity",643,775,200,52)
+    place("Txt_MythPity",643,880,200,52)
+    for i=1,4 do place("Txt_Pow"..i,1695,206+(i-1)*116,132,48) end
     HideDialog(self)
+    UI.ChipBorders(self)
+    SetTextColor(Widget(self,"Txt_SoulCost"),"#79512C")
+    SetTextColor(Widget(self,"Txt_MythPity"),"#A6481D")
 
     for i = 1, CELL_MAX do
         local index = i
@@ -832,18 +1631,14 @@ function PetEntryUI:LuaInit()
     for row = 1, PetEntryConfig.SLOT_COUNT do
         local rowIndex = row
         BindButton(self, "Btn_Row" .. (rowIndex - 1), function(widget)
-            if rowIndex==4 and widget.DialogOpen and not widget.EntryNotice then
-                widget.UseMyth=not widget.UseMyth
-                DialogText(widget)
-            else
-                widget:ToggleRow(rowIndex)
-            end
+            widget:ToggleRow(rowIndex)
         end)
     end
     for index = 1, 4 do
         local lockCount = index - 1
         BindButton(self, "Btn_Chip" .. lockCount, function(widget)
-            widget:SelectLockCount(lockCount)
+            if widget._ModeTabsOpen then UI.Mode(widget,lockCount+1)
+            else widget:SelectLockCount(lockCount) end
         end)
     end
     BindButton(self, "Btn_Polish", function(widget)
@@ -856,7 +1651,7 @@ function PetEntryUI:LuaInit()
         PetEntryUI.Close(widget)
     end)
     BindButton(self, "Btn_DlgCancel", function(widget)
-        HideDialog(widget)
+        if widget.AutoRun then UI.Stop(widget) elseif not widget.EntryPending then HideDialog(widget) end
     end)
     BindButton(self, "Btn_DlgConfirm", function(widget)
         widget:ConfirmPolish()
@@ -868,6 +1663,11 @@ end
 
 function PetEntryUI:SetPet(pet)
     if self.EntryPending or self.DialogOpen then return end
+    EndAuto(self,"切换宠物")
+    self.AutoStatus=nil
+    self.AutoFooter=nil
+    self.AutoFooterToken=nil
+    self.EntryAccent=nil
     PetEntrySystem.DetachEntryView(self)
     self.EntrySnapshot=nil
     self.EntryStatus=nil
@@ -895,6 +1695,9 @@ function PetEntryUI:SetPet(pet)
 end
 
 function PetEntryUI:Destruct()
+    EndAuto(self,"已关闭")
+    self.AutoSwitch=nil
+    self.EntryAction=nil
     Supply.Close(self)
     self.EntryOffer=nil
     self.EntryNotice=nil
@@ -931,6 +1734,8 @@ function PetEntryUI.Close(widget)
         return
     end
     if widget._PetPageLeaving then return end
+    EndAuto(widget,"已关闭")
+    widget.AutoSwitch=nil
     PetEntrySystem.DetachEntryView(widget)
     if widget._PetEntryMode then
         widget._PetPageLeaving=true

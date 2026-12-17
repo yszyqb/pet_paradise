@@ -82,7 +82,12 @@ function Server.RecordEvent(pc,kind,value)
     if not s then return false end
     local ctx=System.LiveContext(s)
     local ok=System.OnEvent(pc,kind,value,ctx)
-    if ok and kind=="assist" then System.OnEvent(pc,"cityAssist",value,ctx) end
+    if ok and kind=="assist" and System.OnEvent(pc,"cityAssist",value,ctx) then
+        if not pc._TaskClockState and s.guide7d.cityAssist>=100 then
+            local titles=require("Script.Common.Utils.TitleSystem")
+            if not titles.IsUnlocked(pc,"Social_100") then titles.CheckAchievements(pc,"assist",s.guide7d.cityAssist) end
+        end
+    end
     return ok
 end
 

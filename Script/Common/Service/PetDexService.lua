@@ -365,10 +365,11 @@ function PetDexService.RecordPetProgress(controller, petPathOrKey, starLevel, re
         end
         PetDexService.RefreshChaosSupremeAura(controller)
         if options.persist ~= false and controller._PlayerArchiveLoaded == true and controller._ArchiveExitStarted ~= true then
-            ControllerExitGame.UpdatePlayerArchive(controller, newlyUnlocked and "PetDexUnlock" or "PetDexStarProgress", function(PlayerData)
+            local saved = ControllerExitGame.UpdatePlayerArchive(controller, newlyUnlocked and "PetDexUnlock" or "PetDexStarProgress", function(PlayerData)
                 Phase2ArchiveHelper.MergeIntoArchive(PlayerData, controller)
                 return true
             end)
+            if saved then pcall(function() require("Script.Common.Utils.TitleSystem").CheckAchievements(controller,"dex") end) end
         end
         if not options.skipSync then
             PetDexService.SyncToClient(controller)
@@ -576,8 +577,8 @@ function PetDexService.ClaimBondReward(controller, bondIndex)
     return true, "ok"
 end
 
--- 5/10/15 级含永久称号。先在独立副本中提交领取位、称号和实体道具绝对目标；
--- 回读确认后才投影到运行时。满包/背包未就绪沿用现有补发队列，不直接重试发物。
+-- 5/10/15 级奖励是同一笔存档交易：领取位、永久称号和实体道具绝对目标。
+-- 未确认阶段不能进行其他整档覆盖；重试只推进原操作，不重新发物。
 local function ClaimTitleBundle(controller, state, lv, rewards)
     local title = "Dex_" .. tostring(lv)
     local source = "DexMilestone_" .. tostring(lv)
@@ -586,110 +587,118 @@ local function ClaimTitleBundle(controller, state, lv, rewards)
     local resolved = PetMasterConfig.ResolveRewardItems(rewards[1].itemId, rewards[1].count)
     if #resolved ~= 1 then return false, "unsupported_items" end
     local id, quantity = resolved[1].itemId, resolved[1].count
-    local capacity = require("Script.Common.Utils.BackpackCapacityHelper")
+    if id == 8320008 then id = require("Script.Common.Utils.GrowthTaskConfig").PhysicalIds[id] end
+    local bag = require("Script.Common.Utils.BackpackArchiveHelper")
+    if not bag.PersistItemIDs[id] or type(quantity) ~= "number" or quantity<1
+        or quantity>2147483647 or quantity~=math.floor(quantity) then return false, "unsupported_items" end
+    local tx = require("Script.Common.Utils.PetActionTransaction")
     local uid = tonumber(UGCGameSystem.GetUIDByPlayerController(controller))
-    local initial, code, ctx = ControllerExitGame.ReadTrustedPlayerArchive(controller, source)
-    local function current()
-        return uid and uid > 0 and ctx and ctx.Verified and ctx.Controller == controller
-            and tonumber(ctx.UID) == uid and state == controller._Phase2State
-            and controller._PlayerArchiveLoaded == true and not controller._ArchiveExitStarted
-            and ControllerExitGame.IsArchiveReadContextCurrent(controller, ctx)
+    local token = controller._PlayerArchiveTrustedToken
+    if not uid or uid ~= tonumber(controller._PlayerArchiveTrustedUID) or not token then
+        return false, "archive_not_ready"
     end
-    if code ~= "TrustedArchive" or type(initial) ~= "table" or not current() then return false, "archive_not_ready" end
 
-    local pawn = GetPawnByController(controller)
-    local function count()
-        if not pawn or controller._BackpackRestoreState ~= "Ready" or GetPawnByController(controller) ~= pawn
+    local function count(pawn)
+        if not pawn or GetPawnByController(controller) ~= pawn or controller._BackpackRestoreState ~= "Ready"
             or not pawn:HasAuthority() or tonumber(UGCGameSystem.GetUIDByPlayerPawn(pawn)) ~= uid
             or UGCBackpackSystemV2.CheckInitPersistCompleted(pawn) ~= true then return nil end
         local ok, n = pcall(UGCBackpackSystemV2.GetItemCountV2, pawn, id)
-        if ok and type(n) == "number" and n >= 0 and n < math.huge and n == math.floor(n) then return n end
+        if ok and type(n) == "number" and n>=0 and n<=2147483647 and n==math.floor(n) then return n end
     end
-    local function bagCount(data)
-        local bag = data.PlayerBackpack or {}
-        return tonumber(bag[id] or bag[tostring(id)] or 0)
-    end
-    local function queuedCount(data)
-        local queued = 0
+    local function queued(data)
         for _, row in ipairs(data.PendingRewardItems or {}) do
-            if row.source == source and tonumber(row.itemId) == id then queued = queued + row.count end
+            if type(row)=="table" and row.source == source and tonumber(row.itemId) == id
+                and (tonumber(row.count) or 0)>0 then return true end
         end
-        return queued
     end
-    local before = count()
-    local queued = not before or capacity.CheckGrantBlocked(pawn, id)
-        or (pawn._OfflineMaterialUnknown or {})[id] or (pawn._OfflineMaterialTargets or {})[id]
-        or ((pawn._OfflineMaterialDebt or {})[id] or 0) > 0
-    local staged = Phase2ArchiveHelper.NormalizeState(state)
-    local dex = staged.PetDexUnlocked
-    if dex.titles[title] or queuedCount(staged) > 0 then return false, "already_recorded" end
-    dex.claimedMilestones = PetDexService.SetBit(dex.claimedMilestones, lv)
-    dex.titles[title] = true
-    local committed = ControllerExitGame.UpdatePlayerArchive(controller, "ClaimDexMilestone", function(data, owner)
-        if tonumber(owner) ~= uid or not current() then return false end
-        local old = data.PetDexUnlocked or {}
-        if type(old) ~= "table" or (old.titles and old.titles[title])
-            or (old.claimedMilestones or 0) ~= state.PetDexUnlocked.claimedMilestones
-            or (old.claimedBonds or 0) ~= state.PetDexUnlocked.claimedBonds
-            or queuedCount(data) > 0 then return false end
-        -- 领取期间若同槽道具快照另有更新，或存在运行时未知的待发项，宁可刷新后再试。
-        -- 仅比较两次存档；局内正常使用道具后，实存少于上次快照不代表冲突。
-        if queued then
-            for index, row in ipairs(data.PendingRewardItems or {}) do
-                local live = staged.PendingRewardItems[index]
-                if not live or row.itemId ~= live.itemId or row.count ~= live.count
-                    or row.source ~= live.source then return false end
-            end
-        else
-            local savedCount = bagCount(data)
-            if count() ~= before or not savedCount or savedCount < 0
-                or savedCount ~= bagCount(initial) then return false end
+    local function alreadyRecorded(data)
+        local dex = data.PetDexUnlocked
+        return type(dex)=="table" and (PetDexService.IsBitSet(dex.claimedMilestones, lv)
+            or (type(dex.titles)=="table" and dex.titles[title] == true))
+            or queued(data)
+    end
+    local plannedPawn
+    local function build(payload,ctx)
+        if state ~= controller._Phase2State then return false, "state_changed" end
+        -- The payload has a runtime projection; separately check the trusted
+        -- committed claim so a stale runtime projection cannot admit a regrant.
+        local latest, code = ControllerExitGame.ReadTrustedPlayerArchive(controller, source)
+        if code ~= "TrustedArchive" or type(latest)~="table" then return false, "archive_not_ready" end
+        if alreadyRecorded(latest) or alreadyRecorded(payload) then return false, "already_recorded" end
+        local pawn = GetPawnByController(controller)
+        local before = count(pawn)
+        if not before or before+quantity>2147483647 or (pawn._OfflineMaterialUnknown or {})[id]
+            or (pawn._OfflineMaterialTargets or {})[id] or ((pawn._OfflineMaterialDebt or {})[id] or 0)>0 then
+            return false, "backpack_not_ready"
         end
-        for key, flag in pairs(old.titles or {}) do
-            if flag == true then dex.titles[key] = true end
+        local dex = payload.PetDexUnlocked
+        if type(dex) ~= "table" or type(dex.titles)~="table" then return false, "dex_invalid" end
+        dex.claimedMilestones = PetDexService.SetBit(dex.claimedMilestones, lv)
+        dex.titles[title] = true
+        if not require("Script.Common.Utils.TitleSystem").StagePermanentUnlock(payload,title) then
+            return false, "title_invalid"
         end
-        data.PetDexUnlocked = dex
-        if queued then
-            if not Phase2ArchiveHelper.EnqueuePendingReward(staged, id, quantity, source) then return false end
-            data.PendingRewardItems = staged.PendingRewardItems
-        else
-            local bag = data.PlayerBackpack or {}
-            bag[tostring(id)] = nil
-            bag[id] = before + quantity
-            data.PlayerBackpack = bag
-        end
+        local target = before+quantity
+        if payload.PlayerBackpack~=nil and type(payload.PlayerBackpack)~="table" then return false, "backpack_invalid" end
+        local snapshot = payload.PlayerBackpack or {}
+        snapshot[tostring(id)] = nil
+        snapshot[id] = target
+        payload.PlayerBackpack = snapshot
+        plannedPawn = pawn
+        ctx.plan = {before=before, target=target}
         return true
-    end, true)
-    if not committed or not current() then return false, "commit_failed" end
-    local read, status = ControllerExitGame.ReadTrustedPlayerArchive(controller, source, ctx)
-    local check = read and read.PetDexUnlocked
-    if status ~= "TrustedArchive" or not current() or not check or not check.titles
-        or check.titles[title] ~= true or not PetDexService.IsBitSet(check.claimedMilestones, lv)
-        or (queued and queuedCount(read) ~= quantity)
-        or (not queued and bagCount(read) ~= before + quantity) then return false, "readback_failed" end
-
-    -- 回调重入时已经可见已领位；不覆盖其他系统的虚拟账本、道具或称号佩戴值。
-    state.PetDexUnlocked.claimedMilestones = dex.claimedMilestones
-    for key in pairs(dex.titles) do state.PetDexUnlocked.titles[key] = true end
-    if queued then
-        state.PendingRewardItems = staged.PendingRewardItems
-    else
-        local start = count()
-        if start == before then
-            capacity.TryAddItem(pawn, id, quantity, source)
-        end
-        local after = count()
-        if not current() or not after or after < before or after > before + quantity or start ~= before then
-            return false, "item_unconfirmed"
-        end
-        local remainder = before + quantity - after
-        if remainder > 0 then
-            Phase2ArchiveHelper.EnqueuePendingReward(state, id, remainder, source)
-            queued = true
-        end
     end
-    require("Script.Common.Utils.TitleSystem").RegisterPool(controller)
-    return true, queued and "queued" or "ok"
+    local function apply(ctx)
+        local plan = ctx.plan
+        local phase = controller._Phase2State
+        if not plan or phase ~= state or type(phase.PetDexUnlocked)~="table"
+            or type(phase.PetDexUnlocked.titles)~="table" then return false, "projection_unavailable" end
+        local dex = phase.PetDexUnlocked
+        dex.claimedMilestones = PetDexService.SetBit(dex.claimedMilestones, lv)
+        dex.titles[title] = true
+        if plan.projected then return true end
+
+        -- Before trying any native item operation keep the absolute target. If
+        -- the native call or readback is uncertain, do not grant a new delta.
+        local pawn = GetPawnByController(controller)
+        if not pawn or pawn~=plannedPawn or not pawn:HasAuthority() or tonumber(UGCGameSystem.GetUIDByPlayerPawn(pawn))~=uid then
+            -- Do not finish an unresolved operation against a missing/wrong Pawn;
+            -- the next trusted load can project the already committed target.
+            return false, "projection_owner_changed"
+        end
+        local n = count(pawn)
+        local prior = (pawn._OfflineMaterialTargets or {})[id]
+        local debt = ((pawn._OfflineMaterialDebt or {})[id] or 0) > 0
+        local uncertain = (pawn._OfflineMaterialUnknown or {})[id]
+        -- A restore may already have satisfied some or all of the target. Never
+        -- add a second increment onto a changed or unverified quantity.
+        local target = plan.target
+        local canApply = (n == plan.before or n == target) and not prior and not debt and not uncertain
+        pawn._OfflineMaterialTargets = pawn._OfflineMaterialTargets or {}
+        pawn._OfflineMaterialTargets[id] = math.max(target,prior or 0)
+        plan.projected = true
+        if not canApply or ctx.finalizing or controller._ArchiveExitStarted then
+            plan.queued = true
+            return true
+        end
+        local ok,left = pcall(bag.ApplyOfflineMaterial,pawn,controller,id,target)
+        if not ok then
+            pawn._OfflineMaterialUnknown = pawn._OfflineMaterialUnknown or {}
+            pawn._OfflineMaterialUnknown[id] = true
+        end
+        plan.queued = not ok or left ~= 0
+        return true
+    end
+    local function notify(ctx)
+        if ctx.finalizing or controller._ArchiveExitStarted then return end
+        pcall(function() require("Script.Common.Utils.TitleSystem").RegisterPool(controller) end)
+        PetDexService.SyncToClient(controller)
+        local suffix = ctx.plan.queued and "，道具已记录，背包恢复后补发" or "，道具已到账"
+        ShowClientTip(controller, string.format("图鉴 %d 级称号已解锁%s", lv, suffix))
+    end
+    local ok, status, ctx = tx.Run(controller,"DexTitleBundle",source,{},build,apply,token,notify)
+    if not ok then return false,status end
+    return true, ctx and ctx.plan and ctx.plan.queued and "queued" or "ok"
 end
 
 --- 服务端权威领取 1~15 级图鉴总积分里程碑奖励
@@ -735,12 +744,15 @@ function PetDexService.ClaimMilestoneReward(controller, milestoneLevel)
         if not executed or not success then
             local why = executed and reason or "claim_exception"
             ugcprint("【PetDexService】图鉴称号奖励未确认, lv=" .. lv .. ", Reason=" .. tostring(why))
-            ShowClientTip(controller, "图鉴奖励未能确认，请重新核对领取状态和背包")
+            if why == "Pending" then
+                ShowClientTip(controller, "图鉴奖励正在核对存档，请勿重复领取")
+            elseif why == "backpack_not_ready" then
+                ShowClientTip(controller, "背包正在恢复，请稍后领取图鉴奖励")
+            else
+                ShowClientTip(controller, "图鉴奖励未能确认，请重新核对领取状态和背包")
+            end
             return false, why
         end
-        PetDexService.SyncToClient(controller)
-        local suffix = reason == "queued" and "，部分道具待下次登录补发" or "，道具已到账"
-        ShowClientTip(controller, string.format("图鉴 %d 级称号已解锁%s", lv, suffix))
         return true, reason
     end
 

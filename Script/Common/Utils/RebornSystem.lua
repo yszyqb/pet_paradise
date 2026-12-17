@@ -102,46 +102,6 @@ local function GetItemCount(owner, itemId)
     return math.floor(Num(count, 0))
 end
 
---- 只在服务端扣道具。移除接口没有稳定返回值，按前后实数判断并补回部分扣除。
-local function RefundItem(owner, itemId, count)
-    local ok, added
-    if itemId == RebornConfig.ITEM_CRYSTAL then
-        ok = ChangeCrystal(owner, count)
-    else
-        ok, added = pcall(function() return UGCBackpackSystemV2.AddItemV2(owner, itemId, count) end)
-        ok = ok and added == count
-    end
-    if not ok then
-        ugcprint(LOG_PREFIX .. "ResetAndPay】错误: 道具回滚未确认, ItemID=" .. tostring(itemId))
-    end
-    return ok
-end
-
-local function RemoveItem(owner, itemId, count)
-    if itemId == RebornConfig.ITEM_CRYSTAL then return ChangeCrystal(owner, -count) end
-    local before = GetItemCount(owner, itemId)
-    if before < count then
-        return false
-    end
-    local ok = pcall(function() UGCBackpackSystemV2.RemoveItemV2(owner, itemId, count) end)
-    -- 只重读，不重扣；第一次回读偶发失败时不能直接吞掉保级符。
-    local function readCount() return UGCBackpackSystemV2.GetItemCountV2(owner, itemId) end
-    local read, after = pcall(readCount)
-    if not read or not Num(after, nil) then read, after = pcall(readCount) end
-    if not read or not Num(after, nil) then
-        ugcprint(LOG_PREFIX .. "ResetAndPay】错误: 扣除后无法确认道具数量, ItemID=" .. tostring(itemId))
-        return false
-    end
-    local removed = before - tonumber(after)
-    if ok and removed == count then
-        return true
-    end
-    if removed > 0 and removed <= count then
-        RefundItem(owner, itemId, removed)
-    end
-    return false
-end
-
 --- 是否服务端；返回 nil 表示当前环境没有引擎（纯逻辑自测）
 local function IsServerContext()
     if UGCGameSystem == nil or UGCGameSystem.IsServer == nil then
@@ -424,107 +384,136 @@ local function ProjectReset(ctx, plan)
         and (plan.Experience ~= 0 or ReadNumber(pet, RebornConfig.EXP_ATTR, nil) == 0)
 end
 
---- 两条转生路径共用。先同步并回读，再扣费；部分投影失败时也尝试恢复原进度。
-local function ResetAndPay(pet, owner, oldLevel, newLevel, goldBefore, goldCost, crystalCost, keep, targetCount)
-    local bill = GoldState(owner)
-    if not bill or not bill.archive or bill.raw ~= goldBefore or not Num(bill.balance, nil) or bill.balance < goldCost then
-        return false, RebornConfig.ERR.GOLD
-    end
-    local target = bill.balance - goldCost
-    local projected = ProjectGold(target)
-    local residualAfter = nil
+-- 先冻结全量存档及支出，平台回读一致后才投影；保级符的绝对剩余量由统一事务处理。
+local function CommitRebirth(pet, owner, oldLevel, newLevel, goldCost, crystalCost, keep, targetCount, onApplied)
     local ready, ctx = pcall(PrepareReset, owner, pet, oldLevel)
-    if not ready or not ctx then
-        return false, RebornConfig.ERR.INTERNAL
+    if not ready or not ctx then return false, RebornConfig.ERR.INTERNAL end
+
+    local bill = GoldState(owner)
+    if not bill or not bill.archive or bill.balance < goldCost then return false, RebornConfig.ERR.GOLD end
+    local oldCount = RebornSystem.GetRebornCount(pet)
+    if oldCount >= targetCount then return false, RebornConfig.ERR.INTERNAL end
+    local crystalBefore
+    if crystalCost > 0 then
+        local known, balance = ChangeCrystal(owner, 0)
+        if not known then return false, RebornConfig.ERR.INTERNAL end
+        if balance < crystalCost then return false, RebornConfig.ERR.CRYSTAL end
+        crystalBefore = balance
     end
+    local crystalAfter = crystalBefore and crystalBefore - crystalCost
     local previous = ctx.previous
-    local plan = {
+    local levelPlan = {
         Slot = previous.Slot, Level = newLevel, Experience = 0,
         ExpMax = ctx.xp.GetRequiredExp(newLevel),
         CharmValue = math.max(previous.CharmValue, RebornSystem.GetRebirthMinCharm(pet, oldLevel)),
     }
-    local oldCount = PetPersist.Get(pet, RebornConfig.PERSIST_KEY, nil)
-    local oldPeak = PetPersist.Get(pet, PetPersist.MAX_LEVEL_FIELD, nil)
-    local crystalPaid, keepPaid, touched = false, false, false
-    local function Abort(reason, refundGold)
-        if touched then
-            local function restoreField(key, old)
-                if PetPersist.Get(pet, key, nil) ~= old then
-                    local ok, restored = pcall(PetPersist.Set, pet, key, old)
-                    if not ok or not restored then ugcprint(LOG_PREFIX .. "ResetAndPay】错误: 扩展回滚失败 " .. key) end
-                end
-            end
-            restoreField(RebornConfig.PERSIST_KEY, oldCount)
-            restoreField(PetPersist.MAX_LEVEL_FIELD, oldPeak)
+    local exactGold = bill.balance - goldCost
+    local goldAfter = goldCost == 0 and bill.raw or ProjectGold(exactGold)
+    local residualAfter = goldAfter - exactGold
+    local maxLevel = math.max(oldLevel, PetPersist.GetMaxLevel(pet))
+    -- RegistrationOrder 在当前会话内唯一，不以名称、种类或客户端请求 ID 标识宠物。
+    local identity = ctx.entry.RegistrationOrder
+    if identity == nil then return false, RebornConfig.ERR.INTERNAL end
+    local operationID = ("Rebirth:%s:%s:%d"):format(tostring(ctx.token), tostring(identity), targetCount)
+    local transactions = require("Script.Common.Utils.PetActionTransaction")
+    local function build(payload)
+        local origin = ctx.entry.OriginIndex
+        local row = origin and type(payload.PetData) == "table" and payload.PetData[origin]
+        if ctx.entry.Actor ~= pet or ctx.xp.GetSessionToken(ctx.pc) ~= ctx.token
+            or type(row) ~= "table" or row.Level ~= oldLevel or row.Experience ~= previous.Experience
+            or PetPersist.ReadRebirth(row) ~= oldCount or not PetPersist.CanMutate(pet)
+            or (row.PetExtra ~= nil and type(row.PetExtra) ~= "table")
+            or type(payload.PlayerAttributes) ~= "table" then return false, "rebirth_source_changed" end
+
+        local currentBill = GoldState(owner)
+        if not currentBill or currentBill.uid ~= bill.uid or currentBill.raw ~= bill.raw
+            or currentBill.previous ~= bill.previous then return false, "rebirth_gold_changed" end
+        if crystalBefore then
+            local key = tostring(RebornConfig.ITEM_CRYSTAL)
+            local wallet = payload.WorkMaterials
+            if type(wallet) ~= "table" or wallet[RebornConfig.ITEM_CRYSTAL] ~= nil
+                or tonumber(wallet[key]) ~= crystalBefore then return false, "rebirth_crystal_changed" end
+            wallet[key] = crystalAfter
         end
-        if keepPaid then RefundItem(owner, RebornConfig.ITEM_KEEP_LEVEL, 1) end
-        if crystalPaid then RefundItem(owner, RebornConfig.ITEM_CRYSTAL, crystalCost) end
-        if refundGold then
-            local now = GoldState(owner)
-            if not now or now.uid ~= bill.uid then
-                ugcprint(LOG_PREFIX .. "ResetAndPay】错误: 无法核对金币回滚")
-            else
-                if now.raw ~= goldBefore and ((now.raw ~= target and now.raw ~= projected)
-                    or not WriteNumber(owner, RebornConfig.GOLD_ATTR, goldBefore)
-                    or ReadNumber(owner, RebornConfig.GOLD_ATTR, nil) ~= goldBefore) then
-                    ugcprint(LOG_PREFIX .. "ResetAndPay】错误: 金币回滚失败或余额已变化")
-                end
-                if residualAfter ~= nil and now.previous ~= bill.previous
-                    and (now.previous ~= residualAfter or not SetResidual(bill, bill.previous)) then
-                    ugcprint(LOG_PREFIX .. "ResetAndPay】错误: 金币差额回滚失败或余额已变化")
-                end
-            end
+
+        local extra = row.PetExtra or {}
+        maxLevel = math.max(maxLevel, Num(extra[PetPersist.MAX_LEVEL_FIELD], 0))
+        extra[PetPersist.MAX_LEVEL_FIELD] = maxLevel
+        extra[RebornConfig.PERSIST_KEY] = targetCount
+        row.PetExtra = extra
+        row.RebirthLevel, row.Level, row.Experience = targetCount, levelPlan.Level, levelPlan.Experience
+        row.EXPMax, row.CharmValue = levelPlan.ExpMax, levelPlan.CharmValue
+        payload.PlayerAttributes.Gold = goldAfter
+        payload.PlayerAttributes.EntryGoldResidual = residualAfter
+        return require("Script.Common.Utils.TitleSystem").StagePetAchievements(payload, targetCount, nil, nil)
+    end
+    local function apply()
+        -- 只接受投影前值或同一冻结交易的目标值；重试只补还未完成的绝对投影。
+        if ctx.entry.Actor ~= pet or ctx.xp.GetSessionToken(ctx.pc) ~= ctx.token
+            or UGCGameSystem.GetPlayerPawnByPlayerController(ctx.pc) ~= owner
+            or not PetPersist.CanMutate(pet) then return false end
+        local current = GoldState(owner)
+        if not current or current.uid ~= bill.uid
+            or (current.raw ~= bill.raw and current.raw ~= goldAfter)
+            or (current.previous ~= bill.previous and current.previous ~= residualAfter) then return false end
+        local rb = RebornSystem.GetRebornCount(pet)
+        local lv, exp, cap, found = ctx.xp.GetAuthoritativeValues(ctx.pc, nil, pet)
+        if not found or (rb ~= oldCount and rb ~= targetCount) then return false end
+        if not ((lv == previous.Level and exp == previous.Experience and cap == previous.ExpMax)
+            or (lv == levelPlan.Level and exp == levelPlan.Experience and cap == levelPlan.ExpMax)) then
+            return false
         end
-        local ok, restored = pcall(ProjectReset, ctx, previous)
-        if not ok or not restored then
-            ugcprint(LOG_PREFIX .. "ResetAndPay】错误: 权威进度恢复失败, Slot=" .. tostring(previous.Slot))
+
+        local crystalDelta
+        if crystalBefore then
+            local known, amount = ChangeCrystal(owner, 0)
+            if not known or (amount ~= crystalBefore and amount ~= crystalAfter) then return false end
+            crystalDelta = crystalAfter - amount
         end
-        return false, reason
-    end
-    local ok, applied = pcall(ProjectReset, ctx, plan)
-    if not ok or not applied then
-        return Abort(RebornConfig.ERR.INTERNAL, false)
-    end
-    -- 绝对投影触发委托后再次核对，余额读取失败或变化时不可拿 0 当余额扣款。
-    local current = GoldState(owner)
-    if not current or current.raw ~= goldBefore or current.previous ~= bill.previous or current.uid ~= bill.uid then
-        return Abort(RebornConfig.ERR.GOLD, false)
-    end
-    if goldCost > 0 then
-        local written = WriteNumber(owner, RebornConfig.GOLD_ATTR, target)
-        local actual = ReadNumber(owner, RebornConfig.GOLD_ATTR, nil)
-        if not written or (actual ~= target and actual ~= projected) then
-            return Abort(RebornConfig.ERR.INTERNAL, true)
+        if current.raw ~= goldAfter then
+            if not WriteNumber(owner, RebornConfig.GOLD_ATTR, goldAfter)
+                or ReadNumber(owner, RebornConfig.GOLD_ATTR, nil) ~= goldAfter then return false end
         end
-        residualAfter = bill.residual + goldCost - (goldBefore - actual)
-        if residualAfter ~= bill.residual and not SetResidual(bill, residualAfter) then
-            return Abort(RebornConfig.ERR.INTERNAL, true)
+        if current.previous ~= residualAfter and not SetResidual(bill, residualAfter) then return false end
+        if crystalDelta and crystalDelta ~= 0 then
+            local changed, amount = ChangeCrystal(owner, crystalDelta)
+            if not changed or amount ~= crystalAfter then return false end
         end
+        if not ProjectReset(ctx, levelPlan) then return false end
+        PetPersist.SetMaxLevel(pet, maxLevel)
+        if PetPersist.GetMaxLevel(pet) < maxLevel then return false end
+        if rb ~= targetCount and not PetPersist.Set(pet, RebornConfig.PERSIST_KEY, targetCount) then return false end
+        if RebornSystem.GetRebornCount(pet) ~= targetCount then return false end
+        local meta = ctx.pc._PetRuntimeMeta and ctx.pc._PetRuntimeMeta[pet]
+        if type(meta) == "table" then meta.RebirthLevel = targetCount end
+        return true
     end
-    if crystalCost > 0 then
-        local available, before = ChangeCrystal(owner, 0)
-        if not available or before < crystalCost then return Abort(RebornConfig.ERR.CRYSTAL, true) end
-        crystalPaid = RemoveItem(owner, RebornConfig.ITEM_CRYSTAL, crystalCost)
-        if not crystalPaid then
-            -- 异常可能发生在记账后；只为已经确认的整笔扣除补回一次。
-            local read, after = ChangeCrystal(owner, 0)
-            crystalPaid = read and after == before - crystalCost
-            return Abort(RebornConfig.ERR.CRYSTAL, true)
-        end
+    local info = {
+        Count = targetCount, Level = newLevel, OldLevel = oldLevel,
+        GoldSpent = goldCost, CrystalSpent = crystalCost, KeepLevelTalisman = keep,
+        Charm = levelPlan.CharmValue, GoldMultiplier = MultiplierByCount(targetCount, "Gold"),
+        ExpMultiplier = MultiplierByCount(targetCount, "Exp"), CPMultiplier = MultiplierByCount(targetCount, "CP"),
+        NextUnlock = RebornConfig.GetUnlockText(targetCount + 1) or "",
+    }
+    local function applied()
+        pcall(function() require("Script.Common.Utils.PetEntrySystem").OnRebornChanged(pet) end)
+        pcall(function() require("Script.Common.Utils.TitleSystem").RegisterPool(ctx.pc) end)
+        pcall(function() ctx.pc:RefreshTotalCharmValue() end)
+        pcall(function() ctx.pc:RefreshAllPetWorkRates() end)
+        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordPetProgress(ctx.pc,"reborn",targetCount) end)
+        pcall(function()
+            require("Script.Common.PetShopRecommendation").Push(ctx.pc, {
+                Kind = "Rebirth", Previous = oldCount, Current = targetCount, Committed = true,
+            })
+        end)
+        if onApplied then onApplied(info) end
     end
-    if keep then
-        keepPaid = RemoveItem(owner, RebornConfig.ITEM_KEEP_LEVEL, 1)
-        if not keepPaid then return Abort(RebornConfig.ERR.KEEP, true) end
-    end
-    touched = true
-    local committed, saved = pcall(function()
-        PetPersist.SetMaxLevel(pet, oldLevel)
-        return PetPersist.GetMaxLevel(pet) >= oldLevel
-            and PetPersist.Set(pet, RebornConfig.PERSIST_KEY, targetCount) == true
-            and PetPersist.Get(pet, RebornConfig.PERSIST_KEY, nil) == targetCount
-    end)
-    if not committed or not saved then return Abort(RebornConfig.ERR.INTERNAL, true) end
-    return true, plan.CharmValue, ctx.pc
+    local costs = keep and {[RebornConfig.ITEM_KEEP_LEVEL] = 1} or {}
+    local ok, reason = transactions.Run(ctx.pc, "Rebirth", operationID, costs, build, apply, ctx.token, applied)
+    if ok then return true, nil, info end
+    if reason == "Pending" then return false, RebornSystem.ERR_PENDING end
+    ugcprint(LOG_PREFIX .. "CommitRebirth】未接纳存档操作: " .. tostring(reason))
+    return false, RebornConfig.ERR.INTERNAL
 end
 
 --- 执行一次转生（仅服务端）
@@ -533,7 +522,7 @@ end
 --- @return boolean ok
 --- @return string|nil err 错误码
 --- @return table|nil info 成功后的一次转生结果
-function RebornSystem.DoReborn(pet, useKeepTalisman)
+function RebornSystem.DoReborn(pet, useKeepTalisman, onApplied)
     local funcName = "DoReborn"
     local serverFlag = IsServerContext()
     if serverFlag ~= true then
@@ -564,39 +553,8 @@ function RebornSystem.DoReborn(pet, useKeepTalisman)
         return false, RebornConfig.ERR.KEEP
     end
 
-    local goldBefore = ReadNumber(owner, RebornConfig.GOLD_ATTR, nil)
-    local keepUsed = wantKeep
-    local newLevel = RebornConfig.GetLevelAfter(oldLevel, requiredLevel, keepUsed)
-    local paid, finalCharm, progressOwner = ResetAndPay(pet, owner, oldLevel, newLevel, goldBefore, goldCost, crystalCost, keepUsed, nextCount)
-    if not paid then
-        return false, finalCharm
-    end
-    -- 仅在成功后更新本会话已有的 Phase2 元数据；存档行由 ControllerExitGame 统一投影。
-    local meta = progressOwner and progressOwner._PetRuntimeMeta and progressOwner._PetRuntimeMeta[pet]
-    if type(meta) == "table" then meta.RebirthLevel = nextCount end
-
-    local info = {
-        Count = nextCount,
-        Level = newLevel,
-        OldLevel = oldLevel,
-        GoldSpent = goldCost,
-        CrystalSpent = crystalCost,
-        KeepLevelTalisman = keepUsed,
-        Charm = finalCharm,
-        GoldMultiplier = RebornSystem.GetMultiplier(pet, "Gold"),
-        ExpMultiplier = RebornSystem.GetMultiplier(pet, "Exp"),
-        CPMultiplier = RebornSystem.GetMultiplier(pet, "CP"),
-        NextUnlock = RebornConfig.GetUnlockText(nextCount + 1) or "",
-    }
-    ugcprint(LOG_PREFIX .. funcName .. "】关键数据: Pet=" .. tostring(pet)
-        .. ", OldLevel=" .. tostring(oldLevel)
-        .. ", NewLevel=" .. tostring(newLevel)
-        .. ", Count=" .. tostring(nextCount)
-        .. ", GoldSpent=" .. tostring(goldCost)
-        .. ", CrystalSpent=" .. tostring(crystalCost)
-        .. ", KeepTalisman=" .. tostring(keepUsed)
-        .. ", GoldMul=" .. tostring(info.GoldMultiplier))
-    return true, nil, info
+    local newLevel = RebornConfig.GetLevelAfter(oldLevel, requiredLevel, wantKeep)
+    return CommitRebirth(pet, owner, oldLevel, newLevel, goldCost, crystalCost, wantKeep, nextCount, onApplied)
 end
 
 -- ==================== 10 万级老宠一键跃迁 ====================
@@ -666,9 +624,9 @@ function RebornSystem.BatchRebirth(pet)
     end
 
     local newLevel = math.max(1, math.floor(remaining))
-    local paid, finalCharm = ResetAndPay(pet, owner, oldLevel, newLevel, goldBefore, goldSpent, 0, false, count)
+    local paid, err, result = CommitRebirth(pet, owner, oldLevel, newLevel, goldSpent, 0, false, count)
     if not paid then
-        return false, finalCharm
+        return false, err
     end
 
     local info = {
@@ -678,7 +636,7 @@ function RebornSystem.BatchRebirth(pet)
         TurnsTaken = turnsTaken,
         GoldSpent = goldSpent,
         CrystalSpent = 0,
-        Charm = finalCharm,
+        Charm = result.Charm,
         GoldMultiplier = RebornSystem.GetMultiplier(pet, "Gold"),
         ExpMultiplier = RebornSystem.GetMultiplier(pet, "Exp"),
         CPMultiplier = RebornSystem.GetMultiplier(pet, "CP"),
@@ -705,6 +663,10 @@ RebornSystem.CLIENT_RPC_RESULT = "ClientRebornResult"
 RebornSystem.RESULT_QUERY = 0 -- 仅同步状态
 RebornSystem.RESULT_OK = 1    -- 转生成功
 RebornSystem.RESULT_FAIL = 2  -- 转生失败
+RebornSystem.RESULT_PENDING = 3 -- 已接纳，等待确认，禁止重扣
+RebornSystem.ERR_PENDING = "REBIRTH_ARCHIVE_PENDING"
+local PENDING_TEXT = "转生正在核对存档，请勿重复提交"
+
 
 local RPC_INSTALLED = false
 
@@ -825,7 +787,17 @@ end
 --- @param count number 当前转生次数
 --- @param level number 当前等级
 --- @return boolean 是否已发出
-function RebornSystem.PushResult(pc, pet, code, errText, count, level)
+-- 请求标识仅用于显示关联，不能替代所有权、计数、材料和存档校验。
+local function ReadBalanceKeep(owner)
+    if not owner or not UGCBackpackSystemV2 then return nil end
+    local ok,n=pcall(function() return UGCBackpackSystemV2.GetItemCountV2(owner,RebornConfig.ITEM_KEEP_LEVEL) end)
+    if ok and type(n)=="number" and n>=0 and n<math.huge and n==math.floor(n) then return n end
+end
+local function ValidRequestId(n)
+    if type(n)=="number" and n>=1 and n<=2147483647 and n==math.floor(n) then return n end
+end
+
+function RebornSystem.PushResult(pc, pet, code, errText, count, level, requestId)
     if pc == nil or UnrealNetwork == nil then
         return false
     end
@@ -833,7 +805,8 @@ function RebornSystem.PushResult(pc, pet, code, errText, count, level)
         local bill = GoldState(GetOwner(pet)) or {}
         local balances = {
             Crystal = GetItemCount(GetOwner(pet), RebornConfig.ITEM_CRYSTAL),
-            Keep = GetItemCount(GetOwner(pet), RebornConfig.ITEM_KEEP_LEVEL),
+            Keep = ReadBalanceKeep(GetOwner(pet)),
+            RequestId = ValidRequestId(requestId),
             Gold = bill.balance, GoldResidual = bill.residual,
         }
         UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", RebornSystem.CLIENT_RPC_RESULT,
@@ -887,10 +860,18 @@ function RebornSystem.CanModifyPet(pc, pet)
     return ValidTarget(pc, pet) and HasTrustedSession(pc, pet) and PetPersist.CanMutate(pet)
 end
 
+local function RebornStorageState(pc)
+    local archive = require("Script.gamemode.ControllerExitGame")
+    local uid = UGCGameSystem.GetUIDByPlayerController(pc)
+    local pending = uid and archive.GetUnresolvedArchiveOperation(uid)
+    if pending and pending.Kind == "Rebirth" then return RebornSystem.ERR_PENDING end
+    if archive.IsPlayerBusinessBlocked(pc) ~= false then return RebornConfig.ERR.INTERNAL end
+end
+
 --- 主界面普通转生红点。只在 DS 读取本人登记宠物和实际账本，保级符为可选项。
 function RebornSystem.HasRebornReady(pc)
     if not pc or IsServerContext() ~= true or not pc:HasAuthority()
-        or pc._PlayerArchiveTrusted ~= true or pc._ArchiveExitStarted then return false end
+        or pc._PlayerArchiveTrusted ~= true or pc._ArchiveExitStarted or RebornStorageState(pc) then return false end
     local entries = require("Script.gamemode.ExpLevelUp").GetProgressEntries(pc)
     for _, entry in ipairs(entries or {}) do
         local pet = entry.Actor
@@ -904,41 +885,39 @@ function RebornSystem.HasRebornReady(pc)
 end
 
 --- 只接受与发起确认时转生次数一致的请求，重放、重复提交和过期请求不扣费。
-function RebornSystem.ServerRPC_Reborn(pc, pet, useKeepTalisman, expected)
+function RebornSystem.ServerRPC_Reborn(pc, pet, useKeepTalisman, expected, requestId)
     local funcName = "ServerRPC_Reborn"
     if not ValidTarget(pc,pet) or InFlight[pet] then return false end
     local current = RebornSystem.GetRebornCount(pet)
     if type(useKeepTalisman) ~= "boolean" or type(expected) ~= "number" or expected ~= current
         or not HasTrustedSession(pc, pet) or not PetPersist.CanMutate(pet) then
-        RebornSystem.PushResult(pc,pet,RebornSystem.RESULT_FAIL,"请刷新并重新确认转生",current,RebornSystem.GetLevel(pet))
+        RebornSystem.PushResult(pc,pet,RebornSystem.RESULT_FAIL,"请刷新并重新确认转生",current,RebornSystem.GetLevel(pet),requestId)
+        return false
+    end
+    local storage = RebornStorageState(pc)
+    if storage then
+        RebornSystem.PushResult(pc, pet, storage == RebornSystem.ERR_PENDING and RebornSystem.RESULT_PENDING or RebornSystem.RESULT_FAIL,
+            storage == RebornSystem.ERR_PENDING and PENDING_TEXT or "另有存档操作，请稍后刷新", current, RebornSystem.GetLevel(pet), requestId)
+        return false
+    end
+    if useKeepTalisman and require("Script.Common.Utils.BackpackArchiveHelper").GetRestoreState(pc) ~= "Ready" then
+        RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_FAIL, "背包正在恢复，请稍后刷新", current, RebornSystem.GetLevel(pet), requestId)
         return false
     end
     InFlight[pet] = true
-    local called, ok, err, info = pcall(RebornSystem.DoReborn, pet, useKeepTalisman)
+    local called, ok, err = pcall(RebornSystem.DoReborn, pet, useKeepTalisman, function(info)
+        RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_OK, "", info.Count, info.Level, requestId)
+    end)
     InFlight[pet] = nil
     if not called then
         ugcprint(LOG_PREFIX .. "ServerRPC_Reborn】异常，停止重复提交并请求核对")
-        ok, err = false, RebornConfig.ERR.INTERNAL
+        ok, err = false, RebornStorageState(pc) or RebornConfig.ERR.INTERNAL
     end
-    if ok then
-        pcall(function() require("Script.Common.Utils.PetEntrySystem").OnRebornChanged(pet) end)
-        pcall(function() pc:RefreshTotalCharmValue() end)
-        pcall(function() pc:RefreshAllPetWorkRates() end)
-        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordPetProgress(pc,"reborn",current+1) end)
-        -- 推荐失败不能打断已提交转生的结果回包。
-        local sent, reason = pcall(function()
-            require("Script.Common.PetShopRecommendation").Push(pc, {
-                Kind = "Rebirth", Previous = current,
-                Current = info and info.Count or RebornSystem.GetRebornCount(pet), Committed = true,
-            })
-        end)
-        if not sent then ugcprint(LOG_PREFIX .. funcName .. "】商城推荐失败: " .. tostring(reason)) end
-        RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_OK, "",
-            info and info.Count or RebornSystem.GetRebornCount(pet),
-            info and info.Level or RebornSystem.GetLevel(pet))
-    else
-        RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_FAIL, RebornConfig.GetErrorText(err),
-            RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet))
+    if not ok then
+        local pending = err == RebornSystem.ERR_PENDING
+        RebornSystem.PushResult(pc, pet, pending and RebornSystem.RESULT_PENDING or RebornSystem.RESULT_FAIL,
+            pending and PENDING_TEXT or RebornConfig.GetErrorText(err),
+            RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet), requestId)
     end
     ugcprint(LOG_PREFIX .. funcName .. "】出口: Ok=" .. tostring(ok) .. ", Err=" .. tostring(err))
 end
@@ -962,20 +941,10 @@ function RebornSystem.ServerRPC_BatchRebirth(pc, pet)
             RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet))
         return
     end
-    local beforeShopReborn=RebornSystem.GetRebornCount(pet) -- 批量转生只触发一次
+    if not HasTrustedSession(pc, pet) or not PetPersist.CanMutate(pet) or RebornStorageState(pc) then return false end
     local ok, err, info = RebornSystem.BatchRebirth(pet)
     if ok then
-        -- 推荐失败不能打断已提交转生的结果回包。
-        local sent, reason = pcall(function()
-            require("Script.Common.PetShopRecommendation").Push(pc, {
-                Kind = "Rebirth", Previous = beforeShopReborn,
-                Current = info and info.Count or RebornSystem.GetRebornCount(pet), Committed = true,
-            })
-        end)
-        if not sent then ugcprint(LOG_PREFIX .. funcName .. "】商城推荐失败: " .. tostring(reason)) end
-        RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_OK, "",
-            info and info.Count or RebornSystem.GetRebornCount(pet),
-            info and info.Level or RebornSystem.GetLevel(pet))
+        RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_OK, "", info.Count, info.Level)
     else
         RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_FAIL, RebornConfig.GetErrorText(err),
             RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet))
@@ -986,7 +955,7 @@ end
 --- 服务端 RPC：只查状态（客户端打开界面时先同步一次真实转生次数）
 --- @param pc userdata 玩家控制器
 --- @param pet userdata 宠物 Actor
-function RebornSystem.ServerRPC_QueryReborn(pc, pet)
+function RebornSystem.ServerRPC_QueryReborn(pc, pet, requestId)
     if IsServerContext() == false then
         return
     end
@@ -994,17 +963,24 @@ function RebornSystem.ServerRPC_QueryReborn(pc, pet)
         local ok, pawn = pcall(function() return pc and UGCGameSystem.GetPlayerPawnByPlayerController(pc) end)
         if ok and pawn and pet and GetOwner(pet) == pawn then
             RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_FAIL, "宠物数据未就绪，请稍后刷新",
-                RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet))
+                RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet), requestId)
         end
         return
     end
     if not HasTrustedSession(pc, pet) or not PetPersist.CanMutate(pet) then
         RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_FAIL, "宠物数据未就绪，请稍后刷新",
-            RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet))
+            RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet), requestId)
+        return
+    end
+    local storage = RebornStorageState(pc)
+    if storage then
+        RebornSystem.PushResult(pc, pet, storage == RebornSystem.ERR_PENDING and RebornSystem.RESULT_PENDING or RebornSystem.RESULT_FAIL,
+            storage == RebornSystem.ERR_PENDING and PENDING_TEXT or "另有存档操作，请稍后刷新",
+            RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet), requestId)
         return
     end
     RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_QUERY, "",
-        RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet))
+        RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet), requestId)
 end
 
 --- 客户端 RPC：接收转生结果 / 状态同步（服务端 -> 客户端）
@@ -1028,7 +1004,7 @@ function RebornSystem.ClientRebornResult(pc, pet, code, errText, count, level, b
     -- 客户端把权威次数写进 PetPersist 内存缓存，界面/倍率展示即以它为准
     if pet ~= nil and safeCount >= 0 and safeCount <= RebornConfig.MAX_TIMES then
         if safeCount < RebornSystem.GetRebornCount(pet) then return end
-        PetPersist.Set(pet, RebornConfig.PERSIST_KEY, safeCount)
+        if resultCode ~= RebornSystem.RESULT_PENDING then PetPersist.Set(pet, RebornConfig.PERSIST_KEY, safeCount) end
     else
         return
     end
@@ -1037,7 +1013,7 @@ function RebornSystem.ClientRebornResult(pc, pet, code, errText, count, level, b
     local presented = DispatchResult(pet, resultCode, tostring(errText or ""), safeCount, tonumber(level) or 0, balances)
 
     -- 页面有独立成功回执时不叠加飘字；页面关闭或控件不可用时仍走原有提示。
-    if resultCode ~= RebornSystem.RESULT_QUERY and pc ~= nil and not (resultCode == RebornSystem.RESULT_OK and presented) then
+    if resultCode ~= RebornSystem.RESULT_QUERY and pc ~= nil and not presented then
         local tipText = nil
         if resultCode == RebornSystem.RESULT_OK then
             tipText = "转生成功，当前第 " .. tostring(safeCount) .. " 转"
@@ -1105,13 +1081,13 @@ end
 --- @param pc userdata 玩家控制器
 --- @param pet userdata 宠物 Actor
 --- @return boolean 是否已发出
-function RebornSystem.RequestQuery(pc, pet)
+function RebornSystem.RequestQuery(pc, pet, requestId)
     if pc == nil or pet == nil or UnrealNetwork == nil then
         return false
     end
     RebornSystem.InstallRPC()
     local ok = pcall(function()
-        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", RebornSystem.SERVER_RPC_QUERY, pet)
+        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", RebornSystem.SERVER_RPC_QUERY, pet, ValidRequestId(requestId))
     end)
     return ok and true or false
 end
@@ -1121,13 +1097,13 @@ end
 --- @param pet userdata 宠物 Actor
 --- @param useKeepTalisman boolean|nil 是否使用保级符
 --- @return boolean 是否已发出
-function RebornSystem.RequestReborn(pc, pet, useKeepTalisman)
+function RebornSystem.RequestReborn(pc, pet, useKeepTalisman, requestId)
     if pc == nil or pet == nil or UnrealNetwork == nil then
         return false
     end
     RebornSystem.InstallRPC()
     local ok = pcall(function()
-        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", RebornSystem.SERVER_RPC_REBORN, pet, useKeepTalisman == true, RebornSystem.GetRebornCount(pet))
+        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", RebornSystem.SERVER_RPC_REBORN, pet, useKeepTalisman == true, RebornSystem.GetRebornCount(pet), ValidRequestId(requestId))
     end)
     return ok and true or false
 end

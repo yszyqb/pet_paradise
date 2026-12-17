@@ -75,15 +75,17 @@ local function ShowEntry(entry)
 
     local ok, err = pcall(function()
         local fullPath = UGCGameSystem.GetUGCResourcesFullPath(entry.UIPath)
-        -- 仅打工牌启用视野和遮挡剔除，其他共用注册表的区域保持原设置。
+        -- 二级矿区的大型岩体会遮住中心挂点，仍保留出屏剔除。
         local isWorkPlate = entry.UIPath == "Asset/Blueprint/Prefabs/UI/districtDisplay/Work.Work_C"
+        local cfg = isWorkPlate and require("Script.Common.Utils.WorkAreaConfig").Get(entry.WorkAreaId)
+        local hideOccluded = isWorkPlate and not (cfg and cfg.PlateOffsetZ)
         entry.InstanceIndex = UGCWidgetManagerSystem.AddObjectPositionUI(
             entry.Actor,
             fullPath,
             entry.Offset or DEFAULT_OFFSET,
             true,
             isWorkPlate, -- OutViewHide
-            isWorkPlate, -- BeOcclusionHide
+            hideOccluded, -- BeOcclusionHide
             true
         )
         ugcprint("【WorkDistrictDisplayRegistry+ShowEntry】分支: AddObjectPositionUI 完成 InstanceIndex="
@@ -165,6 +167,7 @@ function WorkDistrictDisplayRegistry.Register(workId, groupId, actor, uiPath, of
     end
 
     local entry = {
+        WorkAreaId = tostring(workId):match("^WorkArea_(.+)$"),
         GroupId = groupId,
         Actor = actor,
         UIPath = uiPath,

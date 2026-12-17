@@ -927,7 +927,8 @@ end
 
 --- 客户端：新手引导传送完成后恢复玩家移动输入和移动组件。
 --- @param wasInRide boolean 传送前是否处于娱乐设施，仅用于诊断日志
-function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide)
+--- @param workYaw number|nil 打工区传送方向，由服务端按落点计算
+function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide, workYaw)
     --[[ output log disabled ]]
     if not self then
         ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】错误: self为空")
@@ -959,6 +960,12 @@ function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide)
             --[[ output log disabled ]]
         else
             --[[ output log disabled ]]
+        end
+
+        if type(workYaw) == "number" then
+            local rotation = {Roll=0, Pitch=0, Yaw=workYaw}
+            if PlayerPawn then pcall(function() PlayerPawn:K2_SetActorRotation(rotation, true) end) end
+            pcall(UGCPlayerControllerSystem.SetControlRotation, self, rotation)
         end
 
         -- 传送会打断护理动作，只需保证动画仍由动画蓝图驱动。
@@ -3029,7 +3036,7 @@ function CF_FWDRPC.ClientSyncRankPrivacyState(self, uid, state)
     ugcprint("【CF_FWDRPC+ClientSyncRankPrivacyState】出口: UID=" .. tostring(effectiveUID) .. ", State=" .. tostring(effectiveState) .. ", Saved=" .. tostring(saved))
 end
 
-function CF_FWDRPC.ClientTitleBook(self, key, ok, action, ownedKeys, unread, revision, request)
+function CF_FWDRPC.ClientTitleBook(self, key, ok, action, ownedKeys, unread, revision, request, assists, unseen, offer, spent)
     if self:HasAuthority() or type(revision)~="number" or revision~=math.floor(revision)
         or revision<1 or revision>=math.huge or revision<=(self._TitleSnapshotRevision or 0) then return end
     self._TitleSnapshotRevision=revision
@@ -3050,6 +3057,16 @@ function CF_FWDRPC.ClientTitleBook(self, key, ok, action, ownedKeys, unread, rev
         end
     end
     if not titles.ApplySnapshot(self,{Unlocked=unlocked,Wearing=key},held) then return end
+    self._TitleAssistCount = tonumber(assists) or 0
+    self._TitleShopSpendCoins = type(spent)=="number" and spent>=0 and spent or nil
+    local remaining={}
+    if type(unseen)=="string" then
+        for name in unseen:gmatch("[^,]+") do
+            if unlocked[name] or held[name] then remaining[name]=true end
+        end
+    end
+    self._TitleUnreadKeys=remaining
+    self._TitleClickOffer=type(offer)=="number" and offer>0 and offer or nil
     local changed = self._TitleUnread ~= unread
     self._TitleUnread = unread
     if changed then
@@ -3057,7 +3074,7 @@ function CF_FWDRPC.ClientTitleBook(self, key, ok, action, ownedKeys, unread, rev
         if hud and hud.RefreshSystemDots then pcall(hud.RefreshSystemDots,hud) end
     end
     local view = self.TitleBookView
-    if view and action~="viewed" then view:ReceiveTitle(titles.GetWearing(self), true, action,revision,request) end
+    if view then view:ReceiveTitle(titles.GetWearing(self), true, action,revision,request) end
 end
 
 -- 与服务端显式白名单对应，冷启动时即能接收查询回执。

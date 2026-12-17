@@ -14,6 +14,10 @@
 
 local WorkAreaConfig = {}
 
+-- PlateOffsetZ 为二级矿区工作牌相对 Actor 原点的高度（厘米），不改变交互盒。
+-- 近处从 3 米起，距离每增加 1 米，挂点升高 0.30 米，远端保留原高度的 85%。
+WorkAreaConfig.MINE_PLATE = { NearZ = 300, RisePerCm = 0.30, FarScale = 0.85 }
+
 -- 0 转时能到的最高区（老区），GetMaxUnlocked 的兜底返回值
 WorkAreaConfig.LEGACY_MAX_AREA_ID = "WorkingArea_10"
 
@@ -88,6 +92,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_11 = {
         AreaId = "WorkingArea_11",
         Index = 11,
+        PlateOffsetZ = 1200,
         Name = "初级打工区",
         DisplayName = "11区·初级打工区",
         RebornReq = 1,
@@ -106,6 +111,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_12 = {
         AreaId = "WorkingArea_12",
         Index = 12,
+        PlateOffsetZ = 1400,
         Name = "入门打工区",
         DisplayName = "12区·入门打工区",
         RebornReq = 2,
@@ -124,6 +130,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_13 = {
         AreaId = "WorkingArea_13",
         Index = 13,
+        PlateOffsetZ = 1400,
         Name = "进阶打工区",
         DisplayName = "13区·进阶打工区",
         RebornReq = 3,
@@ -142,6 +149,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_14 = {
         AreaId = "WorkingArea_14",
         Index = 14,
+        PlateOffsetZ = 1000,
         Name = "精英工作区",
         DisplayName = "14区·精英工作区",
         RebornReq = 4,
@@ -160,6 +168,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_15 = {
         AreaId = "WorkingArea_15",
         Index = 15,
+        PlateOffsetZ = 1100,
         Name = "高级打工区",
         DisplayName = "15区·高级打工区",
         RebornReq = 5,
@@ -178,6 +187,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_16 = {
         AreaId = "WorkingArea_16",
         Index = 16,
+        PlateOffsetZ = 1300,
         Name = "资深打工区",
         DisplayName = "16区·资深打工区",
         RebornReq = 6,
@@ -196,6 +206,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_17 = {
         AreaId = "WorkingArea_17",
         Index = 17,
+        PlateOffsetZ = 1600,
         Name = "专家打工区",
         DisplayName = "17区·专家打工区",
         RebornReq = 8,
@@ -214,6 +225,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_18 = {
         AreaId = "WorkingArea_18",
         Index = 18,
+        PlateOffsetZ = 1500,
         Name = "大师打工区",
         DisplayName = "18区·大师打工区",
         RebornReq = 10,
@@ -232,6 +244,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_19 = {
         AreaId = "WorkingArea_19",
         Index = 19,
+        PlateOffsetZ = 1000,
         Name = "宗师打工区",
         DisplayName = "19区·宗师打工区",
         RebornReq = 12,
@@ -250,6 +263,7 @@ WorkAreaConfig.AREAS = {
     WorkingArea_20 = {
         AreaId = "WorkingArea_20",
         Index = 20,
+        PlateOffsetZ = 1800,
         Name = "王者打工区",
         DisplayName = "20区·王者打工区",
         RebornReq = 15,

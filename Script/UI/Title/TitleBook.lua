@@ -27,7 +27,7 @@ local hints={
     Dex_5="图鉴5级", Dex_10="图鉴10级", Dex_15="图鉴15级",
     Guide_7D="成长终极关", Affix_Red1="首条红词条", Affix_Red4="单宠4条红",
     Star_Max1="任意宠满5星", Social_100="助力100次", Sign_30="签到满30天",
-    Pass_68="典藏通行证", VIP_198="消费198元", VIP_648="消费648元",
+    Pass_68="全神殿1级",
 }
 local colors={
     dark={R=.27,G=.15,B=.08,A=1},
@@ -43,7 +43,14 @@ local function fontSize(w,size)
         if f.Size~=size then f.Size=size; w:SetFont(f) end
     end)
 end
-local function condition(t)
+local function condition(t,pc)
+    if t.ShopSpendTargetCoins and pc and pc._TitleShopSpendCoins then
+        return string.format("商店累计消费达到 %d 元（%d/%d 绿洲币）",
+            t.ShopSpendTargetCoins/10,pc._TitleShopSpendCoins,t.ShopSpendTargetCoins)
+    end
+    if t.Key=="Social_100" and pc and pc._TitleAssistCount then
+        return "累计为其他玩家的宠物助力 "..pc._TitleAssistCount.."/100 次"
+    end
     if t.Key=="YueKa" then return "打工月卡附赠 · 永久解锁" end
     if t.Dynamic then return t.Obtain:gsub("（榜 %d+）","").."，且积分大于 0" end
     if t.Key=="Dex_5" or t.Key=="Dex_10" or t.Key=="Dex_15" then
@@ -51,9 +58,13 @@ local function condition(t)
     end
     return (t.Obtain:gsub("（沿用旧逻辑）",""))
 end
-local function hint(t)
+local function hint(t,pc)
     local coins=tonumber(t.ShopSpendTargetCoins)
-    if coins and coins>0 then return "消费"..string.format("%g",coins/10).."元" end
+    if coins and coins>0 then
+        -- 小卡显示本档进度，详情保留实际累计消费。
+        local spent=pc and pc._TitleShopSpendCoins
+        return (spent and math.min(spent,coins) or "--").."/"..coins.."绿洲币"
+    end
     return hints[t.Key] or t.Category
 end
 local function status(self,id)
@@ -67,7 +78,8 @@ local function format(k,v)
     if k=="GlobalBroadcast" then return "开启" end
     if k=="WorkTimeReduce" then return "-"..v.." 秒" end
     if k=="PerfectMul" then return "+"..v.."×" end
-    if k=="BoostLimitAdd" or k=="AttrCapAdd" or k=="CareRestoreAdd" then return "+"..v end
+    if k=="BoostLimitAdd" then return "+"..v.." 次" end
+    if k=="AttrCapAdd" or k=="CareRestoreAdd" then return "+"..v end
     local value=string.format("%.2f",100*v):gsub("0+$",""):gsub("%.$","")
     return (k=="PolishCostReduce" and "-" or "+")..value.."%"
 end
@@ -200,6 +212,30 @@ local function summary(t,wear)
     return table.concat(words,"\n")
 end
 
+-- 每个可见位置复用一枚红点，筛选后按当前卡片的称号键重新绑定。
+local function cardDot(self,i,frame,key,x,y,w)
+    local dot=self.cardDots[i]
+    if not (key and self.pc._TitleUnreadKeys and self.pc._TitleUnreadKeys[key]) then
+        display(dot,false)
+        return
+    end
+    if not dot then
+        self.dotTexture=self.dotTexture or UGCObjectUtility.LoadObject("/pet_paradise/TuPian/RenWu/RenWu_RedDot.RenWu_RedDot")
+        if not self.dotTexture then return end
+        dot=UGCObjectUtility.NewObject(UGCObjectUtility.GetObjectOuter(frame),UGCObjectUtility.GetObjectClass(frame),"")
+        if not dot then return end
+        display(dot,false)
+        dot:SetBrushFromTexture(self.dotTexture,false)
+        local slot=frame:GetParent():AddChildToCanvas(dot)
+        if not slot then return end
+        self.cardDots[i]=dot
+        slot:SetLayout(frame.Slot:GetLayout())
+        slot:SetZOrder(4) -- 与佩戴标记同层，高于牌面，低于弹窗。
+    end
+    place(dot,x+w-24,y+3,21,21)
+    display(dot,true)
+end
+
 local function card(self,i,id,count)
     local t=rows[id]
     local frame,icon,label,button=self["TBFrame"..i],self["TBArt"..i],self["TBLabel"..i],self["TBChoose"..i]
@@ -211,7 +247,7 @@ local function card(self,i,id,count)
     if i<=4 then
         for j=1,5 do display(self["TBDetail"..i.."Row"..j],large) end
     end
-    if not t then return end
+    if not t then display(self.cardDots[i],false); return end
     local x,y,w,h=({602,855,1107,1360,1613})[(i-1)%5+1],({162,343,524,706})[math.floor((i-1)/5)+1],234,166
     local skin=id==self.selected and "Pick" or "Card"
     local gallery=self.tab==2 and not self.category and count==8
@@ -223,7 +259,7 @@ local function card(self,i,id,count)
         y=169
         if wide then x=610+(i-1)%2*627 y=169+math.floor((i-1)/2)*358 end
         skin=({"Solo","Pair","Tall","Wide"})[count]..(id==self.selected and "Pick" or "")
-        local title="条件："..condition(t)
+        local title="条件："..condition(t,self.pc)
         local values={title,"收集加成",summary(t,false),"佩戴专属",summary(t,true)}
         local center=x+(wide and 108 or w/2)
         local width=wide and 206 or math.min(350,w-28)
@@ -235,7 +271,7 @@ local function card(self,i,id,count)
             place(line,wide and x+218 or x+8,y+off,wide and 370 or w-16,(j==3 or j==5) and 90 or 40)
             if j==1 then
                 fontSize(line,16)
-                if wide or count==3 then v="条件："..(hints[t.Key] or t.Category) end
+                if wide or count==3 then v="条件："..hint(t,self.pc) end
                 ink(line,colors.dark)
             end
             line:SetText(v)
@@ -255,14 +291,18 @@ local function card(self,i,id,count)
     place(button,x,y,w,h)
     image(self,frame,skin)
     local has=self.available[id]
+    local painted=pcall(cardDot,self,i,frame,has and t.Key,x,y,w)
+    if not painted then display(self.cardDots[i],false) end
     -- 图鉴允许预览所有动图，是否持有只影响卡面明暗、状态文字和佩戴权限。
     bindPlate(self,icon,t.Key)
     local shade=has and 1 or .79
     pcall(function() icon:SetColorAndOpacity({R=shade,G=shade,B=shade,A=has and 1 or .82}) end)
     local labelText,color=status(self,id)
-    fontSize(label,(large or gallery) and 17 or 15)
+    local spend=t.ShopSpendTargetCoins
+    fontSize(label,(large or gallery) and 17 or (spend and 14 or 15))
     ink(label,color)
-    label:SetText(labelText..(gallery and "\n" or " · ")..hint(t))
+    local separator=(gallery or (large and spend)) and "\n" or (spend and " " or " · ")
+    label:SetText(labelText..separator..hint(t,self.pc))
     if id==self.worn then
         display(self.TBBadge,true)
         display(self.TBBadgeText,true)
@@ -338,7 +378,7 @@ function Book:Refresh()
         self.TBKind:SetText(t.Category)
         self.TBDuration:SetText(t.Dynamic and "实时" or t.Duration)
         -- 固定两行正文与加成区留出间隔；长条件拆在自然语义边界。
-        local details=condition(t)
+        local details=condition(t,self.pc)
         local spend=t.Category=="累计消费"
         if t.Dynamic then details=details:gsub("，且积分", " · 积分")
         elseif spend then details=details:gsub("（","\n（",1) end
@@ -360,7 +400,9 @@ function Book:Refresh()
             or monthly and "查看打工月卡说明"
             or not self.synced and "等待称号状态同步"
             or t.Dynamic and "达成榜单条件后可佩戴"
-            or t.ShopSpendTargetCoins and "消费进度待同步" or "解锁后可佩戴"
+            or t.ShopSpendTargetCoins and (self.pc._TitleShopSpendCoins and
+                ("还差 "..math.max(0,t.ShopSpendTargetCoins-self.pc._TitleShopSpendCoins).." 绿洲币") or "消费进度待同步")
+            or "解锁后可佩戴"
         ink(self.TBActionText,active and colors.dark or colors.muted)
         self.TBActionText:SetText(text)
     end
@@ -408,7 +450,7 @@ local function sourceDetail(self,data)
     if not r then return end
     self.TBDialog:SetText(r.Name.." · 获取途径")
     display(self.TBInfo,true)
-    local tip=condition(r)
+    local tip=condition(r,self.pc)
     data[1]={"P12","返回列表","back"}
     if Titles.IsUnlocked(self.pc,r.Key) then
         tip=tip.."\n\n当前可佩戴该称号。"
@@ -531,20 +573,19 @@ function Book:ReceiveTitle(key,ok,action,revision,request)
     end
     if self.supplyReady and Titles.IsUnlocked(self.pc,"YueKa") then Supply.Observe(self.pc,"YueKa",1) end
     self:Refresh()
-    local all=not self.mode and self.tab==0 and not self.category and self.owned>0
-    if ok and all and Titles.HasUnread(self.pc) then
-        if asked and revision==self.pc._TitleSnapshotRevision then
-            -- Refresh 已完成，无前景弹窗/分类遮挡；没有成功展示就不回执。
-            pcall(UnrealNetwork.CallUnrealRPC,self.pc,self.pc,"KHDRPC_Call","ServerRPC_TitleBook","viewed",revision)
-        elseif action=="notify" and not self.titleRequest then
-            self:RequestBookView()
-        end
-    end
     if self.mode then self:Popup(self.mode) end
     if action=="wear" then
         self.pending=nil
         self:Notify(not ok and "保存失败，请重试" or self.worn and ("已佩戴 · "..rows[self.worn].Name) or "已取下称号")
     end
+end
+
+function Book:MarkTitleViewed(id)
+    local pc=self.pc
+    local key=rows[id] and rows[id].Key
+    if not key or not pc._TitleClickOffer or not (pc._TitleUnreadKeys and pc._TitleUnreadKeys[key]) then return end
+    -- 客户端只提交点过的称号，保存回读成功后的快照决定是否熄灭。
+    UnrealNetwork.CallUnrealRPC(pc,pc,"KHDRPC_Call","ServerRPC_TitleBook","viewed",pc._TitleClickOffer,key)
 end
 
 function Book:RequestWear()
@@ -665,6 +706,7 @@ function Book:Construct()
     LayoutActions(self)
     self.open=true
     self.supplyReady,self.synced,self.syncFailed=false,false,false
+    self.cardDots={}
     self.handlers,self.textures={},{}
     self.plateStates,self.plateClock={},0
     self.serial,self.noticeId,self.tab=0,0,0
@@ -698,6 +740,7 @@ function Book:Construct()
         if not self.worn then self:Notify(self.owned==0 and "暂未获得称号" or "选择称号后点击佩戴") return end
         self.selected,self.tab,self.category=self.worn,0,nil
         self:Refresh()
+        self:MarkTitleViewed(self.worn)
         self:Notify("已定位当前佩戴的称号")
     end)
     for i=0,2 do
@@ -727,6 +770,7 @@ function Book:Construct()
             if self.mode then return end
             self.selected=id
             self:Refresh()
+            self:MarkTitleViewed(id)
             Motion.PlayButtonTap(self,self.TBHero,"hero")
         end)
     end
@@ -741,6 +785,8 @@ end
 function Book:Destruct()
     Supply.Close(self)
     self.sourceOptions,self.monthlyOffer=nil,nil
+    for _,dot in pairs(self.cardDots or {}) do dot:RemoveFromParent() end
+    self.cardDots,self.dotTexture=nil,nil
     self.plateAnimations,self.plateStates,self.plateClock=nil,nil,nil
     self.open=false
     self.titleRequest=nil

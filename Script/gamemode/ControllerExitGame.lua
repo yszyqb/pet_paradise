@@ -523,6 +523,7 @@ function ControllerExitGame.ReadTrustedPlayerArchive(Controller, purpose, contex
             Snapshot = DeepCopyArchiveValue(copy),
             At = TimeUtils.GetCurrentTimeSec(),
         }
+        if readPurpose == "LoginLoad" then Controller._PetArchiveFence = nil end
         Controller._ArchiveTrust = trust
         Controller._ArchiveBootstrapUnverified = false
         readContext.Source = trust.Source
@@ -620,6 +621,13 @@ function ControllerExitGame.ReadTrustedPlayerArchive(Controller, purpose, contex
     if normalizedDown then
         readContext.Detail = "shape_normalized"
         copy = normalizedCopy
+    end
+    -- 同一控制器刚提交的已知批次尚不可见时，不准在旧读上构建下一份整档。
+    local fence = Controller._PetArchiveFence
+    if readPurpose ~= "LoginLoad" and fence and (type(copy.ArchiveCommit) ~= "table"
+        or copy.ArchiveCommit.BatchId ~= fence) then
+        readContext.Detail = "write_not_visible"
+        return nil, "ReadUnavailable", readContext
     end
     local shapeOk, shapeCode, shapeDetail = ValidateTrustedArchiveShape(copy)
     if not shapeOk then
@@ -769,6 +777,7 @@ function ControllerExitGame.IsPlayerBusinessBlocked(Controller)
     if pendingExit ~= nil then
         return true, "pending_exit_archive"
     end
+    if ArchiveSaveStates[uidKey] == "Preparing" then return true, "preparing" end
     local unresolvedOperation = ControllerExitGame.GetUnresolvedArchiveOperation(playerUID)
     if unresolvedOperation ~= nil then
         return true, "unresolved_operation:" .. tostring(unresolvedOperation.OperationID)
@@ -814,6 +823,10 @@ end
 --- @return string 判定说明
 local OFFLINE_PET_CHECK_FIELDS = { "Level", "Experience", "EXPMax", "WorkCount", "Behavior", "WorkingLevel", "Size", "Reducing", "CharmValue" } -- 离线操作所属宠物字段
 
+local function SamePetArchive(a,b)
+    return type(a) == "table" and type(b) == "table" and ArchiveValueEquals(a,b) and ArchiveValueEquals(b,a)
+end
+
 local function IsArchiveOperationVisible(record, archiveData)
     if type(archiveData) ~= "table" then
         return false, "readback_not_table"
@@ -821,6 +834,10 @@ local function IsArchiveOperationVisible(record, archiveData)
     local expected = record.Data
     if type(expected) ~= "table" then
         return false, "operation_data_invalid"
+    end
+    if record.PetAction then
+        -- 旧的单向比较漏掉了应删除的背包键、词条槽和卸下的称号。
+        return SamePetArchive(archiveData, expected), "pet_manifest"
     end
     if record.Kind == "OfflineIncome" then
         local expectedAttributes = expected.PlayerAttributes
@@ -966,6 +983,9 @@ local function SubmitArchiveOperationOnce(record, stage, reason, nowSec)
         return UGCPlayerStateSystem.SavePlayerArchiveData(record.UID, DeepCopyArchiveValue(record.Data))
     end)
     record.InFlight = false
+    if not record.PetAction and record.Controller and (not callOk or apiResult ~= false) then
+        record.Controller._PetArchiveFence = record.BatchId
+    end
     LogArchiveWriteAfter(traceBatch, FormatArchiveApiOutcome(true, callOk, apiResult, apiResult, "not_reached"))
     if not callOk then
         record.State = OPERATION_STATE_SUBMIT_UNKNOWN
@@ -988,7 +1008,7 @@ end
 --- @param token number|nil 发起时捕获的 session token
 --- @return table|nil 操作记录
 --- @return string 结果码
-function ControllerExitGame.PrepareArchiveOperation(Controller, operationID, kind, build, token)
+function ControllerExitGame.PrepareArchiveOperation(Controller, operationID, kind, build, token, petAction)
     if not Controller or not Controller:HasAuthority() then
         return nil, "NoAuthority"
     end
@@ -1033,10 +1053,15 @@ function ControllerExitGame.PrepareArchiveOperation(Controller, operationID, kin
     if readCode ~= "TrustedArchive" or type(latestData) ~= "table" then
         return nil, "ArchiveReadBlocked:" .. tostring(readCode)
     end
+    -- 同一 UID 的其他存档流程及构建期间的重入均不得接受草案。
+    local base = petAction and DeepCopyArchiveValue(latestData) or nil
+    if ArchiveSaveStates[uidKey] ~= nil then return nil, "ArchiveBusy" end
+    ArchiveSaveStates[uidKey] = "Preparing"
     local payload, applyPlan, buildReason = nil, nil, nil
     local buildOk, buildError = pcall(function()
         payload, applyPlan, buildReason = build(latestData, readContext)
     end)
+    ArchiveSaveStates[uidKey] = nil
     if not buildOk then
         return nil, "BuildException:" .. tostring(buildError)
     end
@@ -1047,8 +1072,16 @@ function ControllerExitGame.PrepareArchiveOperation(Controller, operationID, kin
     if batchId == nil or batchId == "" then
         return nil, "BatchUnavailable"
     end
+    if not ControllerExitGame.IsArchiveReadContextCurrent(Controller, readContext)
+        or ControllerExitGame.HasUnresolvedArchiveOperation(playerUID)
+        or PendingExitArchives[uidKey] then return nil, "OwnerChanged" end
     SetArchiveCommitBatch(payload, batchId)
+    if petAction and payload.PetDebitJournal and payload.PetDebitJournal.Batch == false then
+        payload.PetDebitJournal.Batch = batchId
+    end
     local record = {
+        PetAction = petAction == true,
+        PetBase = base,
         OperationID = opID,
         Kind = tostring(kind or "OnlineOperation"),
         UID = tonumber(playerUID) or playerUID,
@@ -1115,18 +1148,31 @@ function ControllerExitGame.AdvanceArchiveOperation(Controller, operationID, tok
         -- 形态归一化：平台在 PIE 下可能原样返回 {uid={seq={业务键}}} 嵌套档，
         -- 不下钻就永远比不到业务字段，操作会一直停在未确认状态。
         local normalizedResult = NormalizeArchiveRootShape(readResult) -- 归一化后的业务根表
+        -- 平台不支持 CAS。提交前再读一次，基线变化即取消；已发出的请求只读不重交。
+        if record.PetAction and type(normalizedResult) == "table" then
+            local valid = ValidateTrustedArchiveShape(normalizedResult)
+            if not valid then return false, "PetSourceChanged", nil end
+            if record.State == OPERATION_STATE_PREPARED and not SamePetArchive(normalizedResult,record.PetBase) then
+                return false, "PetSourceChanged", nil
+            end
+        elseif record.PetAction then return false, "ReadbackError", nil end
         local visible, detail = IsArchiveOperationVisible(record, normalizedResult)
         if visible then
             record.State = OPERATION_STATE_CONFIRMED
             record.Confirmed = true
             record.ConfirmedAt = TimeUtils.GetCurrentTimeSec()
-            record.ConfirmedData = DeepCopyArchiveValue(readResult)
+            record.ConfirmedData = DeepCopyArchiveValue(record.PetAction and normalizedResult or readResult)
             return true, "Confirmed", record.ConfirmedData
         end
+        if record.PetAction and record.State == OPERATION_STATE_RETRYABLE_FALSE
+            and SamePetArchive(normalizedResult,record.PetBase) then return false, "Rejected", nil end
         return false, detail, nil
     end
 
     local visible, code, confirmedData = ReadAndCheck()
+    if record.PetAction and (code == "PetSourceChanged" or (not visible and record.SaveAttempts > 0)) then
+        return false, code, nil
+    end
     if visible then
         return true, code, confirmedData
     end
@@ -1136,6 +1182,9 @@ function ControllerExitGame.AdvanceArchiveOperation(Controller, operationID, tok
     local state = record.State
     if state == OPERATION_STATE_PREPARED or state == OPERATION_STATE_RETRYABLE_FALSE then
         local submitState = SubmitArchiveOperationOnce(record, "AdvanceArchiveOperation", record.Reason, nil)
+        if record.PetAction and (submitState == "false" or submitState == "exception") then
+            return ReadAndCheck()
+        end
         if submitState == "false" then
             return false, "SaveFailed", nil
         elseif submitState == "exception" then
@@ -1157,6 +1206,18 @@ function ControllerExitGame.AdvanceArchiveOperation(Controller, operationID, tok
         return false, "SubmittedUnverified", nil
     end
     return false, "SubmittedUnverified", nil
+end
+
+-- 只有未提交、或明确失败且确认仍是原档的本地草案可以释放。
+function ControllerExitGame.CancelRejectedPetAction(record, code)
+    if not record.PetAction or record.Confirmed or record.InFlight then return false end
+    local records = ArchiveOperations[record.UIDKey]
+    if not records or records[record.OperationID] ~= record then return false end
+    if record.SaveAttempts == 0 or (code == "Rejected" and record.State == OPERATION_STATE_RETRYABLE_FALSE) then
+        records[record.OperationID] = nil
+        return true
+    end
+    return false
 end
 
 --- 标记操作运行态投影完成；只有 Confirmed 记录可标 Applied，普通 Update 的 bool 不作为确认。
@@ -1472,7 +1533,10 @@ function ControllerExitGame.UpdatePlayerArchive(Controller, reason, mutator, str
         end
         LogArchiveWriteBefore(traceBatch, "UpdatePlayerArchive", updateReason, latestData.PetData)
         saveAttempted = true
+        local previousFence = Controller._PetArchiveFence
+        Controller._PetArchiveFence = newBatchId
         saveApiResult = UGCPlayerStateSystem.SavePlayerArchiveData(playerUID, latestData) -- 最新整表的保存接口调用结果
+        if saveApiResult == false then Controller._PetArchiveFence = previousFence end
         ugcprint("【ControllerExitGame+UpdatePlayerArchive】提交结果: UID=" .. tostring(playerUID) .. ", SavePlayerArchiveDataResult=" .. tostring(saveApiResult) .. ", Reason=" .. tostring(updateReason))
         if saveApiResult == false then
             failureReason = "SavePlayerArchiveData明确返回false"
@@ -1713,6 +1777,12 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             or not PetPersist.ProjectRow(PetItem, fallback, boundActor, authEntry) then
             return nil, "pet_extra_identity_or_shape_mismatch"
         end
+        -- 权威槽的扩展数据照原样保留；PetPersist 已处理会被主动清除的扩展字段。
+        for key,v in pairs(fallback) do
+            if PetItem[key] == nil and key ~= "PetExtra" and key ~= "NewWorkAreaId" then
+                PetItem[key] = DeepCopyArchiveValue(v)
+            end
+        end
         return PetItem, nil
     end
 
@@ -1807,6 +1877,7 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
                 if not petItem then
                     return nil, false, "ambiguous_pet_origin:" .. tostring(buildError)
                 end
+                if #PetDataSave + 1 ~= origin then return nil, false, "ambiguous_pet_origin:gap" end
                 PetDataSave[#PetDataSave + 1] = petItem
             elseif archivedItem then
                 -- 数组缺项：保留对应原始槽记录；权威条目存在时只覆盖等级/经验/上限。
@@ -1888,7 +1959,7 @@ local function MergeControllerData(PlayerData, Controller)
     end
     mergedData["PetData"] = petSnapshot
 
-    local chenHaoData = {} -- 称号与相关解锁状态的纯 Lua 数据
+    local chenHaoData = DeepCopyArchiveValue(mergedData.ChenHaoShuJu or {}) -- 称号与相关解锁状态的纯 Lua 数据
     if Controller.ChenHaoShuJu then
         --[[ output log disabled ]]
         chenHaoData.YueKa = Controller.ChenHaoShuJu.YueKa == true
@@ -1978,9 +2049,30 @@ local function MergeControllerData(PlayerData, Controller)
         end
     end
     Phase2ArchiveHelper.MergeIntoArchive(mergedData, Controller)
+    -- 被动称号随对应宠物进度一起提交，既不抢先写称号也不覆盖读回的新键。
+    local titles = require("Script.Common.Utils.TitleSystem")
+    titles.StagePendingArchiveTitles(mergedData, Controller)
     --[[ output log disabled ]]
     --[[ output log disabled ]]
     return true, mergedData
+end
+
+-- 输入是独立可信整档。保留退出时间和未知字段；Gold 与余量来自同一代运行态。
+function ControllerExitGame.BuildPetActionSnapshot(data, pc, pawn, uid)
+    if not pc._PlayerArchiveLoaded or type(pc._Phase2State) ~= "table" then return false,"NotLoaded" end
+    if not PlayerExitGame.MergePlayerAttributesWithoutExit(data,pawn,uid,"PetAction") then return false,"Attributes" end
+    local gold = PlayerExitGame.TryGetAttr(pawn,"Gold")
+    local cache = PlayerExitGame.GetCachedPlayerAttributes(uid)
+    if not IsFiniteNumber(gold) or gold < 0 then return false,"InvalidGold" end
+    data.PlayerAttributes.Gold = gold
+    data.PlayerAttributes.EntryGoldResidual = (cache and cache.EntryGoldResidual)
+        or data.PlayerAttributes.EntryGoldResidual or 0
+    local ok, _, why = MergeControllerData(data, pc)
+    if not ok then return false, why end
+    if not require("Script.Common.Utils.BackpackArchiveHelper").MergeBackpackIntoArchive(data,pawn,uid,"PetAction") then
+        return false,"Backpack"
+    end
+    return true
 end
 
 --- 去重收集控制器名下的全部宠物 Actor，供玩家退出时统一销毁。
@@ -2165,6 +2257,10 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason,
             end
             -- 已接纳的一次性操作未完成前，普通最终写/快照会覆盖冻结 payload，一律拒绝。
             local unresolvedOperation = ControllerExitGame.GetUnresolvedArchiveOperation(playerUID)
+            if unresolvedOperation and unresolvedOperation.PetAction and not exitStarted then
+                require("Script.Common.Utils.PetActionTransaction").Resume(Controller,unresolvedOperation,false)
+                unresolvedOperation = ControllerExitGame.GetUnresolvedArchiveOperation(playerUID)
+            end
             if unresolvedOperation ~= nil then
                 ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 已接纳操作未完成，拒绝普通存档, OperationID=" .. tostring(unresolvedOperation.OperationID) .. ", State=" .. tostring(unresolvedOperation.State) .. ", Reason=" .. tostring(saveReason))
                 LogArchiveWriteAfter(traceBatch, "not_attempted(unresolved_operation)")
@@ -2269,7 +2365,10 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason,
                 end
                 LogArchiveWriteBefore(traceBatch, "SaveAllPlayerArchive", saveReason, PlayerData.PetData)
                 saveAttempted = true
+                local previousFence = Controller._PetArchiveFence
+                Controller._PetArchiveFence = newBatchId
                 saveApiResult = UGCPlayerStateSystem.SavePlayerArchiveData(playerUID, PlayerData) -- 唯一一次最终存档提交结果
+                if saveApiResult == false then Controller._PetArchiveFence = previousFence end
                 ugcprint("【ControllerExitGame+SaveAllPlayerArchive】提交结果: UID=" .. tostring(playerUID) .. ", IsSnapshot=" .. tostring(isSnapshot) .. ", StateBefore=" .. tostring(stateBefore) .. ", SubmitAttempted=true, ApiResult=" .. tostring(saveApiResult))
                 if saveApiResult == false then
                     failureReason = "SavePlayerArchiveData明确返回false"
@@ -2341,6 +2440,9 @@ function ControllerExitGame.BuildFinalArchiveData(Controller, PlayerPawn, Reason
     local uidReady, uidKey = NormalizeArchivePlayerUID(playerUID)
     if not uidReady then
         return false, nil, "invalid_uid"
+    end
+    if ControllerExitGame.HasUnresolvedArchiveOperation(playerUID) or ArchiveSaveStates[uidKey] == "Preparing" then
+        return false, nil, "OperationPending"
     end
     -- 同 UID 已存在退出冻结批次时直接复用，不重新读取、不重新采集、不改 ExitTime。
     -- 建立本代新目标时调用方必须禁止复用：异 token 的上代 payload 不是本代凭证。
@@ -2422,6 +2524,7 @@ function ControllerExitGame.FreezeExitArchive(Controller, Data, Reason)
     if not uidReady then
         return false, "invalid_uid"
     end
+    if ControllerExitGame.HasUnresolvedArchiveOperation(playerUID) then return false,"OperationPending" end
     local commit = type(Data.ArchiveCommit) == "table" and Data.ArchiveCommit or nil
     local batchId = commit and tostring(commit.BatchId or "") or ""
     if batchId == "" then
@@ -2531,6 +2634,8 @@ local function TryConfirmAndClear(record, archiveData)
     if not visible then
         return false, detail
     end
+    -- 核对的是平台已确认的完整退出快照；只清理与其消费检查点匹配的待入账批次。
+    pcall(function() require("Script.Common.Utils.TitleSystem").ConfirmShopSpend(record.UID, archiveData) end)
     PendingExitArchives[uidKey] = nil
     record.Confirmed = true
     local target = FinalExitTargets[uidKey]
@@ -2725,6 +2830,7 @@ function ControllerExitGame.CommitFrozenExitArchive(Controller, Data, Reason)
     if Controller._PlayerArchiveLoaded ~= true then
         return false, "玩家存档未加载，未提交写档", "ArchiveNotReady"
     end
+    if ControllerExitGame.HasUnresolvedArchiveOperation(playerUID) then return false,"OperationPending","OperationPending" end
     local pending = PendingExitArchives[uidKey]
     if not pending then
         local commit = type(Data.ArchiveCommit) == "table" and Data.ArchiveCommit or nil
@@ -2799,7 +2905,13 @@ function ControllerExitGame.EnsureFinalTarget(Controller, PlayerPawn, Reason, ro
     -- 已接纳操作未投影完成前不得建立本代最终目标，避免确认后精确投影覆盖退出批或反之。
     local unresolvedOperation = ControllerExitGame.GetUnresolvedArchiveOperation(playerUID)
     if unresolvedOperation ~= nil then
-        ControllerExitGame.AdvanceArchiveOperation(Controller, unresolvedOperation.OperationID, unresolvedOperation.Token, roundToken)
+        if unresolvedOperation.PetAction then
+            require("Script.Common.Utils.PetActionTransaction").Resume(Controller,unresolvedOperation,true,roundToken)
+        else
+            ControllerExitGame.AdvanceArchiveOperation(Controller, unresolvedOperation.OperationID, unresolvedOperation.Token, roundToken)
+        end
+    end
+    if ControllerExitGame.HasUnresolvedArchiveOperation(playerUID) then
         return false, "已接纳操作尚未完成: " .. tostring(unresolvedOperation.OperationID) .. ", State=" .. tostring(unresolvedOperation.State), "TargetUnavailable"
     end
     local target = FinalExitTargets[uidKey]
@@ -3150,6 +3262,26 @@ function ControllerExitGame.ResolvePendingExitArchiveForUID(playerUID)
         return true, nil
     end
     local pending = PendingExitArchives[uidKey]
+    local op = ControllerExitGame.GetUnresolvedArchiveOperation(playerUID)
+    if not pending and op and op.PetAction then
+        -- 新控制器不能再对旧 Pawn 扣物。只交接已核实的提交，交给正常读档流程恢复。
+        if op.InFlight or (op.PetContext and op.PetContext.busy) then return false,nil end
+        local called, live = pcall(UGCPlayerStateSystem.GetPlayerArchiveData, op.UID)
+        if not called then return false,nil end
+        live = NormalizeArchiveRootShape(live)
+        if type(live) ~= "table" or not ValidateTrustedArchiveShape(live) then return false,nil end
+        if not SamePetArchive(live,op.Data) then
+            if SamePetArchive(live,op.PetBase) and ControllerExitGame.CancelRejectedPetAction(op,"Rejected") then
+                return true,DeepCopyArchiveValue(live)
+            end
+            return false,nil
+        end
+        op.State, op.Confirmed = OPERATION_STATE_APPLIED, true
+        op.AppliedAt = TimeUtils.GetCurrentTimeSec()
+        op.PetContext,op.PetBase,op.Controller = nil,nil,nil
+        PruneAppliedArchiveOperations(uidKey)
+        return true, DeepCopyArchiveValue(live)
+    end
     if not pending then
         return true, nil
     end

@@ -621,6 +621,141 @@ local function Supply(s, data, stamp)
     return true, (#parts == 0 and "库存已足，已完成初始化" or table.concat(parts, "，"))
 end
 
+-- 初始化按钮的等级部分只对独立 PIE 测试槽开放。沿用 GM/读档/登录代际门禁，
+-- 不从参数取 UID 或目标值；道具的限领标记不作为等级初始化凭据。
+local TEST_PET_UID, TEST_PET_LEVEL = 10002, 10000000000
+
+local function PetTestReady(s, xp)
+    local pc = s.pc
+    return s.uid == TEST_PET_UID and BagReady(s) and pc:IsPetArchiveReady() == true
+        and pc._PlayerArchiveTrusted == true and pc._ArchiveBootstrapUnverified ~= true
+        and tonumber(pc._PlayerArchiveTrustedUID) == s.uid and pc._PlayerArchiveTrustedToken == s.ctx.SessionToken
+        and xp.GetSessionToken(pc) == s.ctx.SessionToken and s.ctx.Detail ~= "shape_normalized"
+        and UGCGameSystem.GetPlayerControllerByPlayerPawn(s.pawn) == pc
+        and type(pc._LoadedPetDataSnapshot) == "table"
+end
+
+local function BoundPet(s, xp, row)
+    local pet, entry = row.pet, row.entry
+    local rec = s.pc.PetDataStrct[row.slot]
+    return entry.Controller == s.pc and entry.Actor == pet and entry.Slot == row.slot
+        and rec and rec.PetActor == pet and entry.Record and entry.Record.PetActor == pet
+        and UGCObjectUtility.IsObjectValid(pet) and pet:HasAuthority() == true
+        and UGCActorComponentUtility.GetOwner(pet) == s.pawn and xp.IsRegistered(s.pc, pet)
+        and require("Script.Common.Utils.PetPersist").CanMutate(pet)
+end
+
+-- 先对齐原档、仓库/出战共用的 Actor 列表和会话内权威槽。重名宠不可按名字匹配。
+local function PlanPets(s, xp, data)
+    local pc = s.pc
+    if not PetTestReady(s, xp) then return nil, "宠物档未就绪" end
+    local entries = xp.GetProgressEntries(pc) or {}
+    local actors, origins, rows = {}, {}, {}
+    if not pc.PetDataArr or not pc.PetDataStrct or #pc.PetDataArr ~= #entries
+        or #pc.PetDataStrct ~= #entries then return nil, "宠物列表未同步" end
+    for i = 1, #pc.PetDataArr do
+        local actor = pc.PetDataArr[i]
+        if not actor or actors[actor] then return nil, "宠物列表重复或缺失" end
+        actors[actor] = true
+    end
+    for _, entry in ipairs(entries) do
+        local pet, slot, origin = entry.Actor, entry.Slot, entry.OriginIndex
+        if not actors[pet] or not ValidCount(slot) or slot < 1 or slot > #entries or rows[slot] then
+            return nil, "宠物槽位未同步"
+        end
+        actors[pet] = nil
+        if origin ~= nil then
+            -- 本局新宠首次快照后会被分配原档序号，但不会补进登录时的快照。
+            if not ValidCount(origin) or origin < 1 or origin > #entries or origins[origin] then
+                return nil, "宠物来源不符"
+            end
+            origins[origin] = true
+        end
+        local row = { entry = entry, pet = pet, slot = slot }
+        if not BoundPet(s, xp, row) then return nil, "宠物归属未确认" end
+        rows[slot] = row
+    end
+    for i = 1, math.max(#pc._LoadedPetDataSnapshot, #(data.PetData or {})) do
+        if not origins[i] then return nil, "还有宠物未加载" end
+    end
+    return rows
+end
+
+-- 使用与转生相同的绝对计划，每宠一次，不累计百亿级的经验、不触发逐级奖励。
+-- 经验上限以 Lua 权威值为准；Actor 的 EXPMax 是 float 投影，不能拿它覆盖精确值。
+local function FloatMatches(value, exact)
+    return type(value) == "number" and math.abs(value - exact) <= exact / 16777216
+end
+
+local function SetTestPet(s, xp, row)
+    if not PetTestReady(s, xp) or not BoundPet(s, xp, row) then return false end
+    local pc, pet = s.pc, row.pet
+    local level, exp, cap, found = xp.GetSnapshotBySlot(pc, row.slot)
+    local read = UGCAttributeSystem.GetGameAttributeValue
+    if not found or not ValidCount(level) or level < 1 or level ~= row.entry.Level
+        or not (exp >= 0 and exp < math.huge and cap > 0 and cap < math.huge) then return false end
+    if level >= TEST_PET_LEVEL then
+        -- 不降级、不清已达标宠物的剩余经验；上次投影未成功时允许重试同步。
+        if FloatMatches(read(pet, "Level"), level) and read(pet, "Level") >= TEST_PET_LEVEL
+            and FloatMatches(read(pet, "Experience"), exp) and FloatMatches(read(pet, "EXPMax"), cap) then return true end
+        if level > TEST_PET_LEVEL then return false end
+    end
+
+    local before = { Slot = row.slot, Level = level, Experience = exp, ExpMax = cap,
+        CharmValue = read(pet, "CharmValue"), WorkingLevel = read(pet, "WorkingLevel"),
+        Size = read(pet, "Size"), Reducing = read(pet, "Reducing") }
+    if not (before.CharmValue and before.WorkingLevel and before.Size and before.Reducing) then return false end
+    local key = tostring(pet)
+    local high = pc.PetCharmLevelState and pc.PetCharmLevelState[key]
+    -- 百亿级时三个成长属性均已达到项目蓝图各自的投影上限，不能传入五亿倍体型。
+    local target = { Slot = row.slot, Level = TEST_PET_LEVEL, Experience = level == TEST_PET_LEVEL and exp or 0,
+        ExpMax = xp.GetRequiredExp(TEST_PET_LEVEL), CharmValue = 100000000, WorkingLevel = 10, Size = 5, Reducing = 0 }
+    local function project(plan)
+        if not PetTestReady(s, xp) or not BoundPet(s, xp, row)
+            or not xp.ApplyExperiencePlan(pc, plan, s.ctx.SessionToken) then return false end
+        if not PetTestReady(s, xp) or not BoundPet(s, xp, row) then return false end
+        local lv, left, threshold, bound = xp.GetSnapshotBySlot(pc, row.slot)
+        local rec = row.entry.Record
+        return bound and lv == plan.Level and left == plan.Experience and threshold == plan.ExpMax
+            and rec.Level == lv and rec.Experience == left and rec.EXPMax == threshold
+            and FloatMatches(read(pet, "Level"), lv) and FloatMatches(read(pet, "Experience"), left)
+            and FloatMatches(read(pet, "EXPMax"), threshold)
+    end
+    local ok, applied = pcall(project, target)
+    if ok and applied then
+        if high and high > TEST_PET_LEVEL then pc.PetCharmLevelState[key] = high end
+        return true
+    end
+    -- 失败只回退当前宠物，不碰已切换的会话或已换主的 Actor。先前成功的宠物可安全跳过。
+    local restored, verified = pcall(project, before)
+    if restored and verified and pc.PetCharmLevelState then pc.PetCharmLevelState[key] = high end
+    ugcprint("【测试补给】宠物槽 " .. row.slot .. " 等级未确认；回退" .. ((restored and verified) and "成功" or "待核对"))
+    return false
+end
+
+local function StartTestSupply(s, data, stamp)
+    if s.uid ~= TEST_PET_UID then return Supply(s, data, stamp) end
+    local xp = require("Script.gamemode.ExpLevelUp")
+    local rows, reason = PlanPets(s, xp, data)
+    if not rows then return false, reason .. "，本次未初始化" end
+    if not s.initialized then
+        local ok, msg = Supply(s, data, stamp)
+        if not ok then return false, msg .. "；宠物等级未改" end
+    end
+    local prefix = s.initialized and "道具未重发；" or "道具已初始化；"
+    if #rows == 0 then return true, prefix .. "暂无宠物，获得后可再点" end
+    for i, row in ipairs(rows) do
+        local ok, confirmed = pcall(SetTestPet, s, xp, row)
+        if not ok or not confirmed then
+            return false, prefix .. "已确认 " .. (i - 1) .. "/" .. #rows .. " 只，第 " .. i .. " 槽待核对"
+        end
+    end
+    if not PetTestReady(s, xp) or #s.pc.PetDataStrct ~= #rows or #s.pc.PetDataArr ~= #rows then
+        return false, prefix .. "宠物列表已变，请核对"
+    end
+    return true, prefix .. #rows .. " 只宠物均已达 100 亿级"
+end
+
 local function TestTitle(s, data, param)
     local cfg = require("Script.Common.Utils.TitleConfig")
     local key = type(param) == "string" and param:match("^%s*(.-)%s*$") or ""
@@ -731,6 +866,7 @@ local function RunTestCommand(pc, action, param)
     if stamp and stamp.Pending then return false, "上次补给待核对，请先查看测试补给，禁止重发" end
     if action == "Title" then return TestTitle(s, data, param) end
     s.initialized = stamp ~= nil and stamp.Initialized == true
+    if action == "Start" then return StartTestSupply(s, data, stamp) end
     return Supply(s, data, stamp)
 end
 

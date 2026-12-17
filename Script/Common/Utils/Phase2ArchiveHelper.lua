@@ -229,6 +229,59 @@ function Phase2ArchiveHelper.GetControllerState(controller)
     return controller._Phase2State
 end
 
+-- 图鉴奖励按位单调合并，不能用 max（例如 1、2 应合成 3）。兼容没有 bit32 的引擎。
+local function JoinFlags(a,b)
+    if a ~= a or b ~= b or a == math.huge or b == math.huge then return a end
+    local base, added = 1,0
+    while b >= 1 do
+        if b%2 == 1 and math.floor(a/base)%2 == 0 then added = added + base end
+        b,base = math.floor(b/2),base*2
+    end
+    return a+added
+end
+
+local function KeepDexProof(data,normalized)
+    if type(data.PetDexUnlocked) ~= "table" then return end
+    local durable = Phase2ArchiveHelper.NormalizeState(data)
+    local old, live = durable.PetDexUnlocked, normalized.PetDexUnlocked
+    local claims = JoinFlags(live.claimedMilestones,old.claimedMilestones)
+    local behind = claims ~= live.claimedMilestones
+    live.claimedMilestones = claims
+    live.claimedBonds = JoinFlags(live.claimedBonds,old.claimedBonds)
+    live.backfillDone = live.backfillDone or old.backfillDone
+    for key in pairs(old.titles) do
+        if not live.titles[key] then behind = true end
+        live.titles[key] = true
+    end
+    for key in pairs(old.avatarFrames) do live.avatarFrames[key] = true end
+    for key,row in pairs(old.pets) do
+        local pet = live.pets[key] or {}
+        pet.unlocked = true
+        pet.maxStar = math.max(row.maxStar, pet.maxStar or 0)
+        pet.maxRebirth = math.max(row.maxRebirth, pet.maxRebirth or 0)
+        live.pets[key] = pet
+    end
+    for key,value in pairs(data.PetDexUnlocked) do
+        if live[key] == nil then live[key] = DeepCopyValue(value) end
+    end
+    if not behind then return end
+    -- 只保护比内存更新的图鉴凭证对应的待发项；相同代正常出队绝不能复活。
+    local queue, index = normalized.PendingRewardItems, {}
+    for _,entry in ipairs(queue) do index[entry.source] = entry end
+    for _,entry in ipairs(durable.PendingRewardItems) do
+        if entry.source:match("^DexMilestone_%d+$") then
+            local pending = index[entry.source]
+            if not pending then
+                queue[#queue+1] = entry
+                index[entry.source] = entry
+            elseif pending.itemId == entry.itemId then
+                pending.count = math.min(pending.count,entry.count)
+                pending.confirmRequired = pending.confirmRequired or entry.confirmRequired
+            end
+        end
+    end
+end
+
 --- 将控制器上的（2）期状态安全合并进待提交存档表（绝不丢弃存档既有更高版本字段）
 --- @param playerData table 完整玩家存档表
 --- @param controller userdata|table|nil 玩家控制器
@@ -240,12 +293,14 @@ function Phase2ArchiveHelper.MergeIntoArchive(playerData, controller)
     local runtimeState = controller and controller._Phase2State or nil
     local source = type(runtimeState) == "table" and runtimeState or playerData
     local normalized = Phase2ArchiveHelper.NormalizeState(source)
+    KeepDexProof(playerData,normalized)
     for _, key in ipairs(Phase2ArchiveHelper.TOP_LEVEL_KEYS) do
         playerData[key] = DeepCopyValue(normalized[key])
     end
     if type(runtimeState) == "table" then
         for _, key in ipairs(Phase2ArchiveHelper.PASSTHROUGH_KEYS) do
-            if runtimeState[key] ~= nil then
+            -- 装备称号由 TitleState 权威写入，旧的二期镜像不应回滚较新的选择。
+            if runtimeState[key] ~= nil and (key ~= "EquippedTitle" or playerData[key] == nil) then
                 playerData[key] = DeepCopyValue(runtimeState[key])
             end
         end

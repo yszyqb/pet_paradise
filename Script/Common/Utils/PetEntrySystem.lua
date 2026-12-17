@@ -23,6 +23,7 @@ local PetPersist = require("Script.Common.Utils.PetPersist")
 local BonusPool = require("Script.Common.Utils.BonusPool")
 
 local PetEntrySystem = {}
+PetEntrySystem.AUTO_MAX=10
 
 local PERSIST_ENTRIES = "Entries"
 local PERSIST_PITY = "PolishPity"
@@ -170,29 +171,6 @@ local function ReadItemCount(player, id)
     return Inventory(player, id) or 0
 end
 
--- 记录本次确实调用过的扣减。只能按可核实的差量补回，不能盲目重试写入。
-local function ConsumeItem(tx, id, need)
-    if need == 0 then return true end
-    local before = Inventory(tx.player, id)
-    if not before then return false, "背包数据未就绪" end
-    if before < need then return false, "道具不足" end
-    tx.items[#tx.items + 1] = { id=id, before=before, need=need }
-    local ok, result = pcall(UGCBackpackSystemV2.RemoveItemV2, tx.player, id, need)
-    if not ok or result == false then return false, "扣除道具失败" end
-    if Inventory(tx.player, id) ~= before - need then return false, "道具扣除核验失败" end
-    return true
-end
-
-local function RestoreItem(tx, item)
-    local after = Inventory(tx.player, item.id)
-    if after == nil then return false end
-    local delta = item.before - after
-    if delta == 0 then return true end
-    if delta < 0 or delta > item.need then return false end
-    pcall(UGCBackpackSystemV2.AddItemV2, tx.player, item.id, delta)
-    return Inventory(tx.player, item.id) == item.before
-end
-
 --- 取原始词条表（不创建，返回空表）
 local function GetEntriesTable(pet)
     local entries = PetPersist.Get(pet, PERSIST_ENTRIES, nil)
@@ -200,16 +178,48 @@ local function GetEntriesTable(pet)
         return {}
     end
     local slots = {}
-    for i=1,PetEntryConfig.SLOT_COUNT do slots[i]=entries[i] or entries[tostring(i)] end
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        local n,s=entries[i],entries[tostring(i)]
+        if n == nil or s == nil then slots[i] = n or s end
+    end
     return slots
 end
 
 -- 旧档支持数字或字符串槽号，但未识别的数据不能作为战力或被付费洗练覆盖。
-local function ValidEntry(e)
-    if type(e) ~= "table" or not PetEntryConfig.GetEntry(e.Id)
-        or not PetEntryConfig.GetQualityByIndex(e.Quality) then return false end
+local function ValidEntry(e, slot)
+    if type(e) ~= "table" or type(e.Id) ~= "string" then return false end
+    local cfg = PetEntryConfig.GetEntry(e.Id)
+    local quality = PetEntryConfig.GetQualityByIndex(e.Quality)
+    local range = cfg and quality and cfg.Tiers and cfg.Tiers[quality.Index]
     local value = tonumber(e.Value)
-    return value ~= nil and value >= 0 and value < math.huge
+    return range ~= nil and value ~= nil and value >= range[1] - 1e-7 and value <= range[2] + 1e-7
+        and (e.QualityId == nil or e.QualityId == quality.Id)
+        and (e.Slot == nil or slot == nil or tonumber(e.Slot) == slot)
+end
+
+local function OwnFields(original)
+    local out={}
+    if type(original) == "table" then for k,v in pairs(original) do out[k]=v end end
+    return out
+end
+
+-- Preserve unknown fields and the spelling of each existing legacy slot key.
+-- Only known slots and pity counters are mutated; do not discard newer data.
+local function WritebackTables(pet, entries, pity)
+    local rows=OwnFields(PetPersist.Get(pet,PERSIST_ENTRIES))
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        local s=tostring(i)
+        local key=rows[s]~=nil and s or i
+        rows[key]=entries[i]
+    end
+    local counters=OwnFields(PetPersist.Get(pet,PERSIST_PITY))
+    for k,v in pairs(pity) do counters[k]=v end
+    return rows,counters
+end
+
+local function PityCount(v)
+    local n=tonumber(v)
+    if n and n>=0 and n<=2147483647 and n==math.floor(n) then return n end
 end
 
 local function ValidRecords(pet)
@@ -219,8 +229,7 @@ local function ValidRecords(pet)
         if type(pity) ~= "table" then return false end
         for _,key in ipairs({"NormalNoPurple","NormalNoOrange","NormalNoRed","MythNoRed"}) do
             if pity[key] ~= nil then
-                local n = tonumber(pity[key])
-                if not n or not (n >= 0 and n < math.huge and n == math.floor(n)) then return false end
+                if not PityCount(pity[key]) then return false end
             end
         end
     end
@@ -228,8 +237,8 @@ local function ValidRecords(pet)
     if type(rows) ~= "table" then return false end
     for i=1,PetEntryConfig.SLOT_COUNT do
         local a, b = rows[i], rows[tostring(i)]
-        if (a ~= nil and b ~= nil) or (a ~= nil and not ValidEntry(a))
-            or (b ~= nil and not ValidEntry(b)) then return false end
+        if (a ~= nil and b ~= nil) or (a ~= nil and not ValidEntry(a,i))
+            or (b ~= nil and not ValidEntry(b,i)) then return false end
     end
     return true
 end
@@ -288,108 +297,65 @@ local function ReadPity(pet)
         MythNoRed = 0,
     }
     if type(raw) == "table" then
-        pity.NormalNoPurple = math.max(0, math.floor(Num(raw.NormalNoPurple)))
-        pity.NormalNoOrange = math.max(0, math.floor(Num(raw.NormalNoOrange)))
-        pity.NormalNoRed = math.max(0, math.floor(Num(raw.NormalNoRed)))
-        pity.MythNoRed = math.max(0, math.floor(Num(raw.MythNoRed)))
+        pity.NormalNoPurple = PityCount(raw.NormalNoPurple) or 0
+        pity.NormalNoOrange = PityCount(raw.NormalNoOrange) or 0
+        pity.NormalNoRed = PityCount(raw.NormalNoRed) or 0
+        pity.MythNoRed = PityCount(raw.MythNoRed) or 0
     end
     return pity
 end
 
--- 同一玩家的所有宠物共用金币和背包。同步回调重入、上一次补偿仍有疑义时禁止再扣。
-local settling = setmetatable({}, {__mode="k"})
-local review = "洗练结算异常，请先核对余额和材料"
-
-local function RestoreField(pet, field, value)
-    if PetPersist.Get(pet, field) ~= value then
-        pcall(PetPersist.Set, pet, field, value)
-    end
-    return PetPersist.Get(pet, field) == value
+-- Convert the authoritative abstract balance into a stable float32 backing
+-- value plus the remaining debit. The attempt is reapplied to a fixed pair,
+-- never by subtracting again after a submitted operation.
+local function PlanGold(raw,residual,cost)
+    local debit=residual+cost
+    local target=raw-debit
+    if not (target>=0 and target<math.huge) then return nil end
+    local projected=ProjectGold(target)
+    return projected,debit-(raw-projected)
 end
 
-local function Residual(tx)
-    local cache = tx.archive.GetCachedPlayerAttributes(tx.uid)
-    return cache and cache.EntryGoldResidual
-end
-
-local function RestoreResidual(tx)
-    if Residual(tx) ~= tx.residual then
-        pcall(tx.archive.SetCachedPlayerAttribute, tx.uid, "EntryGoldResidual", tx.residual)
-    end
-    return Residual(tx) == tx.residual
-end
-
-local function RestoreGold(tx)
-    local now = RawGold(tx.player)
-    if now == tx.before then return true end
-    if now == nil or (now ~= tx.target and now ~= ProjectGold(tx.target)) then return false end
-    WriteGold(tx.player, tx.before)
-    return RawGold(tx.player) == tx.before
-end
-
-local function Rollback(tx)
-    -- 单项恢复抛错也要继续核对其余项目，禁止在不确定时多补。
-    local restored = true
-    local function attempt(fn, ...)
-        local ok, done = pcall(fn, ...)
-        if not ok or done ~= true then restored = false end
-    end
-    if tx.touched then
-        attempt(RestoreField, tx.pet, PERSIST_ENTRIES, tx.oldEntries)
-        attempt(RestoreField, tx.pet, PERSIST_PITY, tx.oldPity)
-        if tx.pool then attempt(PetEntrySystem.RegisterPool, tx.pet) end
-    end
-    if tx.cached then attempt(RestoreResidual, tx) end
-    for i=#tx.items,1,-1 do attempt(RestoreItem, tx, tx.items[i]) end
-    attempt(RestoreGold, tx)
-    return restored
-end
-
-local function Charge(tx)
-    local paid, rawAfter = WriteGold(tx.player, tx.target)
-    if not paid then return false, "扣除金币失败" end
-    local ok, err = ConsumeItem(tx, PetEntryConfig.ITEMS.SoulLock, tx.locks)
-    if not ok then return false, err end
-    ok, err = ConsumeItem(tx, PetEntryConfig.ITEMS.MythStone, tx.stones)
-    if not ok then return false, err end
-
-    -- 必须先求出投影差额，避免单精度大余额吞掉小额洗练费。
-    local residual = tx.debit - (tx.before - rawAfter)
-    tx.cached = true
-    if tx.archive.SetCachedPlayerAttribute(tx.uid, "EntryGoldResidual", residual) ~= true
-        or Residual(tx) ~= residual then return false, "金币差额保存失败" end
-    tx.touched = true
-    if PetPersist.Set(tx.pet, PERSIST_ENTRIES, tx.entries) ~= true
-        or PetPersist.Get(tx.pet, PERSIST_ENTRIES) ~= tx.entries
-        or PetPersist.Set(tx.pet, PERSIST_PITY, tx.pity) ~= true
-        or PetPersist.Get(tx.pet, PERSIST_PITY) ~= tx.pity then
-        return false, "词条或保底保存失败"
-    end
-    tx.pool = true
-    if PetEntrySystem.RegisterPool(tx.pet) ~= true then return false, "词条加成刷新失败" end
-    return true
-end
-
-local function Commit(tx)
-    if settling[tx.player] then return false, settling[tx.player] end
-    tx.oldEntries = PetPersist.Get(tx.pet, PERSIST_ENTRIES)
-    tx.oldPity = PetPersist.Get(tx.pet, PERSIST_PITY)
-    tx.residual = Residual(tx)
-    tx.items = {}
-    tx.target = tx.before - tx.debit
-    settling[tx.player] = "洗练处理中"
-    local called, done, reason = pcall(Charge, tx)
-    if not called or not done then
-        if not Rollback(tx) then
-            settling[tx.player] = review
-            ugcprint("[PetEntrySystem] 洗练回滚无法核验: " .. PetLabel(tx.pet))
-            return false, review
+local function ResolvePetRow(payload,pc,pet)
+    local exp=require("Script.gamemode.ExpLevelUp")
+    local matched
+    for _,entry in ipairs(exp.GetProgressEntries(pc) or {}) do
+        if entry.Actor==pet then
+            if matched or not entry.Record or entry.Record.PetActor~=pet then return nil end
+            matched=entry
         end
-        settling[tx.player] = nil
-        return false, (called and reason) or "洗练结算失败"
     end
-    settling[tx.player] = nil
-    return true
+    local index=matched and matched.OriginIndex
+    if type(index)~="number" or index<1 or index~=math.floor(index) then return nil end
+    local rows=payload and payload.PetData
+    local row=type(rows)=="table" and rows[index]
+    if type(row)~="table" or type(row.Path)~="string" or row.Path=="" then return nil end
+    local path=matched.Record.Path or matched.Record.PetPath
+    if path and path~="" and path~=row.Path then return nil end
+    return row
+end
+
+local function ApplyGold(pc,player,cost,runtime)
+    if UGCGameSystem.GetPlayerPawnByPlayerController(pc)~=player then return false end
+    local raw,residual,archive,uid=GoldState(player)
+    if not raw or not archive or not uid then return false end
+    if runtime.raw==nil then
+        local target,newResidual=PlanGold(raw,residual,cost)
+        if target==nil then return false end
+        runtime.raw,runtime.residual,runtime.target,runtime.newResidual=raw,residual,target,newResidual
+    end
+    if raw~=runtime.raw and raw~=runtime.target then return false end
+    if residual~=runtime.residual and residual~=runtime.newResidual then return false end
+    if raw~=runtime.target then
+        -- Even a failed/throwing Set may already have written the target.
+        WriteGold(player,runtime.target)
+        if RawGold(player)~=runtime.target then return false end
+    end
+    if residual~=runtime.newResidual and archive.SetCachedPlayerAttribute(uid,"EntryGoldResidual",runtime.newResidual)~=true then
+        return false
+    end
+    local after,loss=GoldState(player)
+    return after==runtime.target and loss==runtime.newResidual
 end
 
 --- 取品质权重数组
@@ -572,7 +538,7 @@ function PetEntrySystem.GetEntryAt(pet, slot)
         return nil
     end
     local entry = GetEntriesTable(pet)[slotIndex]
-    if type(entry) ~= "table" then
+    if not ValidEntry(entry,slotIndex) then
         return nil
     end
     return entry
@@ -590,7 +556,7 @@ function PetEntrySystem.GetSlots(pet)
         slots[slot] = {
             Slot = slot,
             Unlocked = slot <= unlocked,
-            Entry = type(entry) == "table" and entry or nil,
+            Entry = ValidEntry(entry,slot) and entry or nil,
         }
     end
     return slots
@@ -618,7 +584,7 @@ function PetEntrySystem.GetPower(pet)
     local entries = GetEntriesTable(pet)
     for slot = 1, PetEntrySystem.GetUnlockedSlotCount(pet) do
         local entry = entries[slot]
-        if ValidEntry(entry) then
+        if ValidEntry(entry,slot) then
             local quality = PetEntryConfig.GetQualityByIndex(entry.Quality)
             if quality ~= nil then
                 total = total + Num(quality.Power)
@@ -676,7 +642,7 @@ function PetEntrySystem.GetLockableSlots(pet)
     local candidates = {}
     for slot = 1, unlocked do
         local entry = entries[slot]
-        if ValidEntry(entry) then
+        if ValidEntry(entry,slot) then
             local quality = PetEntryConfig.GetQualityByIndex(entry.Quality)
             candidates[#candidates + 1] = {
                 Slot = slot,
@@ -741,7 +707,6 @@ function PetEntrySystem.CanPolish(pet, lockCount, useMythStone)
         return false, "找不到宠物主人", nil
     end
 
-    if settling[player] then return false, settling[player], nil end
     local gold, ready = ReadGold(player)
     if not ready then return false, "金币数据未就绪", nil end
     if gold < cost then
@@ -788,19 +753,48 @@ function PetEntrySystem.CanPolish(pet, lockCount, useMythStone)
     }
 end
 
+-- 只读本人当前可洗的宠物。常规洗练无锁、无神话石；全红的已开放槽不再提示。
+function PetEntrySystem.GetEntryHint(pc)
+    if not IsServer() or not pc or not pc:HasAuthority() or pc._PlayerArchiveTrusted~=true
+        or pc._ArchiveExitStarted then return false,0 end
+    local pawn=UGCGameSystem.GetPlayerPawnByPlayerController(pc)
+    if not pawn then return false,0 end
+    local targets=require("Script.Common.Utils.PetSkillTargetHelper")
+    local reborn=require("Script.Common.Utils.RebornSystem")
+    local minimum,ready
+    for _,pet in ipairs(targets.GetPetActorList(pc) or {}) do
+        if UGCObjectUtility.IsObjectValid(pet) and ResolvePlayerActor(pet)==pawn then
+            local slots=GetEntriesTable(pet)
+            for i=1,PetEntrySystem.GetUnlockedSlotCount(pet) do
+                if not slots[i] or (ValidEntry(slots[i],i) and tonumber(slots[i].Quality)<PetEntryConfig.QUALITY_SP) then
+                    if reborn.CanModifyPet(pc,pet) then
+                        local ok,_,info=PetEntrySystem.CanPolish(pet,0,false)
+                        if info and info.Cost and (ok or (info.Gold and info.Gold<info.Cost)) then
+                            minimum=math.min(minimum or info.Cost,info.Cost)
+                            ready=ready or ok
+                        end
+                    end
+                    break
+                end
+            end
+        end
+    end
+    return ready==true,minimum or 0
+end
+
 --- 洗练（仅服务端）
 --- @param pet userdata 宠物 Actor
 --- @param lockCount number 锁定条数 0~3
 --- @param useMythStone boolean 是否用神话洗练石
 --- @param explicitLockSlots table|nil 指定要锁的槽位数组（如 {1,3}）；不传则按品质从高到低自动选
 --- @return boolean ok, string|nil err, table|nil result
-function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
-    local funcName = "PetEntrySystem.Polish"
+function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots, expectedCost, isAuto, pc, operationID, token)
     if not IsServer() then
         return false, "仅服务端可洗练", nil
     end
-    if pet == nil then
-        return false, "宠物无效", nil
+    if not pc or not pet or type(operationID)~="string" or operationID=="" or token==nil
+        or not require("Script.Common.Utils.RebornSystem").CanModifyPet(pc,pet) then
+        return false,"宠物存档未就绪，请稍后重试"
     end
 
     local count = tonumber(lockCount) or 0
@@ -863,18 +857,15 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
 
     local okPre, errPre, detail = PetEntrySystem.CanPolish(pet, count, myth)
     if not okPre then
-        ugcprint(string.format("【%s】校验失败: pet=%s, lock=%d, myth=%s, err=%s",
-            funcName, PetLabel(pet), count, tostring(myth), tostring(errPre)))
         return false, errPre, detail
     end
 
     local player = ResolvePlayerActor(pet)
     local cost = detail.Cost
-    local rawBefore, residual, archive, uid = GoldState(player)
-    if not rawBefore or not archive or not uid then return false, "金币数据未就绪", detail end
-    local goldBefore = rawBefore - residual
-    if goldBefore < cost then return false, "金币不足", detail end
-    local debit = residual + cost
+    if expectedCost ~= nil and cost ~= expectedCost then return false, "费用已变化，请重新确认", detail end
+    local goldBefore,goldKnown = ReadGold(player)
+    if not goldKnown then return false,"金币数据未就绪",detail end
+    if goldBefore < cost then return false,"金币不足",detail end
     local soulLockNeed = detail.CostDetail.SoulLockCost
     local mythNeed = myth and 1 or 0
 
@@ -933,44 +924,78 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots)
 
     if #rolls ~= unlocked - count then return false, "词条配置异常", detail end
 
-    -- 本次抽取和计数只在副本中；所有扣款、存档缓存与加成都一致才回报成功。
-    UpdatePity(pity, myth, maxQuality)
-    local committed, reason = Commit({
-        pet=pet, player=player, archive=archive, uid=uid, before=rawBefore, debit=debit,
-        locks=soulLockNeed, stones=mythNeed, entries=entries, pity=pity,
-    })
-    if not committed then return false, reason, detail end
-
-    local result = {
-        Cost = cost,
-        CostDetail = detail.CostDetail,
-        GoldBefore = goldBefore,
-        GoldAfter = ReadGold(player),
-        Rolls = rolls,
-        LockedSlots = lockedSlotList,
-        UnlockedSlotCount = unlocked,
-        UsedMythStone = myth,
-        MaxQuality = maxQuality,
-        Pity = PetEntrySystem.GetPity(pet),
-        Slots = PetEntrySystem.GetSlots(pet),
+    -- The roll and pity change remain private until a single strict payload
+    -- confirms pet, logical cash, physical target counts, and red title flags.
+    UpdatePity(pity,myth,maxQuality)
+    local stableEntries,stablePity=WritebackTables(pet,entries,pity)
+    local tx=require("Script.Common.Utils.PetActionTransaction")
+    local materials={}
+    if soulLockNeed>0 then materials[PetEntryConfig.ITEMS.SoulLock]=soulLockNeed end
+    if mythNeed>0 then materials[PetEntryConfig.ITEMS.MythStone]=mythNeed end
+    local runtime,plan={},{}
+    local result={
+        Cost=cost,CostDetail=detail.CostDetail,GoldBefore=goldBefore,Rolls=rolls,LockedSlots=lockedSlotList,
+        UnlockedSlotCount=unlocked,UsedMythStone=myth,MaxQuality=maxQuality,
     }
-
-    ugcprint(string.format("【%s】完成: pet=%s, reborn=%d, 槽=%d, 锁=%d, 神话石=%s, 费用=%s, 摇出=%d, 最高品质=%d",
-        funcName, PetLabel(pet), detail.CostDetail.RebornCount, unlocked, count, tostring(myth),
-        tostring(cost), #rolls, maxQuality))
-
-    if maxQuality and maxQuality >= 5 then
-        local sent, reason = pcall(function()
-            if Inventory(player, PetEntryConfig.ITEMS.SoulLock) == 0 then
-                local pc = require("Script.Common.Utils.PetSkillTargetHelper").ResolveOwnerController(player)
-                require("Script.Common.PetShopRecommendation").Push(pc, {
-                    Kind = "Polish", Quality = maxQuality, ShortOfLocks = true, Committed = true,
-                })
+    local function build(payload)
+        if not require("Script.Common.Utils.RebornSystem").CanModifyPet(pc,pet) then return false,"宠物存档未就绪" end
+        local row=ResolvePetRow(payload,pc,pet)
+        local attrs=payload.PlayerAttributes
+        local extra=row and row.PetExtra
+        if not row or type(attrs)~="table" or (extra~=nil and type(extra)~="table") then return false,"宠物存档不匹配" end
+        local raw,residual=GoldState(player)
+        local target,newResidual
+        if raw then target,newResidual=PlanGold(raw,residual,cost) end
+        if target==nil or tonumber(attrs.Gold)~=raw or (tonumber(attrs.EntryGoldResidual) or 0)~=residual then
+            return false,"金币账目已变化，请重新确认"
+        end
+        attrs.Gold,attrs.EntryGoldResidual=target,newResidual
+        row.PetExtra=extra or {}
+        row.PetExtra.Entries,row.PetExtra.PolishPity=stableEntries,stablePity
+        if maxQuality>=PetEntryConfig.QUALITY_SP then
+            if require("Script.Common.Utils.TitleSystem").StagePetAchievements(payload,detail.RebornCount,nil,entries)~=true then
+                return false,"称号存档无法核对"
             end
-        end)
-        if not sent then ugcprint("【PetEntrySystem+Polish】商城推荐失败: " .. tostring(reason)) end
+        end
+        plan.index = (function()
+            for i,v in ipairs(payload.PetData) do if v==row then return i end end
+        end)()
+        return plan.index~=nil
     end
-    return true, nil, result
+    local function apply(_,confirmed)
+        if not require("Script.Common.Utils.RebornSystem").CanModifyPet(pc,pet) then return false end
+        local row=confirmed and ResolvePetRow(confirmed,pc,pet)
+        if not row or row~=confirmed.PetData[plan.index] or type(row.PetExtra)~="table"
+            or type(row.PetExtra.Entries)~="table" or type(row.PetExtra.PolishPity)~="table" then return false end
+        if not ApplyGold(pc,player,cost,runtime) then return false end
+        local e,p=row.PetExtra.Entries,row.PetExtra.PolishPity
+        if PetPersist.Set(pet,PERSIST_ENTRIES,e)~=true or PetPersist.Get(pet,PERSIST_ENTRIES)~=e
+            or PetPersist.Set(pet,PERSIST_PITY,p)~=true or PetPersist.Get(pet,PERSIST_PITY)~=p then return false end
+        return PetEntrySystem.RegisterPool(pet)==true
+    end
+    local function onApplied()
+        if maxQuality>=PetEntryConfig.QUALITY_SP then
+            pcall(function() require("Script.Common.Utils.TitleSystem").RegisterPool(pc) end)
+        end
+        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordPetProgress(pc,"polish",maxQuality) end)
+        pcall(function() pc:RefreshTotalCharmValue() end)
+        pcall(function() pc:RefreshAllPetWorkRates() end)
+        if not isAuto and maxQuality>=5 and Inventory(player,PetEntryConfig.ITEMS.SoulLock)==0 then
+            pcall(function() require("Script.Common.PetShopRecommendation").Push(pc,
+                {Kind="Polish",Quality=maxQuality,ShortOfLocks=true,Committed=true}) end)
+        end
+    end
+    local function advance()
+        local ok,reason=tx.Run(pc,"Affix",operationID,materials,build,apply,token,onApplied)
+        if not ok then return false,reason end
+        result.GoldAfter=ReadGold(player)
+        result.Pity=PetEntrySystem.GetPity(pet)
+        result.Slots=PetEntrySystem.GetSlots(pet)
+        return true,nil,result
+    end
+    -- The RPC records this advance callback before any possible platform write.
+    -- A thrown or uncertain call is then reconcilable by the same operation ID.
+    return false,"Prepared",{Advance=advance}
 end
 
 --- 把 4 条词条效果写入单宠池（幂等：先清自己的来源键再写）
@@ -988,7 +1013,7 @@ function PetEntrySystem.RegisterPool(pet)
         local sourceKey = SOURCE_PREFIX .. slot
         BonusPool.PetClear(pet, sourceKey)
         local entry = slot <= unlocked and entries[slot]
-        if ValidEntry(entry) then
+        if ValidEntry(entry,slot) then
             local entryConfig = PetEntryConfig.GetEntry(entry.Id)
             local value = tonumber(entry.Value)
             if entryConfig ~= nil and value ~= nil then
@@ -1062,6 +1087,7 @@ end)
 
 -- 每次返回一份一次性报价。仅接受锁定掩码和洗练方式，数值由服务端计算。
 local quotes=setmetatable({},{__mode="k"})
+local autoPlans=setmetatable({},{__mode="k"})
 local quoteId=0
 local function SeqOK(n)
     return type(n)=="number" and n>=1 and n<=2147483647 and n==math.floor(n)
@@ -1074,7 +1100,7 @@ local function MatchesView(q, pet)
         local current, expected = live[i], q.entries[i]
         if current == nil then
             if expected.Id ~= "" then return false end
-        elseif not ValidEntry(current) or current.Id ~= expected.Id or
+        elseif not ValidEntry(current,i) or current.Id ~= expected.Id or
             tonumber(current.Quality) ~= expected.Quality or tonumber(current.Value) ~= expected.Value then
             return false
         end
@@ -1085,8 +1111,8 @@ local function MatchesView(q, pet)
     return true
 end
 
-local function SendView(pc, pet, seq, message, preserve)
-    if not SeqOK(seq) or not pc or not pet or not UnrealNetwork then return false end
+local function IsOwnedView(pc,pet)
+    if not pc or not pet then return nil end
     local ok, own = pcall(function()
         if not UGCGameSystem.IsServer() or pc:HasAuthority()~=true then return nil end
         if not UGCObjectUtility.IsObjectValid(pet) then return false end
@@ -1098,7 +1124,13 @@ local function SendView(pc, pet, seq, message, preserve)
         end
         return false
     end)
-    if not ok or own==nil then return false end
+    if ok then return own end
+end
+
+local function SendView(pc, pet, seq, message, preserve, receipt, resolution)
+    if not SeqOK(seq) or not pc or not pet or not UnrealNetwork then return false end
+    local own=IsOwnedView(pc,pet)
+    if own==nil then return false end
     if preserve and preserve.pet ~= pet then own=false end
     local entries, pity, count = {}, {}, 0
     if own then
@@ -1108,16 +1140,40 @@ local function SendView(pc, pet, seq, message, preserve)
         for n=1,PetEntryConfig.SLOT_COUNT do
             local e=source[n]
             local row={Id="",Quality=0,Value=0}
-            if n<=unlocked and ValidEntry(e) then
+            if n<=unlocked and ValidEntry(e,n) then
                 row={Id=e.Id,Quality=tonumber(e.Quality),Value=Num(e.Value)}
             end
             entries[n]=row
         end
         pity=ReadPity(pet)
+        pity.EntryUIProtocol=2
+        if resolution then
+            pity.PendingQuote=resolution.pending
+            pity.ResolvedQuote=resolution.resolved
+        end
         local pawn=ResolvePlayerActor(pet)
-        pity.SoulLock=ReadItemCount(pawn,PetEntryConfig.ITEMS.SoulLock)
-        pity.MythStone=ReadItemCount(pawn,PetEntryConfig.ITEMS.MythStone)
-        pity.Gold=ReadGold(pawn)
+        local locks=Inventory(pawn,PetEntryConfig.ITEMS.SoulLock)
+        local gold, goldOK=ReadGold(pawn)
+        pity.SoulLock=locks or 0
+        pity.SoulLockKnown=locks~=nil
+        local stones=Inventory(pawn,PetEntryConfig.ITEMS.MythStone)
+        pity.MythStone=stones or 0
+        pity.MythStoneKnown=stones~=nil
+        pity.Gold=gold
+        pity.GoldKnown=goldOK==true
+        -- 回执只来自本次实际扣费成功的单次报价，不从整宠品质或错误文案推断。
+        if receipt then
+            pity.RolledQuote=receipt.Quote
+            pity.RolledMask=receipt.Mask
+            pity.RolledCost=receipt.Cost
+            pity.RolledQuality=receipt.MaxQuality
+            pity.RolledSlots=receipt.Slots
+            pity.RolledMyth=receipt.Myth
+            pity.RolledLocks=receipt.Locks
+            pity.RolledStone=receipt.Stone
+            pity.AutoContinue=receipt.Continue~=nil and resolution and resolution.auto==true or false
+            for i=1,PetEntryConfig.SLOT_COUNT do pity["RolledTier"..i]=receipt.Tiers[i] end
+        end
         local prices={}
         for i=0,3 do
             prices[i]=PetEntrySystem.GetPolishCost(pet,i)
@@ -1133,74 +1189,236 @@ local function SendView(pc, pet, seq, message, preserve)
         else
             quoteId=quoteId%2147483647+1
             pity.Quote=quoteId
-            quotes[pc]={id=quoteId,pet=pet,count=count,prices=prices,entries=entries,pity=pity}
+            local id=resolution and resolution.auto and receipt and receipt.Continue
+            quotes[pc]={id=quoteId,pet=pet,count=count,prices=prices,entries=entries,pity=pity,autoID=id}
         end
     end
-    local sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"FWDRPC_Call","ClientPetEntryState",
+    local called,sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"FWDRPC_Call","ClientPetEntryState",
         pet,own,own and (message or "") or "无法读取该宠物",count,entries,pity,seq)
-    return sent
+    return called and sent~=false
 end
 
-function PetEntrySystem.ServerRPC_QueryPetEntry(pc,pet,seq)
-    return SendView(pc,pet,seq)
+-- Per-controller quote fence. A lost acknowledgement can be recovered by a
+-- read/review, but a stale action can never submit a second paid operation.
+local activePolish=setmetatable({},{__mode="k"})
+local lastPolish=setmetatable({},{__mode="k"})
+
+-- 一轮自动洗练只能沿着已确认交易生成的单次报价继续。
+local function ServerAutoPlan(pc,pet,q,choice,price,locks)
+    if type(price)~="number" or price<0 or price>=math.huge or choice.ExpectedCost~=price
+        or not SeqOK(choice.AutoID) or type(choice.AutoStart)~="boolean" then
+        return nil,"自动洗练方式或费用已变化"
+    end
+    local required=PetEntryConfig.GetLockRule(locks)
+    if not required then return nil,"锁定已变化" end
+    local stone=choice.Myth and 1 or 0
+    local plan=autoPlans[pc]
+    if choice.AutoStart then
+        if choice.AutoID~=q.id or (plan and plan.id==choice.AutoID) then
+            return nil,"自动洗练已过期，请重新确认"
+        end
+        for i=1,PetEntrySystem.GetUnlockedSlotCount(pet) do
+            local row=q.entries[i]
+            if math.floor(choice.Mask/2^(i-1))%2==0 and row and row.Quality==PetEntryConfig.QUALITY_SP then
+                return nil,"可洗槽已有神话词条"
+            end
+        end
+        plan={id=q.id,pet=pet,reborn=q.count,mask=choice.Mask,myth=choice.Myth,done=0,price=price,
+            goldLeft=price*PetEntrySystem.AUTO_MAX,soulLeft=required.SoulLockCost*PetEntrySystem.AUTO_MAX,
+            mythLeft=stone*PetEntrySystem.AUTO_MAX}
+        autoPlans[pc]=plan
+    elseif not plan or plan.id~=choice.AutoID or q.autoID~=plan.id then
+        return nil,"自动洗练回执已过期，请重新确认"
+    end
+    if plan.pet~=pet or plan.reborn~=q.count or plan.mask~=choice.Mask or plan.myth~=choice.Myth
+        or plan.price~=price or plan.done>=PetEntrySystem.AUTO_MAX or plan.goldLeft<price
+        or plan.soulLeft<required.SoulLockCost or plan.mythLeft<stone then
+        return nil,"自动洗练条件已变化"
+    end
+    local pawn=ResolvePlayerActor(pet)
+    local _,goldReady=ReadGold(pawn)
+    if not goldReady then return nil,"金币未同步" end
+    if Inventory(pawn,PetEntryConfig.ITEMS.SoulLock)==nil then return nil,"定魂锁未同步" end
+    if stone>0 and Inventory(pawn,PetEntryConfig.ITEMS.MythStone)==nil then return nil,"神话洗练石未同步" end
+    return plan
+end
+
+local function StopPlan(pc,job)
+    if job.plan and job.plan==autoPlans[pc] then autoPlans[pc]=nil end
+    job.plan=nil
+end
+
+local function DrivePolish(pc,job,viewPet,seq,allowAuto)
+    if activePolish[pc]~=job then return false end
+    -- 人工复核、重复已提交请求或上一笔状态未知只核对这笔，停止整个自动计划。
+    if not allowAuto or job.running then StopPlan(pc,job) end
+    if job.running then
+        return SendView(pc,viewPet,seq,"存档正在确认，请稍后核对",nil,nil,{pending=job.quote})
+    end
+    job.running=true
+    local called,ok,reason,result=pcall(job.advance)
+    job.running=false
+    if not called or reason=="Pending" then
+        StopPlan(pc,job)
+        return SendView(pc,viewPet,seq,"存档正在确认，请刷新核对（不会再次扣费）",nil,nil,{pending=job.quote})
+    end
+    local receipt
+    if ok then
+        local changed,tiers=0,{}
+        for _,roll in ipairs(result.Rolls) do
+            changed=changed+2^(roll.Slot-1)
+            tiers[roll.Slot]=roll.Entry.Quality
+        end
+        local locks=result.CostDetail.SoulLockCost
+        local stone=result.UsedMythStone and 1 or 0
+        local keep
+        local plan=job.plan
+        if plan and autoPlans[pc]==plan then
+            plan.done=plan.done+1
+            plan.goldLeft=plan.goldLeft-result.Cost
+            plan.soulLeft=plan.soulLeft-locks
+            plan.mythLeft=plan.mythLeft-stone
+            if result.MaxQuality<PetEntryConfig.QUALITY_SP and plan.done<PetEntrySystem.AUTO_MAX and viewPet==job.pet then keep=plan.id
+            else StopPlan(pc,job) end
+        end
+        receipt={Quote=job.quote,Mask=job.mask,Cost=result.Cost,MaxQuality=result.MaxQuality,Slots=changed,Tiers=tiers,
+            Myth=result.UsedMythStone,Locks=locks,Stone=stone,Continue=keep}
+    else StopPlan(pc,job) end
+    activePolish[pc]=nil
+    local message=ok and "洗练成功" or reason
+    if message=="BuildRejected:PriorDebitUnresolved" then
+        message="上次扣除的道具正在同步，稍后可直接重试，本次未扣费"
+    end
+    lastPolish[pc]={quote=job.quote,pet=job.pet,receipt=receipt,message=message}
+    return SendView(pc,viewPet,seq,message,nil,viewPet==job.pet and receipt or nil,{resolved=job.quote,auto=allowAuto})
+end
+
+function PetEntrySystem.ServerRPC_QueryPetEntry(pc,pet,seq,reviewQuote)
+    if not SeqOK(seq) or not pc or not pet then return false end
+    if not SeqOK(reviewQuote) or IsOwnedView(pc,pet)~=true then return SendView(pc,pet,seq) end
+    local job=activePolish[pc]
+    if job and job.quote==reviewQuote then return DrivePolish(pc,job,pet,seq) end
+    local last=lastPolish[pc]
+    if last and last.quote==reviewQuote then
+        return SendView(pc,pet,seq,last.receipt and "上次洗练已确认" or last.message,
+            nil,pet==last.pet and last.receipt or nil,{resolved=reviewQuote})
+    end
+    -- The server never admitted this quote. Explicitly revoke it before
+    -- releasing the client, so an older paid RPC arriving later cannot debit.
+    local q=quotes[pc]
+    if q and q.id==reviewQuote then quotes[pc]=nil;q=nil end
+    if q and q.pet~=pet then q=nil end
+    return SendView(pc,pet,seq,"上次报价已作废，请重新确认",q,nil,{resolved=reviewQuote})
 end
 
 function PetEntrySystem.ServerRPC_PolishPetEntry(pc,pet,seq,choice)
-    if not SeqOK(seq) or not pc or not pet or type(choice)~="table" then return false end
+    if not SeqOK(seq) or not pc or not pet or type(choice)~="table" or not SeqOK(choice.Quote)
+        or IsOwnedView(pc,pet)~=true then return false end
+    local job=activePolish[pc]
+    if job and job.quote==choice.Quote then return DrivePolish(pc,job,pet,seq) end
+    local last=lastPolish[pc]
+    if last and last.quote==choice.Quote then
+        local q=quotes[pc]
+        if q and q.pet~=pet then q=nil end
+        return SendView(pc,pet,seq,last.message,q,pet==last.pet and last.receipt or nil,{resolved=last.quote})
+    end
     local q=quotes[pc]
+    local function reject(message,preserve)
+        return SendView(pc,pet,seq,message,preserve,nil,{resolved=choice.Quote})
+    end
+    if job then return reject("上次洗练仍在确认，请稍后核对",q and q.pet==pet and q or nil) end
     if not q or q.pet~=pet or q.id~=choice.Quote then
-        return SendView(pc,pet,seq,"报价已更新，请重新确认",q)
+        return reject("报价已更新，请重新确认",q and q.pet==pet and q or nil)
     end
     quotes[pc]=nil
     if not require("Script.Common.Utils.RebornSystem").CanModifyPet(pc,pet) then
-        return SendView(pc,pet,seq,"宠物存档未就绪，请稍后重试")
+        return reject("宠物存档未就绪，请稍后重试")
     end
+    if not ValidRecords(pet) then return reject("词条存档格式异常，请先核对") end
     local mask=choice.Mask
     if type(mask)~="number" or mask<0 or mask>15 or mask~=math.floor(mask)
-        or type(choice.Myth)~="boolean" then return SendView(pc,pet,seq,"请选择锁定槽位") end
+        or type(choice.Myth)~="boolean" then return reject("请选择锁定槽位") end
     local slots={}
     for i=1,4 do
         if math.floor(mask/2^(i-1))%2==1 then slots[#slots+1]=i end
     end
     if #slots>3 or q.count~=PetEntrySystem.GetRebornCount(pet) or not MatchesView(q,pet)
         or q.prices[#slots]~=PetEntrySystem.GetPolishCost(pet,#slots) then
-        return SendView(pc,pet,seq,"费用或槽位已变化，请重新确认")
+        return reject("费用或槽位已变化，请重新确认")
     end
-    local called,ok,reason,result=pcall(PetEntrySystem.Polish,pet,#slots,choice.Myth,slots)
+    local auto=choice.Auto==true
+    local price=q.prices[#slots]
+    local plan
+    if auto then
+        local reason
+        plan,reason=ServerAutoPlan(pc,pet,q,choice,price,#slots)
+        if not plan then
+            autoPlans[pc]=nil
+            return reject(reason)
+        end
+    else autoPlans[pc]=nil end
+    local token=require("Script.gamemode.ExpLevelUp").GetSessionToken(pc)
+    if not token then return reject("宠物存档未就绪") end
+    local id="Affix:"..tostring(token)..":"..tostring(q.id)
+    local called,_,reason,prepared=pcall(PetEntrySystem.Polish,pet,#slots,choice.Myth,slots,price,auto,pc,id,token)
     if not called then
-        ugcprint("[PetEntry] "..tostring(ok))
-        return SendView(pc,pet,seq,"洗练结果异常，请核对")
+        ugcprint("[PetEntry] 洗练准备异常")
+        return reject("洗练准备失败，没有扣费")
     end
-    if ok then
-        pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordPetProgress(pc,"polish",result.MaxQuality) end)
-        pcall(function() pc:RefreshTotalCharmValue() end)
-        pcall(function() pc:RefreshAllPetWorkRates() end)
-    end
-    return SendView(pc,pet,seq,ok and "洗练成功" or reason)
+    if reason~="Prepared" or not prepared or not prepared.Advance then return reject(reason or "洗练准备失败") end
+    job={pet=pet,quote=q.id,mask=mask,advance=prepared.Advance,plan=plan}
+    activePolish[pc]=job
+    return DrivePolish(pc,job,pet,seq,true)
 end
 
 local entryObservers=setmetatable({},{__mode="k"})
+local entryCommits=setmetatable({},{__mode="k"})
+
+function PetEntrySystem.HasPendingEntryCommit(pc)
+    return pc~=nil and entryCommits[pc]~=nil
+end
 local entrySeq=0
 function PetEntrySystem.DetachEntryView(widget)
     entryObservers[widget]=nil
 end
 
 function PetEntrySystem.QueryEntryView(widget,pc,pet,choice)
-    if not widget or not pc or not pet or not UnrealNetwork then return false end
+    if not widget or not pc or not pet or not UnrealNetwork or not UnrealNetwork.CallUnrealRPC then
+        return false, "not_sent"
+    end
+    local commit=entryCommits[pc]
+    if choice and commit then return false, "pending" end
+    if choice and (type(choice)~="table" or not SeqOK(choice.Quote)) then return false,"not_sent" end
     entrySeq=entrySeq%2147483647+1
-    entryObservers[widget]={actor=pet,seq=entrySeq,pc=pc}
+    local seq=entrySeq
+    local observer={actor=pet,seq=seq,pc=pc,quote=choice and choice.Quote}
+    entryObservers[widget]=observer
     local ok,sent
     if choice then
-        ok,sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"KHDRPC_Call","ServerRPC_PolishPetEntry",pet,entrySeq,choice)
+        -- 离页、超时、读档刷新均不消除此扣款门禁，只有本次对应的权威回包可以解除。
+        entryCommits[pc]=observer
+        ok,sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"KHDRPC_Call","ServerRPC_PolishPetEntry",pet,seq,choice)
     else
-        ok,sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"KHDRPC_Call","ServerRPC_QueryPetEntry",pet,entrySeq)
+        ok,sent=pcall(UnrealNetwork.CallUnrealRPC,pc,pc,"KHDRPC_Call","ServerRPC_QueryPetEntry",pet,seq,commit and commit.quote)
     end
-    if not ok or sent==false then entryObservers[widget]=nil;return false end
+    if not ok or sent==false then
+        if entryObservers[widget]==observer then entryObservers[widget]=nil end
+        -- UnrealNetwork declares no return result. After invocation even a thrown
+        -- call/false is not proof of non-delivery; reconcile by quote on next read.
+        return false, choice and "pending" or "not_sent"
+    end
     return true
 end
 
 function PetEntrySystem.ClientPetEntryState(pc,pet,ok,errText,reborn,entries,pity,seq)
     if not SeqOK(seq) or not pc or not pet or pc:HasAuthority()~=false then return false end
+    local commit=entryCommits[pc]
+    if commit and type(pity)=="table" and pity.ResolvedQuote==commit.quote then
+        entryCommits[pc]=nil
+        if ok and pity.RolledQuote==commit.quote and pity.RolledQuality==PetEntryConfig.QUALITY_SP then
+            pcall(function() require("Script.Common.Utils.DailyTaskRedDot").AfterPetChange() end)
+        end
+    end
     for widget,q in pairs(entryObservers) do
         if q.pc==pc and q.seq==seq and q.actor==pet then
             entryObservers[widget]=nil

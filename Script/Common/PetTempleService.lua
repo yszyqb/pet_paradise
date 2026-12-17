@@ -391,6 +391,9 @@ local function PersistTempleState(controller, reason, onFailedMarkKey)
             ControllerExitGame.MarkExternalTransactionUnresolved(controller, tostring(onFailedMarkKey))
         end
     end
+    if saved then
+        pcall(function() require("Script.Common.Utils.TitleSystem").CheckAchievements(controller,"temple") end)
+    end
     return saved, saveMsg
 end
 

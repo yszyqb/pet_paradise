@@ -62,7 +62,7 @@ function MenuRegistry.BuildMenu(DebugUI)
             },
             ["道具与称号"] = {
                 { UGCGMUI.ItemTypeEnum.Button, { { "查看测试补给" }, { "仅本地 PIE 的授权 GM；当前角色。显示现有数量、初始领取状态。" } }, "S_PIETestSupplyStatus" },
-                { UGCGMUI.ItemTypeEnum.Button, { { "初始化测试补给（限一次）" }, { "仅当前 PIE 角色。补至神话洗练石100、定魂锁200、转生保级符30、晶石10000。不重复领。" } }, "S_PIETestSupplyStart" },
+                { UGCGMUI.ItemTypeEnum.Button, { { "初始化测试补给" }, { "道具限一次：神话洗练石100、定魂锁200、转生保级符30、晶石10000。仅 PIE 10002 同时将已有宠物升至100亿级，可再点补升新宠。" } }, "S_PIETestSupplyStart" },
                 { UGCGMUI.ItemTypeEnum.Button, { { "洗练 · 补足神话洗练石" }, { "仅补至 100 个，不扣除超出部分" } }, "S_PIETestSupplyWash" },
                 { UGCGMUI.ItemTypeEnum.Button, { { "词条 · 补足定魂锁" }, { "仅补至 200 个，不扣除超出部分" } }, "S_PIETestSupplyEntry" },
                 { UGCGMUI.ItemTypeEnum.Button, { { "转生 · 补足保级符与晶石" }, { "背包保级符补至 30，材料账本晶石补至 10000" } }, "S_PIETestSupplyReborn" },

@@ -80,7 +80,7 @@ end
 function Plate.Progress(owner)
     local bar, text = owner.ProgressBar_42, owner.TextBlock_42
     if not bar or not text then return end
-    bar:SetFillColorAndOpacity({R=0.03,G=0.52,B=0.38,A=1})
+    bar:SetFillColorAndOpacity({R=1,G=0,B=0,A=1})
     text:SetShadowOffset({X=1,Y=1})
     text:SetShadowColorAndOpacity({R=0.01,G=0.05,B=0.06,A=1})
     local font = text.Font

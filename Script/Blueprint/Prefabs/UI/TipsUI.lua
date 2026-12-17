@@ -188,6 +188,36 @@ function TipsUI:FinalizeCleanup()
 	end
 end
 
+-- 仅匹配 ClientNotifyWorkReward 的单次结算，其他提示沿用蓝图默认样式。
+local function ApplyWorkReward(self, label, message)
+	local pet, gold, exp = message:match("^【(.-)】完成一次打工，获得([%d%.]+)金币，([%d%.]+)经验$")
+	if not pet then return message end
+	local bg = self.background or TryGetWidgetFromName(self, "background")
+	if not bg or not bg.Slot or not label.Slot then return message end
+	local path = "Asset/UI/TutorialGuide/T_GuideSkip.T_GuideSkip"
+	local plate = UGCObjectUtility.LoadObject(UGCGameSystem.GetUGCResourcesFullPath(path))
+	if not plate then return message end
+
+	local title = pet .. "  打工完成"
+	local rewards = "金币 +" .. gold .. "    经验 +" .. exp
+	-- 中文按全宽、数字按半宽估算，长名称和大额收益预留两端圆角。
+	local function units(line)
+		local _, wide = line:gsub("[\194-\244]", "")
+		local _, narrow = line:gsub("[%z\1-\127]", "")
+		return wide + narrow * 0.56
+	end
+	local font = label.Font
+	font.Size = math.max(12, math.min(20, math.floor(248 / math.max(units(title), units(rewards)))))
+	bg:SetBrushFromTexture(plate, false)
+	bg.Slot:SetSize({X=420,Y=145})
+	bg.Slot:SetPosition({X=-210,Y=-271})
+	label.Slot:SetSize({X=344,Y=88})
+	label.Slot:SetPosition({X=-172,Y=-242.5})
+	label:SetFont(font)
+	label:SetColorAndOpacity({SpecifiedColor={R=1,G=0.82,B=0.46,A=1},ColorUseRule=0})
+	return title .. "\n" .. rewards
+end
+
 function TipsUI:Show(message, duration, ownerController)
 	self._isGMDebugTips = true
 	self._isClosingTips = false
@@ -201,7 +231,8 @@ function TipsUI:Show(message, duration, ownerController)
 	local messageText = tostring(message or "")
 	local textWidget, widgetName, widgetSource = GetTipsTextWidget(self)
 	if textWidget then
-		textWidget:SetText(messageText)
+		local ok, styled = pcall(ApplyWorkReward, self, textWidget, messageText)
+		textWidget:SetText(ok and styled or messageText)
 		--[[ output log disabled ]]
 
 

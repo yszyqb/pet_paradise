@@ -73,32 +73,42 @@ local function observe(pc,view)
     Controller=pc
     Claimable=anyReady(view)
     DailyTaskRedDot.Refresh()
+    if view.entryReady~=nil then
+        Host._entryRedDotWantShow=view.entryReady
+        Host._entryHintCost=view.entryCost
+    end
     if view.rebornReady~=nil then
         pc._HasRebornReady=view.rebornReady
         Host._rebornRedDotWantShow=view.rebornReady
-        if Host.RefreshSystemDots then Host:RefreshSystemDots() end
     end
+    if (view.entryReady~=nil or view.rebornReady~=nil) and Host.RefreshSystemDots then Host:RefreshSystemDots() end
 end
 
 local function clearController()
     if Controller then pcall(function() Controller._HasRebornReady=nil end) end
     Controller,Claimable=nil,false
     if Host then
+        Host._entryRedDotWantShow,Host._entryHintCost=false,nil
         Host._rebornRedDotWantShow=false
         DailyTaskRedDot.Refresh()
         if Host.RefreshSystemDots then pcall(Host.RefreshSystemDots,Host) end
     end
 end
 
--- 转生成功会同时改变资格和周常/成长进度。合并短时间内的回执，不抢前台请求。
-local function onReborn(host,pet,code)
-    if host~=Host or not Reborn or code~=Reborn.RESULT_OK or RefreshTimer then return end
+-- 合并转生、洗练和余额跨档的刷新请求，不抢前台任务查询。
+function DailyTaskRedDot.AfterPetChange()
+    local host=Host
+    if not host or RefreshTimer then return end
     RefreshTimer=UGCGameSystem.SetTimer(host,function()
         if Host~=host then return end
         RefreshTimer=nil
         local pc=UGCGameSystem.GetLocalPlayerController()
         if pc then Bridge.PollHud(pc) end
     end,0.5,false)
+end
+
+local function onReborn(host,pet,code)
+    if host==Host and Reborn and code==Reborn.RESULT_OK then DailyTaskRedDot.AfterPetChange() end
 end
 
 function DailyTaskRedDot.Unregister(host)

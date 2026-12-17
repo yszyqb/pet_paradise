@@ -1838,6 +1838,26 @@ local function hudDown(owner, button, art)
     press.dim = art:GetRenderOpacity()
 end
 
+-- 主菜单按住期间保持压下，只缩放图案，按钮命中范围固定。
+function UIMotionKit.SetMenuPressed(owner, art, base, down)
+    if not IsWidgetValid(art) then return end
+    local key = "menu-press"
+    KillByKey(owner, MakeKey(art, "scale:" .. key))
+    if not UIMotionKit.Enabled or UIMotionKit.ReducedMotion then
+        SetScale("MenuPress", art, base)
+        return
+    end
+    local pressed = base * METRICS.PressScale
+    if down then
+        SetScale("MenuPress", art, pressed)
+        return
+    end
+    local function reset() SetScale("MenuPress", art, base) end
+    local group = UIMotionKit.PlayScale(owner, art, base, "Bounce", key, reset,
+        pressed, {Widget=art, Scale=base})
+    if not group then reset() end
+end
+
 function UIMotionKit.HudTap(owner, button, art)
     pcall(hudDown, owner, button, art or button)
 end

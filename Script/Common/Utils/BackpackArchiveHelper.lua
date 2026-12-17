@@ -112,6 +112,12 @@ for _,id in pairs(require("Script.Common.Utils.GrowthTaskConfig").PhysicalIds) d
 end
 BackpackArchiveHelper.PersistItemIDs[8310085] = true
 
+local debitItems = {[8310083]=true,[8310084]=true,[8310085]=true}
+for id in pairs(debitItems) do
+    BackpackArchiveHelper.PersistItemIDs[id] = true
+    restoreItems[id] = true
+end
+
 -- 读取失败不能等同于背包为空。
 local function ReadMaterial(pawn, id)
     local ok, value = pcall(UGCBackpackSystemV2.GetItemCountV2, pawn, id)
@@ -119,6 +125,197 @@ local function ReadMaterial(pawn, id)
     if n and n >= 0 and n < math.huge and n == math.floor(n) then return n end
     ugcprint("【BackpackArchiveHelper+ReadMaterial】数量不可用 id=" .. tostring(id))
     return nil
+end
+
+-- 消费定魂锁时由洗练回执统一展示库存变化。仅为这一次操作设置 NoTips，
+-- 不跳过物品检查；即使扣减抛错也恢复原 Reason，不因提示设置失败而重复扣费。
+local function RemoveMaterial(player,id,need)
+    local touched={}
+    local api=UGCItemSystemV2
+    if id==8310083 and api and EUGCCommonItemReason then
+        pcall(function()
+            local silent=EUGCCommonItemReason.NoTips
+            if silent==nil or not api.GetItemCommonReason or not api.SetItemCommonReason then return end
+            local ids=UGCBackpackSystemV2.GetItemDefineIDsByIDV2(player,id)
+            for i=1,#ids do
+                local key=ids[i]
+                local prior=api.GetItemCommonReason(key)
+                if type(prior)=="number" and prior~=silent then
+                    touched[#touched+1]={key=key,prior=prior}
+                    api.SetItemCommonReason(key,silent)
+                end
+            end
+        end)
+    end
+    local ok,result=pcall(UGCBackpackSystemV2.RemoveItemV2,player,id,need)
+    for _,item in ipairs(touched) do
+        pcall(api.SetItemCommonReason,item.key,item.prior)
+    end
+    return ok,result
+end
+
+local function debitReady(pc,pawn,id)
+    return BackpackArchiveHelper.GetRestoreState(pc) == "Ready"
+        and not (pawn._OfflineMaterialTargets or {})[id]
+        and not (pawn._OfflineMaterialUnknown or {})[id]
+        and ((pawn._OfflineMaterialDebt or {})[id] or 0) == 0
+        and UGCBackpackSystemV2.CheckInitPersistCompleted(pawn) == true
+end
+
+-- 凭证与宠物、余额、称号在同一份档案内。只存绝对值，不存待执行的 delta。
+function BackpackArchiveHelper.StagePetDebits(data,pc,pawn,costs)
+    if next(costs) == nil then return true end
+    if data.PetDebitJournal ~= nil then return false,"PriorDebitUnresolved" end
+    local journal = {Version=1, Batch=false, Items={}}
+    local inventory = data.PlayerBackpack
+    for id,qty in pairs(costs) do
+        if (pawn._PetDebitReview or {})[id] or (pawn._PetDebitJournalReview or {})[id] then
+            return false,"PriorDebitUnresolved"
+        end
+        if not debitItems[id] or type(qty) ~= "number" or qty < 1 or qty ~= math.floor(qty)
+            or qty == math.huge or not debitReady(pc,pawn,id) then return false,"InvalidDebit" end
+        local before = ReadMaterial(pawn,id)
+        if not before or before < qty or inventory[id] ~= before then return false,"InventoryChanged" end
+        local target = before - qty
+        inventory[id], inventory[tostring(id)] = target > 0 and target or nil, nil
+        journal.Items[tostring(id)] = {Before=before,Target=target}
+    end
+    data.PetDebitJournal = journal
+    return true
+end
+
+-- 重试只核对已尝试的项，绝不因异常/返回值不可信而重扣或盲退。
+function BackpackArchiveHelper.ProjectPetDebits(data,pc,pawn,attempted)
+    local j = data.PetDebitJournal
+    if not j or j.Batch ~= data.ArchiveCommit.BatchId then return true end
+    if pawn._PetDebitVerified == j.Batch then return true end
+    for key,row in pairs(j.Items) do
+        local id = tonumber(key)
+        if not debitReady(pc,pawn,id) then return false end
+        local count = ReadMaterial(pawn,id)
+        if not attempted[id] then
+            if count ~= row.Before then return false end
+            attempted[id] = true
+            RemoveMaterial(pawn,id,row.Before-row.Target)
+            count = ReadMaterial(pawn,id)
+        end
+        if count ~= row.Target then
+            ugcprint("【PetDebit】库存待核实，禁止重扣: "..tostring(j.Batch).." item="..key
+                .." before="..tostring(row.Before).." target="..tostring(row.Target).." actual="..tostring(count))
+            return false
+        end
+    end
+    pawn._PetDebitVerified = j.Batch
+    return true
+end
+
+-- 新进程/重登：若平台另存实物且读数高于目标，不能判断是延迟扣除还是新收入。
+-- 不扣除差量、不清凭证；只冻结此项，不阻止普通登录。低于目标按原有存量补差。
+local function DebitCount(value)
+    local n = tonumber(value)
+    if n and n >= 0 and n < math.huge and n == math.floor(n) then return n end
+end
+
+local function PriorJournalShape(j)
+    return type(j)=="table" and j.Version==1 and type(j.Items)=="table" and next(j.Items)~=nil
+        and type(j.Batch)=="string" and j.Batch~=""
+end
+
+local function PriorJournalRow(key,row)
+    local id = tonumber(key)
+    if not debitItems[id] or key~=tostring(id) or type(row)~="table" then return nil end
+    local before, target = DebitCount(row.Before), DebitCount(row.Target)
+    if before and target and before > target then return id,target end
+end
+
+local function VerifyPriorDebits(data,pawn,targets)
+    pawn._PetDebitWitnessChecked = {}
+    pawn._PetDebitReview = {}
+    pawn._PetDebitJournalReview = {}
+    local witnesses = type(data.PetDebitWitness) == "table" and data.PetDebitWitness or {}
+    for key,batch in pairs(witnesses) do
+        local id = tonumber(key)
+        if debitItems[id] then
+            local n = ReadMaterial(pawn,id)
+            if n and n <= (targets[id] or 0) then
+                pawn._PetDebitWitnessChecked[key] = batch
+            else
+                pawn._OfflineMaterialUnknown[id],pawn._PetDebitReview[id] = true,batch
+                ugcprint("【PetDebit】上次扣物后平台库存与存档不符: "..tostring(batch).." item="..key)
+            end
+        end
+    end
+    local j = data.PetDebitJournal
+    if j == nil then return end
+    if not PriorJournalShape(j) then return end
+    local ready = true
+    for key,row in pairs(j.Items) do
+        local id, expected = PriorJournalRow(key,row)
+        local count = id and ReadMaterial(pawn,id)
+        if not count or expected ~= (targets[id] or 0) or count > expected then
+            ready = false
+            if id then pawn._OfflineMaterialUnknown[id], pawn._PetDebitJournalReview[id] = true, j.Batch end
+            ugcprint("【PetDebit】重连实物存量待核实: "..tostring(j.Batch).." item="..tostring(key))
+        end
+    end
+    if ready then
+        pawn._PetDebitVerified = j.Batch
+        pawn._PetDebitLoginChecked = j.Batch
+    end
+end
+
+
+-- 数字 / 字符串旧键均可核对，但两个别名矛盾时保持冻结。
+local function ArchivedDebitCount(inventory,id)
+    if type(inventory)~="table" then return nil end
+    local a,b = inventory[id],inventory[tostring(id)]
+    local n,s = DebitCount(a),DebitCount(b)
+    if (a~=nil and n==nil) or (b~=nil and s==nil) or (n and s and n~=s) then return nil end
+    return n or s or 0
+end
+
+-- 进入新宠物交易时再核对一次。只读当前库存，不补、不扣；确认后也保留跨登录见证。
+-- 这里不用登录时的 <=：新局里低值也可能包含另一次尚未审定的变化。
+local function RecheckPriorDebits(data,pawn,snapshot,failed)
+    local review, journalReview = pawn._PetDebitReview or {},pawn._PetDebitJournalReview or {}
+    local pending,debt = pawn._OfflineMaterialTargets or {},pawn._OfflineMaterialDebt or {}
+    local j = data.PetDebitJournal
+    local function matches(id,target)
+        return target~=nil and not failed[id] and (snapshot[id] or 0)==target
+            and (pending[id]==nil or pending[id]==target) and (debt[id] or 0)==0
+            and ReadMaterial(pawn,id)==target
+    end
+    local verified = PriorJournalShape(j) and pawn._PetDebitVerified~=j.Batch
+    if verified then
+        for key,row in pairs(j.Items) do
+            local id,target = PriorJournalRow(key,row)
+            if not id or ArchivedDebitCount(data.PlayerBackpack,id)~=target or not matches(id,target) then
+                verified = false
+                break
+            end
+        end
+    end
+    local unblocked = {}
+    if verified then
+        pawn._PetDebitVerified = j.Batch -- 此次核对不设置 LoginChecked，下局仍保留见证。
+        for id,batch in pairs(journalReview) do
+            if batch==j.Batch and j.Items[tostring(id)] then journalReview[id]=nil; unblocked[id]=true end
+        end
+    end
+    local witnesses = type(data.PetDebitWitness)=="table" and data.PetDebitWitness or {}
+    for id,batch in pairs(review) do
+        if debitItems[id] and type(batch)=="string" and witnesses[tostring(id)]==batch
+            and matches(id,ArchivedDebitCount(data.PlayerBackpack,id)) then
+            review[id]=nil
+            unblocked[id]=true
+        end
+    end
+    for id in pairs(unblocked) do
+        if not review[id] and not journalReview[id] then
+            if pawn._OfflineMaterialUnknown then pawn._OfflineMaterialUnknown[id]=nil end
+            pending[id]=nil -- matches 已确认原有绝对补差目标满足。
+        end
+    end
 end
 
 -- 只更新本次独立存档副本，冻结存量加掉落后的绝对目标。
@@ -262,6 +459,7 @@ function BackpackArchiveHelper.MergeBackpackIntoArchive(PlayerData, PlayerPawn, 
     -- 单项读取失败不能整体丢弃旧快照：失败项沿用存档旧数量，读取成功项按当前值覆盖，读取成功且为 0 的项删除。
     local existingBackpack = type(PlayerData[BackpackArchiveHelper.ARCHIVE_KEY]) == "table" and PlayerData[BackpackArchiveHelper.ARCHIVE_KEY] or {} -- 合并前存档中的旧背包快照
     local failedItemSet = failedItemIDs or {} -- 本次读取失败的白名单道具 ID 集合
+    if reason=="PetAction" then RecheckPriorDebits(PlayerData,PlayerPawn,snapshot,failedItemSet) end
     local mergedSnapshot = {} -- 合并后的背包快照 {[itemID]=count}
     local retainedFailedCount = 0 -- 读取失败但保留旧值的种类数
     for existingItemID, existingCount in pairs(existingBackpack) do
@@ -288,6 +486,39 @@ function BackpackArchiveHelper.MergeBackpackIntoArchive(PlayerData, PlayerPawn, 
             if count > 0 then mergedSnapshot[id] = count end
         end
     end
+    -- 不在当前白名单中的旧物品及未来版本键不能静默丢弃。
+    for key,value in pairs(existingBackpack) do
+        if not ShouldPersistItem(tonumber(key)) then mergedSnapshot[key] = value end
+    end
+    -- 当前进程的扣物读回不等于下次登录的原生库存。每个物品仅留最近一批，
+    -- 直到下一代核对完毕，防止已保存的低余额又被原生旧高值覆盖。
+    local witnesses = type(PlayerData.PetDebitWitness) == "table" and PlayerData.PetDebitWitness or {}
+    for key,batch in pairs(PlayerPawn._PetDebitWitnessChecked or {}) do
+        if witnesses[key] == batch then witnesses[key] = nil end
+    end
+    for id in pairs(PlayerPawn._PetDebitReview or {}) do
+        mergedSnapshot[id] = existingBackpack[id] or existingBackpack[tostring(id)]
+        mergedSnapshot[tostring(id)] = nil
+    end
+    local journal = PlayerData.PetDebitJournal
+    if type(journal) == "table" and type(journal.Items) == "table" then
+        if journal.Batch and PlayerPawn._PetDebitVerified == journal.Batch then
+            if PlayerPawn._PetDebitLoginChecked ~= journal.Batch then
+                for key in pairs(journal.Items) do witnesses[key] = journal.Batch end
+            end
+            PlayerData.PetDebitJournal = nil
+        else
+            -- 不能用未确认的实物读数覆盖已提交的背包目标。
+            for key in pairs(journal.Items) do
+                local id = tonumber(key)
+                if debitItems[id] then
+                    mergedSnapshot[id] = existingBackpack[id] or existingBackpack[tostring(id)]
+                    mergedSnapshot[tostring(id)] = nil
+                end
+            end
+        end
+    end
+    PlayerData.PetDebitWitness = next(witnesses) and witnesses or nil
     PlayerData[BackpackArchiveHelper.ARCHIVE_KEY] = mergedSnapshot
     local itemCount = 0
     local detailText = "" -- 快照明细，便于回归时直接从日志核对每张卡的数量
@@ -357,6 +588,8 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
         return false, 0
     end
     local archivedBackpack = archiveData[BackpackArchiveHelper.ARCHIVE_KEY]
+    PlayerPawn._PetDebitVerified,PlayerPawn._PetDebitLoginChecked = nil,nil
+    PlayerPawn._PetDebitReview,PlayerPawn._PetDebitJournalReview,PlayerPawn._PetDebitWitnessChecked = nil,nil,nil
     PlayerPawn._OfflineMaterialTargets = {}
     PlayerPawn._OfflineMaterialUnknown = {}
     PlayerPawn._OfflineMaterialDebt = {}
@@ -386,12 +619,14 @@ function BackpackArchiveHelper.RestoreBackpackFromArchive(PlayerPawn, Controller
     SetRestoreState(Controller, RESTORE_STATE_PENDING)
     local attempt = 0
     local function tryRestore()
-        if PlayerPawn._OfflineMaterialTargets ~= targets or Controller._ArchiveExitStarted then return false, 0 end
+        if PlayerPawn._OfflineMaterialTargets ~= targets or Controller._ArchiveExitStarted
+            or BackpackArchiveHelper.GetRestoreState(Controller) ~= RESTORE_STATE_PENDING then return false, 0 end
         attempt = attempt + 1
         local initOk, initCompleted = pcall(function()
             return UGCBackpackSystemV2.CheckInitPersistCompleted(PlayerPawn)
         end)
-        if initOk and initCompleted ~= false then
+        if initOk and initCompleted == true then
+            VerifyPriorDebits(archiveData,PlayerPawn,targets)
             local ok, restoredCount, blockedByCap = RestoreMissingItems(PlayerPawn, Controller, archivedBackpack)
             SetRestoreState(Controller, ok == true and RESTORE_STATE_READY or RESTORE_STATE_FAILED)
             if ok then

@@ -81,10 +81,8 @@ local function stage(data,pc,pawn,plan,s)
         data.AutoCareEndTime=tx.care
     end
     if plan.titleKey then
-        data.TitleState=data.TitleState or {}
-        local titles=data.TitleState
-        titles.Unlocked=titles.Unlocked or {}
-        titles.Unlocked[plan.titleKey]=true
+        local titles=require("Script.Common.Utils.TitleSystem")
+        if not titles.StagePermanentUnlock(data, plan.titleKey) then return nil,"title_invalid" end
     end
     local materials=require("Script.Common.Utils.WorkAreaConfig").MATERIAL_IDS
     for _,r in ipairs(plan.rewards) do
@@ -134,7 +132,8 @@ local function verified(data,tx)
             or tonumber(saved.EntryGoldResidual or 0)~=tx.gold.residual then return false end
     end
     if tx.care and data.AutoCareEndTime~=tx.care then return false end
-    if plan.titleKey and not data.TitleState.Unlocked[plan.titleKey] then return false end
+    if plan.titleKey and (type(data.TitleState)~="table" or type(data.TitleState.Unlocked)~="table"
+        or data.TitleState.Unlocked[plan.titleKey]~=true) then return false end
     if tx.progress.ssrBoxShards~=s.ssrBoxShards then return false end
     for id,n in pairs(tx.targets) do
         if (data.PlayerBackpack[id] or data.PlayerBackpack[tostring(id)])~=n then return false end

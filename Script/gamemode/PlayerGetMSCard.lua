@@ -1064,6 +1064,7 @@ function PlayerGetMSCard.ApplyCardCompensation(PlayerController, PlayerPawn, car
                 PlayerController.ChenHaoShuJu.YueKa = true
             end)
             runtimeOk = runtimeOk and titleOk
+            pcall(function() require("Script.Common.Utils.TitleSystem").CheckAchievements(PlayerController,"monthly") end)
         end
     elseif plan.WorkMax.ShouldApply then
         local workMaxOk = pcall(function()

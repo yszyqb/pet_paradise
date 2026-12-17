@@ -62,42 +62,42 @@ PetEntryConfig.QUALITY_SP = 6
 -- Unit: Percent = 小数百分比 / Second = 秒 / Mul = 倍率加算 / Decay = 衰减降低（正数小数）
 PetEntryConfig.ENTRIES = {
     {
-        Id = "AF_01", Name = "招财进宝", Category = "Gold", Unit = "Percent",
+        Id = "AF_01", EffectLabel = "打工金币", Name = "招财进宝", Category = "Gold", Unit = "Percent",
         Desc = "本宠打工金币加成",
         Tiers = { { 0.03, 0.06 }, { 0.08, 0.12 }, { 0.15, 0.22 }, { 0.25, 0.35 }, { 0.40, 0.55 }, { 0.60, 0.80 } },
     },
     {
-        Id = "AF_02", Name = "天资聪颖", Category = "Exp", Unit = "Percent",
+        Id = "AF_02", EffectLabel = "打工经验", Name = "天资聪颖", Category = "Exp", Unit = "Percent",
         Desc = "本宠打工经验加成",
         Tiers = { { 0.03, 0.06 }, { 0.08, 0.12 }, { 0.15, 0.22 }, { 0.25, 0.35 }, { 0.40, 0.55 }, { 0.60, 0.80 } },
     },
     {
-        Id = "AF_03", Name = "迅捷神行", Category = "WorkTimeReduce", Unit = "Second",
+        Id = "AF_03", EffectLabel = "打工耗时", Name = "迅捷神行", Category = "WorkTimeReduce", Unit = "Second",
         Desc = "本宠打工耗时额外缩减（下限 2.0s）",
         Tiers = { { 0.05, 0.05 }, { 0.10, 0.10 }, { 0.15, 0.15 }, { 0.25, 0.25 }, { 0.40, 0.40 }, { 0.60, 0.60 } },
     },
     {
-        Id = "AF_04", Name = "天生完美", Category = "PerfectMul", Unit = "Mul",
+        Id = "AF_04", EffectLabel = "完美打工倍率", Name = "天生完美", Category = "PerfectMul", Unit = "Mul",
         Desc = "本宠完美打工倍率加算",
         Tiers = { { 0.05, 0.05 }, { 0.10, 0.10 }, { 0.20, 0.20 }, { 0.35, 0.35 }, { 0.55, 0.55 }, { 0.80, 0.80 } },
     },
     {
-        Id = "AF_05", Name = "礼盒克星", Category = "BoxDamage", Unit = "Percent",
+        Id = "AF_05", EffectLabel = "惊喜礼盒伤害", Name = "礼盒克星", Category = "BoxDamage", Unit = "Percent",
         Desc = "对惊喜礼盒伤害加成（策划要求账号求和）",
         Tiers = { { 0.05, 0.10 }, { 0.12, 0.20 }, { 0.25, 0.35 }, { 0.40, 0.60 }, { 0.70, 1.00 }, { 1.20, 1.50 } },
     },
     {
-        Id = "AF_06", Name = "万众瞩目", Category = "Charm", Unit = "Percent",
+        Id = "AF_06", EffectLabel = "基础魅力", Name = "万众瞩目", Category = "Charm", Unit = "Percent",
         Desc = "本宠基础魅力百分比提升",
         Tiers = { { 0.03, 0.06 }, { 0.08, 0.12 }, { 0.15, 0.22 }, { 0.25, 0.35 }, { 0.40, 0.55 }, { 0.60, 0.80 } },
     },
     {
-        Id = "AF_07", Name = "自律宝宝", Category = "DecayReduce", Unit = "Decay",
+        Id = "AF_07", EffectLabel = "四维衰减速度", Name = "自律宝宝", Category = "DecayReduce", Unit = "Decay",
         Desc = "本宠四维衰减速度降低（上限 100%）",
         Tiers = { { 0.10, 0.10 }, { 0.20, 0.20 }, { 0.35, 0.35 }, { 0.50, 0.50 }, { 0.75, 0.75 }, { 1.00, 1.00 } },
     },
     {
-        Id = "AF_08", Name = "离线大亨", Category = "Offline", Unit = "Percent",
+        Id = "AF_08", EffectLabel = "离线托管收益", Name = "离线大亨", Category = "Offline", Unit = "Percent",
         Desc = "本宠离线托管收益加成",
         Tiers = { { 0.03, 0.06 }, { 0.08, 0.12 }, { 0.15, 0.22 }, { 0.25, 0.35 }, { 0.40, 0.55 }, { 0.60, 0.80 } },
     },

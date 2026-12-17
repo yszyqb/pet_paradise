@@ -87,7 +87,9 @@ local function unpackView(w)
     if not s or (w.area~=nil and (not uint(w.area,20) or w.area==0)) then return nil end
     for key,value in pairs(w) do
         local n,c=nums[key],flags[key]
-        if key=="rebornReady" then
+        if key=="entryCost" then
+            if not uint(value,9007199254740991) then return nil end
+        elseif key=="rebornReady" or key=="entryReady" then
             if value~=0 and value~=1 then return nil end
         elseif key=="clock" or key=="queued" or key=="claimPending" then
             if value~=1 then return nil end
@@ -116,6 +118,7 @@ local function unpackView(w)
     view.claimPending=w.claimPending==1
     view.claimStatus=w.claimStatus
     view.testing=w.clock==1
+    if w.entryReady~=nil then view.entryReady,view.entryCost=w.entryReady==1,w.entryCost end
     if w.rebornReady~=nil then view.rebornReady=w.rebornReady==1 end
     if view.ready==true then return view end
 end
@@ -266,7 +269,13 @@ function Bridge.ServerRPC_QueryTaskProgressV2(pc,id,...)
     local status=ok and (payload and "ok" or (errors[why] and why or "failed")) or "failed"
     if status~="ok" then payload={} end
     if status=="ok" then
-        -- 只附带本人可转生状态，转生模块缺失或异常不影响任务回包。
+        -- 两个入口独立核对，任一模块不可用都不阻断任务同步。
+        local valid,available,cost=pcall(function()
+            return require("Script.Common.Utils.PetEntrySystem").GetEntryHint(pc)
+        end)
+        if valid and type(available)=="boolean" and uint(cost,9007199254740991) then
+            payload.entryReady,payload.entryCost=available and 1 or 0,cost
+        end
         local checked,ready=pcall(function()
             return require("Script.Common.Utils.RebornSystem").HasRebornReady(pc)
         end)

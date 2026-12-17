@@ -441,6 +441,7 @@ Script/Common/Utils/LimitedLog.lua
 Script/Common/Utils/NativeHudHider.lua
 Script/Common/Utils/NewPlayerTutorial.lua
 Script/Common/Utils/OwnedPetHelper.lua
+Script/Common/Utils/PetActionTransaction.lua
 Script/Common/Utils/PetCharmConfig.lua
 Script/Common/Utils/PetEntryConfig.lua
 Script/Common/Utils/PetEntrySystem.lua
