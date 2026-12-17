@@ -446,24 +446,29 @@ local function petAchievements(out, count, star, entries)
     if star == 5 then out.Star_Max1 = true end
     if type(entries) ~= "table" then return end
     local config = require("Script.Common.Utils.PetEntryConfig")
-    local seen, records, red = {}, {}, 0
-    for k, entry in pairs(entries) do
-        local i = validCount(k, config.SLOT_COUNT)
-        if not i or i == 0 or (k ~= i and k ~= tostring(i)) or seen[i]
-            or type(entry) ~= "table" or records[entry] then return end
-        seen[i], records[entry] = true, true
-        if count >= config.GetSlotUnlockReborn(i) and entry.Quality == config.QUALITY_SP
-            and (entry.QualityId == nil or entry.QualityId == "SP")
-            and (entry.Slot == nil or entry.Slot == i) then
-            local def = config.GetEntry(entry.Id)
-            local range = def and def.Tiers[config.QUALITY_SP]
-            local v = entry.Value
-            if range and type(v) == "number" and v >= range[1]-1e-7 and v <= range[2]+1e-7
-                and math.abs(v - math.floor(v*1000+0.5)/1000) <= 1e-7
-                and (entry.Name == nil or entry.Name == def.Name)
-                and (entry.Category == nil or entry.Category == def.Category)
-                and (entry.Unit == nil or entry.Unit == def.Unit) then
-                red = red + 1
+    -- 与词条读档保持同一套槽键兼容；额外字段留在存档，但不构成称号证据。
+    local records, red = {}, 0
+    for i = 1, config.SLOT_COUNT do
+        local current, legacy = entries[i], entries[tostring(i)]
+        if current ~= nil and legacy ~= nil then return end
+        local entry = current
+        if entry == nil then entry = legacy end
+        if entry ~= nil then
+            if type(entry) ~= "table" or records[entry] then return end
+            records[entry] = true
+            if count >= config.GetSlotUnlockReborn(i) and tonumber(entry.Quality) == config.QUALITY_SP
+                and (entry.QualityId == nil or entry.QualityId == "SP")
+                and (entry.Slot == nil or tonumber(entry.Slot) == i) then
+                local def = config.GetEntry(entry.Id)
+                local range = def and def.Tiers[config.QUALITY_SP]
+                local v = tonumber(entry.Value)
+                if range and v and v >= range[1]-1e-7 and v <= range[2]+1e-7
+                    and math.abs(v - math.floor(v*1000+0.5)/1000) <= 1e-7
+                    and (entry.Name == nil or entry.Name == def.Name)
+                    and (entry.Category == nil or entry.Category == def.Category)
+                    and (entry.Unit == nil or entry.Unit == def.Unit) then
+                    red = red + 1
+                end
             end
         end
     end

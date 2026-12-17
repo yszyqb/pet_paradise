@@ -868,20 +868,49 @@ local function RebornStorageState(pc)
     if archive.IsPlayerBusinessBlocked(pc) ~= false then return RebornConfig.ERR.INTERNAL end
 end
 
+-- 与 PetActionTransaction 一致：即便不消耗保级符，整个存档快照也需要等背包恢复并初始化。
+local function RebornInventoryReady(pc)
+    local ok, ready = pcall(function()
+        local pawn = UGCGameSystem.GetPlayerPawnByPlayerController(pc)
+        return pawn and pawn:HasAuthority() == true
+            and require("Script.Common.Utils.BackpackArchiveHelper").GetRestoreState(pc) == "Ready"
+            and UGCBackpackSystemV2.CheckInitPersistCompleted(pawn) == true
+    end)
+    return ok and ready == true
+end
+
 --- 主界面普通转生红点。只在 DS 读取本人登记宠物和实际账本，保级符为可选项。
-function RebornSystem.HasRebornReady(pc)
+function RebornSystem.GetRebornHint(pc)
     if not pc or IsServerContext() ~= true or not pc:HasAuthority()
-        or pc._PlayerArchiveTrusted ~= true or pc._ArchiveExitStarted or RebornStorageState(pc) then return false end
+        or pc._PlayerArchiveTrusted ~= true or pc._ArchiveExitStarted
+        or RebornStorageState(pc) or not RebornInventoryReady(pc) then return false, 0 end
     local entries = require("Script.gamemode.ExpLevelUp").GetProgressEntries(pc)
+    local minimum, ready
     for _, entry in ipairs(entries or {}) do
         local pet = entry.Actor
-        -- 只有满足数值条件的候选才需要完整核验会话和仓位。
-        if pet and not InFlight[pet] and UGCObjectUtility.IsObjectValid(pet)
-            and RebornSystem.CanReborn(pet) and RebornSystem.CanModifyPet(pc, pet) then
-            return true
+        if pet and not InFlight[pet] and UGCObjectUtility.IsObjectValid(pet) then
+            local ok, reason = RebornSystem.CanReborn(pet)
+            if (ok or reason == RebornConfig.ERR.GOLD) and RebornSystem.CanModifyPet(pc, pet) then
+                local nextCount = RebornSystem.GetRebornCount(pet) + 1
+                local owner = GetOwner(pet)
+                local need = RebornConfig.GetRequiredCrystal(nextCount) or 0
+                local hasCrystal = ok or need == 0 or (GetItemCount(owner, RebornConfig.ITEM_CRYSTAL) or 0) >= need
+                local bill = hasCrystal and GoldState(owner)
+                if bill then
+                    -- HUD 只用原生金币跨档触发查询；是否真能转生仍以 DS 的精确账本为准。
+                    local threshold = math.ceil(RebornConfig.GetRequiredGold(nextCount) + (bill.residual or 0))
+                    minimum = math.min(minimum or threshold, threshold)
+                end
+                ready = ready or ok
+            end
         end
     end
-    return false
+    return ready == true, minimum or 0
+end
+
+function RebornSystem.HasRebornReady(pc)
+    local ready = RebornSystem.GetRebornHint(pc)
+    return ready
 end
 
 --- 只接受与发起确认时转生次数一致的请求，重放、重复提交和过期请求不扣费。
@@ -900,7 +929,7 @@ function RebornSystem.ServerRPC_Reborn(pc, pet, useKeepTalisman, expected, reque
             storage == RebornSystem.ERR_PENDING and PENDING_TEXT or "另有存档操作，请稍后刷新", current, RebornSystem.GetLevel(pet), requestId)
         return false
     end
-    if useKeepTalisman and require("Script.Common.Utils.BackpackArchiveHelper").GetRestoreState(pc) ~= "Ready" then
+    if not RebornInventoryReady(pc) then
         RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_FAIL, "背包正在恢复，请稍后刷新", current, RebornSystem.GetLevel(pet), requestId)
         return false
     end
@@ -976,6 +1005,11 @@ function RebornSystem.ServerRPC_QueryReborn(pc, pet, requestId)
     if storage then
         RebornSystem.PushResult(pc, pet, storage == RebornSystem.ERR_PENDING and RebornSystem.RESULT_PENDING or RebornSystem.RESULT_FAIL,
             storage == RebornSystem.ERR_PENDING and PENDING_TEXT or "另有存档操作，请稍后刷新",
+            RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet), requestId)
+        return
+    end
+    if not RebornInventoryReady(pc) then
+        RebornSystem.PushResult(pc, pet, RebornSystem.RESULT_FAIL, "背包正在恢复，请稍后刷新",
             RebornSystem.GetRebornCount(pet), RebornSystem.GetLevel(pet), requestId)
         return
     end
