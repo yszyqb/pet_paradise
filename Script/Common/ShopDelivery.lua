@@ -71,6 +71,15 @@ function D.Handle(pc,pid,count)
             assert(g+q==item.count*count,"物品数量不符")
             pending=pending+q
         end
+        if row.Limit and row.Limit > 0 then
+            local periodKey = wheel.GetShopPeriodKey(row.Period)
+            state.ShopBenefits = type(state.ShopBenefits) == "table" and state.ShopBenefits or {}
+            state.ShopBenefits.limits = type(state.ShopBenefits.limits) == "table" and state.ShopBenefits.limits or {}
+            local key = tostring(pid)
+            local rec = state.ShopBenefits.limits[key]
+            local prev = (type(rec) == "table" and rec.period == periodKey and tonumber(rec.count)) or 0
+            state.ShopBenefits.limits[key] = { period = periodKey, count = prev + count }
+        end
         assert(Exit.UpdatePlayerArchive(pc,"StarShop_"..pid,function(data)
             Archive.MergeIntoArchive(data,pc)
             return true

@@ -3106,6 +3106,21 @@ function CF_FWDRPC.ClientSyncPhase2State(self, payload)
     self._Phase2SyncSnapshot = payload
     self._ClientPetMetaBySlot = type(payload.PetMetaBySlot) == "table" and payload.PetMetaBySlot or {}
     self._ClientOwnedPetKeys = type(payload.OwnedPetKeys) == "table" and payload.OwnedPetKeys or {}
+    local prevLimits = type(self._ClientShopLimits) == "table" and self._ClientShopLimits or {}
+    local nextLimits = type(payload.ShopLimits) == "table" and payload.ShopLimits or {}
+    self._ClientShopLimits = nextLimits
+    local nowClock = (os and os.clock and os.clock()) or 0
+    self._ClientShopLimitBumps = self._ClientShopLimitBumps or {}
+    for k, v in pairs(nextLimits) do
+        local prevV = tonumber(prevLimits[k]) or 0
+        local nextV = tonumber(v) or 0
+        if nextV > prevV then
+            self._ClientShopLimitBumps[tostring(k)] = { delta = nextV - prevV, at = nowClock }
+            if self._ClientSessionShopBought then
+                self._ClientSessionShopBought[tonumber(k) or k] = nil
+            end
+        end
+    end
 
     local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
     if okEvt and UGCEventSystem then

@@ -99,6 +99,17 @@ function PetWheelService.GetLocalWeekStartSec(nowSec)
     return sec - offsetInWeek
 end
 
+--- 统一生成商城每日/每周周期标识键，供服务端入账与客户端同步筛选复用。
+--- @param period string "Day" | "Week"
+--- @param nowSec number|nil
+--- @return string periodKey
+function PetWheelService.GetShopPeriodKey(period, nowSec)
+    if period == "Day" then
+        return PetWheelService.GetLocalDateString(nowSec)
+    end
+    return "W_" .. tostring(PetWheelService.GetLocalWeekStartSec(nowSec))
+end
+
 --- 检查并执行星砂商店跨周一 0 点自动刷新
 --- @param state table Controller._Phase2State
 --- @param nowSec number|nil
@@ -358,6 +369,20 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
     end)
 
     local ownedMap = PetWheelService.CollectOwnedPetKeys(controller)
+    local todayKey = PetWheelService.GetShopPeriodKey("Day", sec)
+    local weekKey = PetWheelService.GetShopPeriodKey("Week", sec)
+    local shopLimits = {}
+    local rawLimits = type(state.ShopBenefits) == "table" and state.ShopBenefits.limits or nil
+    if type(rawLimits) == "table" then
+        for pidKey, rec in pairs(rawLimits) do
+            if type(rec) == "table" and (rec.period == todayKey or rec.period == weekKey) then
+                local cnt = math.floor(tonumber(rec.count) or 0)
+                if cnt > 0 then
+                    shopLimits[tostring(pidKey)] = cnt
+                end
+            end
+        end
+    end
     return {
         serverTimeSec = sec,
         todayDate = PetWheelService.GetLocalDateString(sec),
@@ -371,6 +396,7 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
         PendingRewardCount = type(state.PendingRewardItems) == "table" and #state.PendingRewardItems or 0,
         PetMetaBySlot = petMetaBySlot,
         OwnedPetKeys = ownedMap,
+        ShopLimits = shopLimits,
     }
 end
 

@@ -337,15 +337,70 @@ local function isTicketSoldOut(item)
     return okLim and remain == 0
 end
 
---- 计算当前页可见槽位的限购售罄指纹，用于 0.5s 周期检测公式直购限购售罄联动刷新。
+-- 汇总全部已知限购上限与托管商品集合，用于客户端购买回调匹配与剩余计算。
+local CATALOG_LIMITS, MANAGED_PRODUCTS = {}, {}
+for _, group in ipairs({ Catalog.Gifts, Catalog.NewItems }) do
+    for _, cfg in ipairs(group) do
+        if cfg.ProductID then
+            MANAGED_PRODUCTS[cfg.ProductID] = true
+            if cfg.Limit and cfg.Limit > 0 then CATALOG_LIMITS[cfg.ProductID] = cfg.Limit end
+        end
+    end
+end
+for _, id in ipairs(Catalog.ItemProducts) do MANAGED_PRODUCTS[id] = true end
+for _, id in ipairs(Catalog.PetProducts) do MANAGED_PRODUCTS[id] = true end
+for _, id in ipairs(Catalog.PassProducts) do MANAGED_PRODUCTS[id] = true end
+for id, w in pairs(Wheel.VOUCHER_PRODUCTS or {}) do
+    MANAGED_PRODUCTS[id] = true
+    if w and w.isDailyDiscount then CATALOG_LIMITS[id] = 1 end
+end
+
+--- 读取内存态限购已购计数（服务端同步权威值与本会话实时记录取大）。
+local function getMemoryLimitUsed(pc, id)
+    if not pc or not id then return 0 end
+    local srv = pc._ClientShopLimits and tonumber(pc._ClientShopLimits[tostring(id)]) or 0
+    local sess = pc._ClientSessionShopBought and tonumber(pc._ClientSessionShopBought[id]) or 0
+    return math.max(srv, sess)
+end
+
+--- 统一计算限购商品剩余次数（轮盘每日特惠 + 服务端周期限购 + 可选官方限购零值收紧）。
+local function getItemLimitRemain(item, pc, checkOfficial)
+    if not item then return nil end
+    local maxLimit = item.limit or (item.id and CATALOG_LIMITS[item.id])
+    local remain = nil
+    if item.wheel and maxLimit then
+        local snap = pc and pc._Phase2SyncSnapshot
+        local wp = snap and snap.WheelPity
+        if snap and (snap.dailyDiscountAvailable == false or (wp and snap.todayDate and wp.dailyDiscountDate == snap.todayDate)) then
+            remain = 0
+        else
+            remain = math.max(0, maxLimit - getMemoryLimitUsed(pc, item.id))
+        end
+    elseif maxLimit and item.id then
+        remain = math.max(0, maxLimit - getMemoryLimitUsed(pc, item.id))
+    end
+    if checkOfficial and not item.coin and item.id and isTicketSoldOut(item) then
+        remain = 0
+    end
+    return remain, maxLimit
+end
+
+--- 纯内存计算当前页限购售罄指纹，避免 0.5s 定时器高频调官方列表刷屏日志。
 local function computeLimitSignature(self)
     local s = self._shopState
     if not s or not s.visible then return "" end
+    local pc = STExtraGameplayStatics.GetFirstPlayerController(self)
     local parts = {}
+    if pc then
+        parts[1] = tostring(tonumber(pc._oasisPetPurchaseFlags) or 0) .. "," .. tostring(tonumber(pc._petEggPurchaseFlags) or 0)
+    end
     for i = 1, 6 do
         local item = s.visible[i]
-        if item and not item.coin and item.id then
-            parts[#parts + 1] = tostring(item.id) .. ":" .. (isTicketSoldOut(item) and "1" or "0")
+        if item and item.id then
+            local rem = getItemLimitRemain(item, pc, false)
+            if rem ~= nil then
+                parts[#parts + 1] = tostring(item.id) .. ":" .. tostring(rem)
+            end
         end
     end
     return table.concat(parts, "|")
@@ -397,9 +452,13 @@ local function quote(self, item)
             end
         end
     end
-    if not q.block and isTicketSoldOut(item) then
-        q.block = "已售罄"
-        q.soldOut = true
+    local remain = getItemLimitRemain(item, pc, true)
+    if remain ~= nil then
+        q.remain = remain
+        if remain <= 0 and not q.block then
+            q.block = "已售罄"
+            q.soldOut = true
+        end
     end
     if not q.price or q.price <= 0 then q.block = q.block or "价格不可用" end
     q.label = q.mode == "voucher" and "自选券 ×1" or ((q.price and string.format("%.0f",q.price) or "—"):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","") .. (item.coin and " 金币" or " 绿洲币"))
@@ -445,6 +504,8 @@ local function quantity(self,item,q,wanted)
         local balance,err=BuyMax.GetCurrencyBalance(probe)
         unit=BuyMax.GetPayableUnitPrice(probe)
         local limit=BuyMax.GetLimitRemain(probe)
+        local pc = STExtraGameplayStatics.GetFirstPlayerController(self)
+        local knownRemain = getItemLimitRemain(item, pc, false) or q.remain
         local roomID=item.physical or (item.coin and not item.egg and q.rowID)
         local room=roomID and BuyMax.GetBackpackRoomUnits({_productItemID=roomID})
         if err or unit<=0 then
@@ -454,10 +515,11 @@ local function quantity(self,item,q,wanted)
             maxCount=math.min(math.floor(balance/unit),2147483647)
             if item.pet or item.egg or item.pass then maxCount=math.min(maxCount,1) end
             if item.limit then maxCount=math.min(maxCount,item.limit) end
+            if knownRemain ~= nil then maxCount=math.min(maxCount,knownRemain) end
             if limit then maxCount=math.min(maxCount,limit) end
             if room then maxCount=math.min(maxCount,room) end
             if maxCount<1 then
-                reason=limit==0 and "已售罄" or (room==0 and "背包已满" or "余额不足")
+                reason=((knownRemain == 0 or limit == 0) and "已售罄") or (room==0 and "背包已满" or "余额不足")
             end
         end
     end
@@ -546,6 +608,7 @@ local function render(self)
     show(self,"ShopPagePlate",not pass and not gift)
     show(self, "ShopPage", not pass and not gift)
     self.ShopPage:SetText(s.page .. " / " .. s.pages)
+    local soldCount = 0
     if pass then
         s.visible = items
     else
@@ -567,6 +630,7 @@ local function render(self)
                 show(self,"ShopHintPlate"..i,hint~="")
                 show(self,"ShopHint"..i,hint~="")
                 self["ShopPrice" .. i]:SetText(q.label)
+                if q.soldOut == true then soldCount = soldCount + 1 end
                 applyCardSoldOutStyle(self, i, q.soldOut == true)
             else
                 applyCardSoldOutStyle(self, i, false)
@@ -578,7 +642,7 @@ local function render(self)
     s.rendered=key
     s.lastLimitSig=computeLimitSignature(self)
     refreshBalances(self)
-    log(self, "render", "分类=" .. s.tab .. " 货币=" .. s.filter .. " 页=" .. s.page .. "/" .. s.pages)
+    log(self, "render", "分类=" .. s.tab .. " 货币=" .. s.filter .. " 页=" .. s.page .. "/" .. s.pages .. " 售罄=" .. soldCount)
 end
 
 --- 只清理由本宿主打开且仍有效的二级确认页。
@@ -683,9 +747,18 @@ function Shop.Unbind(self)
     self._shopState = nil
     if _G._ShanDianCWJB == self then _G._ShanDianCWJB = nil end
     guard(self, "Unbind", function()
-        for _, name in ipairs({"PetEggPurchaseFlagsUpdated","OasisPetPurchaseFlagsUpdated"}) do
+        for _, name in ipairs({"PetEggPurchaseFlagsUpdated","OasisPetPurchaseFlagsUpdated","Phase2StateSynced"}) do
             Events:RemoveListener(name, sync, self)
         end
+        if s.onBuyCommodity and UGCCommoditySystem and UGCCommoditySystem.BuyUGCCommodityResultDelegate then
+            pcall(function() UGCCommoditySystem.BuyUGCCommodityResultDelegate:Remove(s.onBuyCommodity, self) end)
+        end
+        s.onBuyCommodity = nil
+        if s.onBuyProductResult and s.opManager and s.opManager.BuyProductResultDelegate then
+            pcall(function() s.opManager.BuyProductResultDelegate:Remove(s.onBuyProductResult, self) end)
+        end
+        s.onBuyProductResult = nil
+        s.opManager = nil
         local pc = STExtraGameplayStatics.GetFirstPlayerController(self) -- 只清理当前宿主
         if pc and pc._oasisPetShopPage == self then pc._oasisPetShopPage = nil end
         for _, binding in ipairs(s.bindings) do
@@ -824,6 +897,76 @@ function Shop.Bind(self, voucherMode)
         animate(self,self.ShopStage,"open")
         Events:AddListener("PetEggPurchaseFlagsUpdated", sync, self)
         Events:AddListener("OasisPetPurchaseFlagsUpdated", sync, self)
+        Events:AddListener("Phase2StateSynced", sync, self)
+        local function markLimitHit(pid, count, reached)
+            if not pid or not MANAGED_PRODUCTS[pid] or self._shopState ~= s or s.closing then return end
+            local pc = STExtraGameplayStatics.GetFirstPlayerController(self)
+            if not pc then return end
+            if reached then
+                pc._ClientSessionShopBought = pc._ClientSessionShopBought or {}
+                pc._ClientSessionShopBought[pid] = math.max(tonumber(pc._ClientSessionShopBought[pid]) or 0, CATALOG_LIMITS[pid] or 999999)
+                sync(self)
+                return
+            end
+            if CATALOG_LIMITS[pid] then
+                local nowClock = (UGCGameSystem and UGCGameSystem.GetTimeSeconds and UGCGameSystem.GetTimeSeconds(self)) or (os and os.clock and os.clock()) or 0
+                local sig = tostring(pid) .. "_" .. tostring(count)
+                if s.lastBuySig == sig and nowClock - (s.lastBuyAt or -1) < 0.25 then
+                    return
+                end
+                s.lastBuySig, s.lastBuyAt = sig, nowClock
+                local bought = math.max(1, math.floor(tonumber(count) or 1))
+                local bumpKey = tostring(pid)
+                local bump = pc._ClientShopLimitBumps and pc._ClientShopLimitBumps[bumpKey]
+                local bumpAt = bump and tonumber(bump.at) or -1
+                local clockOs = (os and os.clock and os.clock()) or nowClock
+                if bump and bump.delta and bump.delta >= bought and (clockOs - bumpAt) >= 0 and (clockOs - bumpAt) < 2.0 then
+                    bump.delta = bump.delta - bought
+                    if bump.delta <= 0 then pc._ClientShopLimitBumps[bumpKey] = nil end
+                else
+                    pc._ClientSessionShopBought = pc._ClientSessionShopBought or {}
+                    local base = getMemoryLimitUsed(pc, pid)
+                    pc._ClientSessionShopBought[pid] = base + bought
+                end
+            end
+            sync(self)
+        end
+        if UGCCommoditySystem and UGCCommoditySystem.BuyUGCCommodityResultDelegate then
+            s.onBuyCommodity = function(_, resultOrSucceeded, playerKey, _, count, _, productId)
+                if self._shopState ~= s or s.closing then return end
+                local pc = STExtraGameplayStatics.GetFirstPlayerController(self)
+                local myKey = pc and (pc.PlayerKey or (UGCGameSystem.GetPlayerKeyByPlayerController and UGCGameSystem.GetPlayerKeyByPlayerController(pc)))
+                if myKey and playerKey and tonumber(myKey) ~= tonumber(playerKey) then return end
+                local pid = tonumber(productId)
+                if not pid or not MANAGED_PRODUCTS[pid] then return end
+                local isOk = resultOrSucceeded == true or resultOrSucceeded == 0
+                local isLimitCode = resultOrSucceeded == 9960752
+                if isOk then
+                    markLimitHit(pid, count, false)
+                elseif isLimitCode then
+                    markLimitHit(pid, count, true)
+                end
+            end
+            pcall(function() UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(s.onBuyCommodity, self) end)
+        end
+        if UGCGamePartSystem and UGCGamePartSystem.GetGamePartGlobalActor then
+            local okMgr, mgr = pcall(UGCGamePartSystem.GetGamePartGlobalActor, "CommodityOperationManager")
+            if okMgr and mgr and mgr.BuyProductResultDelegate then
+                s.opManager = mgr
+                s.onBuyProductResult = function(_, res)
+                    if self._shopState ~= s or s.closing or type(res) ~= "table" then return end
+                    local pc = STExtraGameplayStatics.GetFirstPlayerController(self)
+                    local myKey = pc and (pc.PlayerKey or (UGCGameSystem.GetPlayerKeyByPlayerController and UGCGameSystem.GetPlayerKeyByPlayerController(pc)))
+                    if myKey and res.PlayerKey and tonumber(myKey) ~= tonumber(res.PlayerKey) then return end
+                    local reachVal = (EPurchaseValidationResult and EPurchaseValidationResult.ReachLimit) or 100
+                    local pid = tonumber(res.ProductID)
+                    if pid and res.bSucceeded == false and tonumber(res.Validation) == tonumber(reachVal) then
+                        markLimitHit(pid, res.Num, true)
+                    end
+                end
+                pcall(function() mgr.BuyProductResultDelegate:Add(s.onBuyProductResult, self) end)
+            end
+        end
         Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C"))
         return "入场券模式=" .. tostring(voucherMode)
     end)
