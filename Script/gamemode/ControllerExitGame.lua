@@ -1647,7 +1647,7 @@ function ControllerExitGame.BuildPetDataSnapshot(Controller, archivedPetList)
             Behavior = (srcItem and srcItem.Behavior) or fallback.Behavior or 1,
             WorkCount = (srcItem and srcItem.WorkCount) or fallback.WorkCount or 0,
             NameCount = (srcItem and srcItem.NameCount) or fallback.NameCount or 0,
-            NewWorkAreaId = (srcItem and srcItem.NewWorkAreaId) or fallback.NewWorkAreaId,
+            NewWorkAreaId = (isSrcLuaTable and srcItem.NewWorkAreaId) or fallback.NewWorkAreaId,
             BaseWorkGold = (srcItem and srcItem.BaseWorkGold) or fallback.BaseWorkGold or 10,
             BaseWorkExp = (srcItem and srcItem.BaseWorkExp) or fallback.BaseWorkExp or 10,
             IsSupremeArea = (srcItem and srcItem.IsSupremeArea) or fallback.IsSupremeArea or 0,

@@ -574,6 +574,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
     local loadSummary = { PetCount = 0, HasPlayerAttributes = false, EmptyArchive = false } -- 本次读档恢复摘要
     local readContext = nil -- 本次可信读档上下文，用于读档完成后的所有者/代次绑定
     local petTitleEvidence = nil
+    local loadedArchiveData = nil -- 供 pcall 外层读档后恢复钩子（如签到7天仓鼠补发）使用
     local success, err = pcall(function() -- 完整读取、清理旧状态与恢复新状态的保护执行结果
         -- 通过玩家Pawn获取玩家UID
         local playerUID = PlayerPawn and UGCGameSystem.GetUIDByPlayerPawn(PlayerPawn) or nil -- 当前存档所属玩家UID
@@ -653,6 +654,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
 
         -- 从存档中取出宠物数据数组
         local PlayerData = PlayeData["PetData"] -- 本次需要恢复的纯Lua宠物数据数组
+        loadedArchiveData = PlayeData
         -- 取证异常仅跳过本轮补齐，绝不阻断恢复。
         if readCode == "TrustedArchive" then
             local captured, evidence = pcall(CapturePetTitleEvidence, PlayeData, readContext)
@@ -1251,10 +1253,6 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
         -- 签到奖励1036→宠物：只在本轮完整读档成功、可信/缓存字段写回之后发放，避免先发宠再被失败分支清掉。
         -- 转换异常只报告，不影响已完成的读档结果。
         if loadSuccess then
-            -- 任务登录依赖本次可信读档的 UID 和会话令牌，不能在它们赋值前登记。
-            if Controller._PlayerArchiveTrusted then
-                pcall(function() require("Script.Common.Utils.TaskCenterServer").Current(Controller) end)
-            end
             local item1036FlushOk, item1036FlushError = pcall(function()
                 require("Script.gamemode.VirtualItem1036ToPet"):FlushPending(Controller)
             end)
@@ -1263,7 +1261,7 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             end
             if PlayerPawn then
                 local hamsterRecoveryOk, hamsterGranted, hamsterReason = pcall(function()
-                    return require("Script.gamemode.VirtualItem1036ToPet"):RecoverMissingSignInHamsterPet(Controller, PlayeData)
+                    return require("Script.gamemode.VirtualItem1036ToPet"):RecoverMissingSignInHamsterPet(Controller, loadedArchiveData)
                 end)
                 if not hamsterRecoveryOk then
                     ugcprint("【PetActorDic+LoadPlayerArchive】错误: 签到第7天仓鼠自动补发异常, Error=" .. tostring(hamsterGranted))
@@ -1289,6 +1287,10 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             end)
             if not dexOk then
                 ugcprint("【PetActorDic+LoadPlayerArchive】错误: 图鉴老档回填与同步异常, Error=" .. tostring(dexErr))
+            end
+            -- 任务登录必须在可信读档的 UID/会话令牌就绪且图鉴回填完成后登记，确保首次登录即可同步 dexLevel/dexPoints。
+            if Controller._PlayerArchiveTrusted then
+                pcall(function() require("Script.Common.Utils.TaskCenterServer").Current(Controller) end)
             end
             -- （2）期神宠圣殿与星魂：核对挂起账本、按需启动永恒保姆 5 秒巡检并同步星环与状态快照
             local templeLoadOk, templeLoadErr = pcall(function()
