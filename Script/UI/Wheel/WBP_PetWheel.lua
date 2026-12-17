@@ -163,6 +163,28 @@ local TAB_TEX_ACTIVE_REL = "Asset/TuPian/Wheel/T_PetWheel_TabActive.T_PetWheel_T
 local TAB_TEX_NORMAL_REL = "Asset/TuPian/Wheel/T_PetWheel_TabNormal.T_PetWheel_TabNormal"
 local GACHA_ANIM_DURATION_SEC = 1.25 -- 与 MI_PetWheel_GachaAnim (X=4, Y=4, AotoSpeed=0.8) 周期匹配
 
+local function IsWidgetAlive(widget)
+    if widget == nil then
+        return false
+    end
+    if type(widget) == "table" then
+        return true
+    end
+    if UE and UE.IsValid then
+        local ok, valid = pcall(UE.IsValid, widget)
+        if ok then
+            return valid == true
+        end
+    end
+    if UGCObjectUtility and UGCObjectUtility.IsObjectValid then
+        local ok, valid = pcall(UGCObjectUtility.IsObjectValid, widget)
+        if ok then
+            return valid == true
+        end
+    end
+    return true
+end
+
 local function SafeSetText(widget, text)
     if widget and widget.SetText then
         pcall(function() widget:SetText(tostring(text or "")) end)
@@ -417,10 +439,10 @@ function WBP_PetWheel:Construct()
     self:PreloadVisualAssets()
     self:SetMachineAnimPlaying(false)
 
-    UGCEventSystem:AddListener("Phase2StateSynced", self.OnPhase2Synced, self)
-    UGCEventSystem:AddListener("WheelVoucherPurchased", self.OnVoucherPurchased, self)
-    UGCEventSystem:AddListener("WheelNeedPurchase", self.OnNeedPurchase, self)
-    UGCEventSystem:AddListener("WheelSpinResult", self.OnSpinResultReceived, self)
+    UGCEventSystem:AddListener("Phase2StateSynced", WBP_PetWheel.OnPhase2Synced, self)
+    UGCEventSystem:AddListener("WheelVoucherPurchased", WBP_PetWheel.OnVoucherPurchased, self)
+    UGCEventSystem:AddListener("WheelNeedPurchase", WBP_PetWheel.OnNeedPurchase, self)
+    UGCEventSystem:AddListener("WheelSpinResult", WBP_PetWheel.OnSpinResultReceived, self)
 
     self:BuildStaticTexts()
     self:SwitchTab("pool", true)
@@ -750,7 +772,29 @@ function WBP_PetWheel:RefreshSandShop()
     end
 end
 
+function WBP_PetWheel:UnbindEventListeners()
+    UGCEventSystem:RemoveListener("Phase2StateSynced", WBP_PetWheel.OnPhase2Synced, self)
+    UGCEventSystem:RemoveListener("WheelVoucherPurchased", WBP_PetWheel.OnVoucherPurchased, self)
+    UGCEventSystem:RemoveListener("WheelNeedPurchase", WBP_PetWheel.OnNeedPurchase, self)
+    UGCEventSystem:RemoveListener("WheelSpinResult", WBP_PetWheel.OnSpinResultReceived, self)
+end
+
+local function CleanupDeadWheelListeners(widget)
+    UGCEventSystem:RemoveListener("Phase2StateSynced", WBP_PetWheel.OnPhase2Synced, widget)
+    UGCEventSystem:RemoveListener("WheelVoucherPurchased", WBP_PetWheel.OnVoucherPurchased, widget)
+    UGCEventSystem:RemoveListener("WheelNeedPurchase", WBP_PetWheel.OnNeedPurchase, widget)
+    UGCEventSystem:RemoveListener("WheelSpinResult", WBP_PetWheel.OnSpinResultReceived, widget)
+    if UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetWheel"] == widget then
+        UIUtils.LoadedUIWidgets["WBP_PetWheel"] = nil
+    end
+end
+
 function WBP_PetWheel:OnPhase2Synced()
+    if not IsWidgetAlive(self) then
+        CleanupDeadWheelListeners(self)
+        return
+    end
+    if self._isClosing then return end
     self:RefreshAll()
 end
 
@@ -772,6 +816,7 @@ function WBP_PetWheel:BeginSpinBusyGuard()
     self:ClearSpinGuardTimer()
     if UGCGameSystem and UGCGameSystem.SetTimer then
         self._spinGuardTimer = UGCGameSystem.SetTimer(self, function()
+            if not IsWidgetAlive(self) or self._isClosing then return end
             self._spinGuardTimer = nil
             if self._spinBusy then
                 self._spinBusy = false
@@ -823,6 +868,11 @@ function WBP_PetWheel:OnSpinClicked(drawCount)
 end
 
 function WBP_PetWheel:OnVoucherPurchased(evt)
+    if not IsWidgetAlive(self) then
+        CleanupDeadWheelListeners(self)
+        return
+    end
+    if self._isClosing then return end
     ugcprint("【WBP_PetWheel+OnVoucherPurchased】收到购券回调 productId=" .. tostring(type(evt) == "table" and evt.productId or "nil") .. ", status=" .. tostring(type(evt) == "table" and evt.grantStatus or "nil"))
     self:RefreshAll()
     if type(evt) ~= "table" or type(self._pendingAutoSpin) ~= "table" then
@@ -848,6 +898,11 @@ function WBP_PetWheel:OnVoucherPurchased(evt)
 end
 
 function WBP_PetWheel:OnNeedPurchase(evt)
+    if not IsWidgetAlive(self) then
+        CleanupDeadWheelListeners(self)
+        return
+    end
+    if self._isClosing then return end
     self._spinBusy = false
     self:ClearSpinGuardTimer()
     if type(evt) ~= "table" then return end
@@ -866,6 +921,11 @@ function WBP_PetWheel:ClearAnimTimers()
 end
 
 function WBP_PetWheel:OnSpinResultReceived(payload)
+    if not IsWidgetAlive(self) then
+        CleanupDeadWheelListeners(self)
+        return
+    end
+    if self._isClosing then return end
     self._spinBusy = false
     self:ClearSpinGuardTimer()
     if type(payload) ~= "table" or type(payload.results) ~= "table" or #payload.results == 0 then
@@ -896,6 +956,7 @@ function WBP_PetWheel:OnSpinResultReceived(payload)
     local step = 0
     if UGCGameSystem and UGCGameSystem.SetTimer then
         self._animTimer = UGCGameSystem.SetTimer(self, function()
+            if not IsWidgetAlive(self) or self._isClosing then return end
             step = step + 1
             local isLast = (step >= totalTicks)
             local curSlot = (not isLast) and (((step - 1) % 8) + 1) or targetSlot
@@ -903,6 +964,7 @@ function WBP_PetWheel:OnSpinResultReceived(payload)
             if isLast then
                 self:ClearAnimTimers()
                 self._animFinishTimer = UGCGameSystem.SetTimer(self, function()
+                    if not IsWidgetAlive(self) or self._isClosing then return end
                     self._animFinishTimer = nil
                     self._isSpinning = false
                     self:SetMachineAnimPlaying(false)
@@ -1062,6 +1124,7 @@ end
 function WBP_PetWheel:OnCloseClicked()
     if self._isClosing then return end
     self._isClosing = true
+    self:UnbindEventListeners()
     self:ClearAnimTimers()
     self:ClearSpinGuardTimer()
     self:SetMachineAnimPlaying(false)
@@ -1070,6 +1133,10 @@ function WBP_PetWheel:OnCloseClicked()
     local function FinishCloseWheel()
         if closedOnce then return end
         closedOnce = true
+        self:UnbindEventListeners()
+        if UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetWheel"] == self then
+            UIUtils.LoadedUIWidgets["WBP_PetWheel"] = nil
+        end
         pcall(function() UIMotionKit.Release(self) end)
         FullScreenHudGuard.Exit("WBP_PetWheel")
         UGCWidgetManagerSystem.HideWidget(self)
@@ -1086,14 +1153,15 @@ function WBP_PetWheel:OnCloseClicked()
 end
 
 function WBP_PetWheel:Destruct()
+    if not IsWidgetAlive(self) then
+        CleanupDeadWheelListeners(self)
+        return
+    end
     self:ClearAnimTimers()
     self:ClearSpinGuardTimer()
     FullScreenHudGuard.Exit("WBP_PetWheel")
     FullScreenHudGuard.ReturnToTask(self)
-    UGCEventSystem:RemoveListener("Phase2StateSynced", self.OnPhase2Synced, self)
-    UGCEventSystem:RemoveListener("WheelVoucherPurchased", self.OnVoucherPurchased, self)
-    UGCEventSystem:RemoveListener("WheelNeedPurchase", self.OnNeedPurchase, self)
-    UGCEventSystem:RemoveListener("WheelSpinResult", self.OnSpinResultReceived, self)
+    self:UnbindEventListeners()
     if UIUtils.LoadedUIWidgets and UIUtils.LoadedUIWidgets["WBP_PetWheel"] == self then
         UIUtils.LoadedUIWidgets["WBP_PetWheel"] = nil
     end
