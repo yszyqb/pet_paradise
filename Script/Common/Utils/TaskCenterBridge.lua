@@ -87,7 +87,9 @@ local function unpackView(w)
     if not s or (w.area~=nil and (not uint(w.area,20) or w.area==0)) then return nil end
     for key,value in pairs(w) do
         local n,c=nums[key],flags[key]
-        if key=="rebornReady" then
+        if key=="entryCost" or key=="rebornCost" then
+            if not uint(value,9007199254740991) then return nil end
+        elseif key=="rebornReady" or key=="entryReady" then
             if value~=0 and value~=1 then return nil end
         elseif key=="clock" or key=="queued" or key=="claimPending" then
             if value~=1 then return nil end
@@ -116,12 +118,13 @@ local function unpackView(w)
     view.claimPending=w.claimPending==1
     view.claimStatus=w.claimStatus
     view.testing=w.clock==1
+    if w.entryReady~=nil then view.entryReady,view.entryCost=w.entryReady==1,w.entryCost end
     if w.rebornReady~=nil then view.rebornReady=w.rebornReady==1 end
     if view.ready==true then return view end
 end
 
 -- 由界面发起；再次刷新会使上次未完成回包失效。界面负责超时提示并可 Cancel。
-local hudObserver
+local hudObserver, rebornHudObserver
 local recentHud=setmetatable({}, {__mode="k"})
 local function request(pc,callback,claim,hud,fresh)
     if type(callback)~="function" or not isSide(pc,false) then return false,errors.failed end
@@ -161,6 +164,9 @@ end
 function Bridge.SetHudObserver(fn)
     hudObserver=fn
 end
+function Bridge.SetRebornHudObserver(fn)
+    rebornHudObserver=fn
+end
 local function idle() end
 function Bridge.PollHud(pc)
     return request(pc,idle,nil,true)
@@ -179,6 +185,12 @@ function Bridge.ClientTaskProgressV2(pc,id,status,wire)
     local call=pending[pc]
     if not call or call.id~=id then return false end
     pending[pc]=nil
+    -- 转生提示是独立的服务器核对结果；任务周期、任务存档或快照行校验不阻断它。
+    if rebornHudObserver and type(wire)=="table"
+        and (wire.rebornReady==0 or wire.rebornReady==1)
+        and uint(wire.rebornCost,9007199254740991) then
+        pcall(rebornHudObserver,pc,wire.rebornReady==1,wire.rebornCost)
+    end
     local view,err
     if status=="ok" then
         local ok,result=pcall(unpackView,wire)
@@ -266,11 +278,22 @@ function Bridge.ServerRPC_QueryTaskProgressV2(pc,id,...)
     local status=ok and (payload and "ok" or (errors[why] and why or "failed")) or "failed"
     if status~="ok" then payload={} end
     if status=="ok" then
-        -- 只附带本人可转生状态，转生模块缺失或异常不影响任务回包。
-        local checked,ready=pcall(function()
-            return require("Script.Common.Utils.RebornSystem").HasRebornReady(pc)
+        -- 词条提示随任务快照发回，不能阻断任务同步。
+        local valid,available,cost=pcall(function()
+            return require("Script.Common.Utils.PetEntrySystem").GetEntryHint(pc)
         end)
-        if checked and type(ready)=="boolean" then payload.rebornReady=ready and 1 or 0 end
+        if valid and type(available)=="boolean" and uint(cost,9007199254740991) then
+            payload.entryReady,payload.entryCost=available and 1 or 0,cost
+        end
+    end
+    -- 保留同一 RPC、序号和节流；繁忙回包不额外扫描宠物。
+    if status~="busy" then
+        local checked,ready,cost=pcall(function()
+            return require("Script.Common.Utils.RebornSystem").GetRebornHint(pc)
+        end)
+        if checked and type(ready)=="boolean" and uint(cost,9007199254740991) then
+            payload.rebornReady,payload.rebornCost=ready and 1 or 0,cost
+        end
     end
     local sent,res=pcall(function()
         return UnrealNetwork.CallUnrealRPC(pc,pc,"FWDRPC_Call","ClientTaskProgressV2",id,status,payload)

@@ -26,7 +26,7 @@ local function destination(index)
     end
     local cfg = WorkAreaConfig.Get(index)
     if not cfg or not cfg.Name or not cfg.LevelReq or not cfg.RebornReq then return end
-    return cfg.Name, string.format("宠物 %d 级", cfg.LevelReq)
+    return cfg.Name, string.format("%d转", cfg.RebornReq)
 end
 
 local function levelColor(unlocked,isName)

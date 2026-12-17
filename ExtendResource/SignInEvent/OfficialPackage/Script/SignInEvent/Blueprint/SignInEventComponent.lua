@@ -550,6 +550,10 @@ function SignInEventComponent:GetSignInAward(EventID, LocalEventDatas)
     end
 
     self:WriteData(Data);
+    if Config.Type == ESignInEventType.Monthly and Data[EventID].DayNum == 30 then
+        -- 由服务端重新读档核实本次签到已落盘。
+        pcall(function() require("Script.Common.Utils.TitleSystem").CheckAchievements(self:GetOwner(),"sign") end)
+    end
 
     -- 同步到客户端
     self:SetSignInEventData(Data);

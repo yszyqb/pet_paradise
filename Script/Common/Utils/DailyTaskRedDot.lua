@@ -3,7 +3,7 @@ local DailyTaskRedDot = {}
 local Bridge = require("Script.Common.Utils.TaskCenterBridge")
 local WIDGET_NAME = "Image_RenWuRedDot"
 local POLL_INTERVAL = 12
-local Host, RedDotWidget, Controller, Timer, Reborn, RefreshTimer
+local Host, RedDotWidget, Controller, RebornController, Timer, Reborn, RefreshTimer
 local Claimable = false
 
 --- 按名称解析红点控件。该控件不是蓝图变量（bIsVariable=false），
@@ -73,37 +73,60 @@ local function observe(pc,view)
     Controller=pc
     Claimable=anyReady(view)
     DailyTaskRedDot.Refresh()
-    if view.rebornReady~=nil then
-        pc._HasRebornReady=view.rebornReady
-        Host._rebornRedDotWantShow=view.rebornReady
-        if Host.RefreshSystemDots then Host:RefreshSystemDots() end
+    if view.entryReady~=nil then
+        Host._entryRedDotWantShow=view.entryReady
+        Host._entryHintCost=view.entryCost
     end
+    if view.entryReady~=nil and Host.RefreshSystemDots then Host:RefreshSystemDots() end
+end
+
+local function observeReborn(pc,ready,cost)
+    if not Host or pc~=UGCGameSystem.GetLocalPlayerController() then return end
+    RebornController=pc
+    Host._rebornRedDotWantShow,Host._rebornHintCost=ready,cost
+    if Host.RefreshSystemDots then Host:RefreshSystemDots() end
 end
 
 local function clearController()
-    if Controller then pcall(function() Controller._HasRebornReady=nil end) end
-    Controller,Claimable=nil,false
+    Controller,RebornController,Claimable=nil,nil,false
     if Host then
-        Host._rebornRedDotWantShow=false
+        Host._entryRedDotWantShow,Host._entryHintCost=false,nil
+        Host._rebornRedDotWantShow,Host._rebornHintCost=false,nil
         DailyTaskRedDot.Refresh()
         if Host.RefreshSystemDots then pcall(Host.RefreshSystemDots,Host) end
     end
 end
 
--- 转生成功会同时改变资格和周常/成长进度。合并短时间内的回执，不抢前台请求。
-local function onReborn(host,pet,code)
-    if host~=Host or not Reborn or code~=Reborn.RESULT_OK or RefreshTimer then return end
-    RefreshTimer=UGCGameSystem.SetTimer(host,function()
+-- 合并转生、洗练和余额跨档的刷新请求，不抢前台任务查询。
+function DailyTaskRedDot.AfterPetChange()
+    local host=Host
+    if not host or RefreshTimer then return end
+    local retries=0
+    local function refresh()
         if Host~=host then return end
         RefreshTimer=nil
         local pc=UGCGameSystem.GetLocalPlayerController()
-        if pc then Bridge.PollHud(pc) end
-    end,0.5,false)
+        if pc and not Bridge.PollHud(pc) and retries<2 then
+            retries=retries+1
+            RefreshTimer=UGCGameSystem.SetTimer(host,refresh,0.6,false)
+        end
+    end
+    RefreshTimer=UGCGameSystem.SetTimer(host,refresh,0.5,false)
+end
+
+local function onMaterialsSynced(host)
+    if host==Host then DailyTaskRedDot.AfterPetChange() end
+end
+
+local function onReborn(host,pet,code)
+    if host==Host and Reborn and code==Reborn.RESULT_OK then DailyTaskRedDot.AfterPetChange() end
 end
 
 function DailyTaskRedDot.Unregister(host)
     if not Host or host~=Host then return end
     Bridge.SetHudObserver(nil)
+    Bridge.SetRebornHudObserver(nil)
+    if UGCEventSystem then pcall(UGCEventSystem.RemoveListener,UGCEventSystem,"Phase2StateSynced",onMaterialsSynced,host) end
     if Reborn then pcall(Reborn.RemoveResultListener,onReborn,host) end
     if RefreshTimer then pcall(UGCGameSystem.ClearTimer,host,RefreshTimer) end
     Reborn,RefreshTimer=nil,nil
@@ -122,11 +145,13 @@ function DailyTaskRedDot.Register(host)
         if pcall(module.AddResultListener,onReborn,host) then Reborn=module end
     end
     Bridge.SetHudObserver(observe)
+    Bridge.SetRebornHudObserver(observeReborn)
+    if UGCEventSystem then pcall(UGCEventSystem.AddListener,UGCEventSystem,"Phase2StateSynced",onMaterialsSynced,host) end
     DailyTaskRedDot.Refresh()
     local function poll()
         if Host~=host then return end
         local pc=UGCGameSystem.GetLocalPlayerController()
-        if Controller and Controller~=pc then clearController() end
+        if (Controller and Controller~=pc) or (RebornController and RebornController~=pc) then clearController() end
         if pc then Bridge.PollHud(pc) end
     end
     -- 读档完成前短暂重查，正常时低频巡检，页面同步或领取回包则立即更新。

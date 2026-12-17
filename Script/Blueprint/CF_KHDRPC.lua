@@ -500,6 +500,63 @@ local function TeleportCarePetToPlayerSide(self, PlayerPawn, ResolvedPetActor, A
     return bSuccess
 end
 
+local function CalculateYaw(fromLocation, toLocation)
+    local dx = (toLocation.X or 0) - (fromLocation.X or 0)
+    local dy = (toLocation.Y or 0) - (fromLocation.Y or 0)
+    if dx == 0 and dy == 0 then
+        return 0
+    end
+    if dx == 0 then
+        return dy > 0 and 90 or -90
+    end
+    local yaw = math.deg(math.atan(dy / dx))
+    if dx < 0 then
+        yaw = yaw + 180
+    end
+    return yaw
+end
+
+local WORK_CENTERS = {
+    [1] = {X=-34786.25, Y=-6631.14},
+    [2] = {X=-38581.06, Y=-6688.07},
+    [3] = {X=-34737.77, Y=-4163.88},
+    [4] = {X=-38577, Y=-4145.92},
+    [5] = {X=-34072.73, Y=-378.96},
+    [6] = {X=-39190.42, Y=-329.2},
+    [7] = {X=-34103.52, Y=2940.42},
+    [8] = {X=-39220.14, Y=2944.8},
+    [9] = {X=-36669.83, Y=1920.54},
+    [10] = {X=-36559.24, Y=11447.75},
+    [11] = {X=-35734.12, Y=55791.43},
+    [12] = {X=-37386.92, Y=65207.68},
+    [13] = {X=-41632.91, Y=65440.25},
+    [14] = {X=-39890.92, Y=55874.29},
+    [15] = {X=-46256.58, Y=55891.31},
+    [16] = {X=-46149.57, Y=65780.52},
+    [17] = {X=-50873.83, Y=65618.74},
+    [18] = {X=-58462.55, Y=65826.52},
+    [19] = {X=-58484.14, Y=58605.88},
+    [20] = {X=-68533.73, Y=61612.56},
+}
+
+local function FaceWorkCenter(controller, pawn, index, position)
+    local center = WORK_CENTERS[index]
+    if not center or not position or (position.X == center.X and position.Y == center.Y) then return end
+    local yaw = CalculateYaw(position, center)
+    local rotation = {Roll=0, Pitch=0, Yaw=yaw}
+    if pawn then pcall(function() pawn:K2_SetActorRotation(rotation, true) end) end
+    pcall(UGCPlayerControllerSystem.SetControlRotation, controller, rotation)
+    return yaw
+end
+
+local function RestoreClientAfterTeleport(controller, workYaw)
+    if workYaw then
+        UnrealNetwork.CallUnrealRPC(controller, controller, "FWDRPC_Call", "ClientRestoreMovementAfterTutorialTeleport", false, workYaw)
+    else
+        UnrealNetwork.CallUnrealRPC(controller, controller, "FWDRPC_Call", "ClientRestoreMovementAfterTutorialTeleport")
+    end
+end
+
 -- 护理开始前只让宠物朝向玩家，玩家保持点击瞬间的原始朝向。
 local function FacePlayerAndCarePet(PlayerPawn, PetActor)
     if not PlayerPawn or not PetActor then
@@ -516,21 +573,6 @@ local function FacePlayerAndCarePet(PlayerPawn, PetActor)
         return false
     end
 
-    local function CalculateYaw(fromLocation, toLocation)
-        local dx = (toLocation.X or 0) - (fromLocation.X or 0)
-        local dy = (toLocation.Y or 0) - (fromLocation.Y or 0)
-        if dx == 0 and dy == 0 then
-            return 0
-        end
-        if dx == 0 then
-            return dy > 0 and 90 or -90
-        end
-        local yaw = math.deg(math.atan(dy / dx))
-        if dx < 0 then
-            yaw = yaw + 180
-        end
-        return yaw
-    end
     local playerYaw = CalculateYaw(playerLocation, petLocation)
     local petRotation = { Pitch = 0, Yaw = CalculateYaw(petLocation, playerLocation), Roll = 0 }
     local function SetRotationCompat(actor, rotation)
@@ -2244,6 +2286,10 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
             playerLocationAfterTeleport = playerPawnAfterTeleport:K2_GetActorLocation()
         end)
     end
+    local workYaw
+    if areaName == "Work" then
+        workYaw = FaceWorkCenter(self, playerPawnAfterTeleport, 1, playerLocationAfterTeleport or {X=targetX,Y=targetY})
+    end
     if playerLocationAfterTeleport then
         local dx = tonumber(playerLocationAfterTeleport.X) - targetX -- 落点与目标X偏差
         local dy = tonumber(playerLocationAfterTeleport.Y) - targetY -- 落点与目标Y偏差
@@ -2267,7 +2313,7 @@ function CF_KHDRPC.ServerRPC_TutorialTeleport(self, areaName)
     end
     TeleportCapturedFollowPets(self, capturedFollowPets, playerLocationAfterTeleport or { X = targetX, Y = targetY, Z = targetZ })
     local clientRestoreOk, clientRestoreError = pcall(function()
-        UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientRestoreMovementAfterTutorialTeleport")
+        RestoreClientAfterTeleport(self, workYaw)
     end)
     ugcprint("【CF_KHDRPC+ServerRPC_TutorialTeleport】客户端移动状态恢复RPC: ok=" .. tostring(clientRestoreOk) .. ", error=" .. tostring(clientRestoreError))
     --[[ output log disabled ]]
@@ -3044,6 +3090,7 @@ function CF_KHDRPC.StartWork(self, WorkArea, WorkCount, PetActor)
     end
 end
 
+-- UGCmap 按蓝图类号读取的 Box 世界中心；实例后缀与区号不同。
 -- 打工区地图落点来自已核对的《打工区位置.txt》，只接受区号，不接受网络坐标。
 local ATLAS_WORK_POINTS = {
     [1] = {X=-35933.007812,Y=-6717.389648,Z=-22.189941},
@@ -3153,9 +3200,10 @@ function CF_KHDRPC.Map(self, num)
         pcall(function()
             playerLocationAfterTeleport = PlayerCharacter:K2_GetActorLocation()
         end)
+        local workYaw = FaceWorkCenter(self, PlayerCharacter, num - 100, playerLocationAfterTeleport or mapTargetLocation)
         TeleportCapturedFollowPets(self, capturedFollowPets, playerLocationAfterTeleport or mapTargetLocation)
         local clientRestoreOk, clientRestoreError = pcall(function()
-            UnrealNetwork.CallUnrealRPC(self, self, "FWDRPC_Call", "ClientRestoreMovementAfterTutorialTeleport")
+            RestoreClientAfterTeleport(self, workYaw)
         end)
         ugcprint("【CF_KHDRPC+Map】地图传送后客户端移动状态恢复RPC: ok=" .. tostring(clientRestoreOk) .. ", error=" .. tostring(clientRestoreError))
     end
@@ -4161,12 +4209,12 @@ function CF_KHDRPC.ServerRPC_SetRankPrivacyState(self, state)
 end
 
 -- 只允许操作发送者自己的佩戴位，所有属性和可用性由服务端决定。
-function CF_KHDRPC.ServerRPC_TitleBook(self, action, key)
+function CF_KHDRPC.ServerRPC_TitleBook(self, action, key, clicked)
     if not self:HasAuthority() then return end
     if action=="viewed" then
         if type(key)~="number" or key<1 or key>=math.huge or key~=math.floor(key) then return end
         local titles=require("Script.Common.Utils.TitleSystem")
-        local called,confirmed=pcall(titles.SyncViewed,self,key)
+        local called,confirmed=pcall(titles.SyncViewed,self,key,nil,clicked)
         if called and confirmed then titles.SendSnapshot(self,action,true) end
         return
     end
@@ -4213,22 +4261,22 @@ end
 
 -- 启动期即声明允许的精确键，首次请求再加载模块，避免依赖客户端触发服务端初始化。
 -- 不注册旧宠跃迁；词条只查询，正式洗练扣费不在此路径。
-function CF_KHDRPC.ServerRPC_QueryReborn(self, pet)
-    return require("Script.Common.Utils.RebornSystem").ServerRPC_QueryReborn(self, pet)
+function CF_KHDRPC.ServerRPC_QueryReborn(self, pet, requestId)
+    return require("Script.Common.Utils.RebornSystem").ServerRPC_QueryReborn(self, pet, requestId)
 end
 
-function CF_KHDRPC.ServerRPC_Reborn(self, pet, keep, expected)
-    return require("Script.Common.Utils.RebornSystem").ServerRPC_Reborn(self, pet, keep, expected)
+function CF_KHDRPC.ServerRPC_Reborn(self, pet, keep, expected, requestId)
+    return require("Script.Common.Utils.RebornSystem").ServerRPC_Reborn(self, pet, keep, expected, requestId)
 end
 
 function CF_KHDRPC.ServerRPC_PolishPetEntry(self, pet, seq, choice)
     return require("Script.Common.Utils.PetEntrySystem").ServerRPC_PolishPetEntry(self, pet, seq, choice)
 end
 
-function CF_KHDRPC.ServerRPC_QueryPetEntry(self, pet, seq)
+function CF_KHDRPC.ServerRPC_QueryPetEntry(self, pet, seq, reviewQuote)
     local entries = require("Script.Common.Utils.PetEntrySystem")
     if type(entries.ServerRPC_QueryPetEntry) == "function" then
-        return entries.ServerRPC_QueryPetEntry(self, pet, seq)
+        return entries.ServerRPC_QueryPetEntry(self, pet, seq, reviewQuote)
     end
 end
 

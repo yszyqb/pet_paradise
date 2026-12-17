@@ -22,7 +22,7 @@ function Plate.Update(state,dt)
     state.time = (state.time + (dt or 0)) % 1.6
     local frame = state.animated and math.floor(state.time*10)%16 or 0
     if frame==state.frame then return end
-    local name = string.format("TP_%s_%02d",state.key,frame)
+    local name = string.format("TP_%s_%02d",Config.Get(state.key).PlateKey or state.key,frame)
     local texture = cache[name]
     if not texture or (UE and UE.IsValid and not UE.IsValid(texture)) then
         local path = "Asset/PhotoUI/TitlePlates/"..name.."."..name

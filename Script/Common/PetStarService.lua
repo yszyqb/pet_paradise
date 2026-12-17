@@ -422,6 +422,10 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
                 latestData.PetData[ctx.slotIdx].StarLevel = nextStar
                 latestData.PetData[ctx.slotIdx].PetKey = ctx.petKey
             end
+            -- 新宠可能还没有退出快照中的槽位，五星称号随本次突破一起提交。
+            if nextStar == PetStarService.MAX_STAR then
+                return require("Script.Common.Utils.TitleSystem").StagePermanentUnlock(latestData, "Star_Max1")
+            end
             return true
         end, true) == true
     end
@@ -445,8 +449,10 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
                 RebirthLevel = ctx.rebirthLevel,
             })
         end
-        if prevDexRec then
-            prevDexRec.maxStar = prevDexMaxStar or 0
+        local pets = state.PetDexUnlocked and state.PetDexUnlocked.pets
+        if pets then
+            pets[ctx.petKey] = prevDexRec
+            if prevDexRec then prevDexRec.maxStar = prevDexMaxStar end
         end
         local errMsg = "星魂突破存档落盘失败，已回退消耗，请稍后重试"
         SendTip(controller, errMsg)
@@ -456,6 +462,7 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
         return false, "save_failed"
     end
 
+    pcall(function() require("Script.Common.Utils.TitleSystem").CheckAchievements(controller,"star",nextStar) end)
     pcall(function() require("Script.Common.Utils.TaskCenterServer").RecordEvent(controller,"starUp",1) end)
     -- 刷新全队打工倍率（让 2 星 -0.2s / 3 星 +0.3x / 5 星全队 15% 共鸣即时生效）与魅力/CP/排行榜/图鉴
     pcall(function()

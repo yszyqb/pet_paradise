@@ -3,6 +3,7 @@
 --Edit Below--
 local Work_C = { bInitDoOnce = false, TargetWorkArea = nil }
 local WorkAreaSystem = require("Script.Common.Utils.WorkAreaSystem") -- v5 打工区配置（区名/掉落）
+local MinePlate = require("Script.Common.Utils.WorkAreaConfig").MINE_PLATE
 
 --- 打工区 3DUI 最大显示距离（厘米）
 --- 必须写到 ParamInfo.MaxShowDistance，这是 ObjectPositionWidget 真正的显示距离字段
@@ -147,22 +148,21 @@ local function BuildBarText(text, color)
 	return BuildFontTag(text, BAR_TEXT_SIZE, color, BAR_TEXT_SHADOW, BAR_TEXT_SHADOW_OFFSET)
 end
 
---- 仅显示真实派遣门槛：老区对照 Pet:StartWork 的 floor(宠物等级/10)+1，
---- 新区对照 WorkAreaSystem.CheckAssignment，不把配置中的打工等级折算成宠物等级。
+--- 一级牌保留原等级提示；二级牌只显示实际转生要求，派遣校验不在 UI 中改动。
 local function BuildRequirementText(targetActor, cfg)
-	local petLevel, reborn
 	if cfg and not cfg.IsLegacy then
-		petLevel, reborn = tonumber(cfg.LevelReq), tonumber(cfg.RebornReq)
-	elseif targetActor then
+		local reborn = tonumber(cfg.RebornReq)
+		local value = reborn and string.format("%d转", reborn) or "待同步"
+		return BuildBarText("转生需求 ", REQUIREMENT_LABEL_COLOR) .. BuildBarText(value, REQUIREMENT_VALUE_COLOR)
+	end
+	local petLevel
+	if targetActor then
 		local workingLevel = tonumber(targetActor.Level)
 		if workingLevel and workingLevel > 0 then
 			petLevel = math.max(1, (math.ceil(workingLevel) - 1) * 10)
 		end
 	end
 	local value = petLevel and string.format("%d级", petLevel) or "待同步"
-	if petLevel and reborn and reborn > 0 then
-		value = value .. string.format(" · %d转", reborn)
-	end
 	return BuildBarText("等级需求 ", REQUIREMENT_LABEL_COLOR) .. BuildBarText(value, REQUIREMENT_VALUE_COLOR)
 end
 
@@ -253,7 +253,7 @@ end
 --- @param self Work_C
 local function ApplyShowDistanceParams(self, cfg)
 	-- 旧区仍为 30 米。二级地块更大：按触发盒半对角线加进场缓冲，
-	-- 覆盖通往地块的落点；不扩大触发范围，不关闭遮挡或出屏剔除。
+	-- 覆盖通往地块的落点；不扩大触发范围，保留出屏剔除。
 	local limit = WORK_UI_MAX_SHOW_DISTANCE
 	if cfg and not cfg.IsLegacy then
 		limit = cfg.Index == 20 and 7000 or 4000
@@ -270,7 +270,7 @@ local function ApplyShowDistanceParams(self, cfg)
 		if self.ParamInfo then
 			self.ParamInfo.MaxShowDistance = limit
 			self.ParamInfo.BOutScreenHide = true
-			self.ParamInfo.BBeOcclusionHide = true
+			self.ParamInfo.BBeOcclusionHide = not (cfg and cfg.PlateOffsetZ)
 		end
 		-- DistanceThreshold 仅用于跨阈值事件，保持与显示距离一致，避免误导
 		self.DistanceThreshold = limit
@@ -278,13 +278,19 @@ local function ApplyShowDistanceParams(self, cfg)
 	pcall(function()
 		local params = self.ParamInfo
 		if params then
-			-- FWidgetParamInfo 的两端取相同值；既不按距离抬升，也不摁住屏幕坐标。
-			-- 不写 LocOffset，保留各区原始世界偏移（10区 1000 cm，其余通常 300 cm）。
+			-- 牌面大小固定，只让矿区的世界挂点随靠近而降低。
 			params.LerpFromOffsetScale = 1.0
 			params.LerpToOffsetScale = 1.0
 			params.LerpFromScale = FIXED_PLATE_SCALE
 			params.LerpToScale = FIXED_PLATE_SCALE
 			params.bUIOffsetScaleWithRenderScale = false
+			local z = cfg and cfg.PlateOffsetZ
+			if z and z * MinePlate.FarScale > MinePlate.NearZ then
+				params.MinOffsetScaleDistance = 0
+				params.MaxOffsetScaleDistance = (z * MinePlate.FarScale - MinePlate.NearZ) / MinePlate.RisePerCm
+				params.LerpFromOffsetScale = MinePlate.NearZ / z
+				params.LerpToOffsetScale = MinePlate.FarScale
+			end
 		end
 	end)
 	return ok
@@ -407,7 +413,9 @@ local function CheckPlateBounds(self)
 	-- Img_Area 在画布 (30,0)，尺寸 280×104；无掉落时末行是经验条。
 	local extra = self._ShownWorkDrops and 30*size.X/280 or 0
 	local height = (self._ShownWorkDrops and DROP_TOP+DROP_HEIGHT or 169)*size.Y/104
-	local inside = p.X-extra >= origin.X and p.Y >= origin.Y
+	-- 矿区牌顶刚越界时保留仍在屏内的内容，其他边界和旧区沿用整牌判定。
+	local mine = self._WorkConfig ~= nil and self._WorkConfig.PlateOffsetZ ~= nil
+	local inside = p.X-extra >= origin.X and (p.Y >= origin.Y or (mine and p.Y+height > origin.Y))
 		and p.X+size.X+extra <= origin.X+screen.X and p.Y+height <= origin.Y+screen.Y
 	if self._PlateInside ~= inside then
 		self:SetRenderOpacity(inside and 1 or 0)

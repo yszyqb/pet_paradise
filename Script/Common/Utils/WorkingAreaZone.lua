@@ -28,6 +28,65 @@ local function show(owner, pc, pawn)
     pc:SetWorkArea(owner)
 end
 
+-- 工作牌属于本地可见端，不等于非 Authority（单机/监听主机自己也有画面）。
+-- 控制器可能晚于 BeginPlay，牌也可能在视口重建后才失效。按秒补挂，
+-- 复用与一级完全相同的 Mount / Work.Work_C；Mount 负责验证成员并避免重复实例。
+local PLATE_PROBE_INTERVAL = 1
+local PlateStates = setmetatable({}, { __mode = "k" })
+
+local function isDedicatedServer(owner)
+    local ok, dedicated = pcall(function()
+        return KismetSystemLibrary.IsDedicatedServer(owner)
+    end)
+    -- 部分运行端若没有暴露该函数，仍由本地 PC 守门，不创建服务器 UI。
+    return ok and dedicated == true
+end
+
+local function unmountPlate(owner)
+    if owner.WorkDistrictUIEntryKey then
+        Mount.Unregister(owner, owner.AreaId)
+    end
+    owner.WorkDistrictUIInstanceIndex = nil
+end
+
+local function startLocalPlate(owner, cfg)
+    if PlateStates[owner] or isDedicatedServer(owner) then return end
+    local offset = {X=0, Y=0, Z=cfg.PlateOffsetZ}
+    local state = {}
+    PlateStates[owner] = state
+    local function tick()
+        if owner.ZoneShutdown or PlateStates[owner] ~= state then return end
+        local ok, err = pcall(function()
+            local pc = UGCGameSystem.GetLocalPlayerController()
+            if state.pc and pc ~= state.pc then
+                unmountPlate(owner)
+            end
+            state.pc = pc
+            if not pc then return end
+            Mount.Register(owner, owner.AreaId, 2, nil, offset)
+        end)
+        if not ok and not state.probeFailed then
+            ugcprint("【WorkingArea】本地打工牌将在下次重试：" .. tostring(owner.AreaId) .. " " .. tostring(err))
+        end
+        state.probeFailed = not ok
+    end
+    tick()
+    -- 查询不到本地控制器仍保留补挂机会；专用服务器已在上面排除。
+    local ok, timer = pcall(UGCGameSystem.SetTimer, owner, tick, PLATE_PROBE_INTERVAL, true)
+    if ok and timer then
+        state.timer = timer
+    else
+        ugcprint("【WorkingArea】本地打工牌定时器未建立：" .. tostring(owner.AreaId))
+    end
+end
+
+local function stopLocalPlate(owner)
+    local state = PlateStates[owner]
+    PlateStates[owner] = nil -- 先使旧回调失效，再撤销定时器。
+    if state then Care.StopZoneSampler(owner, state.timer) end
+    unmountPlate(owner)
+end
+
 local function sample(owner)
     if owner.ZoneShutdown or owner:HasAuthority() then return end
     local pc = UGCGameSystem.GetLocalPlayerController()
@@ -37,15 +96,6 @@ local function sample(owner)
     end
     if not pc then return end
 
-    -- PC 可能晚于 BeginPlay。仅补挂缺失的实例，不碰有效牌匾或别区的实例。
-    if owner.WorkDistrictUIInstanceIndex == nil then
-        if (owner.PlateRetry or 0) <= 0 then
-            Mount.Register(owner, owner.AreaId, 2)
-            owner.PlateRetry = 10
-        else
-            owner.PlateRetry = owner.PlateRetry - 1
-        end
-    end
     if not pawn then return end
     local actors = Care.QueryPlayersInZone(owner)
     if not actors then return end  -- 一次查询失败不当作离区，避免按钮闪烁
@@ -85,10 +135,11 @@ function Zone.Begin(owner, index)
     owner.BaseWorkGold, owner.BaseWorkExp = cfg.BaseGold, cfg.BaseExp
     owner.IsSupremeArea = cfg.IsSupremeArea == true
     owner.ZoneShutdown, owner.ZoneLive = false, true
-    owner.PlateRetry, owner.ZoneRetry = nil, nil
+    owner.ZoneRetry = nil
     -- 不隐藏整个区域 Actor；只隐藏调试用的 Sphere，保留 Box 检测及 3D 牌锚点。
     pcall(function() owner:SetActorHiddenInGame(false) end)
     pcall(function() if owner.Sphere then owner.Sphere:SetHiddenInGame(true, true) end end)
+    startLocalPlate(owner, cfg)
     if owner:HasAuthority() then
         setWorkingLevel(owner, cfg.WorkingLevelReq)
         if index==11 then owner.ZoneSampleTimer=require("Script.Common.Utils.TaskCenterServer").WatchArea(owner,index) end
@@ -109,10 +160,7 @@ function Zone.EndPlay(owner)
     Care.StopZoneSampler(owner, owner.ZoneLevelTimer)
     owner.ZoneSampleTimer, owner.ZoneLevelTimer = nil, nil
     hide(owner)
-    if owner.WorkDistrictUIEntryKey then
-        Mount.Unregister(owner, owner.AreaId)
-    end
-    owner.WorkDistrictUIInstanceIndex = nil
+    stopLocalPlate(owner)
 end
 
 return Zone

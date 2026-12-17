@@ -862,8 +862,16 @@ function UGCPlayerController:OnBuyPet(bSucceeded, PlayerKey, CommodityID, Count,
     if tonumber(selfPlayerKey) ~= tonumber(PlayerKey) then
         return
     end
-    -- 仅接收官方成功回调，玩家校验沿用上方逻辑。
+    -- 仅在官方购买成功时累计，不依赖各商品的发货分支，计数异常也不能中断发货。
     local pid = tonumber(ProductID)
+    if bSucceeded==true and self:HasAuthority() and tonumber(selfPlayerKey) and tonumber(selfPlayerKey)>0 then
+        local called,recorded,why=pcall(function()
+            return require("Script.Common.Utils.TitleSystem").RecordShopPurchase(self,tonumber(UID),pid,Count)
+        end)
+        if not called or not recorded then
+            ugcprint("【OnBuyPet】消费称号累计未确认 商品="..tostring(pid).." 原因="..tostring(called and why or recorded))
+        end
+    end
     if pid and ((pid>=9000101 and pid<=9000106) or (pid>=9000111 and pid<=9000116) or (pid>=9000121 and pid<=9000132)) then
         local ok,handled=pcall(function() return require("Script.Common.ShopDelivery").Handle(self,pid,Count) end)
         if not ok or not handled then

@@ -314,13 +314,14 @@ TitleConfig.LIST = {
         Role = "30 日长线留存奖励",
     },
     {
-        Key = "Pass_68", Name = "乐园领主", Category = "赛季通行证",
-        Obtain = "购买当期 68 元典藏豪华版通行证",
+        Key = "Pass_68", Name = "万殿之主", Category = "神殿成就",
+        PlateKey = "TempleAll", -- 沿用永久称号存档键，图鉴与头顶共用新牌面。
+        Obtain = "解锁所有神殿（每座至少 1 级）",
         Duration = TitleConfig.STATE_PERMANENT, Dynamic = false,
         Collect = { Gold = 0.05, Charm = 0.05 },
         Wear = { Gold = 0.08 },
         Visual = "星河鹊桥特效",
-        Role = "赛季中 R 排面",
+        Role = "全神殿解锁奖励",
     },
     {
         Key = "VIP_198", Name = "黄金赞助人", Category = "累计消费",
@@ -376,7 +377,7 @@ TitleConfig.DYNAMIC_LIST = DynamicList
 -- 界面页签顺序（按分类）
 TitleConfig.CATEGORY_ORDER = {
     "商业化", "实时排行", "转生成就", "图鉴成就", "新手成长",
-    "词条成就", "升星成就", "社交活跃", "活跃签到", "赛季通行证", "累计消费",
+    "词条成就", "升星成就", "社交活跃", "活跃签到", "神殿成就", "累计消费",
 }
 
 -- 策划审计值（A29 原文），只用于对照输出，禁止用于结算

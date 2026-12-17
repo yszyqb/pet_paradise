@@ -154,18 +154,19 @@ local function NormalizeState(raw)
         return state
     end
 
-    local unlocked = raw.Unlocked or raw.unlocked
-    if type(unlocked) == "table" then
+    -- Once granted, a permanent title remains owned. A new canonical map must
+    -- never hide legacy lowercase flags (a different writer may have added it).
+    local function mergeUnlocked(unlocked)
+        if type(unlocked) ~= "table" then return end
         for key, value in pairs(unlocked) do
             local name = tostring(key)
-            if TitleConfig.Has(name) and value == true then
-                -- 动态称号永远不落永久解锁，读到也忽略
-                if TitleConfig.IsDynamic(name) == false then
-                    state.Unlocked[name] = true
-                end
+            if value == true and TitleConfig.Has(name) and not TitleConfig.IsDynamic(name) then
+                state.Unlocked[name] = true
             end
         end
     end
+    mergeUnlocked(raw.unlocked)
+    mergeUnlocked(raw.Unlocked)
 
     -- 兼容数组形式 { "YueKa", "Dex_5" }
     if #raw > 0 then
@@ -182,6 +183,39 @@ local function NormalizeState(raw)
         state.Wearing = wearing
     end
     return state
+end
+
+local function CanonicalUnlocks(raw)
+    if type(raw) ~= "table" or (raw.Unlocked ~= nil and type(raw.Unlocked) ~= "table")
+        or (raw.unlocked ~= nil and type(raw.unlocked) ~= "table") then return nil end
+    local result = {}
+    -- Keep unknown/new keys in their original representations, and preserve true
+    -- legacy keys in the canonical map for older readers that only use Unlocked.
+    for key, value in pairs(raw.Unlocked or {}) do result[key] = value end
+    for key in pairs(NormalizeState(raw).Unlocked) do result[key] = true end
+    return result
+end
+
+local function StageUnlocks(data, keys)
+    if type(data) ~= "table" then return false end
+    if not next(keys) then return true end
+    local raw = data[TitleSystem.ARCHIVE_FIELD]
+    if raw == nil then raw = {} end
+    local unlocked = CanonicalUnlocks(raw)
+    if not unlocked then return false end
+    for key in pairs(keys) do
+        if not TitleConfig.Has(key) or TitleConfig.IsDynamic(key) then return false end
+        unlocked[key] = true
+    end
+    raw.Unlocked = unlocked
+    data[TitleSystem.ARCHIVE_FIELD] = raw
+    return true
+end
+
+--- Modify only the supplied archive payload. Never writes an archive itself.
+function TitleSystem.StagePermanentUnlock(data, key)
+    if type(key) ~= "string" or key == "" then return false end
+    return StageUnlocks(data, {[key] = true})
 end
 
 --- 归一化动态称号持有表
@@ -233,9 +267,143 @@ local function ReadTitleArchive(controller, uid, context)
     return data, ctx
 end
 
+local function assistCount(data)
+    local tasks = data and data.TaskProgressV2
+    if type(tasks)~="table" or tasks.preview or tasks.simulated or tasks.test or tasks.demo then return 0 end
+    local g = tasks.guide7d
+    local n = type(g)=="table" and tonumber(g.cityAssist)
+    if n and n>=0 and n<=2147483647 and n==math.floor(n) then return n end
+    return 0
+end
+
+-- 旧档没有该字段时从零累计，不将充值、余额或礼包开启次数当成购买。
+local function spendCoins(data)
+    if data.ShopSpendCoins==nil then return 0 end
+    local n=tonumber(data.ShopSpendCoins)
+    if n and n>=0 and n<=9007199254740991 and n==math.floor(n) then return n end
+end
+
+local function spendTitles(out,coins)
+    if not coins then return end
+    for _,entry in ipairs(TitleConfig.PERMANENT_LIST) do
+        if entry.ShopSpendTargetCoins and coins>=entry.ShopSpendTargetCoins then out[entry.Key]=true end
+    end
+end
+
+
+local ShopSpendPending = {} -- 已付款回调待入账，按 UID 保留到确认，支持同一服内换控制器。
+local ShopSpendBatchSerial = 0
+local SHOP_SPEND_MAX = 9007199254740991
+
+local function NewShopSpendBatchId()
+    local id = TryCall(function()
+        return UKismetGuidLibrary.Conv_GuidToString(UKismetGuidLibrary.NewGuid())
+    end, nil)
+    if type(id) == "string" and id ~= "" then return id end
+    ShopSpendBatchSerial = ShopSpendBatchSerial + 1
+    return string.format("%d:%s:%d", os.time(), tostring(ShopSpendPending), ShopSpendBatchSerial)
+end
+
+local function SpendBatchCredited(data, batch)
+    local checkpoint = data.ShopSpendCheckpoint
+    if type(checkpoint) == "table" and checkpoint.BatchId == batch.Id then
+        local credited = tonumber(checkpoint.Credited)
+        if not credited or credited < 0 or credited > batch.Amount or credited ~= math.floor(credited) then
+            return nil
+        end
+        return credited
+    end
+    return 0
+end
+
+-- 只改即将提交的 payload；普通更新、完整快照和退出合档共用同一入账检查点。
+-- 构建/尝试提交不代表已落盘，只有可信回读才能丢弃进程内的待入账批次。
+local function StageShopSpend(data, batch)
+    if not batch then return true end
+    local credited = SpendBatchCredited(data, batch)
+    local total = spendCoins(data)
+    if credited == nil or total == nil or batch.Amount - credited > SHOP_SPEND_MAX - total then return false end
+    if credited == batch.Amount then return true end
+    total = total + (batch.Amount - credited)
+    local keys = {}
+    spendTitles(keys, total)
+    if not StageUnlocks(data, keys) then return false end
+    data.ShopSpendCoins = total
+    data.ShopSpendCheckpoint = { BatchId = batch.Id, Credited = batch.Amount }
+    return true
+end
+
+-- 退出整档由 ControllerExitGame 校验 UID/批次和完整回读后调用。
+function TitleSystem.ConfirmShopSpend(uid, data)
+    if type(data) ~= "table" then return false end
+    local key = tostring(uid)
+    local pending = ShopSpendPending[key]
+    if not pending then return true end
+    if SpendBatchCredited(data, pending) ~= pending.Amount then return false end
+    ShopSpendPending[key] = nil
+    return true
+end
+
+local function FlushShopSpend(pc, uid)
+    local token = pc._PlayerArchiveTrustedToken
+    if not HasAuthority(pc) or not token or pc._PlayerArchiveLoaded ~= true or pc._PlayerArchiveTrusted ~= true
+        or pc._ArchiveBootstrapUnverified or pc._ArchiveExitStarted or uid ~= ResolveUID(pc)
+        or uid ~= tonumber(pc._PlayerArchiveTrustedUID) then return false, "玩家存档未就绪" end
+    local key = tostring(uid)
+    local pending = ShopSpendPending[key]
+    if not pending then return true end
+    local store = require("Script.gamemode.ControllerExitGame")
+    local data, ctx = ReadTitleArchive(pc, uid)
+    if not data then return false, "累计消费存档读取未确认" end
+    local batch = { Id = pending.Id, Amount = pending.Amount }
+    local credited = SpendBatchCredited(data, pending)
+    if credited ~= nil and credited >= batch.Amount then
+        if pending == ShopSpendPending[key] and pending.Amount == credited then ShopSpendPending[key] = nil end
+        return true
+    end
+    local saved, why = store.UpdatePlayerArchive(pc, "TitleShopSpend", function(latest, owner)
+        if tonumber(owner) ~= uid or token ~= pc._PlayerArchiveTrustedToken
+            or not store.IsArchiveReadContextCurrent(pc, ctx) then return false end
+        return StageShopSpend(latest, batch)
+    end, true)
+    if not saved then return false, why end
+    local actual = ReadTitleArchive(pc, uid, ctx)
+    local persisted = actual and SpendBatchCredited(actual, pending)
+    if persisted == nil or persisted < batch.Amount then return false, "累计消费回读未确认" end
+    if pending == ShopSpendPending[key] and pending.Amount == persisted then ShopSpendPending[key] = nil end
+    return true
+end
+
+local function ScheduleShopSpendRetry(pc, uid)
+    local timer = UGCGameSystem and UGCGameSystem.SetTimer
+    if type(timer) ~= "function" or pc._TitleSpendRetry ~= nil or pc._ArchiveExitStarted then return end
+    local state = { attempts = 0, token = pc._PlayerArchiveTrustedToken }
+    pc._TitleSpendRetry = state
+    local arm
+    arm = function()
+        local scheduled = pcall(timer, pc, function()
+            if pc._TitleSpendRetry ~= state then return end
+            if pc._ArchiveExitStarted or ResolveUID(pc) ~= uid
+                or (state.token and pc._PlayerArchiveTrustedToken ~= state.token)
+                or not ShopSpendPending[tostring(uid)] then
+                pc._TitleSpendRetry = nil
+                return
+            end
+            state.attempts = state.attempts + 1
+            local called, persisted = pcall(FlushShopSpend, pc, uid)
+            if called and persisted then pcall(TitleSystem.RegisterPool, pc) end
+            if state.attempts < 4 and ShopSpendPending[tostring(uid)] then arm() else pc._TitleSpendRetry = nil end
+        end, 0.75 * 2 ^ state.attempts, false)
+        if not scheduled and pc._TitleSpendRetry == state then pc._TitleSpendRetry = nil end
+    end
+    arm()
+end
+
 local function FromArchive(playerData)
     local state = NormalizeState(playerData[TitleSystem.ARCHIVE_FIELD])
     state.Viewed = playerData.TitleViewed
+    state.AssistCount = assistCount(playerData)
+    state.ShopSpendCoins = spendCoins(playerData)
 
     -- 兼容旧逻辑：月卡解锁的打工皇帝写在 ChenHaoShuJu.YueKa，读档时补进解锁表
     local legacy = playerData.ChenHaoShuJu
@@ -265,6 +433,209 @@ local function LoadStateFromArchive(uid, controller)
     if data then return FromArchive(data) end
 end
 
+-- 服务端统一核对。已提交的局内成就可能先于退出快照出现，按本次会话保留至写档确认。
+local function validCount(v, limit)
+    local n = tonumber(v)
+    if n and n >= 0 and n <= limit and n == math.floor(n) then return n end
+end
+
+local function petAchievements(out, count, star, entries)
+    for _, level in ipairs({5,10,15,20}) do
+        if count >= level then out["Rebirth_" .. level] = true end
+    end
+    if star == 5 then out.Star_Max1 = true end
+    if type(entries) ~= "table" then return end
+    local config = require("Script.Common.Utils.PetEntryConfig")
+    -- 与词条读档保持同一套槽键兼容；额外字段留在存档，但不构成称号证据。
+    local records, red = {}, 0
+    for i = 1, config.SLOT_COUNT do
+        local current, legacy = entries[i], entries[tostring(i)]
+        if current ~= nil and legacy ~= nil then return end
+        local entry = current
+        if entry == nil then entry = legacy end
+        if entry ~= nil then
+            if type(entry) ~= "table" or records[entry] then return end
+            records[entry] = true
+            if count >= config.GetSlotUnlockReborn(i) and tonumber(entry.Quality) == config.QUALITY_SP
+                and (entry.QualityId == nil or entry.QualityId == "SP")
+                and (entry.Slot == nil or tonumber(entry.Slot) == i) then
+                local def = config.GetEntry(entry.Id)
+                local range = def and def.Tiers[config.QUALITY_SP]
+                local v = tonumber(entry.Value)
+                if range and v and v >= range[1]-1e-7 and v <= range[2]+1e-7
+                    and math.abs(v - math.floor(v*1000+0.5)/1000) <= 1e-7
+                    and (entry.Name == nil or entry.Name == def.Name)
+                    and (entry.Category == nil or entry.Category == def.Category)
+                    and (entry.Unit == nil or entry.Unit == def.Unit) then
+                    red = red + 1
+                end
+            end
+        end
+    end
+    if red > 0 then out.Affix_Red1 = true end
+    if red == 4 then out.Affix_Red4 = true end
+end
+
+local function progressAchievements(out, data)
+    local dex = data.PetDexUnlocked
+    if type(dex)=="table" and type(dex.pets)=="table" then
+        -- 旧档可能只保留了历史最高星级，宠物已离场或没有对应的完整槽位。
+        local master = require("Script.Common.PetMasterConfig")
+        for key, rec in pairs(dex.pets) do
+            if type(rec)=="table" and rec.unlocked==true and validCount(rec.maxStar,5)==5
+                and master.GetByPetKey(key) then
+                out.Star_Max1=true
+                break
+            end
+        end
+        local calc = require("Script.Common.Utils.PetProgressionCalc")
+        local level = calc.ComputeDexBonuses(data).milestoneLevel
+        for _, target in ipairs({5,10,15}) do
+            if level >= target then out["Dex_" .. target] = true end
+        end
+    end
+    local tasks = data.TaskProgressV2
+    if type(tasks)~="table" or tasks.preview or tasks.simulated or tasks.test or tasks.demo then return end
+    if assistCount(data)>=100 then out.Social_100=true end
+    local claims = type(tasks.claimed)=="table" and tasks.claimed.guide
+    if type(claims)=="table" and (claims.G_07==true or claims.G_07==1) then
+        out.Guide_7D=true
+    elseif (validCount(tasks.loginDays,2147483647) or 0)>=7 then
+        local system=require("Script.Common.Utils.GrowthTaskSystem")
+        local final=system.GetGuideList(nil,system.LiveContext(tasks))[7]
+        if final and final.complete and not final.locked then out.Guide_7D=true end
+    end
+end
+
+--- Stage achievements alongside the exact mutation of a pet in the same archive payload.
+function TitleSystem.StagePetAchievements(data, rebirthCount, starLevel, entries)
+    local count = validCount(rebirthCount,20)
+    if count == nil then return false end
+    local keys = {}
+    petAchievements(keys, count, validCount(starLevel,5), entries)
+    return StageUnlocks(data, keys)
+end
+
+local function eligibleTitles(data)
+    local out = {}
+    spendTitles(out,spendCoins(data))
+    local persist = require("Script.Common.Utils.PetPersist")
+    for _,row in ipairs(type(data.PetData)=="table" and data.PetData or {}) do
+        if type(row)=="table" and type(row.Location)=="table" and type(row.Path)=="string" and row.Path:find("%S") then
+            local extra = type(row.PetExtra)=="table" and row.PetExtra or {}
+            local n = validCount(row.RebirthLevel or 0,20) and validCount(extra.RebornCount or 0,20)
+                and persist.ReadRebirth(row)
+            petAchievements(out, n or 0, validCount(row.StarLevel,5), n and extra.Entries)
+        end
+    end
+    -- 只认已落盘的神殿等级，未决订单和未保存的会话等级不能发放永久称号。
+    local levels = data.TempleLevels
+    if type(levels)=="table" then
+        local all = true
+        for i=1,6 do
+            local level = validCount(levels[i] or levels[tostring(i)], i==6 and 1 or 5)
+            if not level or level<1 then all=false; break end
+        end
+        if all then out.Pass_68=true end
+    end
+    -- An ordinary title write must rely on committed archive evidence, not an
+    -- evolving runtime backdrop. A full save calls the staging helper below.
+    progressAchievements(out,data)
+    if type(data.SignInEvent)=="table" and SignInEventManager and ESignInEventType and ESignInEventType.Monthly~=nil then
+        for id, row in pairs(data.SignInEvent) do
+            if type(row)=="table" and row.DayNum==30 then
+                local cfg = TryCall(function() return SignInEventManager:GetEventConfigData(tonumber(id) or id) end,nil)
+                if cfg and cfg.Type==ESignInEventType.Monthly and cfg.Awards and #cfg.Awards==30 then
+                    out.Sign_30=true
+                end
+            end
+        end
+    end
+    return out
+end
+
+--- Called only while constructing a complete, trusted pet/phase archive payload.
+--- Server-confirmed session achievements may be staged here, never on a separate write.
+function TitleSystem.StagePendingArchiveTitles(data, pc)
+    if type(data) ~= "table" or not HasAuthority(pc) or pc._PlayerArchiveLoaded ~= true
+        or pc._PlayerArchiveTrusted ~= true or pc._ArchiveBootstrapUnverified then return false end
+    local uid = ResolveUID(pc)
+    local token = pc._PlayerArchiveTrustedToken
+    if not uid or uid ~= tonumber(pc._PlayerArchiveTrustedUID) or not token then return false end
+    if not StageShopSpend(data, ShopSpendPending[tostring(uid)]) then return false end
+    local eligible = eligibleTitles(data)
+    local pending = pc._TitlePending
+    if pending and pending.uid == uid and pending.token == token then
+        for key in pairs(pending.keys) do eligible[key] = true end
+    end
+    local owned = FromArchive(data).Unlocked
+    for key in pairs(owned) do eligible[key] = nil end
+    return StageUnlocks(data, eligible)
+end
+
+local function checkAchievements(pc, event, value, entries)
+    if not HasAuthority(pc) or pc._PlayerArchiveLoaded~=true or pc._PlayerArchiveTrusted~=true
+        or pc._ArchiveBootstrapUnverified or pc._ArchiveExitStarted then return false end
+    local uid, token = ResolveUID(pc), pc._PlayerArchiveTrustedToken
+    if not uid or uid~=tonumber(pc._PlayerArchiveTrustedUID) or not token then return false end
+    if ShopSpendPending[tostring(uid)] then
+        local called, saved = pcall(FlushShopSpend, pc, uid)
+        if not called or not saved then ScheduleShopSpendRetry(pc, uid) end
+    end
+    local pending = pc._TitlePending
+    if not pending or pending.token~=token or pending.uid~=uid then
+        pending={token=token,uid=uid,keys={}}
+        pc._TitlePending=pending
+    end
+    if event=="pet" then
+        petAchievements(pending.keys,validCount(value,20) or 0,nil,entries)
+    elseif event=="star" and value==5 then
+        pending.keys.Star_Max1=true
+    elseif event=="assist" and (validCount(value,2147483647) or 0)>=100 then
+        pending.keys.Social_100=true
+    end
+    local data,ctx=ReadTitleArchive(pc,uid)
+    if not data or ctx.SessionToken~=token or ctx.Source~="Platform" then return false end
+    local owned=FromArchive(data).Unlocked
+    local missing={}
+    for key in pairs(eligibleTitles(data)) do
+        if not owned[key] then missing[key]=true end
+    end
+    if next(missing) then
+        local store=require("Script.gamemode.ControllerExitGame")
+        local saved=store.UpdatePlayerArchive(pc,TitleSystem.SAVE_REASON,function(latest,owner)
+            if tonumber(owner)~=uid or pc._PlayerArchiveTrustedToken~=token
+                or not store.IsArchiveReadContextCurrent(pc,ctx) then return false end
+            local current=FromArchive(latest).Unlocked
+            for key in pairs(owned) do if not current[key] then return false end end
+            local eligible=eligibleTitles(latest)
+            for key in pairs(missing) do if not eligible[key] then return false end end
+            return StageUnlocks(latest, missing)
+        end,true)
+        if not saved then return false end
+        local actual=ReadTitleArchive(pc,uid,ctx)
+        if not actual then return false end
+        local verified=FromArchive(actual).Unlocked
+        for key in pairs(missing) do if not verified[key] then return false end end
+        owned = verified
+    end
+    for key in pairs(pending.keys) do
+        if owned[key] then pending.keys[key] = nil end
+    end
+    if event~="query" then return TitleSystem.RegisterPool(pc) end
+    return true
+end
+
+-- 称号写入异常不能中断已完成的升星、转生、洗练或签到。
+function TitleSystem.CheckAchievements(pc,event,value,entries)
+    local ok,done=pcall(checkAchievements,pc,event,value,entries)
+    if not ok or not done then
+        Log("成就核对未确认，保留至下次刷新: "..tostring(event).." "..tostring(done))
+        return false
+    end
+    return true
+end
+
 --- 把状态写回玩家存档（仅服务端）
 --- @param controller userdata 玩家控制器
 --- @param state table 内存状态
@@ -284,6 +655,8 @@ local function SaveState(controller, state, grantKey, previous, predicate)
             local raw = latest[TitleSystem.ARCHIVE_FIELD]
             if raw ~= nil and type(raw) ~= "table" then return false end
             raw = raw or {}
+            local unlocked = CanonicalUnlocks(raw)
+            if not unlocked then return false end
             local current = FromArchive(latest)
             -- 只改本次操作对应的字段，保留其他入口刚写入的称号、佩戴项及扩展字段。
             if grantKey then
@@ -295,17 +668,15 @@ local function SaveState(controller, state, grantKey, previous, predicate)
                         return false
                     end
                 end
-                if raw.Unlocked ~= nil and type(raw.Unlocked) ~= "table" then return false end
-                raw.Unlocked = raw.Unlocked or NormalizeState(raw).Unlocked
-                raw.Unlocked[grantKey] = true
+                unlocked[grantKey] = true
             else
                 if current.Wearing ~= previous and current.Wearing ~= wanted
                     and not (previous == "" and TitleConfig.IsDynamic(current.Wearing)
                         and not (DynamicHeld[tostring(uid)] or {})[current.Wearing]) then return false end
                 if wanted ~= "" and not TitleConfig.IsDynamic(wanted) and not current.Unlocked[wanted] then return false end
                 raw.Wearing = wanted
-                if not raw.Unlocked then raw.Unlocked = NormalizeState(raw).Unlocked end
             end
+            raw.Unlocked = unlocked
             latest[TitleSystem.ARCHIVE_FIELD] = raw
             return true
         end, true)
@@ -347,26 +718,29 @@ local function ownedKeys(state, held)
     return table.concat(keys,",")
 end
 
-local function unread(state, owned)
+local function unreadKeys(state, owned)
     local viewed=type(state.Viewed)=="table" and state.Viewed or {}
+    local keys={}
     for key in owned:gmatch("[^,]+") do
-        if viewed[key]~=true then return true end
+        if viewed[key]~=true then keys[#keys+1]=key end
     end
-    return false
+    return table.concat(keys,",")
 end
 
 function TitleSystem.HasUnread(pc)
     return pc~=nil and pc._TitleUnread==true
 end
 
--- 徽标仅由成功呈现的当次称号簿快照清除。缺少旧档字段时不在登录时假设已经查看。
-function TitleSystem.SyncViewed(pc, receipt, confirmed)
+-- 只确认本次称号簿里点过的单个持有项。没有点击回执时仅重置已掉榜的动态称号。
+function TitleSystem.SyncViewed(pc, receipt, confirmed, clicked)
     if not HasAuthority(pc) or pc._ArchiveExitStarted or pc._PlayerArchiveLoaded~=true then return false end
     local uid=ResolveUID(pc)
     if not uid then return false end
     local state,held=GetState(uid,false),DynamicHeld[tostring(uid)] or {}
     if not state then return false end
     local owned=ownedKeys(state,held)
+    if receipt~=nil and (type(clicked)~="string" or not TitleConfig.Has(clicked)
+        or not IsActive(clicked,state,held)) then return false end
     local offer=pc._TitleViewOffer
     local function currentOffer()
         return receipt==nil or (offer~=nil and offer==pc._TitleViewOffer and offer.revision==receipt
@@ -381,7 +755,7 @@ function TitleSystem.SyncViewed(pc, receipt, confirmed)
         local dirty=false
         for _,entry in ipairs(TitleConfig.LIST) do
             local k=entry.Key
-            if IsActive(k,state,held) and receipt~=nil and result[k]~=true then
+            if receipt~=nil and k==clicked and result[k]~=true then
                 result[k],dirty=true,true
             elseif entry.Dynamic and confirmed and confirmed[k] and not IsActive(k,state,held) and result[k]==true then
                 result[k],dirty=nil,true
@@ -392,14 +766,19 @@ function TitleSystem.SyncViewed(pc, receipt, confirmed)
     end
     local nextSeen,dirty=merge(state.Viewed)
     if not nextSeen then return false end
-    if not dirty then
-        if receipt~=nil then pc._TitleViewOffer=nil end
-        return true
-    end
+    if not dirty and receipt==nil then return true end
     local store=require("Script.gamemode.ControllerExitGame")
     local data,ctx=ReadTitleArchive(pc,uid)
-    if not data or not currentOffer() then return false end
-    local saved=store.UpdatePlayerArchive(pc,"TitleViewed",function(latest,owner)
+    if not data or not currentOffer() or ownedKeys(FromArchive(data),held)~=owned then return false end
+    local fresh,needed=merge(data.TitleViewed)
+    if not fresh then return false end
+    if not needed then
+        -- A prior submission may have become visible since its timed-out
+        -- readback. Acknowledge the already-saved click without rewriting it.
+        state.Viewed=data.TitleViewed
+        return true
+    end
+    store.UpdatePlayerArchive(pc,"TitleViewed",function(latest,owner)
         if tonumber(owner)~=uid or not store.IsArchiveReadContextCurrent(pc,ctx) or not currentOffer()
             or ownedKeys(FromArchive(latest),held)~=owned then return false end
         local updated,pending=merge(latest.TitleViewed)
@@ -407,15 +786,61 @@ function TitleSystem.SyncViewed(pc, receipt, confirmed)
         latest.TitleViewed=updated
         return true
     end,true)
-    if not saved then return false end
+    -- Even an explicit reject can race a prior valid retry: final truth is readback.
     local actual=ReadTitleArchive(pc,uid,ctx)
-    if not actual or type(actual.TitleViewed)~="table" or not currentOffer() then return false end
+    if not actual or type(actual.TitleViewed)~="table" or not currentOffer()
+        or ownedKeys(FromArchive(actual),held)~=owned then return false end
+    local confirmed,pending=merge(actual.TitleViewed)
+    if not confirmed or pending then return false end
     state.Viewed=actual.TitleViewed
-    local _,pending=merge(state.Viewed)
-    if pending then return false end
-    if receipt~=nil then pc._TitleViewOffer=nil end
     return true
 end
+
+-- 只在服务端购买成功委托中按商品编号查价。PIE 缺少官方报价时才使用项目商品表。
+local function purchasePrice(pid)
+    local price=TryCall(function() return UGCCommoditySystem.GetSellingPriceAfterDiscount(pid) end,nil)
+    if price~=nil then return tonumber(price) end
+    if not UGCGameSystem.IsUGCPIE() then return nil end
+    local catalog=require("Script.Common.PetShopCatalog")
+    for _,group in ipairs({catalog.Gifts,catalog.NewItems}) do
+        for _,row in ipairs(group) do
+            if row.ProductID==pid then return row.PreviewPrice end
+        end
+    end
+    local wheel=require("Script.Common.PetWheelService").VOUCHER_PRODUCTS[pid]
+    if wheel then return wheel.price end
+    local temple=require("Script.Common.PetTempleService").GetProductSpec(pid)
+    return temple and temple.price
+end
+
+-- 购买与称号在同一次存档提交中生效，后续道具发货、开包、补发均不再次累计。
+--- 单笔购买广播无稳定订单 ID；相同商品和数量的两次购买不能用时间窗吞并。
+--- 重试只处理已入队的付款事件，不再次触发采购、发货或扣款。
+function TitleSystem.RecordShopPurchase(pc, uid, pid, count)
+    if not HasAuthority(pc) or not uid or uid ~= ResolveUID(pc) then return false, "玩家身份未确认" end
+    count = validCount(count, 2147483647)
+    if not count or count < 1 or not validCount(pid, 2147483647) or pid < 1 then return false, "商品或数量无效" end
+    local unit = validCount(purchasePrice(pid), 2147483647)
+    if not unit then return false, "无法取得商品售价" end
+    if unit == 0 then return true, "免费商品" end
+
+    local key = tostring(uid)
+    local pending = ShopSpendPending[key]
+    if not pending then pending = { Id = NewShopSpendBatchId(), Amount = 0 } end
+    if unit * count > SHOP_SPEND_MAX - pending.Amount then return false, "累计金额过大" end
+    pending.Amount = pending.Amount + unit * count
+    ShopSpendPending[key] = pending
+
+    local called, saved, why = pcall(FlushShopSpend, pc, uid)
+    if not called or not saved then
+        ScheduleShopSpendRetry(pc, uid)
+        return false, called and why or saved
+    end
+    pcall(TitleSystem.RegisterPool, pc)
+    if ShopSpendPending[key] then ScheduleShopSpendRetry(pc, uid) end
+    return true
+end
+
 
 local snapshotSequence=0
 function TitleSystem.SendSnapshot(pc, action, ok, request)
@@ -424,22 +849,33 @@ function TitleSystem.SendSnapshot(pc, action, ok, request)
     local state=uid and GetState(uid,false)
     local success=ok==true and state~=nil
     local owned=success and ownedKeys(state,DynamicHeld[tostring(uid)]) or ""
-    local hasUnread=success and unread(state,owned) or false
-    if action=="notify" and (not success or (pc._TitleLastOwned==owned and pc._TitleLastUnread==hasUnread)) then return end
+    local unseen=success and unreadKeys(state,owned) or ""
+    local hasUnread=unseen~=""
+    local spent=success and state.ShopSpendCoins or -1
+    if action=="notify" and (not success or (pc._TitleLastOwned==owned and pc._TitleLastUnread==hasUnread
+        and pc._TitleLastSpent==spent)) then return end
     snapshotSequence=snapshotSequence+1
     local revision=snapshotSequence
     if success then
         if pc._TitleLastOwned~=owned or pc._TitleLastUnread~=hasUnread then pc._TitleViewOffer=nil end
-        pc._TitleLastOwned,pc._TitleLastUnread=owned,hasUnread
+        pc._TitleLastOwned,pc._TitleLastUnread,pc._TitleLastSpent=owned,hasUnread,spent
     end
+    -- 同次打开允许连续点击多个不同称号；持有集合改变时换发回执。
+    local token=pc._PlayerArchiveTrustedToken
     if action=="open" then
         pc._TitleViewOffer=nil
-        if success and hasUnread then
-            pc._TitleViewOffer={revision=revision,owned=owned,token=pc._PlayerArchiveTrustedToken}
-        end
+        pc._TitleBookOpenedToken=success and token or nil
+    end
+    if token and success and hasUnread and pc._TitleBookOpenedToken==token and not pc._TitleViewOffer then
+        pc._TitleViewOffer={revision=revision,owned=owned,token=token}
+    end
+    local assists = success and state.AssistCount or 0
+    if success and pc._PetArchiveReady and not pc._TaskClockState and type(pc._Phase2State)=="table" then
+        assists = math.max(assists,assistCount(pc._Phase2State))
     end
     UnrealNetwork.CallUnrealRPC(pc,pc,"FWDRPC_Call","ClientTitleBook",
-        success and state.Wearing or "",success,action,owned,hasUnread,revision,request or 0)
+        success and state.Wearing or "",success,action,owned,hasUnread,revision,request or 0,assists,unseen,
+        pc._TitleViewOffer and pc._TitleViewOffer.revision or 0,spent)
 end
 
 --- 纯函数：按状态整体重算账号池（先撤自己所有来源键，再写回）
@@ -672,6 +1108,7 @@ function TitleSystem.RefreshDynamic(player, rankSnapshot, confirmedRanks, skipNo
     local held = NormalizeDynamic(rankSnapshot)
     local controller = ResolveController(player)
     if HasAuthority(controller) then
+        TitleSystem.CheckAchievements(controller,"query")
         local archived = LoadStateFromArchive(uid, controller)
         if not archived then
             States[tostring(uid)] = nil

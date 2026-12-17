@@ -81,10 +81,8 @@ local function stage(data,pc,pawn,plan,s)
         data.AutoCareEndTime=tx.care
     end
     if plan.titleKey then
-        data.TitleState=data.TitleState or {}
-        local titles=data.TitleState
-        titles.Unlocked=titles.Unlocked or {}
-        titles.Unlocked[plan.titleKey]=true
+        local titles=require("Script.Common.Utils.TitleSystem")
+        if not titles.StagePermanentUnlock(data, plan.titleKey) then return nil,"title_invalid" end
     end
     local materials=require("Script.Common.Utils.WorkAreaConfig").MATERIAL_IDS
     for _,r in ipairs(plan.rewards) do
@@ -100,7 +98,11 @@ local function stage(data,pc,pawn,plan,s)
         elseif r.id==Config.BoxShardId then
             inc(tx.progress,"ssrBoxShards",r.count)
         else
-            local id=assert(Config.PhysicalIds[r.id],"任务奖励物品映射缺失")
+            -- PIE 调试器可能包装 assert 且不透传返回值，编号必须直接取自配置。
+            local id=Config.PhysicalIds[r.id]
+            if type(id)~="number" or id<=0 or id~=math.floor(id) then
+                return nil,"invalid_item_id:"..tostring(r.id)
+            end
             local cap=require("Script.Common.Utils.BackpackCapacityHelper")
             local ok,before=pcall(UGCBackpackSystemV2.GetItemCountV2,pawn,id)
             if not ok or type(before)~="number" or before<0 or before~=math.floor(before)
@@ -108,7 +110,9 @@ local function stage(data,pc,pawn,plan,s)
                 or (pawn._OfflineMaterialUnknown or {})[id] or (pawn._OfflineMaterialTargets or {})[id]
                 or ((pawn._OfflineMaterialDebt or {})[id] or 0)>0 then
                 tx.queue=tx.queue or copy(phase.PendingRewardItems or {})
-                assert(Archive.EnqueuePendingReward({PendingRewardItems=tx.queue},id,r.count,source),"任务道具写入待补发队列失败")
+                if not Archive.EnqueuePendingReward({PendingRewardItems=tx.queue},id,r.count,source) then
+                    return nil,"queue_failed:"..tostring(id)..":"..tostring(r.count)
+                end
                 data.PendingRewardItems=tx.queue
             else
                 local bag=data.PlayerBackpack or {}
@@ -134,7 +138,8 @@ local function verified(data,tx)
             or tonumber(saved.EntryGoldResidual or 0)~=tx.gold.residual then return false end
     end
     if tx.care and data.AutoCareEndTime~=tx.care then return false end
-    if plan.titleKey and not data.TitleState.Unlocked[plan.titleKey] then return false end
+    if plan.titleKey and (type(data.TitleState)~="table" or type(data.TitleState.Unlocked)~="table"
+        or data.TitleState.Unlocked[plan.titleKey]~=true) then return false end
     if tx.progress.ssrBoxShards~=s.ssrBoxShards then return false end
     for id,n in pairs(tx.targets) do
         if (data.PlayerBackpack[id] or data.PlayerBackpack[tostring(id)])~=n then return false end

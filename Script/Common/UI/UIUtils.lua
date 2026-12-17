@@ -292,4 +292,51 @@ function UIUtils:ClearAllCache()
     self.CachedAssets = {}
 end
 
+--- 选宠卡只缩短显示，不截断角色等级、升级计算或存档。
+function UIUtils.PetChoiceLevelText(state)
+    local level = tonumber(state and state.Level)
+    if not level or level ~= level or level < 0 then return "Lv. --" end
+    if level >= 100000 then return "Lv. 99999+" end
+    return "Lv. " .. tostring(math.floor(level))
+end
+
+--- 四个选宠页的 Image_237 都是 428×83，旧 XZ5 将 LEVEL、EXP 和横线烘在一起。
+--- 在首帧绑定之前换同套无字底板；保持原卡尺寸和深灰色，不改共享纹理。
+function UIUtils.ApplyPetChoiceHeader(view)
+    local panel = view.Image_237
+    if panel then
+        local ok = pcall(function()
+            local path = UGCGameSystem.GetUGCResourcesFullPath("TuPian/XuanZheCongWu/XZ7.XZ7")
+            local plate = path and UGCObjectUtility.LoadObject(path)
+            if not plate then error("XZ7") end
+            panel:SetBrushFromTexture(plate, false)
+            panel:SetColorAndOpacity({R=0.098, G=0.109, B=0.130, A=1})
+        end)
+        if ok then
+            pcall(function() panel:SetVisibility(ESlateVisibility.HitTestInvisible) end)
+        else
+            -- 资源未载入时也不能把旧 EXP 暴露出来。
+            pcall(function() panel:SetVisibility(ESlateVisibility.Collapsed) end)
+            ugcprint("[PetChoice] 无字底板加载失败")
+        end
+    end
+
+    local function place(widget, x, y, width, size)
+        if not widget then return end
+        local ok, err = pcall(function()
+            local font = widget.Font
+            if font.Size ~= size then
+                font.Size = size
+                widget:SetFont(font)
+            end
+            local slot = widget.Slot
+            slot:SetSize({X=width, Y=44})
+            slot:SetPosition({X=x, Y=y})
+        end)
+        if not ok then ugcprint("[PetChoice] 选宠卡排版失败: " .. tostring(err)) end
+    end
+    place(view.LV, 1328, 168, 160, 18)
+    place(view.Name, 1496, 164, 224, 22)
+end
+
 return UIUtils

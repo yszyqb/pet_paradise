@@ -103,6 +103,7 @@
 --Edit Below--
 local PetChoice1 = { bInitDoOnce = false } -- 区域宠物选择UI脚本对象，用于选择宠物并确认执行喂食、清洗或娱乐效果
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIUtils = require("Script.Common.UI.UIUtils")
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local LastSelected = 1 -- 当前选中的宠物槽位索引，默认选择第1个槽位
 local PlayerControllers = nil -- 本地玩家控制器缓存，用于读取宠物仓库数据与发起服务端RPC
@@ -117,6 +118,7 @@ local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将
 ---@return nil 无返回值
 local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function PetChoice1:Construct()
+    UIUtils.ApplyPetChoiceHeader(self)
     GuideTargets.Choice(self.AreaCareType or "Feed", self)
 	self:InitMotion()
     --[[ output log disabled ]]
@@ -597,11 +599,11 @@ function PetChoice1:Image_283_Brush(ReturnValue)
     }
 end
 function PetChoice1:Name_Text(ReturnValue)
-    return PlayerControllers.PetStateUI.Name
+    local state = PlayerControllers and PlayerControllers.PetStateUI
+    return state and state.Name or ""
 end
 function PetChoice1:LV_Text(ReturnValue)
-    local PetData = tostring(PlayerControllers.PetStateUI.Level)
-    return PetData
+    return UIUtils.PetChoiceLevelText(PlayerControllers and PlayerControllers.PetStateUI)
 end
 function PetChoice1:Size_Text(ReturnValue)
     local PetData = PlayerControllers.PetStateUI.Size
