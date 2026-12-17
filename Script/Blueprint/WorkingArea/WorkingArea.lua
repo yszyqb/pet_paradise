@@ -54,7 +54,9 @@ end
 
 function WorkingArea:ReceiveBeginPlay()
 	WorkingAreaDisplayMount.Register(self, WORK_AREA_ID, WORK_AREA_GROUP_ID)
-	PlayerState = UGCGameSystem.GetLocalPlayerState()
+	if not (UGCGameSystem and UGCGameSystem.IsServer and UGCGameSystem.IsServer()) then
+		PlayerState = UGCGameSystem.GetLocalPlayerState()
+	end
 	local DelayDelegate = ObjectExtend.CreateDelegate(self,
 		function()
 			if self:HasAuthority() == true then

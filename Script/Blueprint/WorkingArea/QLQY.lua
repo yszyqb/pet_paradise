@@ -41,7 +41,9 @@ function WorkingArea:ReceiveBeginPlay()
 	EnsureActorVisibleForUI(self)
 	WorkingAreaDisplayMount.Register(self, AREA_ID, AREA_GROUP_ID, AREA_UI_PATH, AREA_UI_OFFSET)
 
-	PlayerState = UGCGameSystem.GetLocalPlayerState()
+	if not (UGCGameSystem and UGCGameSystem.IsServer and UGCGameSystem.IsServer()) then
+		PlayerState = UGCGameSystem.GetLocalPlayerState()
+	end
 
 	local DelayDelegate = ObjectExtend.CreateDelegate(self,
 		function()
