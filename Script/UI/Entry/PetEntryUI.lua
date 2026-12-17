@@ -10,6 +10,7 @@ local PetEntryUI = { bInitDoOnce = false }
 local PetEntryConfig = require("Script.Common.Utils.PetEntryConfig")
 local PetEntrySystem = require("Script.Common.Utils.PetEntrySystem")
 local PetMasterConfig = require("Script.Common.PetMasterConfig")
+local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter")
 
 
 local PetTargets = require("Script.Common.Utils.PetSkillTargetHelper")
@@ -178,14 +179,6 @@ local function SetMeterRatio(self, canvasName, ratio)
     end
 end
 
---- 金币格式：≥1 亿按「N.N亿」，否则「N万」（与网页稿一致）
-local function FormatCost(value)
-    local numberValue = tonumber(value) or 0
-    if numberValue>=1e8 then return string.format("%.2f亿",numberValue/1e8):gsub("%.00亿","亿") end
-    if numberValue>=1e4 then return string.format("%.2f万",numberValue/1e4):gsub("%.00万","万") end
-    return tostring(numberValue)
-end
-
 local function LockSoulCost(lockCount)
     local rule = PetEntryConfig.GetLockRule and PetEntryConfig.GetLockRule(lockCount) or nil
     if rule == nil then
@@ -290,18 +283,11 @@ end
 local Supply=require("Script.Common.UI.PetSupplyPrompt")
 local ShowNotice,OpenSupply,Request
 
-local MAX_AUTO = PetEntrySystem.AUTO_MAX or 10
 local AUTO_DELAY=1.8
 local UI={}
 local HideDialog
 local function CountKnown(value)
     return type(value)=="number" and value>=0 and value<math.huge
-end
-
-local function GoldText(value)
-    local s=string.format("%.0f",value)
-    local result=s:reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
-    return result
 end
 
 local function Bit(mask,slot)
@@ -327,13 +313,29 @@ local function Identical(a,b)
     return a and b and a.Id==b.Id and a.Quality==b.Quality and a.Value==b.Value
 end
 
-local function AlreadyGood(snap,mask,target)
+local function ExistingRed(snap,mask)
+    local found,red={},0
     for i=1,PetEntryConfig.SLOT_COUNT do
         local e=OwnEntry(snap.Entries,i)
-        local q=type(e)=="table" and PetEntryConfig.GetEntry(e.Id) and PetEntryConfig.GetQualityByIndex(e.Quality)
-        if not Bit(mask,i) and snap.Count>=PetEntryConfig.GetSlotUnlockReborn(i) and q and q.Index>=target then return true end
+        local kind=e and PetEntryConfig.GetEntry(e.Id)
+        if not Bit(mask,i) and snap.Count>=PetEntryConfig.GetSlotUnlockReborn(i)
+            and kind and e.Quality==PetEntryConfig.QUALITY_SP then
+            found[#found+1]="第"..i.."槽「"..kind.Name.."」"
+            red=red+2^(i-1)
+        end
     end
-    return false
+    return #found>0 and found or nil,red
+end
+
+-- 仅认本笔已校验的回执，不把锁定旧红、其他宠或旧的最高品质算进结果。
+local function NewRedSlots(p)
+    local red={}
+    for i=1,PetEntryConfig.SLOT_COUNT do
+        if Bit(p.RolledSlots,i) and not Bit(p.RolledMask,i) and p["RolledTier"..i]==PetEntryConfig.QUALITY_SP then
+            red[#red+1]=i
+        end
+    end
+    return red
 end
 
 local function AutoCheck(self,plan)
@@ -360,7 +362,7 @@ local function EndAuto(self,reason)
     self.AutoRun=nil
     plan.stop=reason
     self.AutoStatus=reason
-    local labels={["已达目标"]="已达目标",["已到预算上限"]="达到上限",["金币不足"]="金币不足",["定魂锁不足"]="定魂锁不足",["神话洗练石不足"]="神话洗练石不足"}
+    local labels={["已洗出红色神话"]="出红已停",["金币不足"]="金币不足",["定魂锁不足"]="定魂锁不足",["神话洗练石不足"]="神话洗练石不足"}
     self.AutoFooter=labels[reason] or "自动已停止"
     local footerPlan={}
     self.AutoFooterToken=footerPlan
@@ -417,14 +419,21 @@ end
 
 AutoStep=function(self,plan)
     if self.AutoRun~=plan or self.EntryPending or (self.DialogOpen and not self.ResultOpen) then return end
-    if plan.done>=MAX_AUTO then EndAuto(self,"已到预算上限");self:Refresh();UI.Result(self,plan);return end
     local ended=AutoCheck(self,plan)
     if ended then EndAuto(self,ended);self:Refresh();UI.Result(self,plan);return end
     local quote=self.EntrySnapshot.Pity.Quote
     if quote==plan.lastQuote then EndAuto(self,"未收到新报价");self:Refresh();UI.Result(self,plan);return end
     plan.lastQuote=quote
-    Request(self,{Quote=quote,Mask=plan.mask,Myth=plan.myth,Auto=true,ExpectedCost=plan.cost,
-        AutoID=plan.id,AutoStart=plan.done==0},plan)
+    local choice={Quote=quote,Mask=plan.mask,Myth=plan.myth,Auto=true,ExpectedCost=plan.cost,
+        AutoID=plan.id,AutoStart=plan.done==0}
+    local a=plan.overwrite
+    plan.overwrite=nil
+    if a and choice.AutoStart and quote==a.quote then
+        choice.OverwriteVersion=a.version
+        choice.OverwriteQuote=a.quote
+        choice.OverwriteMask=a.redMask
+    end
+    Request(self,choice,plan)
 end
 
 ReceiveAuto=function(self,action,receipt,err)
@@ -443,8 +452,7 @@ ReceiveAuto=function(self,action,receipt,err)
         return false
     end
     if not running then self.AutoStatus=plan.stop or "已停止";return true end
-    if quality>=plan.target then EndAuto(self,"已达红色神话");return true end
-    if plan.done>=MAX_AUTO then EndAuto(self,"已到预算上限");return true end
+    if #NewRedSlots(p)>0 then EndAuto(self,"已洗出红色神话");return true end
     local ended=AutoCheck(self,plan)
     if ended then EndAuto(self,ended);return true end
     if p.AutoContinue~=true then EndAuto(self,"下一笔报价未确认");return true end
@@ -669,6 +677,7 @@ function PetEntryUI:Refresh()
     SetText(Widget(self, "Txt_PetName"), view.PetName)
     SetText(Widget(self, "Txt_PetCount"), view.PetCount or 0)
     Fourth(self,view)
+    UI.Wallet(self)
 
     local total = 0
     for row = 1, PetEntryConfig.SLOT_COUNT do
@@ -735,7 +744,7 @@ function PetEntryUI:Refresh()
         end
     end
     local effectiveLock = math.max(self.LockCount, 0)
-    SetText(Widget(self, "Txt_Cost"), FormatCost(self:CostOf(effectiveLock)))
+    SetText(Widget(self, "Txt_Cost"), CurrencyFormatter.FormatGold(self:CostOf(effectiveLock)))
     SetText(Widget(self, "Txt_SoulCost"), self.EntrySnapshot and self.EntrySnapshot.Pity.SoulLockKnown and string.format("×%d",view.SoulOwned) or "—")
 
     local run=self.AutoRun
@@ -992,7 +1001,7 @@ function UI.DialogFrame(self,kind)
     local w=notice and 720 or result and 976 or 980
     local h=1080-2*y
     local center=notice or result
-    local by=notice and 596 or result and 708 or 688
+    local by=notice and 596 or result and 729 or 688
     local title=Widget(self,"Txt_DlgTitle")
     local body=Widget(self,"Txt_DlgCost")
     UI.Place(Widget(self,"Img_Dialog"),960-w/2,y,w,h,11)
@@ -1033,22 +1042,58 @@ function UI.DialogFrame(self,kind)
     end
 end
 
--- 实际报价无损缩写；有散数的报价不抹掉尾数。
+-- 金币展示与主菜单同一格式；报价检查和提交仍使用原数。
 function UI.Money(amount)
     if not CountKnown(amount) then return "—" end
-    if amount>=1e8 and amount%1000000==0 then return (string.format("%.2f",amount/1e8):gsub("0+$",""):gsub("%.$","")).."亿" end
-    if amount>=1e4 and amount%100==0 then return (string.format("%.2f",amount/1e4):gsub("0+$",""):gsub("%.$","")).."万" end
-    return GoldText(amount)
+    return CurrencyFormatter.FormatGold(amount)
 end
 
 local MATERIAL_STYLE={
-    gold={name="金币",icon="Asset/TuPian/Warehouse/WorkRate/Coin.Coin",ink="#8C510D"},
+    gold={name="金币",icon="TuPian/COIN/COINP.COINP",ink="#8C510D"},
     soul={name="定魂锁",icon="Asset/UI/ShopFull/T_ShopIcon22.T_ShopIcon22",ink="#745022"},
     myth={name="神话洗练石",icon="Asset/UI/ShopFull/T_ShopIcon23.T_ShopIcon23",ink="#9B342F"},
 }
 local function Material(key,value,note)
     local m=MATERIAL_STYLE[key]
     return {name=m.name,icon=m.icon,ink=m.ink,value=value,note=note}
+end
+
+-- 位于页签与关闭按钮之间，弹窗开合时保留服务端确认的余额。
+function UI.Wallet(self)
+    local p=self.EntrySnapshot and self.EntrySnapshot.Pity or {}
+    for i,key in ipairs({"gold","soul","myth"}) do
+        local m=MATERIAL_STYLE[key]
+        local field=({"Gold","SoulLock","MythStone"})[i]
+        local n=p[field]
+        local known=p[field.."Known"]==true and CountKnown(n)
+        local amount=known and (i==1 and string.format("%.0f",n) or tostring(n)) or "—"
+        local x=1220+(i-1)*194
+        local back=UI.Decor(self,"walletBack"..i,"Img_BtnCancel")
+        local icon=UI.Decor(self,"walletIcon"..i,"Img_BtnCancel")
+        local title=UI.Decor(self,"walletTitle"..i,"Txt_DlgCancel")
+        local value=UI.Decor(self,"walletValue"..i,"Txt_DlgCancel")
+        if title and value then
+            if back then
+                UI.Place(back,x,38,186,76,17)
+                back:SetColorAndOpacity({R=1,G=.93,B=.81,A=.96})
+                SetShown(back,true,true)
+            end
+            local tex=icon and LoadIconTexture(m.icon)
+            local show=tex and pcall(function() icon:SetBrushFromTexture(tex,false);icon:SetColorAndOpacity(WHITE) end)
+            if show then UI.Place(icon,x+12,48,28,28,18) end
+            SetShown(icon,show,true)
+            UI.Place(title,x+36,45,142,30,18)
+            UI.Place(value,x+6,74,174,33,18)
+            UI.Font(title,15)
+            UI.Font(value,#amount>12 and 13 or #amount>9 and 16 or 20)
+            SetText(title,i==1 and known and n>=10000 and ("金币 "..UI.Money(n)) or m.name)
+            SetText(value,amount)
+            SetTextColor(title,"#755334")
+            SetTextColor(value,m.ink)
+            SetShown(title,true,true)
+            SetShown(value,true,true)
+        end
+    end
 end
 
 function UI.HideSpend(self)
@@ -1076,8 +1121,8 @@ function UI.DrawSpend(self,spec,receipt)
     local w=#measured==1 and 360 or #measured==2 and 300 or 278
     local gap=16
     local origin=960-(w*#measured+gap*(#measured-1))/2
-    local top=receipt and 618 or 481
-    local height=receipt and 66 or 122
+    local top=receipt and 607 or 481
+    local height=receipt and 84 or 122
     for i,item in ipairs(measured) do
         local x=origin+(i-1)*(w+gap)
         local d=item.data
@@ -1092,10 +1137,13 @@ function UI.DrawSpend(self,spec,receipt)
             item.back:SetColorAndOpacity({R=1,G=0.91,B=0.77,A=0.83})
         end
         SetShown(item.back,true,true)
-        if haveIcon then UI.Place(item.icon,x+12,top+(receipt and 14 or 34),receipt and 37 or 50,receipt and 37 or 50,15) end
+        if haveIcon then
+            local size=receipt and 40 or 50
+            UI.Place(item.icon,x+12,top+math.floor((height-size)/2),size,size,15)
+        end
         SetShown(item.icon,haveIcon,true)
-        UI.Place(item.title,x+margin,top+5,w-margin-12,receipt and 25 or 36,15)
-        UI.Place(item.value,x+margin,top+(receipt and 28 or 38),w-margin-12,receipt and 34 or 48,15)
+        UI.Place(item.title,x+margin,top+(receipt and 3 or 5),w-margin-12,receipt and 24 or 36,15)
+        UI.Place(item.value,x+margin,top+(receipt and 27 or 38),w-margin-12,d.note and receipt and 30 or receipt and 34 or 48,15)
         UI.Font(item.title,receipt and 15 or 20)
         UI.Font(item.value,receipt and 19 or 26)
         SetText(item.title,d.name)
@@ -1105,11 +1153,11 @@ function UI.DrawSpend(self,spec,receipt)
         SetShown(item.title,true,true)
         SetShown(item.value,true,true)
         if item.note then
-            UI.Place(item.note,x+margin,top+81,w-margin-12,30,15)
-            UI.Font(item.note,15)
+            UI.Place(item.note,x+margin,top+(receipt and 57 or 81),w-margin-12,receipt and 24 or 30,15)
+            UI.Font(item.note,receipt and 14 or 15)
             SetText(item.note,d.note or "")
             SetTextColor(item.note,"#755334")
-            SetShown(item.note,not receipt and d.note~=nil,true)
+            SetShown(item.note,d.note~=nil,true)
         end
     end
     local c=self._EntryDecor or {}
@@ -1138,7 +1186,98 @@ function UI.PaintSpend(self)
     SetShown(w,true,true)
 end
 
+local RED_SWEEP_TIME=.82
+
+local function RedOpacity(w,value)
+    local ok,actual=pcall(function() w.RenderOpacity=value;return w.RenderOpacity end)
+    if ok and type(actual)=="number" and math.abs(actual-value)<.001 then return true end
+    ok,actual=pcall(function() w:SetRenderOpacity(value);return w:GetRenderOpacity() end)
+    return ok and type(actual)=="number" and math.abs(actual-value)<.001
+end
+
+function UI.StopRedMotion(self)
+    local motion=self.RedReceiptMotion
+    if not motion then return end
+    self.RedReceiptMotion=nil
+    for _,row in ipairs(motion.layers) do
+        if row.glow then SetShown(row.glow,false,true) end
+        RedOpacity(row.widget,0)
+        SetShown(row.widget,false,true)
+    end
+    local tween=UGCTweenSystem
+    if tween and motion.handle then
+        if tween.ReleaseTweenDelegates then pcall(tween.ReleaseTweenDelegates,motion.handle) end
+        if tween.IsTweenValid and tween.KillTween then
+            local ok,valid=pcall(tween.IsTweenValid,motion.handle)
+            if ok and valid then pcall(tween.KillTween,motion.handle) end
+        end
+    end
+end
+
+function UI.PlayRedMotion(self,view)
+    if type(view)~="table" or view.redPlayed or not view.redLabel then return end
+    view.redPlayed=true
+    UI.StopRedMotion(self)
+    local tween=UGCTweenSystem
+    local enum=EEasingType or (UE and UE.EEasingType)
+    local linear=enum and enum.Linear
+    if not tween or type(tween.TweenFloatValue)~="function" or linear==nil then return end
+    local motion={layers={}}
+    for i,e in ipairs(view.entries) do
+        if e.rank==PetEntryConfig.QUALITY_SP then
+            -- 暖金线只能在该条红色评级自己的 190×50 区域内展开，不盖文字或按钮。
+            local w=UI.Decor(self,"receiptRedMotion"..i,"Img_BtnCancel")
+            if w and RedOpacity(w,0) then
+                local y=365+(i-1)*58+41
+                UI.Place(w,1265,y,20,3,16)
+                w:SetColorAndOpacity({R=1,G=.64,B=.17,A=1})
+                SetShown(w,true,true)
+                local glow=UI.Decor(self,"receiptRedGlow"..i,"Img_BtnCancel")
+                if glow and RedOpacity(glow,0) then
+                    UI.Place(glow,1180,y-41,190,50,14)
+                    glow:SetColorAndOpacity({R=1,G=.12,B=.045,A=1})
+                    SetShown(glow,true,true)
+                else
+                    glow=nil
+                end
+                motion.layers[#motion.layers+1]={widget=w,y=y,glow=glow}
+            end
+        end
+    end
+    if #motion.layers==0 then return end
+    self.RedReceiptMotion=motion
+    local function finish()
+        -- 自然完成时引擎还在遍历 Tween 表，超时兜底时句柄也可能已失效。
+        -- 两者只清理显示，禁止释放委托、查询或销毁引擎正在回收的句柄。
+        motion.handle=nil
+        if self.RedReceiptMotion==motion then UI.StopRedMotion(self) end
+    end
+    local function frame(_,v)
+        if self.RedReceiptMotion~=motion or not self.ResultOpen or self._PetPageLeaving or type(v)~="number" then return end
+        v=math.max(0,math.min(1,v))
+        local width=20+154*(1-(1-v)^3)
+        local a=.84*(v<.26 and v/.26 or (1-v)/.74)
+        for _,row in ipairs(motion.layers) do
+            UI.Place(row.widget,1275-width/2,row.y,width,3,16)
+            RedOpacity(row.widget,a)
+            if row.glow then RedOpacity(row.glow,.38*a) end
+        end
+    end
+    local ok,handle=pcall(function()
+        local config=tween.MakeConfig and tween.MakeConfig(0,0,false,0) or nil
+        return tween.TweenFloatValue(0,1,RED_SWEEP_TIME,linear,frame,config)
+    end)
+    if not ok or not handle then finish();return end
+    if self.RedReceiptMotion~=motion then return end
+    -- 仅提前关窗时允许取消仍在播放的动画。
+    motion.handle=handle
+    if tween.BindCompletedDelegate then pcall(tween.BindCompletedDelegate,handle,finish) end
+    local timed,timer=pcall(UGCGameSystem.SetTimer,self,finish,RED_SWEEP_TIME+.1,false)
+    if not timed or timer==false then finish() end
+end
+
 function UI.ClearRows(self,from)
+    if not from then UI.StopRedMotion(self) end
     local d=self._EntryDecor or {}
     for i=from or 1,4 do
         for _,k in ipairs({"receiptBack","receiptName","receiptEffect","receiptTier"}) do
@@ -1260,6 +1399,7 @@ HideDialog=function(self)
     self.ResultBody=nil
     self.EntryOffer=nil
     self.EntryNotice=nil
+    self.OverwriteAsk=nil
     self.AutoConfig=nil
     self.DialogOpen = false
     SetVisible(Widget(self, "Img_Mask"), false)
@@ -1303,19 +1443,31 @@ function UI.Receipt(self,action,snap)
             local kind=e and PetEntryConfig.GetEntry(e.Id)
             if not kind or not grade or e.Quality~=grade.Index then return "本次结果待核对" end
             local effect=ResultEffect(kind,e)
-            rows[#rows+1]={slot=i,rank=grade.Index,grade=grade.Name,name=kind.Name,effect=effect}
-            lines[#lines+1]="槽 "..i.."   "..grade.Name.." · "..kind.Name.."   "..effect
+            local label=grade.Index==PetEntryConfig.QUALITY_SP and "红色神话" or grade.Name
+            rows[#rows+1]={slot=i,rank=grade.Index,grade=label,name=kind.Name,effect=effect}
+            lines[#lines+1]="槽 "..i.."   "..label.." · "..kind.Name.."   "..effect
         end
     end
     local soul="消耗 ×"..tostring(p.RolledLocks or 0)
-    if CountKnown(action.lockBefore) and p.SoulLockKnown and CountKnown(p.SoulLock) then
-        soul=soul.."  ·  余 "..p.SoulLock
+    local soulLeft=p.SoulLockKnown and CountKnown(p.SoulLock) and ("剩余 "..p.SoulLock) or nil
+    local coins="消耗 "..UI.Money(p.RolledCost)
+    local goldLeft=p.GoldKnown and CountKnown(p.Gold) and ("剩余 "..UI.Money(p.Gold)) or "余额待同步"
+    local costs={Material("gold",coins,goldLeft),Material("soul",soul,soulLeft)}
+    if p.RolledMyth then
+        local stoneLeft=p.MythStoneKnown and CountKnown(p.MythStone) and ("剩余 "..p.MythStone) or nil
+        costs[#costs+1]=Material("myth","消耗 ×1",stoneLeft)
     end
-    local coins="−"..UI.Money(p.RolledCost)
-    local costs={Material("gold",coins),Material("soul",soul)}
-    if p.RolledMyth then costs[#costs+1]=Material("myth","消耗 ×1"..(p.MythStoneKnown and ("  ·  余 "..p.MythStone) or "")) end
-    lines[#lines+1]="金币 "..coins.."  ·  定魂锁 "..soul..(p.RolledMyth and "  ·  神话洗练石 ×1" or "")
-    return {entries=rows,spend=costs,plain=table.concat(lines,"\n")}
+    lines[#lines+1]="金币 "..coins.."  "..goldLeft.."  ·  定魂锁 "..soul..(soulLeft and ("  ·  "..soulLeft) or "")..
+        (p.RolledMyth and "  ·  神话洗练石 消耗 ×1" or "")
+    local red=NewRedSlots(p)
+    local label
+    if #red>0 then
+        local slots={}
+        for _,i in ipairs(red) do slots[#slots+1]=tostring(i) end
+        label="本次洗出红色神话 ×"..#red.." · 槽 "..table.concat(slots,"、")
+        table.insert(lines,1,label)
+    end
+    return {entries=rows,spend=costs,plain=table.concat(lines,"\n"),redLabel=label}
 end
 
 function UI.Result(self,plan,body,manualTitle)
@@ -1323,7 +1475,10 @@ function UI.Result(self,plan,body,manualTitle)
     self.DialogOpen=true
     self.ResultPlan=plan
     self.ResultOpen=true
-    if body then self.ResultBody=body end
+    if body and body~=self.ResultBody then
+        UI.StopRedMotion(self)
+        self.ResultBody=body
+    end
     local running=plan and self.AutoRun==plan
     local waiting=plan and not running and self.EntryPending
     local mode=plan and (plan.myth and "神话" or "普通")
@@ -1345,7 +1500,8 @@ function UI.Result(self,plan,body,manualTitle)
     if cardOK then
         UI.Place(w,530,319,860,37,13)
         UI.Font(w,15)
-        text=running and "上一次已确认 · 只刷未锁槽 · 出红即停" or "显示已确认的洗练结果 · 锁定槽保留"
+        text=view.redLabel or (running and "本次未出红 · 只刷未锁槽 · 出红即停" or "显示已确认的洗练结果 · 锁定槽保留")
+        if view.redLabel then UI.PlayRedMotion(self,view) end
     end
     SetText(w,waiting and "已停止后续洗练，正在确认本次结果" or text or "等待服务端洗练回执")
     SetText(Widget(self,"Txt_DlgConfirm"),running and "停止洗练" or waiting and "等待结果" or "知道了")
@@ -1360,7 +1516,7 @@ function UI.Stop(self)
 end
 
 function UI.Mode(self,mode)
-    if not self.DialogOpen or self.EntryNotice or self.ResultOpen or not CanRoll(self) then return end
+    if not self.DialogOpen or self.EntryNotice or self.ResultOpen or self.OverwriteAsk or not CanRoll(self) then return end
     self.EntryOffer=nil
     self.AutoConfig=nil
     self.UseMyth=mode==2
@@ -1398,18 +1554,16 @@ local function PaintAutoDialog(self)
     if not plan then return end
     local blocked=AutoCheck(self,plan)
     local p=self.EntrySnapshot.Pity
-    local totalGold=UI.Money(plan.cost*MAX_AUTO)
-    local totalLock=plan.locks*MAX_AUTO
-    local cards={Material("gold","上限 "..totalGold,"每笔 "..UI.Money(plan.cost)),
-        Material("soul","上限 ×"..totalLock,"每笔 ×"..plan.locks)}
-    local rule=blocked or "出红即停 · 停止后不再提交 · 不自动购买"
-    local text="出红即停 · 不自动购买\n金币上限 "..totalGold.."   ·   定魂锁上限 ×"..totalLock
+    local cards={Material("gold","每笔 "..UI.Money(plan.cost),p.GoldKnown and ("持有 "..UI.Money(p.Gold)) or "持有待同步"),
+        Material("soul","每笔 ×"..plan.locks,p.SoulLockKnown and ("持有 ×"..p.SoulLock) or "持有待同步")}
+    local rule=blocked or "出红或材料不足时停止 · 可随时停止 · 不自动购买"
     if plan.myth then
-        cards[#cards+1]=Material("myth","上限 ×"..MAX_AUTO,
-            p.MythStoneKnown and ("持有 ×"..p.MythStone.." · 每笔 ×1") or "持有待同步")
-        text=text.."\n神话洗练石上限 ×"..MAX_AUTO
+        cards[#cards+1]=Material("myth","每笔 ×1",p.MythStoneKnown and ("持有 ×"..p.MythStone) or "持有待同步")
     end
-    if blocked then text=text.."\n"..blocked end
+    local text=rule
+    for _,card in ipairs(cards) do
+        text=text.."\n"..card.name.."  "..card.value.."  "..card.note
+    end
     self.Spend={cards=cards,rule=rule,plain=text}
     SetText(Widget(self,"Txt_DlgTitle"),plan.myth and "自动洗练 · 神话" or "自动洗练 · 普通")
     SetText(Widget(self,"Txt_DlgCancel"),"取消")
@@ -1445,23 +1599,74 @@ function PetEntryUI:OpenAutoDialog(embedded,myth)
     PaintAutoDialog(self)
 end
 
-local function ConfirmAuto(self)
-    local plan=self.AutoConfig
-    if not plan or not plan.target then return end
-    local ended=AutoCheck(self,plan)
+local function BeginAuto(self,plan,approval)
     HideDialog(self)
-    if ended then ShowNotice(self,ended.."，未开始自动洗练");return end
-    if AlreadyGood(self.EntrySnapshot,plan.mask,plan.target) then
-        ShowNotice(self,"可洗槽已达到目标，未覆盖现有词条")
-        return
-    end
     self.AutoStatus=nil
     self.AutoFooter=nil
     self.AutoFooterToken=nil
     plan.id=self.EntrySnapshot.Pity.Quote
+    plan.overwrite=approval
     self.AutoRun=plan
     UI.Result(self,plan)
     AutoStep(self,plan)
+end
+
+local function OfferRedOverwrite(self,mask,myth,plan)
+    local snap=self.EntrySnapshot
+    local slots,red=ExistingRed(snap,mask)
+    if not slots then return false end
+    if snap.Pity.OverwriteVersion~=1 then
+        HideDialog(self)
+        ShowNotice(self,"当前试玩服务不支持覆盖确认；请先锁住红色词条，或在新版试玩里重试")
+        return true
+    end
+    local cost=snap.Pity["Cost"..self.LockCount]
+    if not CountKnown(cost) then
+        HideDialog(self);ShowNotice(self,"费用未同步，请重新打开洗练");return true
+    end
+    local a={pet=self.Pet,snapshot=snap,quote=snap.Pity.Quote,version=snap.Pity.OverwriteVersion,
+        redMask=red,mask=mask,myth=myth,plan=plan,reborn=snap.Count,cost=cost}
+    self.OverwriteAsk=a
+    self.Spend=nil
+    UI.Modes(self,nil)
+    UI.HideSpend(self)
+    UI.ClearRows(self)
+    UI.DialogFrame(self,"select")
+    local title=Widget(self,"Txt_DlgTitle")
+    local body=Widget(self,"Txt_DlgCost")
+    UI.Place(Widget(self,"Img_Dialog"),511,298,898,486,11)
+    UI.Place(title,549,328,822,55,13)
+    UI.Place(body,565,401,790,173,13)
+    UI.Font(body,22)
+    SetText(title,"确认覆盖红色词条")
+    SetTextColor(title,"#A12821")
+    SetText(body,"未锁定的红色神话将被本次洗练替换：\n"..table.concat(slots,"\n")..
+        (plan and "\n只授权首笔覆盖，新洗出红色神话就停。" or "\n覆盖后无法还原，已锁定的词条不变。"))
+    local side=self._EntryDecor and self._EntryDecor.eyebrow
+    SetText(side,"保留原词条可返回锁定  ·  金币 "..UI.Money(cost))
+    UI.Place(side,650,580,620,28,14)
+    UI.Edge(self,"line",549,621,822,2,12,.38)
+    for _,name in ipairs({"Img_BtnCancel","Txt_DlgCancel","Btn_DlgCancel"}) do
+        UI.Place(Widget(self,name),556,640,226,78)
+    end
+    for _,name in ipairs({"Img_BtnOk","Txt_DlgConfirm","Btn_DlgConfirm"}) do
+        UI.Place(Widget(self,name),1104,640,263,78)
+    end
+    local ok=Widget(self,"Img_BtnOk")
+    if ok and ok.SetColorAndOpacity then ok:SetColorAndOpacity(RED) end
+    SetTextColor(Widget(self,"Txt_DlgConfirm"),"#FFF9ED")
+    SetText(Widget(self,"Txt_DlgCancel"),"返回锁定")
+    SetText(Widget(self,"Txt_DlgConfirm"),"确认覆盖并洗练")
+    return true
+end
+
+local function ConfirmAuto(self)
+    local plan=self.AutoConfig
+    if not plan or not plan.target then return end
+    local ended=AutoCheck(self,plan)
+    if ended then HideDialog(self);ShowNotice(self,ended.."，未开始自动洗练");return end
+    if OfferRedOverwrite(self,plan.mask,plan.myth,plan) then return end
+    BeginAuto(self,plan)
 end
 
 --- ④ 打开洗练确认弹窗
@@ -1515,6 +1720,34 @@ Request=function(self,choice,plan)
     end
 end
 
+local function SubmitRedOverwrite(self)
+    local a=self.OverwriteAsk
+    local snap=self.EntrySnapshot
+    local p=snap and snap.Pity
+    local _,red
+    if snap then _,red=ExistingRed(snap,a.mask) end
+    if not p or snap~=a.snapshot or self.Pet~=a.pet or p.OverwriteVersion~=a.version or p.Quote~=a.quote
+        or snap.Count~=a.reborn or LockMask(self)~=a.mask or red~=a.redMask
+        or p["Cost"..self.LockCount]~=a.cost then
+        HideDialog(self);ShowNotice(self,"报价或红色词条已变化，请重新确认");return
+    end
+    local why
+    if a.plan then
+        if self.AutoConfig~=a.plan then why="洗练方式已变化" else why=AutoCheck(self,a.plan) end
+    elseif self.UseMyth~=a.myth then why="洗练方式已变化"
+    elseif Supply.Busy(UGCGameSystem.GetLocalPlayerController()) then why="购买订单未结束"
+    elseif (LockSoulCost(self.LockCount)>0 and p.SoulLockKnown~=true)
+        or (a.myth and p.MythStoneKnown~=true) then why="材料未同步"
+    elseif shortage(self) then why="材料不足"
+    elseif p.GoldKnown~=true or not CountKnown(p.Gold) then why="金币未同步"
+    elseif p.Gold<a.cost then why="金币不足" end
+    if why then HideDialog(self);ShowNotice(self,why.."，未洗练");return end
+    if a.plan then BeginAuto(self,a.plan,a);return end
+    HideDialog(self)
+    Request(self,{Quote=a.quote,Mask=a.mask,Myth=a.myth,ExpectedCost=a.cost,OverwriteQuote=a.quote,
+        OverwriteVersion=a.version,OverwriteMask=a.redMask})
+end
+
 function PetEntryUI:ConfirmPolish()
     if self.ResultOpen then
         if self.AutoRun then UI.Stop(self)
@@ -1523,6 +1756,7 @@ function PetEntryUI:ConfirmPolish()
     end
     if self.EntryNotice then HideDialog(self);return end
     if not self.DialogOpen or not CanRoll(self) then return end
+    if self.OverwriteAsk then SubmitRedOverwrite(self);return end
     if self.AutoConfig then ConfirmAuto(self);return end
     local pity=self.EntrySnapshot.Pity
     local q=self.EntryOffer
@@ -1554,6 +1788,7 @@ function PetEntryUI:ConfirmPolish()
     if shortage(self) then DialogText(self);return end
     local mask=LockMask(self)
     if mask==nil then HideDialog(self);ShowNotice(self,"锁位已变化，请重新选择");return end
+    if OfferRedOverwrite(self,mask,self.UseMyth==true) then return end
     HideDialog(self)
     Request(self,{Quote=pity.Quote,Mask=mask,Myth=self.UseMyth==true})
 end
@@ -1695,6 +1930,8 @@ function PetEntryUI:SetPet(pet)
 end
 
 function PetEntryUI:Destruct()
+    UI.StopRedMotion(self)
+    self.OverwriteAsk=nil
     EndAuto(self,"已关闭")
     self.AutoSwitch=nil
     self.EntryAction=nil

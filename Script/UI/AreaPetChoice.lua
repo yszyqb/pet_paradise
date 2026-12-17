@@ -103,11 +103,13 @@
 --Edit Below--
 local AreaPetChoice = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
+local UIUtils = require("Script.Common.UI.UIUtils")
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
 local MaxPetSlotCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 36 槽上限
 function AreaPetChoice:Construct()
+    UIUtils.ApplyPetChoiceHeader(self)
 	self:InitMotion()
     --[[ output log disabled ]]
     LastSelected = 1
@@ -329,11 +331,11 @@ function AreaPetChoice:Image_283_Brush(ReturnValue)
     }
 end
 function AreaPetChoice:Name_Text(ReturnValue)
-    return PlayerControllers.PetStateUI.Name
+    local state = PlayerControllers and PlayerControllers.PetStateUI
+    return state and state.Name or ""
 end
 function AreaPetChoice:LV_Text(ReturnValue)
-    local PetData = tostring(PlayerControllers.PetStateUI.Level)
-    return PetData
+    return UIUtils.PetChoiceLevelText(PlayerControllers and PlayerControllers.PetStateUI)
 end
 function AreaPetChoice:Size_Text(ReturnValue)
     local PetData = PlayerControllers.PetStateUI.Size

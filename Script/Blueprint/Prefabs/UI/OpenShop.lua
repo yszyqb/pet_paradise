@@ -1333,12 +1333,13 @@ function OpenShop:TextBlock_79_Text(ReturnValue)
 	elseif badge and badge.gold ~= gold then
 		SetTalentDotBalance(badge, gold)
 	end
-	-- 余额跨过最低洗练价时提前向服务端核对，避免每次金币变化都发请求。
-	local price,previous=self._entryHintCost,self._entryLastGold
+	-- 余额跨过洗练或转生费用时提前向服务端核对，不以客户端余额直接判定可转生。
+	local price,rebornPrice,previous=self._entryHintCost,self._rebornHintCost,self._entryLastGold
 	if previous~=gold then
 		self._entryLastGold=gold
-		if price and price>0 and previous and (previous>=price)~=(gold>=price) then
-			pcall(function() require("Script.Common.Utils.DailyTaskRedDot").AfterPetChange() end)
+		if previous and ((price and price>0 and (previous>=price)~=(gold>=price))
+			or (rebornPrice and rebornPrice>0 and (previous>=rebornPrice)~=(gold>=rebornPrice))) then
+			pcall(DailyTaskRedDot.AfterPetChange)
 		end
 	end
 	local goldText = CurrencyFormatter.FormatGold(gold)

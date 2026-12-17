@@ -103,6 +103,7 @@
 ---@field WorkCount int32
 --Edit Below--
 local CF_FWDRPC = require("Script.Blueprint.CF_FWDRPC") -- 复用购买月卡和季卡的 TiShi 提示分发器
+local UIUtils = require("Script.Common.UI.UIUtils")
 local UIMotionKit = require("Script.Common.UI.UIMotionKit") -- UI 动效统一入口（仅客户端生效）
 local PetChoice = { bInitDoOnce = false }
 local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日志限次工具
@@ -130,6 +131,7 @@ end
 
 local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function PetChoice:Construct()
+    UIUtils.ApplyPetChoiceHeader(self)
     GuideTargets.Choice("Work", self)
     if GuideTargets.Forced() then
         self.WorkCount=1
@@ -138,6 +140,7 @@ function PetChoice:Construct()
 	self:InitMotion()
     --[[ output log disabled ]]
     LastSelected = 1
+    PlayerControllers = UGCGameSystem.GetLocalPlayerController()
     self:LuaInit();
     --[[ output log disabled ]]
     local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态，用于确认触摸配置运行端
@@ -168,7 +171,6 @@ function PetChoice:Construct()
     end
     self.Button_836.OnClicked:Add(self.Button_836_OnClicked, self);
     --[[ output log disabled ]]
-    PlayerControllers = UGCGameSystem.GetLocalPlayerController()
     --[[ output log disabled ]]
     self.DisplayPetIndexMap = {}
     --[[ output log disabled ]]
@@ -420,11 +422,11 @@ function PetChoice:Image_283_Brush(ReturnValue)
     }
 end
 function PetChoice:Name_Text(ReturnValue)
-    return PlayerControllers.PetStateUI.Name
+    local state = PlayerControllers and PlayerControllers.PetStateUI
+    return state and state.Name or ""
 end
 function PetChoice:LV_Text(ReturnValue)
-    local PetData = tostring(PlayerControllers.PetStateUI.Level)
-    return PetData
+    return UIUtils.PetChoiceLevelText(PlayerControllers and PlayerControllers.PetStateUI)
 end
 function PetChoice:Size_Text(ReturnValue)
     local PetData = PlayerControllers.PetStateUI.Size

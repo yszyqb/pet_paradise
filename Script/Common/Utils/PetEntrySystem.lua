@@ -23,7 +23,6 @@ local PetPersist = require("Script.Common.Utils.PetPersist")
 local BonusPool = require("Script.Common.Utils.BonusPool")
 
 local PetEntrySystem = {}
-PetEntrySystem.AUTO_MAX=10
 
 local PERSIST_ENTRIES = "Entries"
 local PERSIST_PITY = "PolishPity"
@@ -788,7 +787,7 @@ end
 --- @param useMythStone boolean 是否用神话洗练石
 --- @param explicitLockSlots table|nil 指定要锁的槽位数组（如 {1,3}）；不传则按品质从高到低自动选
 --- @return boolean ok, string|nil err, table|nil result
-function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots, expectedCost, isAuto, pc, operationID, token)
+function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots, expectedCost, isAuto, pc, operationID, token, authorizedRedMask)
     if not IsServer() then
         return false, "仅服务端可洗练", nil
     end
@@ -853,6 +852,15 @@ function PetEntrySystem.Polish(pet, lockCount, useMythStone, explicitLockSlots, 
             lockedSet[slot] = true
             lockedSlotList[#lockedSlotList + 1] = slot
         end
+    end
+
+    local currentRed=0
+    for i=1,unlocked do
+        local e=entries[i]
+        if not lockedSet[i] and e and tonumber(e.Quality)==PetEntryConfig.QUALITY_SP then currentRed=currentRed+2^(i-1) end
+    end
+    if currentRed~=(authorizedRedMask or 0) then
+        return false,"红色词条或锁位已变化，请重新确认"
     end
 
     local okPre, errPre, detail = PetEntrySystem.CanPolish(pet, count, myth)
@@ -1088,6 +1096,7 @@ end)
 -- 每次返回一份一次性报价。仅接受锁定掩码和洗练方式，数值由服务端计算。
 local quotes=setmetatable({},{__mode="k"})
 local autoPlans=setmetatable({},{__mode="k"})
+local OVERWRITE_VERSION=1
 local quoteId=0
 local function SeqOK(n)
     return type(n)=="number" and n>=1 and n<=2147483647 and n==math.floor(n)
@@ -1147,6 +1156,7 @@ local function SendView(pc, pet, seq, message, preserve, receipt, resolution)
         end
         pity=ReadPity(pet)
         pity.EntryUIProtocol=2
+        pity.OverwriteVersion=OVERWRITE_VERSION
         if resolution then
             pity.PendingQuote=resolution.pending
             pity.ResolvedQuote=resolution.resolved
@@ -1217,22 +1227,14 @@ local function ServerAutoPlan(pc,pet,q,choice,price,locks)
         if choice.AutoID~=q.id or (plan and plan.id==choice.AutoID) then
             return nil,"自动洗练已过期，请重新确认"
         end
-        for i=1,PetEntrySystem.GetUnlockedSlotCount(pet) do
-            local row=q.entries[i]
-            if math.floor(choice.Mask/2^(i-1))%2==0 and row and row.Quality==PetEntryConfig.QUALITY_SP then
-                return nil,"可洗槽已有神话词条"
-            end
-        end
-        plan={id=q.id,pet=pet,reborn=q.count,mask=choice.Mask,myth=choice.Myth,done=0,price=price,
-            goldLeft=price*PetEntrySystem.AUTO_MAX,soulLeft=required.SoulLockCost*PetEntrySystem.AUTO_MAX,
-            mythLeft=stone*PetEntrySystem.AUTO_MAX}
+        -- 仅锁定本轮条件。每笔由 CanPolish 按最新金币和库存校验，不预扣整轮费用。
+        plan={id=q.id,pet=pet,reborn=q.count,mask=choice.Mask,myth=choice.Myth,price=price}
         autoPlans[pc]=plan
     elseif not plan or plan.id~=choice.AutoID or q.autoID~=plan.id then
         return nil,"自动洗练回执已过期，请重新确认"
     end
     if plan.pet~=pet or plan.reborn~=q.count or plan.mask~=choice.Mask or plan.myth~=choice.Myth
-        or plan.price~=price or plan.done>=PetEntrySystem.AUTO_MAX or plan.goldLeft<price
-        or plan.soulLeft<required.SoulLockCost or plan.mythLeft<stone then
+        or plan.price~=price then
         return nil,"自动洗练条件已变化"
     end
     local pawn=ResolvePlayerActor(pet)
@@ -1274,11 +1276,7 @@ local function DrivePolish(pc,job,viewPet,seq,allowAuto)
         local keep
         local plan=job.plan
         if plan and autoPlans[pc]==plan then
-            plan.done=plan.done+1
-            plan.goldLeft=plan.goldLeft-result.Cost
-            plan.soulLeft=plan.soulLeft-locks
-            plan.mythLeft=plan.mythLeft-stone
-            if result.MaxQuality<PetEntryConfig.QUALITY_SP and plan.done<PetEntrySystem.AUTO_MAX and viewPet==job.pet then keep=plan.id
+            if result.MaxQuality<PetEntryConfig.QUALITY_SP and viewPet==job.pet then keep=plan.id
             else StopPlan(pc,job) end
         end
         receipt={Quote=job.quote,Mask=job.mask,Cost=result.Cost,MaxQuality=result.MaxQuality,Slots=changed,Tiers=tiers,
@@ -1309,6 +1307,16 @@ function PetEntrySystem.ServerRPC_QueryPetEntry(pc,pet,seq,reviewQuote)
     if q and q.id==reviewQuote then quotes[pc]=nil;q=nil end
     if q and q.pet~=pet then q=nil end
     return SendView(pc,pet,seq,"上次报价已作废，请重新确认",q,nil,{resolved=reviewQuote})
+end
+
+local function RedOverwriteMask(q,pet,mask)
+    local red=0
+    for i=1,PetEntrySystem.GetUnlockedSlotCount(pet) do
+        local bit=2^(i-1)
+        local row=q.entries[i]
+        if math.floor(mask/bit)%2==0 and row and row.Quality==PetEntryConfig.QUALITY_SP then red=red+bit end
+    end
+    return red
 end
 
 function PetEntrySystem.ServerRPC_PolishPetEntry(pc,pet,seq,choice)
@@ -1348,6 +1356,19 @@ function PetEntrySystem.ServerRPC_PolishPetEntry(pc,pet,seq,choice)
     end
     local auto=choice.Auto==true
     local price=q.prices[#slots]
+    local red=RedOverwriteMask(q,pet,mask)
+    -- 确认凭据只对当前已消费的一次性报价、锁掩码和本次实际可被覆盖的红槽有效。
+    -- 连续洗练只允许首笔使用凭据；旧客户端/无确认时保护原数据，不进入 RNG 或提交。
+    if red>0 then
+        if (auto and choice.AutoStart~=true) or choice.OverwriteVersion~=OVERWRITE_VERSION or
+            choice.OverwriteQuote~=q.id or choice.OverwriteMask~=red or choice.ExpectedCost~=price then
+            autoPlans[pc]=nil
+            return reject("未确认覆盖已有红色词条，本次未洗练")
+        end
+    elseif choice.OverwriteVersion~=nil or choice.OverwriteQuote~=nil or choice.OverwriteMask~=nil then
+        autoPlans[pc]=nil
+        return reject("红色词条或锁位已变化，请重新确认")
+    end
     local plan
     if auto then
         local reason
@@ -1360,7 +1381,7 @@ function PetEntrySystem.ServerRPC_PolishPetEntry(pc,pet,seq,choice)
     local token=require("Script.gamemode.ExpLevelUp").GetSessionToken(pc)
     if not token then return reject("宠物存档未就绪") end
     local id="Affix:"..tostring(token)..":"..tostring(q.id)
-    local called,_,reason,prepared=pcall(PetEntrySystem.Polish,pet,#slots,choice.Myth,slots,price,auto,pc,id,token)
+    local called,_,reason,prepared=pcall(PetEntrySystem.Polish,pet,#slots,choice.Myth,slots,price,auto,pc,id,token,red)
     if not called then
         ugcprint("[PetEntry] 洗练准备异常")
         return reject("洗练准备失败，没有扣费")
