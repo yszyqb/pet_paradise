@@ -16,7 +16,9 @@ local TipUIPath = "Asset/UI/WorkingUI/WorkingTip.WorkingTip_c"
 
 function WorkingArea:ReceiveBeginPlay()
 	WorkingAreaDisplayMount.Register(self, 9, 2)
-	PlayerState = UGCGameSystem.GetLocalPlayerState()
+	if not (UGCGameSystem and UGCGameSystem.IsServer and UGCGameSystem.IsServer()) then
+		PlayerState = UGCGameSystem.GetLocalPlayerState()
+	end
 	local DelayDelegate = ObjectExtend.CreateDelegate(self,
 		function()
 			if self:HasAuthority() == true then

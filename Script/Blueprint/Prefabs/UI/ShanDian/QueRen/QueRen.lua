@@ -184,7 +184,7 @@ function BuyMax.GetBackpackRoomUnits(self)
 	return freeCells * stack + partialRoom
 end
 
---- 绿洲币商品限购剩余次数：GetUGCProductList()[ProductID].BuyProductLimitCount
+--- 绿洲币商品限购剩余次数：兼容字典键与数组结构 GetUGCProductList()
 function BuyMax.GetTicketLimitRemain(self)
 	local productID = tonumber(self._productItemID)
 	if not productID or productID <= 0 then
@@ -196,7 +196,15 @@ function BuyMax.GetTicketLimitRemain(self)
 	if not ok or type(list) ~= "table" then
 		return nil
 	end
-	local entry = list[productID]
+	local entry = list[productID] or list[tostring(productID)]
+	if type(entry) ~= "table" then
+		for _, v in ipairs(list) do
+			if type(v) == "table" and tonumber(v.ProductID) == productID then
+				entry = v
+				break
+			end
+		end
+	end
 	if type(entry) ~= "table" then
 		return nil -- 不在限购列表内 → 视为不限购
 	end

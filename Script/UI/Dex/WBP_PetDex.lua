@@ -231,7 +231,7 @@ local BOND_COUNT = 6
 local MILE_COUNT = 15
 
 local function GetPetCount()
-    return (PetMasterConfig and PetMasterConfig.Pets) and #PetMasterConfig.Pets or 33
+    return (PetMasterConfig and PetMasterConfig.Pets) and #PetMasterConfig.Pets or 32
 end
 local LISTENER_KEY = "WBP_PetDexView"
 local HUD_GUARD_TAG = "WBP_PetDex"
@@ -339,10 +339,36 @@ local function SafeSetVisibility(widget, vis)
     end
 end
 
+--- 仅用于 UImage / UButton 等接收 FLinearColor 的控件（禁止用于 UTextBlock）
 local function SafeSetColor(widget, rgba)
     if widget and widget.SetColorAndOpacity and type(rgba) == "table" then
         pcall(function() widget:SetColorAndOpacity(rgba) end)
     end
+end
+
+--- 专用于 UTextBlock / UEditableText 等接收 FSlateColor 的文本控件；直接传裸 FLinearColor 会被 slua 静默回退为紫色 (1,0,1,1)
+local function SafeSetTextColor(widget, rgba)
+    if not widget or not widget.SetColorAndOpacity or type(rgba) ~= "table" then
+        return
+    end
+    local slateColor
+    if type(rgba.SpecifiedColor) == "table" then
+        slateColor = {
+            SpecifiedColor = rgba.SpecifiedColor,
+            ColorUseRule = rgba.ColorUseRule or 0,
+        }
+    else
+        slateColor = {
+            SpecifiedColor = {
+                R = tonumber(rgba.R) or 1.0,
+                G = tonumber(rgba.G) or 1.0,
+                B = tonumber(rgba.B) or 1.0,
+                A = tonumber(rgba.A) or 1.0,
+            },
+            ColorUseRule = 0,
+        }
+    end
+    pcall(function() widget:SetColorAndOpacity(slateColor) end)
 end
 
 --- 安全调用 UIMotionKit 动效接口（无该方法或异常时静默跳过，绝不阻断业务）。
@@ -578,7 +604,7 @@ function WBP_PetDex:SwitchTab(idx, isUserClick)
         else
             SafeSetColor(tabBg, active and COLOR_TAB_ON or COLOR_TAB_OFF)
         end
-        SafeSetColor(ResolveWidget(self, "TabText_" .. i), active and COLOR_TAB_TEXT_ON or COLOR_TAB_TEXT_OFF)
+        SafeSetTextColor(ResolveWidget(self, "TabText_" .. i), active and COLOR_TAB_TEXT_ON or COLOR_TAB_TEXT_OFF)
     end
     if self._constructed and isUserClick ~= false and prevTab ~= idx then
         local activeTabBg = ResolveWidget(self, "Tab_" .. idx)
@@ -692,7 +718,7 @@ function WBP_PetDex:RefreshBonds(dex, bonuses)
         end
         SafeSetText(ResolveWidget(self, "BondBtnText_" .. i), label)
         SafeSetColor(ResolveWidget(self, "BondBtn_" .. i), color)
-        SafeSetColor(ResolveWidget(self, "BondName_" .. i), active and COLOR_TAB_ON or COLOR_WHITE)
+        SafeSetTextColor(ResolveWidget(self, "BondName_" .. i), active and COLOR_TAB_ON or COLOR_WHITE)
     end
 end
 
@@ -757,7 +783,7 @@ function WBP_PetDex:SelectTierFilter(filterIdx, isUserClick)
         else
             SafeSetColor(btn, active and COLOR_TAB_ON or COLOR_TAB_OFF)
         end
-        SafeSetColor(ResolveWidget(self, "FilterText_" .. i), active and COLOR_TAB_TEXT_ON or COLOR_TAB_TEXT_OFF)
+        SafeSetTextColor(ResolveWidget(self, "FilterText_" .. i), active and COLOR_TAB_TEXT_ON or COLOR_TAB_TEXT_OFF)
     end
     local state = PetDexService.GetClientState()
     self:ApplyPetFilter(state and state.PetDexUnlocked or nil)
@@ -926,7 +952,8 @@ function WBP_PetDex:ShowDetail(idx, dex)
     local line2 = owned
         and string.format("历史最高星级：%d★  历史最高转生：%d", tonumber(rec.maxStar) or 0, tonumber(rec.maxRebirth) or 0)
         or "获得该宠物后永久点亮，图鉴不会因宠物出售/消耗而消失"
-    local line3 = "所属羁绊：" .. (#bondNames > 0 and table.concat(bondNames, "、") or "无")
+    local passiveText = PetMasterConfig.FormatPassiveDescription(cfg)
+    local line3 = "所属羁绊：" .. (#bondNames > 0 and table.concat(bondNames, "、") or "无") .. "  ｜  专属被动：" .. passiveText
     SafeSetText(ResolveWidget(self, "Text_Detail"), line1 .. "\n" .. line2 .. "\n" .. line3)
 end
 

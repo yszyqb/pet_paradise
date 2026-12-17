@@ -1468,12 +1468,17 @@ function CF_FWDRPC.ClientUpdateUI3D(self, ui3dName)
         local warehouseUI = UIUtils.LoadedUIWidgets["text1"] -- 当前已打开的仓库 UI 实例
         --[[ output log disabled ]]
 
-        if warehouseUI and warehouseUI.UI3D and warehouseUI.UI3D.SetModelName then
+        if not warehouseUI then
+            return nil
+        end
+
+        if warehouseUI.UI3D and warehouseUI.UI3D.SetModelName then
             --[[ output log disabled ]]
             warehouseUI.UI3D:SetModelName(ui3dName)
             --[[ output log disabled ]]
         else
-            ugcprint("【CF_FWDRPC+ClientUpdateUI3D】错误: 仓库UI、UI3D或SetModelName无效")
+            local reasonText = warehouseUI.UI3D and "SetModelName无效" or "UI3D无效"
+            ugcprint("【CF_FWDRPC+ClientUpdateUI3D】错误: 仓库UI已打开但" .. reasonText)
             ugcprint("【CF_FWDRPC+ClientUpdateUI3D】=== [客户端更新3D展示模型]完毕：失败(UI无效) ===")
         end
     end
@@ -1680,7 +1685,11 @@ function CF_FWDRPC.ClientShowPetPowerUI(self, PetActor)
     if self:HasAuthority() then
         return
     end
-    UGCGameSystem.SendModeCustomEvent("ShowPetPowerUIFromTrigger", PetActor)
+    -- SendModeCustomEvent 为仅服务端 API，客户端不再直调以免触发 UGCApiEnvCheck traceback；
+    -- 如工程内存在客户端事件总线则透传，否则保持静默（助力UI由 ClientShowAllPetUIs 负责）。
+    if UGCEventSystem and UGCEventSystem.SendEvent then
+        pcall(UGCEventSystem.SendEvent, UGCEventSystem, "ShowPetPowerUIFromTrigger", PetActor)
+    end
 end
 
 --- 客户端：隐藏宠物头顶可助力UI
@@ -1690,7 +1699,9 @@ function CF_FWDRPC.ClientHidePetPowerUI(self, PetActor)
     if self:HasAuthority() then
         return
     end
-    UGCGameSystem.SendModeCustomEvent("HidePetPowerUIFromTrigger", PetActor)
+    if UGCEventSystem and UGCEventSystem.SendEvent then
+        pcall(UGCEventSystem.SendEvent, UGCEventSystem, "HidePetPowerUIFromTrigger", PetActor)
+    end
 end
 
 --- 客户端：进入宠物UI范围后显示名称、等级和可助力头顶UI。
@@ -3117,6 +3128,21 @@ function CF_FWDRPC.ClientSyncPhase2State(self, payload)
     self._Phase2SyncSnapshot = payload
     self._ClientPetMetaBySlot = type(payload.PetMetaBySlot) == "table" and payload.PetMetaBySlot or {}
     self._ClientOwnedPetKeys = type(payload.OwnedPetKeys) == "table" and payload.OwnedPetKeys or {}
+    local prevLimits = type(self._ClientShopLimits) == "table" and self._ClientShopLimits or {}
+    local nextLimits = type(payload.ShopLimits) == "table" and payload.ShopLimits or {}
+    self._ClientShopLimits = nextLimits
+    local nowClock = (os and os.clock and os.clock()) or 0
+    self._ClientShopLimitBumps = self._ClientShopLimitBumps or {}
+    for k, v in pairs(nextLimits) do
+        local prevV = tonumber(prevLimits[k]) or 0
+        local nextV = tonumber(v) or 0
+        if nextV > prevV then
+            self._ClientShopLimitBumps[tostring(k)] = { delta = nextV - prevV, at = nowClock }
+            if self._ClientSessionShopBought then
+                self._ClientSessionShopBought[tonumber(k) or k] = nil
+            end
+        end
+    end
 
     local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
     if okEvt and UGCEventSystem then
@@ -3143,7 +3169,7 @@ function CF_FWDRPC.ClientNotifyWheelVoucherPurchased(self, productId, ticketItem
     end
 end
 
---- 客户端：抽奖券不足提示服务端推荐购买的商品 ID（10/30/270）。
+--- 客户端：抽奖券不足提示服务端推荐购买的商品 ID（30/100/900）。
 function CF_FWDRPC.ClientNotifyWheelNeedPurchase(self, drawCount, suggestedProductId)
     if not self then return end
     local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")

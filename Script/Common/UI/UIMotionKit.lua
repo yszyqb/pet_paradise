@@ -343,6 +343,63 @@ local function GetGroupTable(Owner)
     return Owner._UIMotionGroups
 end
 
+local InCompletionCallbackCount = 0
+local DeferredKillHandles = {}
+local DeferredKillScheduled = false
+
+local function ResolveSafeTimerHost(Owner)
+    if UGCGameSystem and UGCGameSystem.GameState and UGCObjectUtility and UGCObjectUtility.IsObjectValid and UGCObjectUtility.IsObjectValid(UGCGameSystem.GameState) then
+        return UGCGameSystem.GameState
+    end
+    if STExtraGameplayStatics and Owner and UGCObjectUtility and UGCObjectUtility.IsObjectValid and UGCObjectUtility.IsObjectValid(Owner) then
+        local okPc, pc = pcall(STExtraGameplayStatics.GetFirstPlayerController, Owner)
+        if okPc and pc and UGCObjectUtility.IsObjectValid(pc) then
+            return pc
+        end
+        return Owner
+    end
+    return nil
+end
+
+local function FlushDeferredKills()
+    DeferredKillScheduled = false
+    if #DeferredKillHandles == 0 then
+        return
+    end
+    local pending = DeferredKillHandles
+    DeferredKillHandles = {}
+    for _, h in ipairs(pending) do
+        if h and UGCTweenSystem and UGCTweenSystem.KillTween then
+            local ok, Err = pcall(function() UGCTweenSystem.KillTween(h) end)
+            if not ok then
+                LogError("KillGroup", "延迟 KillTween 失败: " .. tostring(Err))
+            end
+        end
+    end
+end
+
+local function ScheduleDeferredKills(Owner)
+    if DeferredKillScheduled then
+        return true
+    end
+    if not (UGCGameSystem and UGCGameSystem.SetTimer) then
+        return false
+    end
+    local host = ResolveSafeTimerHost(Owner)
+    if not host then
+        return false
+    end
+    DeferredKillScheduled = true
+    local ok = pcall(function()
+        UGCGameSystem.SetTimer(host, FlushDeferredKills, 0.001, false)
+    end)
+    if not ok then
+        DeferredKillScheduled = false
+        return false
+    end
+    return true
+end
+
 --- 销毁句柄组：一个 FTweenHandle 只允许 KillTween 一次，Killed 标记是唯一防线（IsTweenValid 不可靠）。
 local function KillGroup(Group)
     if not Group or Group.Killed then
@@ -355,9 +412,20 @@ local function KillGroup(Group)
         SetScale("KillGroup", Group.TerminalWidget, Group.TerminalScale)
     end
     if Handle then
-        local ok, Err = pcall(function() UGCTweenSystem.KillTween(Handle) end)
-        if not ok then
-            LogError("KillGroup", "KillTween 失败: " .. tostring(Err))
+        if InCompletionCallbackCount > 0 then
+            table.insert(DeferredKillHandles, Handle)
+            if not ScheduleDeferredKills(Group.Owner) then
+                table.remove(DeferredKillHandles)
+                local ok, Err = pcall(function() UGCTweenSystem.KillTween(Handle) end)
+                if not ok then
+                    LogError("KillGroup", "KillTween 失败: " .. tostring(Err))
+                end
+            end
+        else
+            local ok, Err = pcall(function() UGCTweenSystem.KillTween(Handle) end)
+            if not ok then
+                LogError("KillGroup", "KillTween 失败: " .. tostring(Err))
+            end
         end
     end
     if Group.IsLoop then
@@ -382,7 +450,8 @@ local function KillByKey(Owner, Key)
     return false
 end
 
---- 绑定完成回调。约定：回调内只做复位与清引用，绝不 Kill 自己（自毁会踩二次 Kill 断言）。
+--- 绑定完成回调。约定：回调内只做复位与清引用，绝不 Kill 自己（自毁会踩二次 Kill 断言）；
+--- OnComplete 延后一帧执行，避免在 UGCTweenSystem C++ 遍历活跃 TMap 回调堆栈内同步 DestroyWidget/KillTween 触发 Map.h:640 断言。
 local function BindCompletion(Group, OnComplete)
     if not Group or not Group.Handle then
         return
@@ -401,9 +470,23 @@ local function BindCompletion(Group, OnComplete)
                 Owner._UIMotionGroups[Group.Key] = nil
             end
             if OnComplete then
-                local CallOk, CallErr = pcall(OnComplete)
-                if not CallOk then
-                    LogError("BindCompletion", "完成回调执行失败: " .. tostring(CallErr))
+                local function runComplete()
+                    local CallOk, CallErr = pcall(OnComplete)
+                    if not CallOk then
+                        LogError("BindCompletion", "完成回调执行失败: " .. tostring(CallErr))
+                    end
+                end
+                local deferredOk = false
+                local host = ResolveSafeTimerHost(Owner)
+                if host and UGCGameSystem and UGCGameSystem.SetTimer then
+                    deferredOk = pcall(function()
+                        UGCGameSystem.SetTimer(host, runComplete, 0.001, false)
+                    end)
+                end
+                if not deferredOk then
+                    InCompletionCallbackCount = InCompletionCallbackCount + 1
+                    pcall(runComplete)
+                    InCompletionCallbackCount = math.max(0, InCompletionCallbackCount - 1)
                 end
             end
         end)

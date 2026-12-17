@@ -135,7 +135,20 @@ local function use(pc,idx)
             pc._shopEffectStarted=true
             S.Login(pc)
         end
-    elseif idx==11 then apply=function() b.incense=now()+3600 end end
+    elseif idx==11 then apply=function()
+        b.incense=now()+3600
+        pc._shopEffectStarted=true
+        local helper=require("Script.Common.Utils.PetSkillTargetHelper")
+        local seen={}
+        for _,owner in pairs(UGCGameSystem.GetAllPlayerController() or {}) do
+            for _,p in ipairs(helper.GetPetActorList(owner) or {}) do
+                if p and not seen[p] and type(p.CalculateWorkRates)=="function" then
+                    seen[p]=true
+                    pcall(p.CalculateWorkRates,p)
+                end
+            end
+        end
+    end end
     assert(apply,"请在对应玩法中使用")
     local bag=UGCBackpackSystemV2
     local before=bag.GetItemCountV2(pawn,row.ItemID)

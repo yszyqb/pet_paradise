@@ -3965,7 +3965,7 @@ local OASIS_VOUCHER_CONFIG = {
     QLCWD = { ProductID = 9000047, PurchaseBit = 1, DisplayName = "青龙" }, -- 青龙：官方商品9000047，永久位1
     BHCWD = { ProductID = 9000048, PurchaseBit = 2, DisplayName = "白虎" }, -- 白虎：官方商品9000048，永久位2
     HLCWD = { ProductID = 9000049, PurchaseBit = 4, DisplayName = "九尾狐" }, -- 九尾狐：官方商品9000049，永久位4
-    NWCWD = { ProductID = 9000053, PurchaseBit = 8, DisplayName = "奶泡蛙" }, -- 奶泡蛙：官方商品9000053，永久位8
+    -- bit 8 曾为奶泡蛙(9000053/NWCWD)历史保留位，已移除，不可复用
     WLCWD = { ProductID = 9000054, PurchaseBit = 16, DisplayName = "啸月狼" }, -- 啸月狼：官方商品9000054，永久位16
     XWCWD = { ProductID = 9000055, PurchaseBit = 32, DisplayName = "玄武" }, -- 玄武：官方商品9000055，永久位32
     KFCWD = { ProductID = 9000056, PurchaseBit = 64, DisplayName = "翠小羽" }, -- 翠小羽：官方商品9000056，永久位64

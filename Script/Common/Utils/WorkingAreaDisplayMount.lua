@@ -38,7 +38,11 @@ local function ShouldMountOnThisSide(actor)
         return false
     end
 
-    -- 纯服务器无本地玩家，不挂载
+    -- 纯服务器不挂载 3DUI，避免在 DS 端调用客户端限定 API GetLocalPlayerController 触发 UGCApiEnvCheck
+    if UGCGameSystem and UGCGameSystem.IsServer and UGCGameSystem.IsServer() then
+        return false
+    end
+
     local localPC = UGCGameSystem.GetLocalPlayerController()
     if not localPC then
         --[[ output log disabled ]]

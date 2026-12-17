@@ -347,7 +347,28 @@ function UGCMailboxComponent:_CreateQuickAccessButton()
     
     -- 读取蓝图上的 MailEntryUIPath（FSoftClassPath）
     local EntryUIPath = self.MailEntryUIPath
-    if not EntryUIPath or EntryUIPath == "" then
+    local resolvedPath = ""
+    if type(EntryUIPath) == "string" then
+        resolvedPath = EntryUIPath
+    elseif EntryUIPath ~= nil then
+        local okName, assetPathName = pcall(function()
+            return EntryUIPath.AssetPathName
+        end)
+        if okName and assetPathName ~= nil then
+            resolvedPath = tostring(assetPathName)
+        else
+            local okPath, assetPath = pcall(function()
+                return EntryUIPath.AssetPath
+            end)
+            if okPath and assetPath ~= nil then
+                resolvedPath = tostring(assetPath)
+            else
+                resolvedPath = tostring(EntryUIPath)
+            end
+        end
+    end
+    resolvedPath = resolvedPath:match("^%s*(.-)%s*$") or ""
+    if resolvedPath == "" or resolvedPath == "None" then
         ugcprint("[UGCMailboxComponent:_CreateQuickAccessButton] WARNING: MailEntryUIPath is nil or empty")
         return
     end

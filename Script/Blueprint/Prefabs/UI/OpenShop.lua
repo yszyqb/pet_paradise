@@ -224,7 +224,12 @@ local function BindEntryClickByName(Owner, WidgetName, BoundFlag, Handler)
 	if not w then
 		return
 	end
-	Owner[BoundFlag] = pcall(function() w.OnMouseButtonDownEvent:Bind(Handler, Owner) end)
+	-- 先按控件绑定属性区分 UButton 与 UImage，避免直接访问 Image.GetClass/OnClicked 触发 C++ LuaExtend_GetProp 错误日志
+	if w.OnMouseButtonDownEvent then
+		Owner[BoundFlag] = pcall(function() w.OnMouseButtonDownEvent:Bind(Handler, Owner) end)
+	elseif w.OnClicked then
+		Owner[BoundFlag] = pcall(function() w.OnClicked:Add(Handler, Owner) end)
+	end
 end
 --- 安全隐藏区按钮（入口按钮/停止按钮/打工按钮），避免这些视口按钮盖住OpenShop。
 --- 遵循PetChoice1隐藏入口按钮的既有模式（SetVisibility降级HideWidget）。
@@ -1724,14 +1729,6 @@ function OpenShop:GetMailRedDotWidget()
 			return self:GetWidgetFromName(MAIL_RED_DOT_WIDGET_NAME)
 		end)
 		if QueryOk and IsMailDotObjectValid(Found) then
-			return Found
-		end
-	end
-	if self.WidgetTree and self.WidgetTree.FindWidget then
-		local FindOk, Found = pcall(function()
-			return self.WidgetTree:FindWidget(MAIL_RED_DOT_WIDGET_NAME)
-		end)
-		if FindOk and IsMailDotObjectValid(Found) then
 			return Found
 		end
 	end

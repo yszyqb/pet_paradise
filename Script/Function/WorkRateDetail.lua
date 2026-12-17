@@ -15,6 +15,49 @@ function Detail.Hide(ui)
     if panel then panel:SetVisibility(hidden) end
 end
 
+local function formatMul(v)
+    if math.abs(v * 100 - math.floor(v * 100 + 0.5)) >= 0.05 then
+        return string.format("×%.3f", v)
+    end
+    return string.format("×%.2f", v)
+end
+
+local function formatInactivePct(v)
+    local pct = v * 100
+    if math.abs(pct - math.floor(pct + 0.5)) < 0.05 then
+        return string.format("未出战(+%.0f%%)", pct)
+    end
+    return string.format("未出战(+%.1f%%)", pct)
+end
+
+local function capLines(lines, maxRows)
+    if #lines <= maxRows then return end
+    for i, item in ipairs(lines) do
+        if item.isBaseLine then
+            table.remove(lines, i)
+            if lines[1] and lines[1].isBaseHeader then
+                lines[1][1] = "【基础乘区(含×1)】"
+            end
+            break
+        end
+    end
+    if #lines > maxRows then
+        for i, item in ipairs(lines) do
+            if item.isFactorHeader then
+                table.remove(lines, i)
+                break
+            end
+        end
+    end
+    if #lines > maxRows then
+        local overflow = #lines - (maxRows - 1)
+        while #lines > maxRows - 1 do
+            table.remove(lines)
+        end
+        lines[maxRows] = { string.format("其余 %d 项已计入小计", overflow), "—" }
+    end
+end
+
 --- 面板切换时只改变运行数据和显隐。
 local function render(ui, reset)
     local kind = ui._rateKind
@@ -30,28 +73,118 @@ local function render(ui, reset)
         petName = petName .. " · " .. math.floor(data.level or 1) .. " 级"
         if charm then
             total = string.format("%.0f", data.effectiveCharm)
+            local flatItems, pctItems = {}, {}
+            local flatSum, pctSum = 0, 0
+            for _, row in ipairs(data.charmRows or {}) do
+                local value = row.value
+                if value and value ~= 0 then
+                    if row.mode == "percent" or row.mode == "inactive_percent" then
+                        pctItems[#pctItems + 1] = { source = row.source, value = value, mode = row.mode }
+                        if row.mode == "percent" then pctSum = pctSum + value end
+                    else
+                        flatItems[#flatItems + 1] = { source = row.source, value = value, mode = row.mode }
+                        flatSum = flatSum + value
+                    end
+                end
+            end
+            if #pctItems == 0 then
+                for _, item in ipairs(flatItems) do
+                    lines[#lines + 1] = { item.source, string.format(item.mode == "base" and "%.0f" or "%+.0f", item.value) }
+                end
+                note = (#lines > 5 and "上下滑动 · " or "") .. "固定魅力相加=有效魅力"
+            else
+                lines[#lines + 1] = { "【固定魅力】", string.format("%.0f", flatSum) }
+                for _, item in ipairs(flatItems) do
+                    lines[#lines + 1] = { "  " .. item.source, string.format(item.mode == "base" and "%.0f" or "%+.0f", item.value) }
+                end
+                lines[#lines + 1] = { "【魅力加成】", formatMul(1 + pctSum) }
+                for _, item in ipairs(pctItems) do
+                    local display = item.mode == "inactive_percent" and formatInactivePct(item.value) or string.format("%+.2f%%", item.value * 100)
+                    lines[#lines + 1] = { "  " .. item.source, display }
+                end
+                note = (#lines > 5 and "上下滑动 · " or "") .. "固定魅力 × 魅力加成 = 有效魅力"
+            end
         else
             total = string.format("×%.2f", gold and data.goldTotal or data.expTotal)
-            lines[1] = { "基础倍率", string.format("×%.2f", data.base) }
-        end
-        local rows = charm and (data.charmRows or {}) or data.rows
-        for _, row in ipairs(rows) do
-            local value = charm and row.value or (gold and row.goldDelta or row.expDelta)
-            if value and value ~= 0 and not (row.mode == "factor" and value == 1) then
-                local display
-                if row.mode == "percent" then
-                    display = string.format("%+.2f%%", value * 100)
-                elseif row.mode == "factor" then
-                    display = string.format("×%.3f", value)
-                elseif charm then
-                    display = string.format(row.mode == "base" and "%.0f" or "%+.0f", value)
-                else
-                    display = string.format(math.abs(value) < 0.005 and "%+.4f" or "%+.2f", value)
+            local baseItems, accountItems, petItems, factorItems = {}, {}, {}, {}
+            for _, row in ipairs(data.rows) do
+                local value = gold and row.goldDelta or row.expDelta
+                if value and value ~= 0 and not (row.mode == "factor" and value == 1) then
+                    local grp = row.group or "base"
+                    local item = { source = row.source, value = value, mode = row.mode }
+                    if grp == "account" then
+                        accountItems[#accountItems + 1] = item
+                    elseif grp == "pet" then
+                        petItems[#petItems + 1] = item
+                    elseif grp == "factor" then
+                        factorItems[#factorItems + 1] = item
+                    else
+                        baseItems[#baseItems + 1] = item
+                    end
                 end
-                lines[#lines + 1] = { row.source, display }
             end
+            local pools = data.pools
+            local basePool, accountPool, petPool, factorPool
+            if pools then
+                basePool = gold and pools.baseGold or pools.baseExp
+                accountPool = gold and pools.accountGold or pools.accountExp
+                petPool = gold and pools.petGold or pools.petExp
+                factorPool = gold and pools.factorGold or pools.factorExp
+            else
+                basePool = data.base
+                for _, it in ipairs(baseItems) do basePool = basePool + it.value end
+                accountPool = 1
+                for _, it in ipairs(accountItems) do
+                    if it.mode ~= "inactive_percent" then accountPool = accountPool + it.value end
+                end
+                petPool = 1
+                for _, it in ipairs(petItems) do
+                    if it.mode ~= "inactive_percent" then petPool = petPool + it.value end
+                end
+                factorPool = 1
+                for _, it in ipairs(factorItems) do factorPool = factorPool * it.value end
+            end
+
+            if #baseItems > 0 then
+                lines[#lines + 1] = { "【基础乘区】", formatMul(basePool), isHeader = true, isBaseHeader = true }
+                lines[#lines + 1] = { "  基础倍率", string.format("×%.2f", data.base), isBaseLine = true }
+                for _, item in ipairs(baseItems) do
+                    local display = string.format(math.abs(item.value) < 0.005 and "%+.4f" or "%+.2f", item.value)
+                    lines[#lines + 1] = { "  " .. item.source, display }
+                end
+            else
+                lines[#lines + 1] = { "【基础乘区】", formatMul(basePool), isHeader = true, isBaseHeader = true }
+            end
+
+            if #accountItems > 0 then
+                lines[#lines + 1] = { "【账号乘区】", formatMul(accountPool), isHeader = true }
+                for _, item in ipairs(accountItems) do
+                    local display = item.mode == "inactive_percent" and formatInactivePct(item.value) or string.format("%+.2f%%", item.value * 100)
+                    lines[#lines + 1] = { "  " .. item.source, display }
+                end
+            end
+
+            if #petItems > 0 then
+                lines[#lines + 1] = { "【单宠乘区】", formatMul(petPool), isHeader = true }
+                for _, item in ipairs(petItems) do
+                    local display = item.mode == "inactive_percent" and formatInactivePct(item.value) or string.format("%+.2f%%", item.value * 100)
+                    lines[#lines + 1] = { "  " .. item.source, display }
+                end
+            end
+
+            if #factorItems == 1 then
+                lines[#lines + 1] = { "【" .. factorItems[1].source .. "】", formatMul(factorItems[1].value), isHeader = true }
+            elseif #factorItems > 1 then
+                lines[#lines + 1] = { "【独立乘区】", formatMul(factorPool), isHeader = true, isFactorHeader = true }
+                for _, item in ipairs(factorItems) do
+                    lines[#lines + 1] = { "  " .. item.source, formatMul(item.value) }
+                end
+            end
+            note = (#lines > 5 and "上下滑动 · " or "") .. "各乘区相乘=总倍率，不含助力/暴击"
         end
-        note = (#lines > 5 and "上下滑动 · " or "") .. (charm and "固定魅力先相加，再应用百分比加成" or "不含助力、暴击和结算取整")
+    end
+    if data and #lines > 28 then
+        capLines(lines, 28)
     end
     widget(ui, "WorkRateGoldIcon"):SetVisibility(gold and visible or hidden)
     widget(ui, "WorkRateExpIcon"):SetVisibility(kind == "exp" and visible or hidden)

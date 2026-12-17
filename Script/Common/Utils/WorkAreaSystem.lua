@@ -188,7 +188,7 @@ local function ReadExplicitProgress(progress)
     return level, reborn
 end
 
---- 取宠物列表（player 为控制器 / Pawn 时）
+--- 取宠物列表（player 为控制器 / Pawn 时；传入 Pawn 时自动解析其控制器）
 --- @param player any
 --- @return table|nil
 local function GetPetList(player)
@@ -196,7 +196,16 @@ local function GetPetList(player)
     if helper == nil or type(helper.GetPetActorList) ~= "function" then
         return nil
     end
-    local ok, list = pcall(helper.GetPetActorList, player)
+    local target = player
+    if target and type(target) ~= "table" and not TryCall(function() return target.PetDataArr or target.PetActorArr end, nil) then
+        if type(helper.ResolveOwnerController) == "function" then
+            local resolved = helper.ResolveOwnerController(target)
+            if resolved then
+                target = resolved
+            end
+        end
+    end
+    local ok, list = pcall(helper.GetPetActorList, target)
     if ok and type(list) == "table" then
         return list
     end

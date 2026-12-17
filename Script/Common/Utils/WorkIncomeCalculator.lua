@@ -129,9 +129,19 @@ function WorkIncomeCalculator.Calculate(ownerPawn, targetPet, options)
     local mood = GetAttr(targetPet, "Mood", 0)
     local size = GetAttr(targetPet, "Size", 1)
     local level = GetAttr(targetPet, "Level", 1)
-    local reducing = require("Script.Common.Utils.PetProgressionCalc").ResolveReducing(level, size, GetAttr(targetPet, "Reducing", 0))
+    local PetProgressionCalc = require("Script.Common.Utils.PetProgressionCalc")
+    local reducing = PetProgressionCalc.ResolveReducing(level, size, GetAttr(targetPet, "Reducing", 0))
 
-    local isPerfect = (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
+    local ownerCtrl = options.controller
+        or TryCall(function() return targetPet.PlayerController end, nil)
+        or TryCall(function()
+            return UGCGameSystem and UGCGameSystem.GetPlayerControllerByPlayerPawn
+                and UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn) or nil
+        end, nil)
+    local accPools = ownerCtrl and TryCall(function() return PetProgressionCalc.GetAccountPools(ownerCtrl) end, nil) or nil
+
+    local isPerfect = (accPools and accPools.autoCarePermanent == true)
+        or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
     if not isPerfect and workPerfectCard == 1 then
         if options.consumePerfectCard == true then
             isPerfect = TryConsumePerfectWorkCard(ownerPawn)
@@ -172,6 +182,12 @@ function WorkIncomeCalculator.Calculate(ownerPawn, targetPet, options)
         end
         if size == 5 then
             perfectGoldMul = math.max(perfectGoldMul, 2.0)
+        end
+        local petPools = TryCall(function()
+            return PetProgressionCalc.GetPetPools(ownerCtrl, targetPet, accPools and { ownedPets = accPools.ownedPets } or nil)
+        end, nil)
+        if petPools and (tonumber(petPools.perfectMulAdd) or 0) > 0 then
+            perfectGoldMul = perfectGoldMul + petPools.perfectMulAdd
         end
         perfectGoldBonus = baseGold * (perfectGoldMul - 1)
     end

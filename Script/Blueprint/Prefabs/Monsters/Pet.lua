@@ -153,7 +153,7 @@ local NEW_CARE_ANIMATION_PATHS = {
     BananaMonkeyA_C = { Feed = "Asset/animals/BananaMonkey/BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Eat.BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Eat", Clean = "Asset/animals/BananaMonkey/BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Wash.BananaMonkey_SK_BananaMonkey_Anim_Armature_AN_BananaMonkey_Wash" },
     QilinNewYearA_C = { Feed = "Asset/animals/QilinNewYear/SK_QilinNewYear_Anim_Armature_AN_Qilin2_Eat.SK_QilinNewYear_Anim_Armature_AN_Qilin2_Eat", Clean = "Asset/animals/QilinNewYear/SK_QilinNewYear_Anim_Armature_AN_Qilin2_Wash.SK_QilinNewYear_Anim_Armature_AN_Qilin2_Wash" },
     UnicornNewYearA_C = { Feed = "Asset/animals/UnicornNewYear/SK_UnicornNewYear_Anim_Armature_AN_Unicorn2_Eat.SK_UnicornNewYear_Anim_Armature_AN_Unicorn2_Eat", Clean = "Asset/animals/UnicornNewYear/SK_UnicornNewYear_Anim_Armature_AN_Unicorn2_Wash.SK_UnicornNewYear_Anim_Armature_AN_Unicorn2_Wash" },
-    UnicornA_C = { Feed = "Asset/animals/Unicorn/SK_Unicorn_Anim_Armature_AN_Unicorn_Eat.SK_Unicorn_Anim_Armature_AN_Unicorn_Eat", Clean = "Asset/animals/Unicorn/SK_Unicorn_Anim_Armature_AN_Unicorn_Wash.SK_Unicorn_Anim_Armature_AN_Unicorn_Wash" },
+    UnicornA_C = { Feed = "Asset/animals/Unicorn/V2/SK_UnicornV2_SK_Unicorn_Anim_Armature_AN_Unicorn_Eat.SK_UnicornV2_SK_Unicorn_Anim_Armature_AN_Unicorn_Eat", Clean = "Asset/animals/Unicorn/V2/SK_UnicornV2_SK_Unicorn_Anim_Armature_AN_Unicorn_Wash.SK_UnicornV2_SK_Unicorn_Anim_Armature_AN_Unicorn_Wash" },
     QilinA_C = { Feed = "Asset/animals/Qilin/SK_Qilin_Anim_Armature_AN_Qilin_Eat.SK_Qilin_Anim_Armature_AN_Qilin_Eat", Clean = "Asset/animals/Qilin/SK_Qilin_Anim_Armature_AN_Qilin_Wash.SK_Qilin_Anim_Armature_AN_Qilin_Wash" },
     SuanniA_C = { Feed = "Asset/animals/Suanni/SK_Suanni_Anim_Armature_AN_Suanni_Eat.SK_Suanni_Anim_Armature_AN_Suanni_Eat", Clean = "Asset/animals/Suanni/SK_Suanni_Anim_Armature_AN_Suanni_Wash.SK_Suanni_Anim_Armature_AN_Suanni_Wash" },
     DeerA_C = { Feed = "Asset/animals/Deer/SK_Deer_Anim_Armature_AN_Deer_Eat.SK_Deer_Anim_Armature_AN_Deer_Eat", Clean = "Asset/animals/Deer/SK_Deer_Anim_Armature_AN_Deer_Wash.SK_Deer_Anim_Armature_AN_Deer_Wash" },
@@ -687,7 +687,7 @@ function Pet:UITrigger_OnComponentBeginOverlap(OverlappedComponent, OtherActor, 
                 else
                     self._playersInUITrigger[playerKey] = playerController
                     local petName = ""
-                    local ownerPawn = self.Player
+                    local ownerPawn = self._OwnerPawn or self.Player
                     if ownerPawn then
                         local ownerPC = UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)
                         if ownerPC and ownerPC.WarehouseData then
@@ -2447,7 +2447,7 @@ function Pet:ApplyBehaviorFollowState(slotIndex, forceLayout, teleportLayout, an
             return
         end
 
-        self.Player = owner
+        self._OwnerPawn = owner
         self._FollowRefreshRetryCount = 0
         local targetChanged = self._BehaviorFollowTarget ~= owner
         local slotChanged = self._FollowSlotIndex ~= activeSlotIndex
@@ -2973,7 +2973,7 @@ function Pet:StartWork(workArea, count)
         end
 
         -- 离线收益 UI 仅由登录结算 RPC 打开，打工开始时不显示零收益汇总
-        local ownerPawn = self.Player -- 当前宠物拥有者 Pawn
+        local ownerPawn = self._OwnerPawn or self.Player -- 当前宠物拥有者 Pawn
         local ownerHasAuthority = ownerPawn and ownerPawn:HasAuthority() or false -- 拥有者 Pawn 是否为服务端权威实例
         --[[ output log disabled ]]
         --[[ output log disabled ]]
@@ -3158,6 +3158,7 @@ function Pet:ApplyPetScale(baseScale)
         --[[ output log disabled ]]
     else
         --[[ output log disabled ]]
+        self._FallbackSkeletalMeshScaled = false
         local MeshClass = nil -- 客户端骨骼网格组件类型，用于兜底缩放
         local findClassOk, findClassError = pcall(function()
             MeshClass = UGCObjectUtility.FindClass("SkeletalMeshComponent")
@@ -3235,6 +3236,7 @@ function Pet:ApplyPetScale(baseScale)
                         --[[ output log disabled ]]
                     end
                 end
+                self._FallbackSkeletalMeshScaled = (scaledCount > 0)
                 --[[ output log disabled ]]
             else
                 ugcprint("【Pet+ApplyPetScale】错误: 获取骨骼网格组件列表失败")
@@ -3274,6 +3276,10 @@ end
 ---@param retryCount number 当前重试次数
 function Pet:RetryScaleDisplayMesh(finalScale, retryCount)
     --[[ output log disabled ]]
+    if UE and UE.IsValid and not UE.IsValid(self) then
+        self.ScaleRetryTimer = nil
+        return
+    end
     local hasAuthority = self and self:HasAuthority() or false -- 当前宠物实例是否具有服务端权限
     local currentRetryCount = tonumber(retryCount) or 1 -- 当前缩放重试次数
     local retrySucceeded = false -- 本次是否成功缩放显示组件
@@ -3283,7 +3289,10 @@ function Pet:RetryScaleDisplayMesh(finalScale, retryCount)
         --[[ output log disabled ]]
     elseif currentRetryCount > 5 then
         self.ScaleRetryTimer = nil
-        ugcprint("【Pet+RetryScaleDisplayMesh】错误: 客户端显示组件连续5次未就绪，停止重试")
+        if self._FallbackSkeletalMeshScaled == true then
+            return
+        end
+        ugcprint("【Pet+RetryScaleDisplayMesh】错误: 客户端显示组件连续5次未就绪，停止重试, actor=" .. tostring(self))
     else
         --[[ output log disabled ]]
         local retryBottomAnchorZ = GetActorBottomZ(self) -- 本次显示网格重试前的底部世界 Z
@@ -3544,7 +3553,15 @@ function Pet:CalculateWorkRates()
             local source = ({[1.5]="完美打工", [2]="完美打工·体型 5", [2.5]="完美打工·季卡", [3]="完美打工·至尊区"})[winningTier] or "完美打工"
             local extra = perfectGoldMul - winningTier
             WorkRateSnapshot.Record(trace, "other", source, otherGoldRate - extra, otherExpRate)
-            if extra > 0 then WorkRateSnapshot.Record(trace, "other", "完美加成·星级与词缀", otherGoldRate, otherExpRate) end
+            if extra > 0 then
+                if petPools.starPerfectAdd ~= 0 then
+                    local starLv = (petPools.info and petPools.info.starLevel) or 0
+                    WorkRateSnapshot.Record(trace, "other", string.format("完美打工·星魂（%d星）", starLv), otherGoldRate - petPools.affixPerfectAdd, otherExpRate)
+                end
+                if petPools.affixPerfectAdd ~= 0 then
+                    WorkRateSnapshot.Record(trace, "other", "完美打工·词缀", otherGoldRate, otherExpRate)
+                end
+            end
         end
         -- ugcprint("[Pet+CalculateWorkRates] 完美打工加成: perfectGoldMul=" .. perfectGoldMul .. ", otherGoldRate=" .. otherGoldRate)
     end
@@ -3561,7 +3578,7 @@ function Pet:CalculateWorkRates()
         -- ugcprint("[Pet+CalculateWorkRates] 体型5加成: otherGoldRate=" .. otherGoldRate)
     end
     local nowSec = TimeUtils.GetCurrentTimeSec()
-    local incomeDeadline = UGCAttributeSystem.GetGameAttributeValue(player, "WorkIncomeTime")
+    local incomeDeadline = UGCAttributeSystem.GetGameAttributeValue(player, "WorkIncomeTime") or 0
     -- B4. 打工收益卡
     if nowSec <= incomeDeadline then
         otherGoldRate = otherGoldRate + 0.5
@@ -3593,18 +3610,28 @@ function Pet:CalculateWorkRates()
         -- ugcprint("[Pet+CalculateWorkRates] 缩小惩罚: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     end
 
-    -- B8. 打工收益倍率加成属性（来自装备/道具等外部系统）
+    -- B8. 打工收益倍率加成属性（来自天赋等外部系统）
     if petWorkIncomeRateAdd ~= 0 then
         otherGoldRate = otherGoldRate + petWorkIncomeRateAdd
         otherExpRate = otherExpRate + petWorkIncomeRateAdd
-        if trace then WorkRateSnapshot.Record(trace, "other", "打工收益加成", otherGoldRate, otherExpRate) end
+        if trace then WorkRateSnapshot.Record(trace, "other", "天赋·打工收益", otherGoldRate, otherExpRate) end
         -- ugcprint("[Pet+CalculateWorkRates] 打工收益倍率加成: petWorkIncomeRateAdd=" .. tostring(petWorkIncomeRateAdd) .. ", otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
     end
     -- ugcprint("[Pet+CalculateWorkRates] 乘区B结束: otherGoldRate=" .. otherGoldRate .. ", otherExpRate=" .. otherExpRate)
 
     local incense = require("Script.Common.ShopItemService").Rate(ownerCtrlForWork) -- 香炉只在最终收益乘一次
-    local finalGoldRate = (permGoldRate + otherGoldRate - 1)*incense
-    local finalExpRate = (permExpRate + otherExpRate - 1)*incense
+    local baseGoldRate = permGoldRate + otherGoldRate - 1
+    local baseExpRate = permExpRate + otherExpRate - 1
+    if trace then
+        trace.incense = incense -- 已计入基础属性，展示时不能再乘。
+        trace.baseGold = math.max(0, baseGoldRate)
+        trace.baseExp = math.max(0, baseExpRate)
+        -- 与 WorkGold 一致，临时照料本身不触发称号额外倍率。
+        trace.titlePerfect = accPoolsForWork.autoCarePermanent == true
+            or (hunger >= 90 and cleanliness >= 90 and health >= 90 and mood >= 90)
+    end
+    local finalGoldRate = baseGoldRate * incense
+    local finalExpRate = baseExpRate * incense
     --ugcprint("【Pet+CalculateWorkRates】数据: player=" .. tostring(player) .. ", IsSupremeArea=" .. tostring(isSupremeArea) .. ", PermGoldRate=" .. tostring(permGoldRate) .. ", OtherGoldRate=" .. tostring(otherGoldRate) .. ", PermExpRate=" .. tostring(permExpRate) .. ", OtherExpRate=" .. tostring(otherExpRate) .. ", FinalGoldRate=" .. tostring(finalGoldRate) .. ", FinalExpRate=" .. tostring(finalExpRate))
 
     UGCAttributeSystem.SetGameAttributeValue(self, "GoldRate", finalGoldRate)
@@ -3828,7 +3855,7 @@ function Pet:EndWork()
         if stopWorkReason == "StatusCritical" then
             local ownerPC = self.PlayerController
             if not ownerPC then
-                local ownerPawn = self.Player or UGCActorComponentUtility.GetOwner(self)
+                local ownerPawn = self._OwnerPawn or self.Player or UGCActorComponentUtility.GetOwner(self)
                 if ownerPawn then
                     ownerPC = UGCGameSystem.GetPlayerControllerByPlayerPawn(ownerPawn)
                 end
@@ -4049,10 +4076,11 @@ function Pet:ReceiveBeginPlay()
         end)
         if stateOk and localState then
             UGCPlayerState = localState
-            self.Player = localState.PlayerPawn
+            -- self.Player 蓝图属性类型为 ABP_PlayerPawn_C*，工程 Pawn 为 UGCPlayerPawn_C，仅在 Lua 侧缓存 _OwnerPawn 避免类型不匹配触发 LuaExtend_FetchValue
+            self._OwnerPawn = localState.PlayerPawn
         end
     end
-    self.Player = GetOwnerPawn(self)
+    self._OwnerPawn = GetOwnerPawn(self) or self._OwnerPawn
     self.IsWorking = false
     self._playersInUITrigger = {} -- 记录当前处于UI触发器范围内的玩家控制器。
     self:RegisterWorkStatusStopDelegates()
@@ -4108,14 +4136,14 @@ function Pet:ReceiveBeginPlay()
             pcall(function()
                 local owner = UGCActorComponentUtility.GetOwner(self)
                 if owner then
-                    self.Player = owner
-                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者(GetOwner)=" .. tostring(self.Player))
-                elseif not self.Player then
-                    -- GetOwner返回nil且当前self.Player也为nil，用GetOwnerPawn兜底
-                    self.Player = GetOwnerPawn(self)
-                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者(GetOwnerPawn兜底)=" .. tostring(self.Player))
+                    self._OwnerPawn = owner
+                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者(GetOwner)=" .. tostring(self._OwnerPawn))
+                elseif not self._OwnerPawn then
+                    -- GetOwner返回nil且当前self._OwnerPawn也为nil，用GetOwnerPawn兜底
+                    self._OwnerPawn = GetOwnerPawn(self)
+                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者(GetOwnerPawn兜底)=" .. tostring(self._OwnerPawn))
                 else
-                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者保持原值=" .. tostring(self.Player))
+                    -- ugcprint("[Pet+ReceiveBeginPlay+DelayDelegate] 宠物拥有者保持原值=" .. tostring(self._OwnerPawn))
                 end
             end)
 
@@ -4287,8 +4315,8 @@ function Pet:ReceiveEndPlay()
 
     -- 清理PetSizeAddRate属性变化代理
     if self.PetSizeAddRateDelegate then
-        if self.Player then
-            UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self.Player, "PetSizeAddRate", self.PetSizeAddRateDelegate)
+        if self._OwnerPawn or self.Player then
+            UGCAttributeSystem.RemoveGameAttributeChangedDelegate(self._OwnerPawn or self.Player, "PetSizeAddRate", self.PetSizeAddRateDelegate)
         end
         self.PetSizeAddRateDelegate = nil
         -- ugcprint("[Pet+ReceiveEndPlay] PetSizeAddRateDelegate已清理")
@@ -4307,7 +4335,7 @@ function Pet:ReceiveEndPlay()
     self:RemoveHeadDisplayWidget()
 
     -- 虚空保护期间不移除仓库数据，避免宠物掉落销毁时被误判为玩家主动删除。
-    local owner = UGCActorComponentUtility.GetOwner(self) or self.Player
+    local owner = UGCActorComponentUtility.GetOwner(self) or self._OwnerPawn or self.Player
     local preserveWarehouseData = self._FollowVoidRecoveryActive == true
     if not preserveWarehouseData and tonumber(UGCAttributeSystem.GetGameAttributeValue(self, "Behavior")) == 1
         and self.IsWorking ~= true then

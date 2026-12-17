@@ -139,6 +139,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "PastureFirst", "FullGarden" },
+        Passive = { Type = "SingleWorkGoldAdd", Value = 0.04, Scope = "SinglePet" },
     },
     {
         PetKey = "1003",
@@ -152,6 +153,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "PastureFirst", "FullGarden" },
+        Passive = { Type = "SingleCharmAdd", Value = 0.05, Scope = "SinglePet" },
     },
     {
         PetKey = "1004",
@@ -165,6 +167,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "PastureFirst", "FullGarden" },
+        Passive = { Type = "SingleOfflineIncomeAdd", Value = 0.05, Scope = "SinglePet" },
     },
     {
         PetKey = "1005",
@@ -178,6 +181,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "FullGarden" },
+        Passive = { Type = "SingleWorkExpAdd", Value = 0.04, Scope = "SinglePet" },
     },
     {
         PetKey = "1006",
@@ -191,6 +195,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "FullGarden" },
+        Passive = { Type = "SingleWorkGoldAdd", Value = 0.04, Scope = "SinglePet" },
     },
     {
         PetKey = "1007",
@@ -204,6 +209,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "PastureFirst", "FullGarden" },
+        Passive = { Type = "StatusDecayReduce", Value = 0.06, Scope = "SinglePet" },
     },
     {
         PetKey = "1008",
@@ -217,6 +223,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "FullGarden" },
+        Passive = { Type = "SingleWorkTimeReduce", Value = 0.3, Scope = "SinglePet" },
     },
     {
         PetKey = "1009",
@@ -230,6 +237,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "FullGarden" },
+        Passive = { Type = "SingleCharmAdd", Value = 0.05, Scope = "SinglePet" },
     },
     {
         PetKey = "1010",
@@ -243,6 +251,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "FullGarden" },
+        Passive = { Type = "SingleWorkExpAdd", Value = 0.04, Scope = "SinglePet" },
     },
     {
         PetKey = "1011",
@@ -256,6 +265,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "FullGarden" },
+        Passive = { Type = "StatusDecayReduce", Value = 0.06, Scope = "SinglePet" },
     },
     {
         PetKey = "1012",
@@ -269,6 +279,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "PastureFirst", "FullGarden" },
+        Passive = { Type = "SingleWorkTimeReduce", Value = 0.3, Scope = "SinglePet" },
     },
     {
         PetKey = "5005",
@@ -282,6 +293,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "FullGarden" },
+        Passive = { Type = "SingleWorkGoldAndExpAdd", Value = 0.04, Scope = "SinglePet" },
     },
 
     -- ==================== Tier_2 灵韵珍宠（4 只：显式保留老宠 500/+150 魅力保底） ====================
@@ -299,6 +311,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = {},
+        Passive = { Type = "SingleOfflineIncomeAdd", Value = 0.08, Scope = "SinglePet" },
     },
     {
         PetKey = "5002",
@@ -314,6 +327,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "ThreeSpirits" },
+        Passive = { Type = "SingleWorkGoldAdd", Value = 0.07, Scope = "SinglePet" },
     },
     {
         PetKey = "5000",
@@ -329,6 +343,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "ThreeSpirits" },
+        Passive = { Type = "SingleWorkTimeReduce", Value = 0.5, Scope = "SinglePet" },
     },
     {
         PetKey = "5001",
@@ -344,22 +359,10 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "ThreeSpirits" },
+        Passive = { Type = "SingleCharmAdd", Value = 0.08, Scope = "SinglePet" },
     },
 
-    -- ==================== Tier_3 祥瑞灵兽（6 只：山海 6 宠，每级魅力升至 +160） ====================
-    {
-        PetKey = "5006",
-        PoolId = 5006,
-        ModelName = "Naiwa",
-        DisplayName = "奶泡蛙",
-        PetPath = "Asset/Blueprint/Prefabs/Monsters/Naiwa/NaiwaA.NaiwaA_C",
-        IconPath = "Asset/TuPian/TouXiang/T_Naiwa_Icon.T_Naiwa_Icon",
-        TierId = "Tier_3",
-        RarityGroup = "SSR",
-        ExclusiveShardId = 0,
-        SynthShardCount = 0,
-        Bonds = { "ShanHai" },
-    },
+    -- ==================== Tier_3 祥瑞灵兽（山海 5 宠，每级魅力升至 +160；5006 奶泡蛙已移除） ====================
     {
         PetKey = "5007",
         PoolId = 5007,
@@ -372,6 +375,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "ShanHai" },
+        Passive = { Type = "SingleWorkExpAdd", Value = 0.10, Scope = "SinglePet" },
     },
     {
         PetKey = "5008",
@@ -385,6 +389,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "ShanHai" },
+        Passive = { Type = "StatusDecayReduce", Value = 0.15, Scope = "SinglePet" },
     },
     {
         PetKey = "5009",
@@ -398,6 +403,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "ShanHai" },
+        Passive = { Type = "SingleCharmAdd", Value = 0.12, Scope = "SinglePet" },
     },
     {
         PetKey = "5010",
@@ -411,6 +417,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "ShanHai" },
+        Passive = { Type = "SingleWorkTimeReduce", Value = 0.8, Scope = "SinglePet" },
     },
     {
         PetKey = "5011",
@@ -424,6 +431,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = { "ShanHai" },
+        Passive = { Type = "SingleWorkGoldAdd", Value = 0.09, Scope = "SinglePet" },
     },
     {
         PetKey = "5012",
@@ -437,6 +445,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = {},
+        Passive = { Type = "SingleWorkGoldAndExpAdd", Value = 0.07, Scope = "SinglePet" },
     },
     {
         PetKey = "5013",
@@ -450,6 +459,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = {},
+        Passive = { Type = "SingleOfflineIncomeAdd", Value = 0.12, Scope = "SinglePet" },
     },
     {
         PetKey = "5014",
@@ -463,6 +473,7 @@ PetMasterConfig.Pets = {
         ExclusiveShardId = 0,
         SynthShardCount = 0,
         Bonds = {},
+        Passive = { Type = "StatusDecayReduce", Value = 0.10, Scope = "SinglePet" },
     },
 
     -- ==================== Tier_4 星耀幻兽（6 只：S1 轮盘 SSR 新宠正式美术资源） ====================
@@ -803,9 +814,15 @@ function PetMasterConfig.FormatPassiveDescription(cfg)
     local val = tonumber(p.Value) or 0
     local pct = math.floor(val * 100 + 0.5)
     if p.Type == "SingleWorkGoldAdd" then
-        return string.format("本宠打工金币 +%d%%", pct)
+        return string.format("在场时本宠打工金币 +%d%%", pct)
     elseif p.Type == "SingleWorkExpAdd" then
-        return string.format("本宠打工经验 +%d%%", pct)
+        return string.format("在场时本宠打工经验 +%d%%", pct)
+    elseif p.Type == "SingleWorkGoldAndExpAdd" then
+        return string.format("在场时本宠打工金/经 +%d%%", pct)
+    elseif p.Type == "SingleCharmAdd" then
+        return string.format("在场时本宠魅力 +%d%%", pct)
+    elseif p.Type == "SingleWorkTimeReduce" then
+        return string.format("本宠打工耗时 -%.1f秒", val)
     elseif p.Type == "StatusDecayReduce" or p.Type == "SingleStatusDecayReduce" then
         return string.format("本宠四维衰减速度 -%d%%", pct)
     elseif p.Type == "SingleOfflineIncomeAdd" or p.Type == "SingleOfflineRewardAdd" then
