@@ -3467,7 +3467,7 @@ function CF_FWDRPC.ClientNotifyTempleUpgraded(self, templeId, newTier, displayNa
 end
 
 --- 客户端：单宠星魂突破结果通知
-function CF_FWDRPC.ClientNotifyStarUpResult(self, ok, msg, slotIndex, newStar)
+function CF_FWDRPC.ClientNotifyStarUpResult(self, ok, msg, slotIndex, newStar, failCode, universalShortage)
     if not self then return end
     local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
     if okEvt and UGCEventSystem then
@@ -3476,12 +3476,14 @@ function CF_FWDRPC.ClientNotifyStarUpResult(self, ok, msg, slotIndex, newStar)
             msg = tostring(msg or ""),
             slotIndex = tonumber(slotIndex) or 0,
             newStar = tonumber(newStar) or 0,
+            failCode = failCode ~= nil and tostring(failCode) or "",
+            universalShortage = math.max(0, math.floor(tonumber(universalShortage) or 0)),
         })
     end
 end
 
 --- 客户端：万能碎片 2.5:1 兑换 UR 专属碎片结果通知
-function CF_FWDRPC.ClientNotifyURShardConverted(self, ok, msg, urPetKey, gainedCount)
+function CF_FWDRPC.ClientNotifyURShardConverted(self, ok, msg, urPetKey, gainedCount, failCode, universalShortage)
     if not self then return end
     local okEvt, UGCEventSystem = pcall(require, "Script.Common.Utils.UGCEventSystem")
     if okEvt and UGCEventSystem then
@@ -3490,6 +3492,8 @@ function CF_FWDRPC.ClientNotifyURShardConverted(self, ok, msg, urPetKey, gainedC
             msg = tostring(msg or ""),
             urPetKey = tostring(urPetKey or ""),
             gainedCount = tonumber(gainedCount) or 0,
+            failCode = failCode ~= nil and tostring(failCode) or "",
+            universalShortage = math.max(0, math.floor(tonumber(universalShortage) or 0)),
         })
     end
 end

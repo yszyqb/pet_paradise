@@ -7,6 +7,7 @@ local Wheel = require("Script.Common.PetWheelService") -- 已接入轮盘商品
 local Capacity = require("Script.Common.Utils.BackpackCapacityHelper") -- 背包前置校验
 local Commodity = require("Script.Common.Utils.CommodityIconHelper") -- 官方购买确认
 local Motion = require("Script.Common.UI.UIMotionKit") -- 统一商店过渡
+local FullScreenHudGuard = require("Script.Common.UI.FullScreenHudGuard") -- 全屏界面原生HUD守卫
 local CurrencyFormatter = require("Script.Common.Utils.CurrencyFormatter") -- 金币大额单位格式化
 local BuyMax = require("Script.Blueprint.Prefabs.UI.ShanDian.QueRen.QueRen").BuyMax -- 余额与限购复用入口
 local visibility = ESlateVisibility -- 可见性枚举
@@ -55,13 +56,42 @@ local function checked(value, message)
     return value
 end
 
+local OVERLAY_SLOT_NAME = "UI.UISlot.MainUISlot_Low"
+local OVERLAY_SLOT_ZORDER = 10
+
+local function attachOverlaySlot(self)
+    local s = self and self._shopState
+    if not s or s.addedToSlot then return true end
+    local ok, err = pcall(function()
+        UGCWidgetManagerSystem.AddToSlot(self, OVERLAY_SLOT_NAME, OVERLAY_SLOT_ZORDER)
+    end)
+    if ok then
+        s.addedToSlot = true
+    end
+    log(self, "attachOverlaySlot", "slot=" .. OVERLAY_SLOT_NAME .. " z=" .. tostring(OVERLAY_SLOT_ZORDER) .. " ok=" .. tostring(ok) .. " err=" .. tostring(err))
+    return ok
+end
+
+local function detachOverlaySlot(self, s)
+    if not s or not s.addedToSlot then return end
+    s.addedToSlot = false
+    local ok, err = pcall(function()
+        UGCWidgetManagerSystem.RemoveFromSlot(self)
+    end)
+    log(self, "detachOverlaySlot", "slot=" .. OVERLAY_SLOT_NAME .. " ok=" .. tostring(ok) .. " err=" .. tostring(err))
+end
+
 -- 主界面预载和实际打开共用一次异步请求。预载只取类，不创建页面或查询商品。
 local shopPath = "Asset/Blueprint/Prefabs/UI/ShanDian/ShanDian_CWJB.ShanDian_CWJB_C"
-function Shop.LoadPage(pc, mode, owner, offerID)
+function Shop.LoadPage(pc, mode, owner, offerID, wantedQty, itemHint)
     if not pc or pc:HasAuthority() then return end
     local current = _G._ShanDianCWJB
     if current and UGCObjectUtility.IsObjectValid(current) and current._shopState then
-        if mode == "offer" then Shop.Offer(current, offerID) end
+        if mode == "offer" then
+            Shop.Offer(current, offerID)
+        elseif mode == "item" then
+            Shop.OpenProduct(current, offerID, wantedQty, itemHint)
+        end
         return
     end
     local pending = pc._shopClassRequest
@@ -69,12 +99,12 @@ function Shop.LoadPage(pc, mode, owner, offerID)
     -- 若引擎没有回调，下次点击可重新发起，旧回调按请求身份丢弃。
     if pending and now - pending.started < 15 then
         -- 主动打开优先于推荐，券入口必须保留券模式。
-        if mode == "voucher" or (mode == "main" and pending.mode ~= "voucher") or (mode and not pending.mode) then
-            pending.mode, pending.owner, pending.offerID = mode, owner, offerID
+        if mode == "voucher" or ((mode == "main" or mode == "item") and pending.mode ~= "voucher") or (mode and not pending.mode) then
+            pending.mode, pending.owner, pending.offerID, pending.wantedQty, pending.itemHint = mode, owner, offerID, wantedQty, itemHint
         end
         return
     end
-    local request = {mode=mode, owner=owner, offerID=offerID, started=now}
+    local request = {mode=mode, owner=owner, offerID=offerID, wantedQty=wantedQty, itemHint=itemHint, started=now}
     pc._shopClassRequest = request
     local function loaded(cls)
         if not UGCObjectUtility.IsObjectValid(pc) or pc._shopClassRequest ~= request then return end
@@ -94,9 +124,13 @@ function Shop.LoadPage(pc, mode, owner, offerID)
                 end
             elseif request.mode == "offer" then
                 page._offerID = request.offerID
+            elseif request.mode == "item" then
+                page._itemProductID = request.offerID
+                page._itemWantedQty = request.wantedQty
+                page._itemHint = request.itemHint
             end
             -- Construct 成功后由宿主登记引用，失败时不保留空页面。
-            page:AddToViewport(request.mode == "voucher" and 500 or request.mode == "offer" and 1500 or 1000)
+            page:AddToViewport(request.mode == "voucher" and 500 or (request.mode == "offer" or request.mode == "item") and 1500 or 1000)
             return request.mode
         end)
     end
@@ -302,7 +336,8 @@ local function listing(tab, filter)
             end
             add({name=cfg.Name, desc=cfg.Description, price=cfg.PreviewPrice, hint=hint,
                 icon=tab == 1 and giftIcons[i] or nil, card=tab == 1 and cfg.Art or nil,
-                art=tab == 2 and cfg.Art or nil, id=cfg.ProductID, direct=true, reason=cfg.Reason, limit=cfg.Limit, physical=cfg.ItemID})
+                art=tab == 2 and cfg.Art or nil, id=cfg.ProductID, direct=true, reason=cfg.Reason, limit=cfg.Limit,
+                physical=(cfg.Delivery ~= "UniversalShard") and cfg.ItemID or nil})
         end
     end
     if tab == 2 or tab == 3 then
@@ -543,7 +578,7 @@ local function quantity(self,item,q,wanted)
 end
 
 --- 查看详情，只产生报价快照，不提交订单。
-local function detail(self, item)
+local function detail(self, item, wantedQty)
     local s = self._shopState -- 当前详情选中项
     local q = snapshot(self, item) -- 最新可用价格
     local refresh=s.refreshing -- 限购同步时保留详情，避免重播入场
@@ -552,7 +587,11 @@ local function detail(self, item)
     art(self,prefix.."Art",icon(item))
     self[prefix.."Name"]:SetText(item.name)
     self[prefix.."Desc"]:SetText(q.desc)
-    self[prefix.."Hint"]:SetText(s.promo and item.reason or (item.reason==q.hint and "可随时在礼包商店购买" or q.hint))
+    local hintText = s.promo and item.reason or (item.reason==q.hint and "可随时在礼包商店购买" or q.hint)
+    if not s.promo and s.itemPopup and type(s.itemHint) == "string" and s.itemHint ~= "" then
+        hintText = s.itemHint
+    end
+    self[prefix.."Hint"]:SetText(hintText)
     self[prefix.."Price"]:SetText(q.label)
     if s.promo then
         local promoBlocked = q.soldOut or (q.block ~= nil)
@@ -564,7 +603,8 @@ local function detail(self, item)
             applyTextColor(buyTxt, promoBlocked and COLOR_SOLD_OUT_TEXT or COLOR_PRICE_TEXT_NORMAL)
         end
     else
-        quantity(self,item,q,refresh and s.quantity or 1)
+        local initQty = refresh and s.quantity or (tonumber(wantedQty) and math.max(1, math.floor(tonumber(wantedQty))) or 1)
+        quantity(self,item,q,initQty)
     end
     modal(self,true)
     refreshBalances(self)
@@ -674,9 +714,9 @@ local function buy(self)
     local count,current=quantity(self,item,q,wanted)
     if count<1 or count~=wanted or unit~=current then return "数量或价格变化，请重新确认" end
     local pc = checked(STExtraGameplayStatics.GetFirstPlayerController(self)) -- 当前购买人
-    modal(self, false)
-    s.popup=false
     if item.dialog then
+        modal(self, false)
+        s.popup=false
         dismiss(self)
         local path = "Asset/Blueprint/Prefabs/UI/ShanDian/QueRen/" .. item.dialog .. "." .. item.dialog .. "_C"
         local cls = checked(UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(path))) -- 已有确认页
@@ -704,6 +744,12 @@ local function buy(self)
         if blocked then Capacity.NotifyTip(pc, tip) return "背包容量不足或未知" end
     elseif not item.direct and not (item.wheel and Wheel.VOUCHER_PRODUCTS[item.id]) then
         return "拒绝未知商品"
+    end
+    if not s.itemPopup then
+        modal(self, false)
+        s.popup=false
+    else
+        s.itemBuyPendingPid = item.id
     end
     local key = icon(item) -- 统一商城图标
     Commodity.Buy(item.id, "/pet_paradise/Asset/UI/ShopFull/" .. key .. "." .. key, q.desc, count, "ShopController")
@@ -735,6 +781,7 @@ end
 function Shop.Unbind(self)
     local s = self._shopState -- 生命周期保护
     if not s then return end
+    detachOverlaySlot(self, s)
     if s.balanceTimer and UGCGameSystem and UGCGameSystem.ClearTimer then
         pcall(UGCGameSystem.ClearTimer, self, s.balanceTimer)
     end
@@ -780,7 +827,14 @@ function Shop.Close(self, reason)
         if self._shopState~=s then return end
         Shop.Unbind(self)
         guard(self,"Close",function()
-            Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C"))
+            if not (FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive()) then
+                Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C"))
+            end
+            pcall(function()
+                if self.RemoveFromViewport then
+                    self:RemoveFromViewport()
+                end
+            end)
             UGCWidgetManagerSystem.HideWidget(self)
             UGCWidgetManagerSystem.DestroyWidget(self)
         end)
@@ -836,13 +890,17 @@ function Shop.Bind(self, voucherMode)
         bind("ShopClose", function() Shop.Close(self,"Back") end)
         for i = 1, 4 do
             bind("ShopTab" .. i, function()
+                s.itemPopup, s.itemHint, s.itemBuyPendingPid = false, nil, nil
                 s.tab, s.page, s.filter = i, 1, 1
                 render(self)
             end)
         end
         for i = 1, 6 do
             local function selectCard() -- 读取此刻槽位，不使用旧商品
-                if s.visible[i] then detail(self, s.visible[i]) end
+                if s.visible[i] then
+                    s.itemPopup, s.itemHint, s.itemBuyPendingPid = false, nil, nil
+                    detail(self, s.visible[i])
+                end
             end
             bind("ShopCard" .. i, selectCard)
             if i <= 2 then bind("ShopPass" .. i, selectCard) end
@@ -860,7 +918,11 @@ function Shop.Bind(self, voucherMode)
         bind("ShopStandardBack",back,true)
         bind("ShopBuy",function()
             local item=s.selected
-            if item then s.promo=false detail(self,item) end
+            if item then
+                s.promo=false
+                s.itemPopup, s.itemHint, s.itemBuyPendingPid = false, nil, nil
+                detail(self,item)
+            end
         end,true)
         for key,step in pairs(steps) do
             local change=step -- 独立保存按钮步长
@@ -943,6 +1005,10 @@ function Shop.Bind(self, voucherMode)
                 local isLimitCode = resultOrSucceeded == 9960752
                 if isOk then
                     markLimitHit(pid, count, false)
+                    if s.itemPopup and s.itemBuyPendingPid and pid == s.itemBuyPendingPid then
+                        s.itemBuyPendingPid = nil
+                        Shop.Close(self, "ItemPurchased")
+                    end
                 elseif isLimitCode then
                     markLimitHit(pid, count, true)
                 end
@@ -967,7 +1033,9 @@ function Shop.Bind(self, voucherMode)
                 pcall(function() mgr.BuyProductResultDelegate:Add(s.onBuyProductResult, self) end)
             end
         end
-        Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C"))
+        if not (FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive()) then
+            Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C"))
+        end
         return "入场券模式=" .. tostring(voucherMode)
     end)
     if not ok then Shop.Unbind(self) end
@@ -989,6 +1057,40 @@ function Shop.Offer(self, id)
             end
         end
         return "找不到推荐项"
+    end)
+end
+
+--- 直接弹出指定商品编号的标准购买弹窗（例如升星碎片不足直购万能星魂碎片）。
+function Shop.OpenProduct(self, productID, wantedQty, itemHint)
+    return guard(self, "OpenProduct", function()
+        local s = checked(self._shopState)
+        if s.closing or s.voucher then return "跳过正在关闭或券模式页面" end
+        if s.dialog then dismiss(self) end
+        local targetID = tonumber(productID)
+        if not targetID then return "商品编号无效" end
+        local foundTab, foundIndex, foundItem = nil, nil, nil
+        for _, tab in ipairs({2, 1, 3, 4}) do
+            for i, item in ipairs(listing(tab, 1)) do
+                if item.id == targetID then
+                    foundTab, foundIndex, foundItem = tab, i, item
+                    break
+                end
+            end
+            if foundItem then break end
+        end
+        if not foundItem then return "找不到目标商品 " .. tostring(productID) end
+        s.promo = false
+        s.popup = true
+        s.itemPopup = true
+        s.itemHint = itemHint
+        s.itemBuyPendingPid = nil
+        s.tab, s.page, s.filter = foundTab, math.ceil(foundIndex / 6), 1
+        render(self)
+        detail(self, foundItem, wantedQty)
+        if FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive() then
+            attachOverlaySlot(self)
+        end
+        return targetID
     end)
 end
 

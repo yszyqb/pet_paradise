@@ -233,6 +233,9 @@ function ShanDian_CWJB:Construct()
         if self._offerID then
             self._shopState.popup=true
             Shop.Offer(self,self._offerID)
+        elseif self._itemProductID then
+            self._shopState.popup=true
+            Shop.OpenProduct(self,self._itemProductID,self._itemWantedQty,self._itemHint)
         end
     else
         self:RemoveFromParent()

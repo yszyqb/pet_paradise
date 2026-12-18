@@ -551,16 +551,18 @@ local function request(self,s,claim,fresh,attempt)
             s.stale=true
             s.error=type(err)=="string" and err~="" and err or "任务同步失败，请重试。"
             if claim then tip("本次领取未确认，请先核对进度。") end
-            if not claim and not s.snap.ready and attempt<2 and
-                (code=="wait" or code=="busy" or code=="missing" or code=="timeout") then
-                local scheduled,h=pcall(UGCGameSystem.SetTimer,self,function()
-                    s.syncRetry=nil
-                    if isLive(self,s) and not s.visit and not s.guideOpen and not s.busy then
-                        request(self,s,nil,true,attempt+1)
-                    end
-                end,attempt==0 and .7 or 1.4,false)
-                if scheduled and h then s.syncRetry=h end
-            end
+        end
+        -- 所有页签共用一份快照。领奖异常只补查，不重发领取请求。
+        local retryRead=not accepted and (code=="wait" or code=="busy" or code=="missing" or code=="timeout")
+        if attempt<2 and (s.snap.claimPending or (claim and s.stale) or retryRead) then
+            local scheduled,h=pcall(UGCGameSystem.SetTimer,self,function()
+                if not isLive(self,s) or serial~=s.serial then return end
+                s.syncRetry=nil
+                if not s.visit and not s.guideOpen and not s.busy then
+                    request(self,s,nil,true,attempt+1)
+                end
+            end,attempt==0 and .7 or (s.snap.claimPending and 2 or 1.4),false)
+            if scheduled and h then s.syncRetry=h end
         end
         render(self,s)
     end

@@ -2244,6 +2244,7 @@ local STAR_UP_BUSY_TIMEOUT_SEC = 2.5
 local STAR_CONFIRM_POS_SINGLE = { X = 605, Y = 778 }
 local STAR_CONFIRM_POS_DUAL = { X = 406, Y = 778 }
 local STAR_UREX_POS_DUAL = { X = 804, Y = 778 }
+local UNIVERSAL_SHARD_PRODUCT_ID = 9000130
 
 local function StarNowSec()
     if os and os.clock then
@@ -2722,6 +2723,26 @@ function text1:OnPhase2SyncedForStarUp()
     end
 end
 
+function text1:OpenUniversalShardPurchase(shortage, isUR)
+    local pc = GetPlayerControllerAndPetState()
+    if not pc then
+        return false
+    end
+    local needCount = math.max(1, math.floor(tonumber(shortage) or 1))
+    local hint = isUR == true
+        and string.format("UR宠需5:2兑换专属碎片，还差 %d 个万能碎片", needCount)
+        or string.format("本次升星还差 %d 个万能碎片", needCount)
+    ugcprint("【text1+OpenUniversalShardPurchase】打开万能碎片购买界面: ProductID=" .. tostring(UNIVERSAL_SHARD_PRODUCT_ID) .. ", Need=" .. tostring(needCount) .. ", IsUR=" .. tostring(isUR == true))
+    local ok, err = pcall(function()
+        require("Script.Common.ShopController").LoadPage(pc, "item", nil, UNIVERSAL_SHARD_PRODUCT_ID, needCount, hint)
+    end)
+    if not ok then
+        ugcprint("【text1+OpenUniversalShardPurchase】错误: " .. tostring(err))
+        return false
+    end
+    return true
+end
+
 function text1:OnPetStarUpResult(ev)
     self:ClearStarUpBusy()
     self:RefreshWarehouseGrid(true)
@@ -2748,6 +2769,13 @@ function text1:OnPetStarUpResult(ev)
             end
         end
     end
+    if type(ev) == "table" and ev.ok ~= true and ev.failCode == "insufficient_shards"
+        and (tonumber(ev.universalShortage) or 0) > 0
+        and IsPanelVisible(self:ResolveStarWidget("Panel_StarUpOverlay")) then
+        local ctx = self:GetSelectedStarUpContext()
+        local isUR = (ctx and ctx.cfg and ctx.cfg.RarityGroup == "UR") == true
+        self:OpenUniversalShardPurchase(ev.universalShortage, isUR)
+    end
 end
 
 function text1:OnURShardConverted(ev)
@@ -2767,6 +2795,11 @@ function text1:OnURShardConverted(ev)
                 end, 1.0)
             end)
         end
+    end
+    if type(ev) == "table" and ev.ok ~= true and ev.failCode == "insufficient_universal"
+        and (tonumber(ev.universalShortage) or 0) > 0
+        and IsPanelVisible(self:ResolveStarWidget("Panel_URExchangePopup")) then
+        self:OpenUniversalShardPurchase(ev.universalShortage, true)
     end
 end
 

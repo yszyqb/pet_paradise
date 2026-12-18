@@ -162,6 +162,24 @@ function PetStarService.ComputeStarConsumePlan(cfg, curStar, haveExcl, haveUniv,
     return { ok = true, isUR = false, cost = cost, needExcl = useExcl, needUniv = needUniv }
 end
 
+--- 计算升星所缺的万能碎片数量（非 UR 直接取差值；UR 按 5:2 向上取整组后扣减现有万能）
+function PetStarService.ComputeUniversalShortageForPlan(cfg, curStar, haveExcl, haveUniv, plan)
+    if not plan or plan.ok == true then
+        return 0
+    end
+    if plan.isUR == true then
+        local shortageExcl = math.max(0, math.floor(tonumber(plan.shortage) or 0))
+        if shortageExcl <= 0 then
+            return 0
+        end
+        local needGroups = math.ceil(shortageExcl / PetStarService.UR_EXCHANGE_EXCLUSIVE_PER_UNIT)
+        local needUniv = needGroups * PetStarService.UR_EXCHANGE_UNIVERSAL_PER_UNIT
+        local univ = math.max(0, math.floor(tonumber(haveUniv) or 0))
+        return math.max(0, needUniv - univ)
+    end
+    return math.max(0, math.floor(tonumber(plan.shortage) or 0))
+end
+
 --- 广播单只宠物的 1~5 星星环粒子状态到全部在线客户端
 function PetStarService.BroadcastStarAura(petActor, starLevel)
     if not petActor or not UnrealNetwork or not UnrealNetwork.CallUnrealRPC or not UGCGameSystem or not UGCGameSystem.GetAllPlayerController then
@@ -334,9 +352,11 @@ function PetStarService.HandlePetStarUp(controller, petSlotIndex, useUniversal)
     local allowUniv = (useUniversal ~= false)
     local plan = PetStarService.ComputeStarConsumePlan(ctx.cfg, ctx.curStar, haveExcl, haveUniv, allowUniv)
     if not plan.ok then
+        local universalShortage = PetStarService.ComputeUniversalShortageForPlan(ctx.cfg, ctx.curStar, haveExcl, haveUniv, plan)
+        SyncPhase2ToClient(controller)
         SendTip(controller, plan.reason)
         pcall(function()
-            UnrealNetwork.CallUnrealRPC(controller, controller, "FWDRPC_Call", "ClientNotifyStarUpResult", false, plan.reason, ctx.slotIdx, ctx.curStar)
+            UnrealNetwork.CallUnrealRPC(controller, controller, "FWDRPC_Call", "ClientNotifyStarUpResult", false, plan.reason, ctx.slotIdx, ctx.curStar, "insufficient_shards", universalShortage)
         end)
         return false, "insufficient_shards"
     end
@@ -534,10 +554,12 @@ function PetStarService.HandleConvertUniversalToURShard(controller, urPetKey, gr
     local gainExcl = groups * PetStarService.UR_EXCHANGE_EXCLUSIVE_PER_UNIT
     local haveUniv = state.SoulWallet and (tonumber(state.SoulWallet.UniversalSoulShard) or 0) or 0
     if haveUniv < needUniv then
+        local universalShortage = math.max(0, needUniv - haveUniv)
         local msg = string.format("万能星魂碎片不足（需要 %d，当前 %d）", needUniv, haveUniv)
+        SyncPhase2ToClient(controller)
         SendTip(controller, msg)
         pcall(function()
-            UnrealNetwork.CallUnrealRPC(controller, controller, "FWDRPC_Call", "ClientNotifyURShardConverted", false, msg, key, 0)
+            UnrealNetwork.CallUnrealRPC(controller, controller, "FWDRPC_Call", "ClientNotifyURShardConverted", false, msg, key, 0, "insufficient_universal", universalShortage)
         end)
         return false, "insufficient_universal"
     end
