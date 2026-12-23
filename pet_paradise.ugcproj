@@ -8,7 +8,7 @@ ProjectShortPath=/pet_paradise/
 StartMapName=/pet_paradise/UGCmap
 MapMode=0
 bIsBigWorld=0
-Version=1.39.13.16232
+Version=1.39.13.16231
 UpdateVersion=10
 GameModePath=/pet_paradise/Asset/Blueprint/UGCGameMode.UGCGameMode_C
 SourceTemplateDisplayName=
@@ -76,13 +76,13 @@ UGCReservedAction_07=
 UGCReservedAction_08=
 
 [JobOption]
-LastJobId=-1
+LastJobId=600152994
 LastWindowsJobId=-1
 LastAndroidJobId=-1
 LastIOSJobId=-1
-PakOnly=0
-LastSkipBake=False
-LastTargetPlatform=LinuxServer
+PakOnly=1
+LastSkipBake=True
+LastTargetPlatform=LinuxServer+Android_ETC2+IOS+OpenHarmony_ETC2
 
 [UGCUploadOption]
 PlatformIndex=0
