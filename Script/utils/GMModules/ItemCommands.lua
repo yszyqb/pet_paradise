@@ -442,7 +442,7 @@ local KIT_FIELD = "PIETestSupplyV1"
 local LOCK = { id = 8310083, name = "定魂锁", target = 200 }
 local STONE = { id = 8310084, name = "神话洗练石", target = 100 }
 local KEEP = { id = 8310085, name = "转生保级符", target = 30 }
-local CRYSTAL = { id = 8320045, name = "转生晶石", target = 10000 }
+local CRYSTAL = { id = 8310110, name = "转生晶石", target = 10000 }
 local PRESETS = { Start = { STONE, LOCK, KEEP, CRYSTAL }, Wash = { STONE }, Entry = { LOCK }, Reborn = { KEEP, CRYSTAL } }
 local kitBusy = false
 

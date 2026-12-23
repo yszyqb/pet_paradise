@@ -624,9 +624,14 @@ function UGCPlayerController:ReceiveBeginPlay()
     local OBTimerDelegate = ObjectExtend.CreateDelegate(self, function()
         -- 开局统一回到项目默认主界面布局：先清空模块内记录再加载（新一局/重连后布局状态未知），
         -- 走 WidgetLayoutHelper 保证幂等、失败重试，并避免与教程/百科等临时布局互相覆盖。
-        local layoutApplied, layoutError = WidgetLayoutHelper.Reset("UGCPlayerController:OBTimer")
-        if not layoutApplied then
-            ugcprint("【UGCPlayerController+OBTimer】错误: 默认主界面布局应用失败, error=" .. tostring(layoutError))
+        local hudGuardOk, FullScreenHudGuard = pcall(require, "Script.Common.UI.FullScreenHudGuard")
+        if not (hudGuardOk and FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive()) then
+            local layoutApplied, layoutError = WidgetLayoutHelper.Reset("UGCPlayerController:OBTimer")
+            if not layoutApplied then
+                ugcprint("【UGCPlayerController+OBTimer】错误: 默认主界面布局应用失败, error=" .. tostring(layoutError))
+            end
+        else
+            ugcprint("【UGCPlayerController+OBTimer】分支: 当前存在活跃全屏UI，跳过默认主界面布局重置")
         end
         -- 登录后主界面已就绪：恢复此前因 HUD 未就绪而延后的孵化展示（无排队项时安全返回）。
         local hatchQueueOk, PetHatchQueue = pcall(require, "Script.Common.Utils.PetHatchQueue")

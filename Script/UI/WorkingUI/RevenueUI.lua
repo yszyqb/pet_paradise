@@ -61,8 +61,7 @@ end
 
 ---@return nil 无返回值
 function RevenueUI:Construct()
-	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("RevenueUI") end)
 	self:LuaInit();
 	local funcName = "Construct" -- 当前函数名
 	--[[ output log disabled ]]
@@ -162,6 +161,10 @@ end
 
 -- end
 
+function RevenueUI:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("RevenueUI") end)
+end
+
 -- [Editor Generated Lua] function define Begin:
 function RevenueUI:LuaInit()
 	if self.bInitDoOnce then
@@ -191,8 +194,7 @@ function RevenueUI:Button_57_OnClicked()
 	local destroyOk, destroyError = pcall(function() -- 销毁面板的保护执行结果
 		UGCWidgetManagerSystem.DestroyWidget(self)
 	end)
-	-- 关闭离线收益界面后必须恢复默认主界面布局，否则 HUD 会停留在 ShanDian（带攻击键的原生布局）。
-	WidgetLayoutHelper.RestoreDefault("RevenueUI:Close")
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("RevenueUI") end)
 	ugcprint("【RevenueUI+" .. funcName .. "】出口: hideOk=" .. tostring(hideOk) .. ", hideError=" .. tostring(hideError) .. ", destroyOk=" .. tostring(destroyOk) .. ", destroyError=" .. tostring(destroyError))
 	return nil;
 end

@@ -6,6 +6,7 @@ local FirstAdoptPet = { bInitDoOnce = false }
 
 
 function FirstAdoptPet:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("FirstAdoptPet") end)
 	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.Button_39, self)
 	self:LuaInit();
 	self.Button_39.OnClicked:Add(self.Button_39_OnClicked, self);
@@ -53,5 +54,9 @@ function FirstAdoptPet:Button_39_OnClicked()
 end
 
 -- [Editor Generated Lua] function define End;
+
+function FirstAdoptPet:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("FirstAdoptPet") end)
+end
 
 return FirstAdoptPet

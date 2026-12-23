@@ -138,6 +138,7 @@ function ChonWuFuHua:SetModelName(modelName)
 end
 
 function ChonWuFuHua:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("ChonWuFuHua") end)
 	self:LuaInit();
 	-- 说明：此处原先硬编码加载 'Asset/Pet3D/NewTextureRenderTarget2D'，但该资产在工程中并不存在，
 	-- 每次打开界面都会触发 LogStreaming/LogLinker/LogUObjectGlobals 三条报错，而 if RT then 恒不成立，
@@ -226,6 +227,7 @@ end
 
 ---UI关闭时销毁3D展示模型（直接调用，在客户端本地执行，与Create一致）
 function ChonWuFuHua:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ChonWuFuHua") end)
 	--[[ output log disabled ]]
 	local PlayerController = UGCGameSystem.GetLocalPlayerController()
 	if PlayerController then

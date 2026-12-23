@@ -16,6 +16,7 @@ local LimitedLog = require("Script.Common.Utils.LimitedLog") -- 持续回调日�
 local CommodityIconHelper = require("Script.Common.Utils.CommodityIconHelper") -- 绿洲币商品图标路径解析（官方二级确认弹窗用）
 
 function QueRenCWJB:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("QueRenCWJB") end)
     --[[ output log disabled ]]
 	self:LuaInit();
 	self.Button_75.OnReleased:Add(self.Button_75_OnReleased, self);
@@ -128,6 +129,7 @@ end
 
 
 local function CloseSelf(self)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRenCWJB") end)
 	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
@@ -202,5 +204,9 @@ end
 
 
 -- [Editor Generated Lua] function define End;
+
+function QueRenCWJB:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRenCWJB") end)
+end
 
 return QueRenCWJB

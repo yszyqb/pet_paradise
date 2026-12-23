@@ -109,6 +109,7 @@ local RidePetSelector = require("Script.Common.Ride.RidePetSelector")
 local PetMasterConfig = require("Script.Common.PetMasterConfig") -- 全 30 宠配置与仓库 36 槽常量真源
 local MaxPetSlotCount = PetMasterConfig.WAREHOUSE_SLOT_COUNT -- 36 槽上限
 function AreaPetChoice:Construct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("AreaPetChoice") end)
     UIUtils.ApplyPetChoiceHeader(self)
 	self:InitMotion()
     --[[ output log disabled ]]
@@ -293,6 +294,7 @@ function AreaPetChoice:LuaInit()
 	-- [Editor Generated Lua] BindingEvent End;
 end
 function AreaPetChoice:Close_OnClicked()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("AreaPetChoice") end)
     --[[ output log disabled ]]
     _G._RideSelectedPet = nil
     _G._RidePetChoiceWidget = nil
@@ -541,6 +543,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function AreaPetChoice:Destruct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("AreaPetChoice") end)
 	UIMotionKit.Release(self)
 end
 

@@ -43,6 +43,9 @@ PetProgressionCalc.TEMPLE_CONFIG = {
     [5] = { 1.15, 1.35, 1.60, 1.90, 2.20 }, -- 离线倍增仪：离线收益倍率（5阶解锁离线掉落）
 }
 
+-- 时空沙漏 1~5 阶直接缩短单次打工耗时（秒），同时保留上方 MinLimit 下限突破
+PetProgressionCalc.TEMPLE_WORK_TIME_REDUCE = { 0.5, 1.0, 1.5, 2.0, 3.0 }
+
 PetProgressionCalc.STAR_CONFIG = {
     [0] = { goldAdd = 0.00, expAdd = 0.00, charmAdd = 0.00, timeReduce = 0.0, perfectMulAdd = 0.0 },
     [1] = { goldAdd = 0.15, expAdd = 0.15, charmAdd = 0.20, timeReduce = 0.0, perfectMulAdd = 0.0 },
@@ -618,6 +621,7 @@ function PetProgressionCalc.GetAccountPools(pc, context)
         affixHighQualityAdd = dex.affixHighQualityAdd,
         chaosSupremeAura = dex.chaosSupremeAura,
         workMinLimit = math.max(PetProgressionCalc.HARD_MIN_WORK_DURATION, workMinLimit),
+        templeWorkTimeReduce = (t3Lv > 0 and PetProgressionCalc.TEMPLE_WORK_TIME_REDUCE[t3Lv]) or 0,
         temple3CritChance = (t3Lv >= 5) and 0.10 or 0,
         offlineTempleMul = offlineTempleMul,
         offlineDropUnlocked = t5Lv >= 5,
@@ -837,6 +841,7 @@ function PetProgressionCalc.GetWorkDuration(pc, pet, playerPawn, context)
     local talentReduce = math.max(0, SafeGetAttr(pawn, "PetWorkTimeReduceTotal", 0))
     local rawDuration = PetProgressionCalc.BASE_WORK_DURATION
         - talentReduce
+        - (acc.templeWorkTimeReduce or 0)
         - (petPools.passiveTimeReduce or 0)
         - petPools.starTimeReduce
         - petPools.rebirthTimeReduce

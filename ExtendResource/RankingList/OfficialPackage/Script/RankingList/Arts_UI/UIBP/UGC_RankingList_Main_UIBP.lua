@@ -24,6 +24,7 @@
 local UGC_RankingList_Main_UIBP = { bInitDoOnce = false } 
 
 function UGC_RankingList_Main_UIBP:Construct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("RankingList") end)
     ugcprint("UGC_RankingList_Main_UIBP:Construct");
     self:InitBindEvent();
     self:PreLoadUI();
@@ -108,6 +109,7 @@ function UGC_RankingList_Main_UIBP:InitBindEvent()
 end
 
 function UGC_RankingList_Main_UIBP:Close()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("RankingList") end)
     self:SetVisibility(ESlateVisibility.Collapsed);
 end
 
@@ -151,6 +153,7 @@ end
 -- end
 
 function UGC_RankingList_Main_UIBP:Destruct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("RankingList") end)
     --- 计时器销毁
     if self.RankTimer ~= nil then
         Timer.RemoveTimer(self.RankTimer);

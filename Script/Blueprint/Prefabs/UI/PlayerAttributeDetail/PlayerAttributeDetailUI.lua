@@ -219,8 +219,7 @@ function PlayerAttributeDetailUI:Construct()
             close.OnClicked:Add(self.CloseButton_OnClicked, self)
             self._boundProfileClose = close
         end
-        local layout = UGCGameSystem.GetUGCResourcesFullPath("Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C")
-        WidgetLayoutHelper.SetLayout(layout)
+        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("PlayerAttributeDetailUI") end)
         self._profileTabs = self._profileTabs or {}
         for i = 1, 4 do
             local page, button = i, widget(self, "ProfileTab" .. i)
@@ -253,6 +252,7 @@ function PlayerAttributeDetailUI:Construct()
 end
 
 function PlayerAttributeDetailUI:Destruct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PlayerAttributeDetailUI") end)
     release(self)
 end
 
@@ -265,8 +265,7 @@ function PlayerAttributeDetailUI:CloseButton_OnClicked()
     end
     release(self)
     local closeOk, closeError = pcall(function() -- UI隐藏和销毁结果。
-        local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	    WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
+        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PlayerAttributeDetailUI") end)
         UGCWidgetManagerSystem.HideWidget(self)
         UGCWidgetManagerSystem.DestroyWidget(self)
     end)

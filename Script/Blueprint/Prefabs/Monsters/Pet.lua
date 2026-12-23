@@ -2878,12 +2878,12 @@ function Pet:StartWork(workArea, count)
         end)
         -- ugcprint("[Pet+StartWork] 步骤3完成, ok=" .. tostring(insertModeOk) .. ", err=" .. tostring(insertModeErr))
 
-        -- 0.6秒间隔更新打工进度
+        -- 0.2秒间隔更新打工进度（收窄离散步长，消除 4.5s/4.0s/3.5s/2.0s 目标耗时观感偏差）
         -- ugcprint("[Pet+StartWork] 步骤4: 创建SetWorkTimer")
         local setWorkOk, setWorkErr = pcall(function()
             self.SetWorkTimer = UGCGameSystem.SetTimer(self, function()
                 self:Timer()
-            end, 0.6, true)
+            end, 0.2, true)
         end)
         -- ugcprint("[Pet+StartWork] 步骤4完成, ok=" .. tostring(setWorkOk) .. ", timer=" .. tostring(self.SetWorkTimer))
 
@@ -3683,8 +3683,8 @@ function Pet:Timer()
     -- 获取宠物拥有者玩家，统一由 PetProgressionCalc 计算单次打工耗时
     local player = UGCActorComponentUtility.GetOwner(self)
     local workDuration = PetProgressionCalc.GetWorkDuration(timerOwnerController, self, player)
-    -- 每0.6秒的递增步长 = 0.6 / workDuration，使TimerCount在workDuration秒后达到1.0
-    local increment = 0.6 / workDuration
+    -- 每0.2秒的递增步长 = 0.2 / workDuration，使TimerCount在workDuration秒后达到1.0
+    local increment = 0.2 / workDuration
     -- ugcprint("[Pet+Timer] workDuration=" .. tostring(workDuration) .. "s, increment=" .. tostring(increment))
 
     self.TimerCount = self.TimerCount + increment

@@ -154,6 +154,11 @@ end
 --- @param controller UGCPlayerController_C 当前玩家控制器
 --- @return boolean restored 是否成功发起游玩布局恢复
 local function RestoreGameplayWidgetLayout(controller)
+    local okGuard, FullScreenHudGuard = pcall(require, "Script.Common.UI.FullScreenHudGuard")
+    if okGuard and FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive() then
+        ugcprint("【NewPlayerTutorial+RestoreGameplayWidgetLayout】分支: 当前存在活跃全屏UI，跳过恢复游玩布局")
+        return true
+    end
     return ApplyTutorialLayout(controller, GAMEPLAY_WIDGET_LAYOUT_PATH, "NewPlayerTutorial:RestoreGameplayWidgetLayout", "NewPlayerTutorial:RestoreGameplayRetry")
 end
 

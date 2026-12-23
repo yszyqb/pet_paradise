@@ -438,6 +438,25 @@ end
 
 -- ==================== PendingRewardItems 统一满包排队与补发 ====================
 
+-- 旧/虚拟策划物品 ID → 权威物编实体 ID 兼容映射（用于待发队列、旧存档与任务迁移）
+Phase2ArchiveHelper.LEGACY_ITEM_ID_MAP = {
+    [8320007] = 8310083, -- 定魂锁
+    [8320008] = 8310084, -- 神话洗练石
+    [8320009] = 8310085, -- 转生保级符
+    [8320013] = 8310108, -- 轮盘单抽券
+    [8320014] = 8310109, -- 轮盘十连券
+    [8320031] = 8310106, -- SSR 新宠自选箱
+    [8320032] = 8310107, -- UR 至尊神兽自选箱
+    [8320041] = 8310111, -- 定魂锁碎片
+    [8320042] = 8310112, -- 神话洗练碎片
+    [8320045] = 8310110, -- 转生晶石
+}
+
+function Phase2ArchiveHelper.NormalizeItemId(itemId)
+    local id = ToSafeNonNegativeInt(itemId, 0)
+    return Phase2ArchiveHelper.LEGACY_ITEM_ID_MAP[id] or id
+end
+
 --- 将实体道具推入统一满包补发队列（同 ItemID + 同 source 合并计数）
 --- @param state table
 --- @param itemId number
@@ -447,7 +466,7 @@ function Phase2ArchiveHelper.EnqueuePendingReward(state, itemId, count, source)
     if type(state) ~= "table" then
         return false
     end
-    local id = ToSafeNonNegativeInt(itemId, 0)
+    local id = Phase2ArchiveHelper.NormalizeItemId(itemId)
     local qty = ToSafeNonNegativeInt(count, 0)
     if id <= 0 or qty <= 0 then
         return false
@@ -478,7 +497,7 @@ end
 --- @return number grantedCount
 --- @return number queuedCount
 function Phase2ArchiveHelper.GrantItemOrEnqueue(playerPawn, controller, itemId, count, source)
-    local id = ToSafeNonNegativeInt(itemId, 0)
+    local id = Phase2ArchiveHelper.NormalizeItemId(itemId)
     local qty = ToSafeNonNegativeInt(count, 0)
     if id <= 0 or qty <= 0 then
         return "Invalid", 0, 0
@@ -504,7 +523,7 @@ function Phase2ArchiveHelper.GrantItemOrEnqueue(playerPawn, controller, itemId, 
 end
 
 -- 图鉴称号的组合奖只认实际到账差额。物品已添加后接口仍可能抛错。
-local dexItems = { DexMilestone_5 = 8310008, DexMilestone_10 = 8320031, DexMilestone_15 = 8320032 }
+local dexItems = { DexMilestone_5 = 8310008, DexMilestone_10 = 8310106, DexMilestone_15 = 8310107 }
 local function VerifiedDexCount(owner, id)
     local ok, n = pcall(function() return UGCBackpackSystemV2.GetItemCountV2(owner, id) end)
     if ok and type(n) == "number" and n >= 0 and n < math.huge and n == math.floor(n) then return n end
@@ -543,7 +562,7 @@ function Phase2ArchiveHelper.FlushPendingRewards(playerPawn, controller)
     local flushedCount = 0
     local nextQueue = {}
     for _, entry in ipairs(state.PendingRewardItems) do
-        local id = ToSafeNonNegativeInt(entry.itemId, 0)
+        local id = Phase2ArchiveHelper.NormalizeItemId(entry.itemId)
         local qty = ToSafeNonNegativeInt(entry.count, 0)
         if id > 0 and qty > 0 then
             local granted, confirmRequired
@@ -569,6 +588,35 @@ function Phase2ArchiveHelper.FlushPendingRewards(playerPawn, controller)
     end
     state.PendingRewardItems = nextQueue
     return flushedCount, #nextQueue
+end
+
+--- 一次性幂等迁移老存档 WorkMaterials 中的 8320041/8320042/8320045 到实体背包 8310111/8310112/8310110
+--- @param playerPawn userdata|nil
+--- @param controller userdata|table
+--- @return number migratedCount 实际迁入数量之和
+function Phase2ArchiveHelper.MigrateWorkMaterialsToBackpack(playerPawn, controller)
+    local state = Phase2ArchiveHelper.GetControllerState(controller)
+    if not state or type(state.WorkMaterials) ~= "table" then
+        return 0
+    end
+    local map = {
+        ["8320041"] = 8310111, -- 定魂锁碎片
+        ["8320042"] = 8310112, -- 神话洗练碎片
+        ["8320045"] = 8310110, -- 转生晶石
+    }
+    local migrated = 0
+    for oldKey, newId in pairs(map) do
+        local qty = ToSafeNonNegativeInt(state.WorkMaterials[oldKey], 0)
+        local numQty = ToSafeNonNegativeInt(state.WorkMaterials[tonumber(oldKey)], 0)
+        local total = qty + numQty
+        if total > 0 then
+            Phase2ArchiveHelper.GrantItemOrEnqueue(playerPawn, controller, newId, total, "MigrateWorkMat_" .. oldKey)
+            state.WorkMaterials[oldKey] = nil
+            state.WorkMaterials[tonumber(oldKey)] = nil
+            migrated = migrated + total
+        end
+    end
+    return migrated
 end
 
 -- ==================== 纯 Lua 运行时宠物元数据注册表 ====================

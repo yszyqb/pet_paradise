@@ -131,6 +131,7 @@ end
 
 local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function PetChoice:Construct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("PetChoice") end)
     UIUtils.ApplyPetChoiceHeader(self)
     GuideTargets.Choice("Work", self)
     if GuideTargets.Forced() then
@@ -388,6 +389,7 @@ function PetChoice:LuaInit()
 end
 function PetChoice:Close_OnClicked()
     if GuideTargets.Forced() then return end
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PetChoice") end)
     UGCGameSystem.SetMouseCursorShowState(false)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -589,6 +591,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function PetChoice:Destruct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PetChoice") end)
     GuideTargets.CloseChoice(self)
 	UIMotionKit.Release(self)
 end

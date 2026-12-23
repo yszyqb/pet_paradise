@@ -37,7 +37,7 @@ local MAIN_UI_WIDGET_LAYOUT_PATH = 'Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCW
 ---@return nil
 function MainHelpUI:Construct()
 	self:InitMotion()
-	WidgetLayoutHelper.SetLayout(HELP_SHOP_LAYOUT_PATH, "MainHelpUI:Construct")
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("MainHelpUI") end)
 	local HasAuthority = self and self.HasAuthority and self:HasAuthority() or false -- 当前UI对象的端侧权限状态
 	ugcprint("【MainHelpUI+Construct】入口: self=" .. tostring(self) .. ", HasAuthority=" .. tostring(HasAuthority))
 	self:LuaInit()
@@ -479,7 +479,10 @@ function MainHelpUI:_ReleaseLayoutOnce(reason)
 		end
 	end
 
-	if tutorialOwned then
+	local okG, guard = pcall(require, "Script.Common.UI.FullScreenHudGuard")
+	if okG and guard and guard.Exit then
+		pcall(guard.Exit, "MainHelpUI")
+	elseif tutorialOwned then
 		WidgetLayoutHelper.SetLayout(MAIN_UI_WIDGET_LAYOUT_PATH, reason) -- 教程打开：恢复 MainUIClass 核定的游玩布局
 	else
 		WidgetLayoutHelper.RestoreDefault(reason) -- 普通百科入口：保持原有默认布局恢复

@@ -67,6 +67,81 @@ FullScreenHudGuard.NATIVE_HUD_WIDGET_NAMES = NATIVE_HUD_WIDGET_NAMES
 
 local _activeTags = {}
 local _hidOpenShopByGuard = false
+local _hiddenNativeExtras = {}
+
+local MAIN_CONTROL_HIDE_PATHS = {
+    { "MainControlBaseUI", "ChatAndChatPanelCanvas" },
+    { "MainControlBaseUI", "CanvasEnterSetting" },
+    { "MainControlBaseUI", "Canvas_Speaker" },
+    { "MainControlBaseUI", "Canvas_Microphone" },
+    { "MainControlBaseUI", "CanvasPanel_MiniMapAndSetting" },
+    { "MainControlBaseUI", "CanvasPanel_BackpackPanel" },
+}
+
+local DYNAMIC_NATIVE_CLASSES = {
+    "/Game/BluePrints/ControlInput/SwitchWeaponSlot_Mode2.SwitchWeaponSlot_Mode2_C",
+    "/Game/UMG/UI_Logic/LobbyChat/LobbyChat_BP.LobbyChat_BP_C",
+}
+
+local function CollapseNativeExtra(w)
+    if not IsValidWidget(w) then return end
+    if _hiddenNativeExtras[w] == nil then
+        local prev = nil
+        pcall(function() prev = w:GetVisibility() end)
+        _hiddenNativeExtras[w] = prev
+    end
+    NativeHudHider.Collapse(w)
+end
+
+local function CollapseDeepAndDynamicNativeHud()
+    pcall(function()
+        if UGCWidgetManagerSystem and UGCWidgetManagerSystem.GetMainControlUI then
+            local mc = UGCWidgetManagerSystem.GetMainControlUI()
+            if IsValidWidget(mc) then
+                for _, path in ipairs(MAIN_CONTROL_HIDE_PATHS) do
+                    local cur = mc
+                    for _, seg in ipairs(path) do
+                        if not cur then break end
+                        cur = NativeHudHider.FindChild(cur, seg)
+                    end
+                    if cur then CollapseNativeExtra(cur) end
+                end
+            end
+        end
+    end)
+    pcall(function()
+        if GameplayStatics and GameplayStatics.GetAllWidgetsOfClass then
+            for _, clsPath in ipairs(DYNAMIC_NATIVE_CLASSES) do
+                local cls = UE and UE.LoadClass and UE.LoadClass(clsPath) or nil
+                if cls then
+                    local ok, list = pcall(GameplayStatics.GetAllWidgetsOfClass, nil, cls, false)
+                    if ok and list then
+                        for i = 1, #list do
+                            CollapseNativeExtra(list[i])
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function RestoreDeepAndDynamicNativeHud()
+    for w, prevVis in pairs(_hiddenNativeExtras) do
+        if IsValidWidget(w) then
+            pcall(function()
+                if UUGCBlueprintFunctionLibrary and UUGCBlueprintFunctionLibrary.AddAdvancedCollapsedCount then
+                    UUGCBlueprintFunctionLibrary.AddAdvancedCollapsedCount(w, -1)
+                end
+            end)
+            pcall(function() if w.SetAdvancedCollapsed then w:SetAdvancedCollapsed(false) end end)
+            if prevVis ~= nil then
+                pcall(function() w:SetVisibility(prevVis) end)
+            end
+        end
+    end
+    _hiddenNativeExtras = {}
+end
 
 local function IsValidWidget(w)
     if not w then
@@ -121,6 +196,7 @@ function FullScreenHudGuard.Enter(tag)
         if _G and _G._UGCWidgetLayout then
             CollapseLayoutRoot(_G._UGCWidgetLayout)
         end
+        CollapseDeepAndDynamicNativeHud()
         local openShop = _G and _G._OpenShopWidget or nil
         if IsValidWidget(openShop) and openShop.SetVisibility then
             local vis = ESlateVisibility and ESlateVisibility.Collapsed or (UE and UE.ESlateVisibility and UE.ESlateVisibility.Collapsed)
@@ -153,6 +229,7 @@ function FullScreenHudGuard.Exit(tag)
             end
         end
         WidgetLayoutHelper.ForceSetLayout(defaultPath, "FullScreenExit_" .. key)
+        RestoreDeepAndDynamicNativeHud()
         if _hidOpenShopByGuard then
             local openShop = _G and _G._OpenShopWidget or nil
             if IsValidWidget(openShop) and openShop.SetVisibility then
@@ -191,10 +268,20 @@ function FullScreenHudGuard.ReturnToTask(page)
     if resume and not pcall(resume) then ugcprint('[TaskCenter] 返回任务页时回调异常') end
 end
 
+--- 供复用实例再次打开时幂等调用（防止重入漏藏原生 HUD）
+function FullScreenHudGuard.EnsureHidden(tag)
+    FullScreenHudGuard.Enter(tag)
+    if _G and _G._UGCWidgetLayout then
+        CollapseLayoutRoot(_G._UGCWidgetLayout)
+    end
+    CollapseDeepAndDynamicNativeHud()
+end
+
 --- 重置内部状态（仅离线单元测试使用）
 function FullScreenHudGuard._ResetForTest()
     _activeTags = {}
     _hidOpenShopByGuard = false
+    _hiddenNativeExtras = {}
 end
 
 return FullScreenHudGuard

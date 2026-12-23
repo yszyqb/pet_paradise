@@ -273,6 +273,11 @@ local function ApplyButtonTexture(btn, tex)
 end
 
 local function ReadTicketCounts(pc)
+    -- 优先读服务端随 Phase2StateSynced 下发的权威券数（消除扣券同帧 RPC 到达时客户端背包 V2 复制滞后）
+    if pc and type(pc._ClientTicketCounts) == "table" then
+        return math.max(0, math.floor(tonumber(pc._ClientTicketCounts.single) or 0)),
+               math.max(0, math.floor(tonumber(pc._ClientTicketCounts.ten) or 0))
+    end
     if not pc or not UGCBackpackSystemV2 or not UGCBackpackSystemV2.GetItemCountV2 then
         return 0, 0
     end
@@ -443,6 +448,7 @@ function WBP_PetWheel:Construct()
     UGCEventSystem:AddListener("WheelVoucherPurchased", WBP_PetWheel.OnVoucherPurchased, self)
     UGCEventSystem:AddListener("WheelNeedPurchase", WBP_PetWheel.OnNeedPurchase, self)
     UGCEventSystem:AddListener("WheelSpinResult", WBP_PetWheel.OnSpinResultReceived, self)
+    self:BindBackpackDelegates()
 
     self:BuildStaticTexts()
     self:SwitchTab("pool", true)
@@ -772,7 +778,54 @@ function WBP_PetWheel:RefreshSandShop()
     end
 end
 
+function WBP_PetWheel:BindBackpackDelegates()
+    if self._bpDelegateBound then return end
+    local pc = GetLocalPC()
+    if not pc or not UGCBackpackSystemV2 or not UGCBackpackSystemV2.GetBackpackComponentV2 then return end
+    local ok, bp = pcall(UGCBackpackSystemV2.GetBackpackComponentV2, pc)
+    if not ok or not bp then return end
+    self._bpComp = bp
+    self._onBpChanged = function()
+        if not IsWidgetAlive(self) or self._isClosing then return end
+        local localPc = GetLocalPC()
+        if localPc and UGCBackpackSystemV2 and UGCBackpackSystemV2.GetItemCountV2 then
+            local ok1, c1 = pcall(UGCBackpackSystemV2.GetItemCountV2, localPc, PetWheelService.ITEM_TICKET_SINGLE)
+            local ok2, c2 = pcall(UGCBackpackSystemV2.GetItemCountV2, localPc, PetWheelService.ITEM_TICKET_TEN)
+            if ok1 and ok2 then
+                localPc._ClientTicketCounts = {
+                    single = math.max(0, math.floor(tonumber(c1) or 0)),
+                    ten = math.max(0, math.floor(tonumber(c2) or 0)),
+                }
+            end
+        end
+        self:RefreshAll()
+    end
+    for _, dname in ipairs({ "ItemChangeDelegateV2", "ItemAddDelegateV2", "ItemRemoveDelegateV2" }) do
+        pcall(function()
+            local d = bp[dname]
+            if d and d.Add then d:Add(self._onBpChanged, self) end
+        end)
+    end
+    self._bpDelegateBound = true
+end
+
+function WBP_PetWheel:UnbindBackpackDelegates()
+    if not self._bpDelegateBound then return end
+    self._bpDelegateBound = false
+    local bp, cb = self._bpComp, self._onBpChanged
+    self._bpComp, self._onBpChanged = nil, nil
+    if bp and cb then
+        for _, dname in ipairs({ "ItemChangeDelegateV2", "ItemAddDelegateV2", "ItemRemoveDelegateV2" }) do
+            pcall(function()
+                local d = bp[dname]
+                if d and d.Remove then d:Remove(cb, self) end
+            end)
+        end
+    end
+end
+
 function WBP_PetWheel:UnbindEventListeners()
+    self:UnbindBackpackDelegates()
     UGCEventSystem:RemoveListener("Phase2StateSynced", WBP_PetWheel.OnPhase2Synced, self)
     UGCEventSystem:RemoveListener("WheelVoucherPurchased", WBP_PetWheel.OnVoucherPurchased, self)
     UGCEventSystem:RemoveListener("WheelNeedPurchase", WBP_PetWheel.OnNeedPurchase, self)
@@ -1023,7 +1076,9 @@ function WBP_PetWheel:ShowResultPopup(payload)
                 end
             end
 
-            local line = string.format("#%d [格%d] %s", i, r.slot or 0, tostring(r.title or ""))
+            local line = (#results > 1)
+                and string.format("%d. %s", i, tostring(r.title or ""))
+                or tostring(r.title or "")
             if r.triggeredPity == "UR" then
                 line = line .. " 【大保底】"
             elseif r.triggeredPity == "SSR" then
@@ -1083,6 +1138,7 @@ function WBP_PetWheel:OnCloseResultPopup()
         done = true
         self._closingResult = false
         SafeSetVisibility(self:GetW("Panel_ResultPopup"), GetVisEnum("Collapsed"))
+        self:RefreshAll()
         local pc = GetLocalPC()
         if pc and type(self._pendingHatches) == "table" then
             for _, h in ipairs(self._pendingHatches) do

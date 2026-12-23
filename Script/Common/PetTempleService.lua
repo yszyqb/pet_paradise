@@ -74,14 +74,14 @@ PetTempleService.TEMPLE_DEFINITIONS = {
         name = "时空沙漏",
         maxTier = 5,
         icon = PetTempleService.UI_TEXTURES.TempleIcons[3],
-        summaryTitle = "打工耗时下限",
-        shortDesc = "突破默认5秒下限，5阶解锁10%双倍打工暴击",
+        summaryTitle = "打工减时与下限",
+        shortDesc = "直接缩短全宠打工耗时并突破5秒下限，5阶解锁10%双倍暴击",
         tiers = {
-            { tier = 1, productId = 9000211, itemId = 1211, price = 60,   label = "耗时下限 4.5s",             desc = "永久激活时空沙漏1阶：全宠打工耗时下限降至4.5秒" },
-            { tier = 2, productId = 9000212, itemId = 1212, price = 150,  label = "耗时下限 4.0s",             desc = "永久激活时空沙漏2阶：全宠打工耗时下限降至4.0秒" },
-            { tier = 3, productId = 9000213, itemId = 1213, price = 300,  label = "耗时下限 3.5s",             desc = "永久激活时空沙漏3阶：全宠打工耗时下限降至3.5秒" },
-            { tier = 4, productId = 9000214, itemId = 1214, price = 600,  label = "耗时下限 3.0s",             desc = "永久激活时空沙漏4阶：全宠打工耗时下限降至3.0秒" },
-            { tier = 5, productId = 9000215, itemId = 1215, price = 1200, label = "下限 2.0s + 10%双倍暴击", desc = "永久激活时空沙漏5阶：耗时下限2.0秒并附10%双倍暴击" },
+            { tier = 1, productId = 9000211, itemId = 1211, price = 60,   label = "耗时-0.5s / 下限4.5s",       desc = "永久激活时空沙漏1阶：全宠打工耗时-0.5秒，耗时下限降至4.5秒" },
+            { tier = 2, productId = 9000212, itemId = 1212, price = 150,  label = "耗时-1.0s / 下限4.0s",       desc = "永久激活时空沙漏2阶：全宠打工耗时-1.0秒，耗时下限降至4.0秒" },
+            { tier = 3, productId = 9000213, itemId = 1213, price = 300,  label = "耗时-1.5s / 下限3.5s",       desc = "永久激活时空沙漏3阶：全宠打工耗时-1.5秒，耗时下限降至3.5秒" },
+            { tier = 4, productId = 9000214, itemId = 1214, price = 600,  label = "耗时-2.0s / 下限3.0s",       desc = "永久激活时空沙漏4阶：全宠打工耗时-2.0秒，耗时下限降至3.0秒" },
+            { tier = 5, productId = 9000215, itemId = 1215, price = 1200, label = "-3.0s/下限2.0s+10%暴击",    desc = "永久激活时空沙漏5阶：全宠打工耗时-3.0秒，下限2.0秒并附10%双倍暴击" },
         },
     },
     {
@@ -254,6 +254,7 @@ function PetTempleService.BuildTempleSummary(controllerOrState)
     local goldPct = t1 > 0 and math.floor((PetProgressionCalc.TEMPLE_CONFIG[1][t1] or 0) * 100 + 0.5) or 0
     local expPct = t2 > 0 and math.floor((PetProgressionCalc.TEMPLE_CONFIG[2][t2] or 0) * 100 + 0.5) or 0
     local minDur = t3 > 0 and (PetProgressionCalc.TEMPLE_CONFIG[3][t3] or 5.0) or 5.0
+    local workTimeReduce = (t3 > 0 and PetProgressionCalc.TEMPLE_WORK_TIME_REDUCE) and (PetProgressionCalc.TEMPLE_WORK_TIME_REDUCE[t3] or 0) or 0
     local critPct = (t3 >= 5) and 10 or 0
     local combatPct = t4 > 0 and math.floor((PetProgressionCalc.TEMPLE_CONFIG[4][t4] or 0) * 100 + 0.5) or 0
     local offlinePct = t5 > 0 and math.floor((PetProgressionCalc.TEMPLE_CONFIG[5][t5] or 1.0) * 100 + 0.5) or 100
@@ -265,6 +266,7 @@ function PetTempleService.BuildTempleSummary(controllerOrState)
         goldBonusPct = goldPct,
         expBonusPct = expPct,
         workMinLimit = minDur,
+        workTimeReduce = workTimeReduce,
         critChancePct = critPct,
         combatBonusPct = combatPct,
         offlineMulPct = offlinePct,

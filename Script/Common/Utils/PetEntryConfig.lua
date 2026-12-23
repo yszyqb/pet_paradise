@@ -136,8 +136,8 @@ PetEntryConfig.MAX_LOCK_COUNT = 3
 PetEntryConfig.ITEMS = {
     SoulLock = 8310083,           -- 定魂锁
     MythStone = 8310084,          -- 神话洗练石
-    SoulLockFragment = 8320041,   -- 定魂锁碎片（来源：打工区掉落）
-    MythStoneFragment = 8320042,  -- 神话洗练碎片（来源：打工区掉落）
+    SoulLockFragment = 8310111,   -- 定魂锁碎片（已实体化，原 8320041）
+    MythStoneFragment = 8310112,  -- 神话洗练碎片（已实体化，原 8320042）
 }
 
 -- 数值精度：0.001 = 0.1%

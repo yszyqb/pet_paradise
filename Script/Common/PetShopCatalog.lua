@@ -2,16 +2,16 @@
 --- 礼包始终在架，推荐条件独立；动态奖励须在服务端结算前确定并记账。
 --- 新道具编号仅指物品，不能代替官方商品编号。
 local PetShopCatalog = {Gifts = {
-{Name = "每日特惠", ProductID = 9000101, PreviewPrice = 60, Description = "轮盘单抽券×1、定魂锁×1、幸运星砂×10、最高区基础金币×20", Art = "T_ShopG0", Period = "Day", Limit = 1, Rewards = {[8310083] = 1, [8320013] = 1, StarSand = 10, MaxAreaBaseGold = 20}},
+{Name = "每日特惠", ProductID = 9000101, PreviewPrice = 60, Description = "轮盘单抽券×1、定魂锁×1、幸运星砂×10、最高区基础金币×20", Art = "T_ShopG0", Period = "Day", Limit = 1, Rewards = {[8310083] = 1, [8310108] = 1, StarSand = 10, MaxAreaBaseGold = 20}},
 {Name = "每日养成包", ProductID = 9000102, PreviewPrice = 380, Description = "时空聚宝令×1、星辉直升丹×1、神话洗练石×2", Art = "T_ShopG1", Period = "Day", Limit = 1, Rewards = {[8310086] = 1, [8310088] = 1, [8310084] = 2}},
-{Name = "每日抽卡包", ProductID = 9000103, PreviewPrice = 600, Description = "轮盘单抽券×8、神话洗练石×4、定魂锁×6", Art = "T_ShopG2", Period = "Day", Limit = 1, Rewards = {[8310083] = 6, [8310084] = 4, [8320013] = 8}},
-{Name = "每周十连包", ProductID = 9000104, PreviewPrice = 1320, Description = "轮盘十连券×1、超级时空聚宝令×1、万能星魂碎片×50、神话洗练石×4", Art = "T_ShopG3", Period = "Week", Limit = 1, Rewards = {[8310089] = 1, [8310084] = 4, [8320014] = 1, UniversalShard = 50}},
+{Name = "每日抽卡包", ProductID = 9000103, PreviewPrice = 600, Description = "轮盘单抽券×8、神话洗练石×4、定魂锁×6", Art = "T_ShopG2", Period = "Day", Limit = 1, Rewards = {[8310083] = 6, [8310084] = 4, [8310108] = 8}},
+{Name = "每周十连包", ProductID = 9000104, PreviewPrice = 1320, Description = "轮盘十连券×1、超级时空聚宝令×1、万能星魂碎片×50、神话洗练石×4", Art = "T_ShopG3", Period = "Week", Limit = 1, Rewards = {[8310089] = 1, [8310084] = 4, [8310109] = 1, UniversalShard = 50}},
 {Name = "每周洗练包", ProductID = 9000105, PreviewPrice = 2800, Description = "神话洗练石×25、定魂锁×30、最高区基础金币×200、转生保级符×4", Art = "T_ShopG4", Period = "Week", Limit = 1, Rewards = {[8310083] = 30, [8310084] = 25, [8310085] = 4, MaxAreaBaseGold = 200}},
-{Name = "每周星魂包", ProductID = 9000106, PreviewPrice = 5080, Description = "万能星魂碎片×200、轮盘十连券×3、超级时空聚宝令×5、狂暴聚宝香炉×5", Art = "T_ShopG5", Period = "Week", Limit = 1, Rewards = {[8310089] = 5, [8310092] = 5, [8320014] = 3, UniversalShard = 200}},
+{Name = "每周星魂包", ProductID = 9000106, PreviewPrice = 5080, Description = "万能星魂碎片×200、轮盘十连券×3、超级时空聚宝令×5、狂暴聚宝香炉×5", Art = "T_ShopG5", Period = "Week", Limit = 1, Rewards = {[8310089] = 5, [8310092] = 5, [8310109] = 3, UniversalShard = 200}},
 {Name = "破茧飞升礼", ProductID = 9000111, PreviewPrice = 460, Description = "转生保级符×2、星辉直升丹×2", Art = "T_ShopG6", Reason = "首次完成 1、5、10 或 15 转", Period = "Week", Limit = 1, Rewards = {[8310086] = 2, [8310085] = 2}},
 {Name = "天命红词礼", ProductID = 9000112, PreviewPrice = 450, Description = "定魂锁×10、神话洗练石×4", Art = "T_ShopG7", Reason = "洗出橙色或红色词条，定魂锁不足", Period = "Week", Limit = 1, Rewards = {[8310083] = 10, [8310084] = 4}},
 {Name = "羁绊临门礼", ProductID = 9000113, PreviewPrice = 720, Description = "当前羁绊缺少的 SSR 宠物×1、魅力皇冠×3、时空聚宝令×2", Art = "T_ShopG8", Reason = "图鉴羁绊还差最后一只宠物", Period = "Week", Limit = 1, Rewards = {[8310088] = 2, [8310093] = 3, MissingBondSSR = 1}},
-{Name = "非酋护航礼", ProductID = 9000114, PreviewPrice = 490, Description = "轮盘十连券×1、万能星魂碎片×30", Art = "T_ShopG9", Reason = "轮盘累计 40 抽未出 UR", Period = "Week", Limit = 1, Rewards = {[8320014] = 1, UniversalShard = 30}},
+{Name = "非酋护航礼", ProductID = 9000114, PreviewPrice = 490, Description = "轮盘十连券×1、万能星魂碎片×30", Art = "T_ShopG9", Reason = "轮盘累计 40 抽未出 UR", Period = "Week", Limit = 1, Rewards = {[8310109] = 1, UniversalShard = 30}},
 {Name = "新域拓荒礼", ProductID = 9000115, PreviewPrice = 520, Description = "时空聚宝令×3、经验洪流卷轴×2", Art = "T_ShopG10", Reason = "首次解锁 11、15、18 或 20 区", Period = "Week", Limit = 1, Rewards = {[8310087] = 2, [8310088] = 3}},
 {Name = "冲榜反超礼", ProductID = 9000116, PreviewPrice = 1060, Description = "魅力皇冠×6、超级时空聚宝令×1、狂暴聚宝香炉×1", Art = "T_ShopG11", Reason = "与前十或榜首的差距不超过 15%", Period = "Week", Limit = 1, Rewards = {[8310089] = 1, [8310092] = 1, [8310093] = 6}}
 }, NewItems = {

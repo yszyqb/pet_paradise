@@ -155,9 +155,7 @@ function TianFu:Construct()
 
 	self:InitMotion()
 	--ugcprint("【TianFu+Construct】=== 开始[天赋UI构建] ===")
-	local shopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	--ugcprint(string.format("【TianFu+Construct】数据层: shopLayoutPath=%s", tostring(shopLayoutPath)))
-	WidgetLayoutHelper.SetLayout(shopLayoutPath)
+	FullScreenHudGuard.Enter("TianFu")
 	--ugcprint("【TianFu+Construct】分支: 已切换和平主界面控件布局")
 
 	self.PlayerController = STExtraGameplayStatics.GetFirstPlayerController(self)
@@ -717,10 +715,7 @@ end
 
 function TianFu:Image_422_OnMouseButtonDownEvent(MyGeometry, MouseEvent, ReturnValue)
 	--ugcprint(string.format("【TianFu+Image_422_OnMouseButtonDownEvent】=== 开始[关闭天赋UI] ===, MyGeometry=%s, MouseEvent=%s, ReturnValue=%s", tostring(MyGeometry), tostring(MouseEvent), tostring(ReturnValue)))
-	local defaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	--ugcprint(string.format("【TianFu+Image_422_OnMouseButtonDownEvent】数据层: defaultLayoutPath=%s", tostring(defaultLayoutPath)))
-	if not self.TaskReturnTicket or not FullScreenHudGuard.IsActive() then WidgetLayoutHelper.SetLayout(defaultLayoutPath) end
-	--ugcprint("【TianFu+Image_422_OnMouseButtonDownEvent】分支: 已恢复默认主界面控件布局")
+	FullScreenHudGuard.Exit("TianFu")
 	UGCWidgetManagerSystem.HideWidget(self)
 	FullScreenHudGuard.ReturnToTask(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
@@ -872,6 +867,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function TianFu:Destruct()
+	FullScreenHudGuard.Exit("TianFu")
 	FullScreenHudGuard.ReturnToTask(self)
 	UIMotionKit.Release(self)
 end

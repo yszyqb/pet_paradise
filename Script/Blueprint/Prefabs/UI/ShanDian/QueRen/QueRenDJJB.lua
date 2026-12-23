@@ -18,6 +18,7 @@ local CommodityIconHelper = require("Script.Common.Utils.CommodityIconHelper") -
 local BuyMax = require("Script.Blueprint.Prefabs.UI.ShanDian.QueRen.QueRen").BuyMax -- G8 最大数量统一工具（与 QueRen.lua 共用同一份实现）
 local QueRenDJJB = { bInitDoOnce = false } 
 function QueRenDJJB:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("QueRenDJJB") end)
     --[[ output log disabled ]]
 	self:LuaInit();
 	self.Button_263.OnReleased:Add(self.Button_263_OnReleased, self);
@@ -154,6 +155,7 @@ function QueRenDJJB:MaxProductCount()
 end
 
 local function CloseSelf(self)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRenDJJB") end)
 	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
@@ -240,6 +242,10 @@ function QueRenDJJB:Image_211_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Ret
 	CloseSelf(self)
 	ugcprint("【QueRenDJJB+Image_211_OnMouseButtonDownEvent】=== [关闭UI按钮]完毕 ===")
 	return nil;
+end
+
+function QueRenDJJB:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRenDJJB") end)
 end
 
 return QueRenDJJB

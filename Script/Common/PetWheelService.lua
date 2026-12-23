@@ -11,15 +11,15 @@ PetWheelService.PRODUCT_SINGLE = 9000232       -- 轮盘单抽券（100 绿洲�
 PetWheelService.PRODUCT_TEN = 9000233          -- 轮盘十连券（900 绿洲币）
 
 PetWheelService.VOUCHER_PRODUCTS = {
-    [9000231] = { productId = 9000231, itemId = 8320013, count = 1, price = 30,  isDailyDiscount = true,  name = "每日特惠单抽券", icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "每日特惠30绿洲币购轮盘单抽券×1（每日限1）" },
-    [9000232] = { productId = 9000232, itemId = 8320013, count = 1, price = 100, isDailyDiscount = false, name = "轮盘单抽券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Single.T_Wheel_Ticket_Single", desc = "购买轮盘单抽券×1" },
-    [9000233] = { productId = 9000233, itemId = 8320014, count = 1, price = 900, isDailyDiscount = false, name = "轮盘十连券",     icon = "/pet_paradise/Asset/TuPian/Wheel/T_Wheel_Ticket_Ten.T_Wheel_Ticket_Ten",    desc = "购买轮盘十连券×1（9折优惠）" },
+    [9000231] = { productId = 9000231, itemId = 8310108, count = 1, price = 30,  isDailyDiscount = true,  name = "每日特惠单抽券", icon = "/pet_paradise/Asset/UI/ShopFull/T_ShopIcon46.T_ShopIcon46", desc = "每日特惠30绿洲币购轮盘单抽券×1（每日限1）" },
+    [9000232] = { productId = 9000232, itemId = 8310108, count = 1, price = 100, isDailyDiscount = false, name = "轮盘单抽券",     icon = "/pet_paradise/Asset/UI/ShopFull/T_ShopIcon46.T_ShopIcon46", desc = "购买轮盘单抽券×1" },
+    [9000233] = { productId = 9000233, itemId = 8310109, count = 1, price = 900, isDailyDiscount = false, name = "轮盘十连券",     icon = "/pet_paradise/Asset/UI/ShopFull/T_ShopIcon47.T_ShopIcon47", desc = "购买轮盘十连券×1（9折优惠）" },
 }
 
-PetWheelService.ITEM_TICKET_SINGLE = 8320013
-PetWheelService.ITEM_TICKET_TEN = 8320014
-PetWheelService.ITEM_BOX_SSR = 8320031
-PetWheelService.ITEM_BOX_UR = 8320032
+PetWheelService.ITEM_TICKET_SINGLE = 8310108
+PetWheelService.ITEM_TICKET_TEN = 8310109
+PetWheelService.ITEM_BOX_SSR = 8310106
+PetWheelService.ITEM_BOX_UR = 8310107
 PetWheelService.ITEM_UNIVERSAL_SHARD = 8320010
 PetWheelService.ITEM_LUCKY_STAR_SAND = 8320020
 
@@ -39,20 +39,20 @@ PetWheelService.POOL_SSR_S1 = { "SSR_01", "SSR_02", "SSR_03", "SSR_04", "SSR_05"
 PetWheelService.WHEEL_SLOTS = {
     { slot = 1, weight = 150,  probText = "1.50%",  kind = "pet_pool",        pool = "UR",  rarity = "UR",  count = 1, title = "限定 UR 至尊神兽",   itemId = 0 },
     { slot = 2, weight = 850,  probText = "8.50%",  kind = "pet_pool",        pool = "SSR", rarity = "SSR", count = 1, title = "轮盘 SSR 新宠",      itemId = 0 },
-    { slot = 3, weight = 1000, probText = "10.00%", kind = "item",            itemId = 8320008, count = 2, title = "神话洗练石×2" },
+    { slot = 3, weight = 1000, probText = "10.00%", kind = "item",            itemId = 8310084, count = 2, title = "神话洗练石×2" },
     { slot = 4, weight = 1200, probText = "12.00%", kind = "item",            itemId = 8320003, count = 1, title = "时空聚宝令×1" },
     { slot = 5, weight = 1500, probText = "15.00%", kind = "item",            itemId = 8320001, count = 1, title = "星辉直升丹×1" },
-    { slot = 6, weight = 1800, probText = "18.00%", kind = "item",            itemId = 8320007, count = 3, title = "定魂锁×3" },
-    { slot = 7, weight = 1500, probText = "15.00%", kind = "item",            itemId = 8320009, count = 1, title = "转生保级符×1" },
+    { slot = 6, weight = 1800, probText = "18.00%", kind = "item",            itemId = 8310083, count = 3, title = "定魂锁×3" },
+    { slot = 7, weight = 1500, probText = "15.00%", kind = "item",            itemId = 8310085, count = 1, title = "转生保级符×1" },
     { slot = 8, weight = 2000, probText = "20.00%", kind = "universal_shard", itemId = 8320010, count = 5, title = "万能星魂碎片×5" },
 }
 
 -- ==================== 幸运星砂兑换商店配置 ====================
 PetWheelService.SAND_SHOP_ITEMS = {
-    { id = "sand_box_ssr",         order = 1, name = "SSR新宠自选箱",   costSand = 150, limitType = "none",   limitCount = 0,  kind = "item",            itemId = 8320031, count = 1,  desc = "打开后自选 S1 轮盘 6 只 SSR 新宠之一" },
-    { id = "sand_box_ur",          order = 2, name = "UR至尊神兽自选箱", costSand = 500, limitType = "period", limitCount = 2,  kind = "item",            itemId = 8320032, count = 1,  desc = "每期限购 2 次，自选赤焰祥麟或瑞雪天马" },
+    { id = "sand_box_ssr",         order = 1, name = "SSR新宠自选箱",   costSand = 150, limitType = "none",   limitCount = 0,  kind = "item",            itemId = 8310106, count = 1,  desc = "打开后自选 S1 轮盘 6 只 SSR 新宠之一" },
+    { id = "sand_box_ur",          order = 2, name = "UR至尊神兽自选箱", costSand = 500, limitType = "period", limitCount = 2,  kind = "item",            itemId = 8310107, count = 1,  desc = "每期限购 2 次，自选赤焰祥麟或瑞雪天马" },
     { id = "sand_universal_shard", order = 3, name = "万能星魂碎片×10", costSand = 30,  limitType = "weekly", limitCount = 20, kind = "universal_shard", itemId = 8320010, count = 10, desc = "每周限购 20 次（跨周一0点刷新），1:1替代非UR碎片" },
-    { id = "sand_myth_stone",      order = 4, name = "神话洗练石×1",     costSand = 25,  limitType = "none",   limitCount = 0,  kind = "phase3_item",     itemId = 8320008, count = 1,  desc = "高价值养成道具（当前独立版映射为经验卡小×1）" },
+    { id = "sand_myth_stone",      order = 4, name = "神话洗练石×1",     costSand = 25,  limitType = "none",   limitCount = 0,  kind = "item",            itemId = 8310084, count = 1,  desc = "高级词条洗练材料，使用后可洗练高品阶词条" },
 }
 
 local _sandShopById = {}
@@ -383,6 +383,14 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
             end
         end
     end
+    local ticketCounts = { single = 0, ten = 0 }
+    if UGCBackpackSystemV2 and UGCBackpackSystemV2.GetItemCountV2 then
+        local pawn = UGCGameSystem and UGCGameSystem.GetPlayerPawnByPlayerController and UGCGameSystem.GetPlayerPawnByPlayerController(controller) or controller
+        local ok1, c1 = pcall(UGCBackpackSystemV2.GetItemCountV2, pawn, PetWheelService.ITEM_TICKET_SINGLE)
+        local ok2, c2 = pcall(UGCBackpackSystemV2.GetItemCountV2, pawn, PetWheelService.ITEM_TICKET_TEN)
+        ticketCounts.single = (ok1 and math.max(0, math.floor(tonumber(c1) or 0))) or 0
+        ticketCounts.ten = (ok2 and math.max(0, math.floor(tonumber(c2) or 0))) or 0
+    end
     return {
         serverTimeSec = sec,
         todayDate = PetWheelService.GetLocalDateString(sec),
@@ -397,6 +405,7 @@ function PetWheelService.BuildClientSyncPayload(controller, nowSec)
         PetMetaBySlot = petMetaBySlot,
         OwnedPetKeys = ownedMap,
         ShopLimits = shopLimits,
+        TicketCounts = ticketCounts,
     }
 end
 
@@ -750,6 +759,8 @@ function PetWheelService.HandleVoucherPurchaseCallback(controller, productId, co
     end)
     if status == "Queued" or status == "PartialQueued" then
         SendTip(controller, string.format("购买%s成功，因背包已满已暂存待补发列表", spec.name))
+    elseif status == "Granted" then
+        SendTip(controller, string.format("购买%s×%d成功，已放入背包", spec.name, grantedCount))
     end
     ugcprint(string.format("【PetWheelService+HandleVoucherPurchaseCallback】出口: ProductID=%s, ItemID=%d, Units=%d, Status=%s",
         tostring(productId), spec.itemId, units, tostring(status)))

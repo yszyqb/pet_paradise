@@ -181,8 +181,7 @@ end
 function ditu:Construct()
 	self:InitMotion()
 	self:LuaInit();
-	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("ditu") end)
 	PlayerControllers = UGCGameSystem.GetLocalPlayerController()
 	tryAtlas(self)
 end
@@ -208,40 +207,35 @@ function ditu:LuaInit()
 	-- [Editor Generated Lua] BindingEvent End;
 end
 function ditu:Button_93_OnClicked()
-	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ditu") end)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
 end
 function ditu:Button_162_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 1);
-	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ditu") end)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
 end
 function ditu:Button_260_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 2);
-	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ditu") end)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
 end
 function ditu:Button_353_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 3);
-	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ditu") end)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
 end
 function ditu:Button_413_OnClicked()
 	UnrealNetwork.CallUnrealRPC(PlayerControllers, PlayerControllers, "KHDRPC_Call", "Map", 4);
-	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ditu") end)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil;
@@ -330,6 +324,7 @@ function ditu:Destruct()
     if pc and self.AtlasUnlockSeq == pc._AtlasUnlockSeq then pc._AtlasUnlockCallback = nil end
     self.AtlasUnlockPC = nil
 	self.AtlasClosing = true
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ditu") end)
 	self.AtlasView = nil
 	UIMotionKit.Release(self)
 end

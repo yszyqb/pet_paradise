@@ -307,7 +307,35 @@ local function SaveCardArchivePatchWithRetry(PlayerController, reason, PlayerDat
         end
         ugcprint("【PlayerGetMSCard+SaveCardArchivePatchWithRetry】分支: 存档写入被拒或失败，准备重试, Reason=" .. tostring(reason) .. ", Attempt=" .. tostring(attemptIndex) .. ", SaveReason=" .. tostring(saveReason))
     end
-    ugcprint("【PlayerGetMSCard+SaveCardArchivePatchWithRetry】错误: 存档重试后仍失败, Reason=" .. tostring(reason) .. ", LastReason=" .. tostring(lastReason))
+    -- 同帧同步重试仍失败（多因 _PetArchiveFence 导致的 write_not_visible），挂起有界延迟定时器补写
+    if PlayerController and UGCGameSystem and UGCGameSystem.SetTimer and not PlayerController._CardArchiveAsyncRetryActive then
+        PlayerController._CardArchiveAsyncRetryActive = true
+        local asyncAttempt = 0
+        local function scheduleNext()
+            if asyncAttempt >= 5 or not PlayerController or PlayerController._ArchiveExitStarted == true then
+                if PlayerController then PlayerController._CardArchiveAsyncRetryActive = false end
+                return
+            end
+            asyncAttempt = asyncAttempt + 1
+            pcall(function()
+                UGCGameSystem.SetTimer(PlayerController, function()
+                    if not PlayerController or PlayerController._ArchiveExitStarted == true then
+                        if PlayerController then PlayerController._CardArchiveAsyncRetryActive = false end
+                        return
+                    end
+                    local okA, rA = SaveCardArchivePatch(PlayerController, tostring(reason) .. ":AsyncTry" .. tostring(asyncAttempt), PlayerData, overrides)
+                    if okA then
+                        PlayerController._CardArchiveAsyncRetryActive = false
+                        ugcprint("【PlayerGetMSCard+SaveCardArchivePatchWithRetry】数据: 异步延迟补写成功, Reason=" .. tostring(reason) .. ", AsyncAttempt=" .. tostring(asyncAttempt))
+                    else
+                        scheduleNext()
+                    end
+                end, 1.5, false)
+            end)
+        end
+        scheduleNext()
+    end
+    ugcprint("【PlayerGetMSCard+SaveCardArchivePatchWithRetry】错误: 同步重试失败已转入异步补写, Reason=" .. tostring(reason) .. ", LastReason=" .. tostring(lastReason))
     return lastOk, lastReason
 end
 

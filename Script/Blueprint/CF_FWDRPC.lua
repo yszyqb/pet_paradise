@@ -1225,9 +1225,13 @@ end
 ---@param remainingOfflineHours number 结算后剩余离线时长
 ---@param petCount number 本次处理的宠物数量
 ---@return nil 无返回值
-function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount)
+function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount, isProcessing)
     local funcName = "C_ShowOfflineWorkGoldTips" -- 当前函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否为服务端权威实例
+    if not hasAuthority and isProcessing == true then
+        TipsPopupHelper.Show(self, "离线收益结算中...", 2)
+        return
+    end
     local goldValue = math.floor(tonumber(totalGold) or 0) -- 归一化后的金币收益
     local expValue = math.floor(tonumber(totalExp) or 0) -- 归一化后的经验收益
     local settledValue = math.floor(tonumber(totalSettledCount) or 0) -- 归一化后的结算次数
@@ -3126,6 +3130,12 @@ function CF_FWDRPC.ClientSyncPhase2State(self, payload)
     self._Phase2State.SoulWallet = payload.SoulWallet or self._Phase2State.SoulWallet
     self._Phase2State.PetDexUnlocked = payload.PetDexUnlocked or self._Phase2State.PetDexUnlocked
     self._Phase2SyncSnapshot = payload
+    if type(payload.TicketCounts) == "table" then
+        self._ClientTicketCounts = {
+            single = math.max(0, math.floor(tonumber(payload.TicketCounts.single) or 0)),
+            ten = math.max(0, math.floor(tonumber(payload.TicketCounts.ten) or 0)),
+        }
+    end
     self._ClientPetMetaBySlot = type(payload.PetMetaBySlot) == "table" and payload.PetMetaBySlot or {}
     self._ClientOwnedPetKeys = type(payload.OwnedPetKeys) == "table" and payload.OwnedPetKeys or {}
     local prevLimits = type(self._ClientShopLimits) == "table" and self._ClientShopLimits or {}
@@ -3263,7 +3273,7 @@ function CF_FWDRPC.ClientOpenPetSelectBox(self, boxItemId)
     if widget then
         UIUtils.LoadedUIWidgets["WBP_PetSelectBox"] = widget
         if widget.SetBoxItemId then
-            widget:SetBoxItemId(tonumber(boxItemId) or 8320031)
+            widget:SetBoxItemId(tonumber(boxItemId) or 8310106)
         end
         widget:AddToViewport(1100)
     end

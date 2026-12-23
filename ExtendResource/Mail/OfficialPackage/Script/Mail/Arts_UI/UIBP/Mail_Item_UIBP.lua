@@ -27,11 +27,45 @@ function Mail_Item_UIBP:Destruct()
 	self.OnHideItemDetail = nil
 end
 
+local _itemNameCache = nil
+
+local function ResolveItemDisplayName(itemID)
+	local id = tonumber(itemID)
+	if not id then return "" end
+	if not _itemNameCache then
+		_itemNameCache = {}
+		pcall(function()
+			local t = UGCGameSystem and UGCGameSystem.GetTableData and UGCGameSystem.GetTableData("Data/Table/UGCObject")
+			if t then
+				for _, d in pairs(t) do
+					local iid = tonumber(d["ItemID"])
+					if iid and d["ItemName"] and tostring(d["ItemName"]) ~= "" then
+						_itemNameCache[iid] = tostring(d["ItemName"])
+					end
+				end
+			end
+		end)
+		pcall(function()
+			local b = UGCGameSystem and UGCGameSystem.GetTableData and UGCGameSystem.GetTableData("Data/Table/UGCBattleItem")
+			if b then
+				for _, d in pairs(b) do
+					local iid = tonumber(d["ItemID"])
+					if iid and not _itemNameCache[iid] and d["ItemName"] and tostring(d["ItemName"]) ~= "" and tostring(d["ItemName"]) ~= "请输入您的物品名称" then
+						_itemNameCache[iid] = tostring(d["ItemName"])
+					end
+				end
+			end
+		end)
+	end
+	return _itemNameCache[id] or ""
+end
+
 --- 初始化附件物品控件
 ---@param itemID number 物品 ID
 ---@param count number 物品数量
 ---@param isReceived boolean 是否已领取
-function Mail_Item_UIBP:InitUI(itemID, count, isReceived)
+---@param overrideName string|nil 可选外部传入名称
+function Mail_Item_UIBP:InitUI(itemID, count, isReceived, overrideName)
 	-- 先清理旧的回调闭包，防止累积导致委托泄漏
 	if self.Common_Item_BP then
 		self.Common_Item_BP.OnShowItemDetail = nil
@@ -70,6 +104,20 @@ function Mail_Item_UIBP:InitUI(itemID, count, isReceived)
 	-- 显示数量
 	if self.TextBlockValid then
 		self.TextBlockValid:SetText(string.format("x%d", count or 0))
+	end
+
+	-- 显示道具名称（支持蓝图暴露字段或 GetWidgetFromName 兜底）
+	local nameWidget = self.TextBlock_ItemName
+	if not nameWidget and self.GetWidgetFromName then
+		pcall(function() nameWidget = self:GetWidgetFromName("TextBlock_ItemName") end)
+		if nameWidget then self.TextBlock_ItemName = nameWidget end
+	end
+	if nameWidget then
+		local displayName = (type(overrideName) == "string" and overrideName ~= "") and overrideName or ResolveItemDisplayName(itemID)
+		pcall(function()
+			nameWidget:SetVisibility(ESlateVisibility.HitTestInvisible)
+			nameWidget:SetText(displayName)
+		end)
 	end
 
 	-- 已领取显示遮罩画板，未领取隐藏（Image_iconGet 不再由代码控制）

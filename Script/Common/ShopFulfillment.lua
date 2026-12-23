@@ -51,7 +51,7 @@ local function resolveOne(controller, productID, snapshot)
     if not gift or type(gift.Rewards) ~= "table" or not next(gift.Rewards) then
         return nil, "未配置礼包奖励"
     end
-    local items = {[8320013] = true, [8320014] = true} -- 轮盘单抽券与十连券
+    local items = {[8310108] = true, [8310109] = true, [8320013] = true, [8320014] = true} -- 轮盘单抽券与十连券（含旧号兼容）
     for _, row in ipairs(catalog.NewItems) do
         if row.Delivery == "Item" and row.ItemID ~= 8320010 then items[row.ItemID] = true end
     end

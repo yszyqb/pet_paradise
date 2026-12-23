@@ -822,15 +822,12 @@ function text1:Construct()
         pcall(function() UIMotionKit.BindButton(self, self.Button_80, { ExtraKey = "wh_follow" }) end)
     end
     -- 全屏打开仓库：强制隐藏全部和平精英原生 HUD 与底层大厅入口，关闭时成对恢复
+    -- 注：OpenShop 已执行单挂点 AddToViewport(1000)，此处不再重复 AddToSlot(MainUISlot_Low)，
+    -- 彻底消除同一实例双挂点在 iPad 11 SafeZone 下错位重叠显示为两个仓库页面的问题。
     pcall(function()
         if FullScreenHudGuard and FullScreenHudGuard.Enter then
             FullScreenHudGuard.Enter("text1")
         end
-    end)
-    -- 设置显示层级为0（底层），确保UseItemForPet(层级1)在上面
-    pcall(function()
-        UGCWidgetManagerSystem.AddToSlot(self, "UI.UISlot.MainUISlot_Low", 0)
-        --[[ output log disabled ]]
     end)
     if self.RefreshFollowButtonText then
         self:RefreshFollowButtonText()

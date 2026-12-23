@@ -116,6 +116,11 @@ function TutorialMissionTracker.SetGuideMode(active)
     elseif previousVisibility ~= nil then
         Host:SetVisibility(previousVisibility)
         previousVisibility = nil
+        if Host.SyncMenuHits then
+            pcall(Host.SyncMenuHits, Host)
+        elseif Host.RefreshMenuHits then
+            pcall(Host.RefreshMenuHits, Host)
+        end
     end
 end
 

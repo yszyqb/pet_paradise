@@ -212,6 +212,10 @@ local function BindMenuImages(owner)
                         and icon:GetIsEnabled() then item.action(owner) end
                 end
                 hit.OnClicked:Add(item.click, owner)
+                -- 已由透明 UButton 接管点击后解绑底层 Image 的 OnMouseButtonDownEvent，避免按下+抬手双触发
+                if icon.OnMouseButtonDownEvent and icon.OnMouseButtonDownEvent.Unbind then
+                    pcall(function() icon.OnMouseButtonDownEvent:Unbind() end)
+                end
                 hit:SetVisibility(icon:GetVisibility())
                 owner._MenuHits[name] = item
             end)
@@ -1887,8 +1891,8 @@ function OpenShop:RefreshPetWheelRedDot()
 			end
 		end
 		if not showDot and UGCBackpackSystemV2 and UGCBackpackSystemV2.GetItemCountV2 then
-			local ok1, c1 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8320013)
-			local ok2, c2 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8320014)
+			local ok1, c1 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8310108)
+			local ok2, c2 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8310109)
 			if (ok1 and (tonumber(c1) or 0) > 0) or (ok2 and (tonumber(c2) or 0) > 0) then
 				showDot = true
 			end
