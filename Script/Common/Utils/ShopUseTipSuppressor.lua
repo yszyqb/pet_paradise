@@ -256,7 +256,7 @@ function ShopUseTipSuppressor.SuppressBuyTipsWidgets(pc, commodityID, reason)
     return hiddenCount
 end
 
---- 记录近期购买结果并在失败时立刻解除任何残余抑制。
+--- 记录近期购买结果：只要失败或非自动转包抑制商品，立即恢复单例 UGC_BuyTips_UIBP 透明度，防止后续官方提示永久隐身。
 local function HandleBuyResult(state, result, playerKey, commodityID, _count, uid, _productID)
     if not state or state.Unbound then
         return
@@ -265,12 +265,13 @@ local function HandleBuyResult(state, result, playerKey, commodityID, _count, ui
     if not IsLocalClientController(pc) or not IsForLocalPlayer(pc, playerKey, uid) then
         return
     end
+    ClearPendingTimers(state)
+    RestoreBuyTipsOpacity(state)
     if not IsSuccessResult(result) then
-        RestoreBuyTipsOpacity(state)
         return
     end
     local cid = tonumber(commodityID)
-    if cid and cid > 0 then
+    if cid and cid > 0 and IsMappedVirtualItem(cid) then
         state.RecentPurchased[cid] = NowSeconds()
     end
 end

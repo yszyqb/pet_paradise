@@ -24,6 +24,7 @@ local UNLOAD_BEFORE_SWITCH = false
 local RETRY_TIMES = 1 -- 首次失败后的额外重试次数
 
 local currentLayoutPath = nil -- 最近一次成功应用的布局完整路径；nil 表示本模块尚未接管（状态未知）
+local _cachedDefaultLayoutClass = nil -- 默认主界面布局类缓存
 
 --- 打印统一格式日志。
 --- @param funcName string 当前函数名
@@ -63,22 +64,56 @@ local function ResolveLayoutPath(path)
     return fullPath
 end
 
---- 真正落到引擎的一次布局设置（旧接口优先，失败再退官方替代接口）。
+--- 检查 GameState 是否就绪（GameState 为 nil 时引擎侧 SetWidgetLayout 会静默跳过）。
+--- @return boolean ready 是否可安全提交布局切换
+local function IsGameStateReady()
+    if not UGCGameSystem then
+        return true
+    end
+    local gs = UGCGameSystem.GameState
+    if gs == nil and UGCGameSystem.GetGameState then
+        local ok, v = pcall(UGCGameSystem.GetGameState)
+        if ok and v ~= nil then
+            gs = v
+        end
+    end
+    if gs == nil then
+        return false
+    end
+    if UE and UE.IsValid then
+        local ok, valid = pcall(UE.IsValid, gs)
+        if ok then
+            return valid == true
+        end
+    end
+    return true
+end
+
+--- 真正落到引擎的一次布局设置（优先官方 UGCWidgetUtility 接口，失败再退旧接口）。
 --- @param layoutPath string 布局完整路径或 "Default"
 --- @return boolean applied 是否成功
 --- @return string|nil errorMessage 失败原因
 local function ApplyLayout(layoutPath)
-    local ok, err = pcall(function()
-        UGCWidgetManagerSystem.SetWidgetLayout(layoutPath)
-    end)
-    if ok then
-        return true
+    if not IsGameStateReady() then
+        return false, "UGCGameSystem.GameState尚未就绪"
     end
-    local fallbackOk, fallbackError = pcall(function()
-        UGCWidgetUtility.SetWidgetLayout(layoutPath)
-    end)
-    if fallbackOk then
-        return true
+    local ok, err = false, "UGCWidgetUtility.SetWidgetLayout 不可用"
+    if UGCWidgetUtility and UGCWidgetUtility.SetWidgetLayout then
+        ok, err = pcall(function()
+            UGCWidgetUtility.SetWidgetLayout(layoutPath)
+        end)
+        if ok then
+            return true
+        end
+    end
+    local fallbackOk, fallbackError = false, "UGCWidgetManagerSystem.SetWidgetLayout 不可用"
+    if UGCWidgetManagerSystem and UGCWidgetManagerSystem.SetWidgetLayout then
+        fallbackOk, fallbackError = pcall(function()
+            UGCWidgetManagerSystem.SetWidgetLayout(layoutPath)
+        end)
+        if fallbackOk then
+            return true
+        end
     end
     return false, "主接口失败(" .. tostring(err) .. ")，替代接口失败(" .. tostring(fallbackError) .. ")"
 end
@@ -113,7 +148,7 @@ local function SetLayoutInternal(path, reason, force)
 
     local applied, applyError = ApplyLayout(fullPath)
     local attempt = 0
-    while not applied and attempt < RETRY_TIMES do
+    while not applied and applyError ~= "UGCGameSystem.GameState尚未就绪" and attempt < RETRY_TIMES do
         attempt = attempt + 1
         Log(funcName, "分支: 加载失败，第 " .. tostring(attempt) .. " 次重试, path=" .. fullPath .. ", error=" .. tostring(applyError))
         local retryOk, retryError = ApplyLayout(fullPath)
@@ -169,6 +204,95 @@ function WidgetLayoutHelper.ForceRestoreDefault(reason)
     return SetLayoutInternal(DEFAULT_LAYOUT_PATH, reason or "ForceRestoreDefault", true)
 end
 
+--- 检查默认主界面布局实例是否真实存活（优先 _G._UGCWidgetLayout，兜底按类查）。
+--- @return boolean alive 是否已挂载有效实例
+local function IsDefaultLayoutInstanceAlive()
+    local function isValidObj(obj)
+        if not obj then
+            return false
+        end
+        if UE and UE.IsValid then
+            local ok, valid = pcall(UE.IsValid, obj)
+            if ok then
+                return valid == true
+            end
+        end
+        return true
+    end
+
+    if type(_G) == "table" then
+        local root = rawget(_G, "_UGCWidgetLayout")
+        if isValidObj(root) then
+            return true
+        end
+    end
+
+    if not (UE and UE.LoadClass and UGCWidgetUtility and UGCWidgetUtility.GetAllWidgetsOfClass) then
+        return false
+    end
+
+    if _cachedDefaultLayoutClass == nil then
+        local fullPath = ResolveLayoutPath(DEFAULT_LAYOUT_PATH)
+        if fullPath then
+            local okCls, cls = pcall(UE.LoadClass, fullPath)
+            _cachedDefaultLayoutClass = (okCls and cls) or false
+        else
+            _cachedDefaultLayoutClass = false
+        end
+    end
+
+    if not _cachedDefaultLayoutClass then
+        return false
+    end
+
+    local okList, list = pcall(UGCWidgetUtility.GetAllWidgetsOfClass, _cachedDefaultLayoutClass, false)
+    if not okList or not list then
+        return false
+    end
+
+    local okHasHelper, hasHelper = pcall(function()
+        return type(list.Num) == "function" and type(list.Get) == "function"
+    end)
+    if okHasHelper and hasHelper then
+        local okNum, num = pcall(function() return list:Num() end)
+        if okNum and type(num) == "number" and num > 0 then
+            for i = 1, num do
+                local okGet, item = pcall(function() return list:Get(i) end)
+                if okGet and isValidObj(item) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    if type(list) == "table" then
+        for i = 1, #list do
+            if isValidObj(list[i]) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+--- 确保项目默认主界面布局（NewUGCWidgetLayoutBlueprint）实例真实生效。
+--- 与 RestoreDefault 不同，本函数先核验真实实例，避免被 MainWidget 覆盖后因本地记录短路。
+--- @param reason string 调用来源，仅用于日志
+--- @return boolean applied 是否已生效或成功提交
+--- @return string|nil errorMessage 失败原因
+function WidgetLayoutHelper.EnsureDefaultLayout(reason)
+    if IsDefaultLayoutInstanceAlive() then
+        local fullPath = ResolveLayoutPath(DEFAULT_LAYOUT_PATH)
+        if fullPath then
+            currentLayoutPath = fullPath
+        end
+        Log("EnsureDefaultLayout", "分支: 默认主界面布局实例已生效，跳过重复加载, reason=" .. tostring(reason))
+        return true
+    end
+    return WidgetLayoutHelper.ForceRestoreDefault(reason or "EnsureDefaultLayout")
+end
+
 --- 读取本模块记录的当前布局（仅用于日志排查，不代表引擎真实状态）。
 --- @return string|nil layoutPath 当前记录的布局完整路径
 function WidgetLayoutHelper.GetCurrentLayout()
@@ -182,6 +306,12 @@ end
 function WidgetLayoutHelper.Reset(reason)
     currentLayoutPath = nil
     return WidgetLayoutHelper.RestoreDefault(reason or "Reset")
+end
+
+--- 重置内部缓存（仅离线单元测试使用）。
+function WidgetLayoutHelper._ResetForTest()
+    currentLayoutPath = nil
+    _cachedDefaultLayoutClass = nil
 end
 
 return WidgetLayoutHelper

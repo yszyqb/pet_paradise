@@ -146,6 +146,7 @@ function WorkingArea:HideZoneButton()
 	if not self.WorkingBtn then
 		return
 	end
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PetChoice1") end)
 	UGCWidgetManagerSystem.HideWidget(self.WorkingBtn)
 	UGCWidgetManagerSystem.DestroyWidget(self.WorkingBtn)
 	self.WorkingBtn = nil

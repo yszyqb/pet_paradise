@@ -539,7 +539,11 @@ function UGCPlayerPawn:RevueUIShow(totalGold, totalExp, settledCount, remainingH
                 else
                     ugcprint("【UGCPlayerPawn+" .. funcName .. "】错误: Widget 缺少 UpdateOfflineIncome 函数")
                 end
-                self.RevueTimer = UGCGameSystem.SetTimer(self, self.RevueUIHide, 3, false)
+                -- 取消 3 秒自动关闭，避免客户端加载画面期间提前隐藏离线收益面板（由玩家点击确认按钮关闭）
+                if self.RevueTimer and UGCGameSystem and UGCGameSystem.ClearTimer then
+                    pcall(UGCGameSystem.ClearTimer, self, self.RevueTimer)
+                    self.RevueTimer = nil
+                end
                 --[[ output log disabled ]]
             else
                 ugcprint("【UGCPlayerPawn+" .. funcName .. "】错误: 离线收益 Widget 创建或获取失败")

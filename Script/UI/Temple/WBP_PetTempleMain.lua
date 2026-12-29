@@ -158,14 +158,63 @@ local function GetLocalPC()
     return nil
 end
 
-local function ReadCoinBalance()
+local function ReadCoinBalance(pc)
     if UGCCommoditySystem and UGCCommoditySystem.GetTicket then
+        local pk = pc and pc.PlayerKey or nil
+        if pk ~= nil then
+            local okPk, cPk = pcall(UGCCommoditySystem.GetTicket, pk)
+            if okPk and tonumber(cPk) then
+                return math.max(0, math.floor(tonumber(cPk)))
+            end
+        end
         local ok, c = pcall(UGCCommoditySystem.GetTicket)
         if ok and tonumber(c) then
             return math.max(0, math.floor(tonumber(c)))
         end
     end
     return 0
+end
+
+function WBP_PetTempleMain:RefreshCoinBalance()
+    if self._isClosing then return end
+    local pc = GetLocalPC()
+    local coinBalance = ReadCoinBalance(pc)
+    local coinWidget = ResolveWidget(self, "Text_CoinBalance")
+    local prevBalance = self._lastCoinBalance
+    if prevBalance == coinBalance then
+        return
+    end
+    self._lastCoinBalance = coinBalance
+    if prevBalance ~= nil and coinWidget and UIMotionKit.PlayNumberRoll then
+        local rollOk, rollGroup = pcall(function()
+            return UIMotionKit.PlayNumberRoll(self, coinWidget, prevBalance, coinBalance, {
+                Format = function(v)
+                    return string.format("当前绿洲币：%d", math.floor(v + 0.5))
+                end,
+            })
+        end)
+        if not rollOk or not rollGroup then
+            SafeSetText(coinWidget, string.format("当前绿洲币：%d", coinBalance))
+        end
+    else
+        SafeSetText(coinWidget, string.format("当前绿洲币：%d", coinBalance))
+    end
+end
+
+function WBP_PetTempleMain:ClearBalanceTimer()
+    if self._balanceTimer and UGCGameSystem and UGCGameSystem.ClearTimer then
+        pcall(UGCGameSystem.ClearTimer, self, self._balanceTimer)
+    end
+    self._balanceTimer = nil
+end
+
+function WBP_PetTempleMain:StartBalanceTimer()
+    self:ClearBalanceTimer()
+    if UGCGameSystem and UGCGameSystem.SetTimer then
+        self._balanceTimer = UGCGameSystem.SetTimer(self, function()
+            self:RefreshCoinBalance()
+        end, 0.5, true)
+    end
 end
 
 --- 确保和平精英原生 HUD 与底层入口栏隐藏（供首次构造及复用实例重开共用）
@@ -293,6 +342,7 @@ function WBP_PetTempleMain:Construct()
     UGCEventSystem:AddListener("TempleUpgraded", self.OnTempleUpgraded, self)
     UGCEventSystem:AddListener("TemplePurchaseConfirmed", self.OnTemplePurchaseConfirmed, self)
     self:BindCommodityDelegate()
+    self:StartBalanceTimer()
 
     self:RefreshAll()
     local pc = GetLocalPC()
@@ -404,31 +454,14 @@ end
 
 function WBP_PetTempleMain:RefreshAll()
     local pc = GetLocalPC()
-    local coinBalance = ReadCoinBalance()
-    local coinWidget = ResolveWidget(self, "Text_CoinBalance")
-    local prevBalance = self._lastCoinBalance
-    self._lastCoinBalance = coinBalance
-    if prevBalance ~= nil and prevBalance ~= coinBalance and coinWidget and UIMotionKit.PlayNumberRoll then
-        local rollOk, rollGroup = pcall(function()
-            return UIMotionKit.PlayNumberRoll(self, coinWidget, prevBalance, coinBalance, {
-                Format = function(v)
-                    return string.format("当前绿洲币：%d", math.floor(v + 0.5))
-                end,
-            })
-        end)
-        if not rollOk or not rollGroup then
-            SafeSetText(coinWidget, string.format("当前绿洲币：%d", coinBalance))
-        end
-    else
-        SafeSetText(coinWidget, string.format("当前绿洲币：%d", coinBalance))
-    end
+    self:RefreshCoinBalance()
 
     local summary = PetTempleService.BuildTempleSummary(pc)
     local levels = summary.levels
 
     SafeSetText(ResolveWidget(self, "Text_Sum_Gold"), string.format("1. 聚宝圣像：打工金币 +%d%%", summary.goldBonusPct))
     SafeSetText(ResolveWidget(self, "Text_Sum_Exp"), string.format("2. 启智圣像：打工经验 +%d%%", summary.expBonusPct))
-    SafeSetText(ResolveWidget(self, "Text_Sum_Speed"), string.format("3. 时空沙漏：耗时下限 %.1fs%s", summary.workMinLimit, summary.critChancePct > 0 and " (+10%双倍暴击)" or ""))
+    SafeSetText(ResolveWidget(self, "Text_Sum_Speed"), string.format("3. 时空沙漏：耗时 -%.1fs / 下限 %.1fs%s", summary.workTimeReduce or 0, summary.workMinLimit, summary.critChancePct > 0 and " (+10%双倍暴击)" or ""))
     SafeSetText(ResolveWidget(self, "Text_Sum_Combat"), string.format("4. 战神图腾：魅力&礼盒伤 +%d%%", summary.combatBonusPct))
     SafeSetText(ResolveWidget(self, "Text_Sum_Offline"), string.format("5. 离线倍增：离线收益 %d%%%s", summary.offlineMulPct, summary.offlineDropUnlocked and " (+离线掉材料)" or ""))
     SafeSetText(ResolveWidget(self, "Text_Sum_Nanny"), summary.autoCarePermanent and "6. 永恒保姆：已永久激活\n   (在线锁满四维+完美+自动续派)" or "6. 永恒保姆：未激活\n   (300绿洲币永久买断)")
@@ -495,6 +528,7 @@ function WBP_PetTempleMain:OnCloseClicked()
     end
     self._isClosing = true
     self:ClearBuyBusy()
+    self:ClearBalanceTimer()
     self:UnbindCommodityDelegate()
 
     local finished = false
@@ -537,6 +571,7 @@ end
 function WBP_PetTempleMain:Destruct()
     self._isClosing = false
     self:ClearBuyBusy()
+    self:ClearBalanceTimer()
     self:UnbindCommodityDelegate()
     pcall(function()
         FullScreenHudGuard.Exit(HUD_GUARD_TAG)

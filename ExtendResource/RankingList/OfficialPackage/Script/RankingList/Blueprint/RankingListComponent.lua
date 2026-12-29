@@ -458,6 +458,7 @@ end
 --生效范围：客户端
 function RankingListComponent:OpenRankingList()
     if self.RankingListMainUI then
+        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("RankingList") end)
         self.RankingListMainUI:InitUI();
         self.RankingListMainUI:SetVisibility(ESlateVisibility.SelfHitTestInvisible);        
     end
@@ -516,6 +517,7 @@ end
 --关闭排行榜界面及入口
 --生效范围：客户端
 function RankingListComponent:CloseRankList()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("RankingList") end)
     if self.RankingListBtn then
          self.RankingListBtn:SetVisibility(ESlateVisibility.Collapsed);
     end

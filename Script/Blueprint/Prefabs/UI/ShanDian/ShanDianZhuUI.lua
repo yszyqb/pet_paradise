@@ -121,6 +121,13 @@ function ShanDianZhuUI:Construct()
 	end
 	if UGCGameSystem and UGCGameSystem.SetTimer then
 		self._hudGuardTimer = UGCGameSystem.SetTimer(self, function()
+			if UE and UE.IsValid and not UE.IsValid(self) then
+				if self._hudGuardTimer and UGCGameSystem and UGCGameSystem.ClearTimer then
+					pcall(UGCGameSystem.ClearTimer, self, self._hudGuardTimer)
+					self._hudGuardTimer = nil
+				end
+				return
+			end
 			self:CollapseAllNativeWidgets()
 		end, 0.5, true)
 	end

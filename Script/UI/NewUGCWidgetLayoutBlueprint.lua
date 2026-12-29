@@ -80,8 +80,10 @@ local function CollapseWidget(Widget)
 end
 
 function NewUGCWidgetLayoutBlueprint:Construct()
-	-- 保存全局引用，供 PlayerController 驱动开火键显隐
-	_G._UGCWidgetLayout = self
+	-- 保存全局引用，供 PlayerController 与全屏守卫驱动原生 HUD 显隐
+	if type(_G) == "table" then
+		rawset(_G, "_UGCWidgetLayout", self)
+	end
 	-- 武器槽位和手枪武器UI不属于本地图玩法，创建HUD后直接隐藏。
 	self:SetWeaponUIVisible(false)
 	-- 攻击按钮UI关闭：创建HUD后立即隐藏，并由巡检定时器保证不会再冒出来
@@ -174,6 +176,9 @@ function NewUGCWidgetLayoutBlueprint:_StartHudHideGuard()
 	end
 
 	self._HudHideGuardDelegate = ObjectExtend.CreateDelegate(self, function()
+		if UE and UE.IsValid and not UE.IsValid(self) then
+			return
+		end
 		CollapseWidget(self.MainUI_FireLeft_C_0)
 		CollapseWidget(self.MainUI_FireRight_C_0)
 		if not NAVIGATOR_UI_ENABLED then
@@ -183,11 +188,24 @@ function NewUGCWidgetLayoutBlueprint:_StartHudHideGuard()
 			self:SetFirstAidVisible(false)
 		end
 	end)
-	KismetSystemLibrary.K2_SetTimerDelegateForLua(self._HudHideGuardDelegate, self, HUD_HIDE_GUARD_INTERVAL, true)
+	self._HudHideGuardTimerHandle = KismetSystemLibrary.K2_SetTimerDelegateForLua(self._HudHideGuardDelegate, self, HUD_HIDE_GUARD_INTERVAL, true)
 end
 
--- function NewUGCWidgetLayoutBlueprint:Destruct()
-
--- end
+function NewUGCWidgetLayoutBlueprint:Destruct()
+	if self._HudHideGuardTimerHandle then
+		pcall(function()
+			if KismetSystemLibrary and KismetSystemLibrary.K2_ClearAndInvalidateTimerHandle then
+				KismetSystemLibrary.K2_ClearAndInvalidateTimerHandle(self, self._HudHideGuardTimerHandle)
+			elseif KismetSystemLibrary and KismetSystemLibrary.K2_ClearTimerHandle then
+				KismetSystemLibrary.K2_ClearTimerHandle(self, self._HudHideGuardTimerHandle)
+			end
+		end)
+		self._HudHideGuardTimerHandle = nil
+	end
+	self._HudHideGuardDelegate = nil
+	if type(_G) == "table" and rawget(_G, "_UGCWidgetLayout") == self then
+		rawset(_G, "_UGCWidgetLayout", nil)
+	end
+end
 
 return NewUGCWidgetLayoutBlueprint

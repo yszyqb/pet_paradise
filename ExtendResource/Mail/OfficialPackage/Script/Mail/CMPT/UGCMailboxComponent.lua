@@ -655,6 +655,7 @@ function UGCMailboxComponent:OpenMailUI()
         if self.mail_ui_ref.UpdateMailList then
             self.mail_ui_ref:UpdateMailList(sorted_list)
         end
+        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("Mail_BP") end)
         self.mail_ui_ref:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
         if self.mail_ui_ref.ShowUI then
             self.mail_ui_ref:ShowUI()
@@ -724,6 +725,7 @@ end
 --- 使用 SetVisibility(Collapsed) 复用 Widget，避免 WidgetTree 增长
 --- 关闭时主动清理委托和列表，防止 Visual 泄漏
 function UGCMailboxComponent:CloseMailUI()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("Mail_BP") end)
     if self.mail_ui_ref and UE.IsValid(self.mail_ui_ref) then
         -- 隐藏 Widget（复用，不销毁），避免 WidgetTree 增长
         self.mail_ui_ref:SetVisibility(ESlateVisibility.Collapsed)

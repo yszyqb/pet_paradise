@@ -63,6 +63,33 @@ local function GetViewYaw(playerController, playerPawn)
     return yaw or 0
 end
 
+--- 兼容 UGS Lua 运行时（无 math.atan2）的二维反正切计算。
+--- @param y number Y 分量
+--- @param x number X 分量
+--- @return number rad 弧度值，范围 [-pi, pi]
+local function SafeAtan2(y, x)
+    if math.atan2 then
+        return math.atan2(y, x)
+    end
+    if x > 0 then
+        return math.atan(y / x)
+    elseif x < 0 then
+        if y >= 0 then
+            return math.atan(y / x) + math.pi
+        else
+            return math.atan(y / x) - math.pi
+        end
+    else
+        if y > 0 then
+            return math.pi * 0.5
+        elseif y < 0 then
+            return -math.pi * 0.5
+        else
+            return 0
+        end
+    end
+end
+
 --- 计算并刷新方向箭头。
 function TutorialArrow:UpdateArrow()
     local target = self.TargetLocation
@@ -106,7 +133,7 @@ function TutorialArrow:UpdateArrow()
     end
 
     -- UE 坐标系：X 前、Y 右，Yaw 从 +X 向 +Y 为正，atan2(dy, dx) 直接得到目标 Yaw
-    local targetYaw = math.deg(math.atan2(dy, dx))
+    local targetYaw = math.deg(SafeAtan2(dy, dx))
     local viewYaw = GetViewYaw(playerController, playerPawn)
     local relativeAngle = targetYaw - viewYaw -- 目标相对视角的角度
     while relativeAngle > 180 do

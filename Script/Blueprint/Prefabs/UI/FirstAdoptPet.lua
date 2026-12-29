@@ -6,6 +6,7 @@ local FirstAdoptPet = { bInitDoOnce = false }
 
 
 function FirstAdoptPet:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("FirstAdoptPet") end)
 	pcall(require("Script.Common.UI.UIMotionKit").BindHudButton, self, self.Button_39, self)
 	self:LuaInit();
 	self.Button_39.OnClicked:Add(self.Button_39_OnClicked, self);
@@ -46,6 +47,14 @@ function FirstAdoptPet:Button_39_OnClicked()
 	-- 调用服务端RPC：ServerRPC_FirstAdoptPet
 	UnrealNetwork.CallUnrealRPC(PlayerController, PlayerController, "KHDRPC_Call", "ServerRPC_FirstAdoptPet")
 	--[[ output log disabled ]]
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("FirstAdoptPet") end)
+	pcall(function()
+		if self.RemoveFromViewport then
+			self:RemoveFromViewport()
+		elseif self.RemoveFromParent then
+			self:RemoveFromParent()
+		end
+	end)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	--[[ output log disabled ]]
@@ -53,5 +62,9 @@ function FirstAdoptPet:Button_39_OnClicked()
 end
 
 -- [Editor Generated Lua] function define End;
+
+function FirstAdoptPet:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("FirstAdoptPet") end)
+end
 
 return FirstAdoptPet

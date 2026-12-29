@@ -92,9 +92,13 @@ local function GetLocalPC()
     return nil
 end
 
---- 控件双保险查找
+--- 控件双保险查找（未 Construct 前严禁调 GetWidgetFromName，避免空 WidgetTree 触发原生崩溃）
 function WBP_PetSelectBox:GetW(name)
     if type(name) ~= "string" or name == "" then
+        return nil
+    end
+    if not self._isConstructed then
+        ugcprint("【WBP_PetSelectBox+GetW】警告: 控件尚未 Construct，跳过查找控件 " .. tostring(name))
         return nil
     end
     self._wCache = self._wCache or {}
@@ -117,19 +121,28 @@ function WBP_PetSelectBox:GetW(name)
     return direct
 end
 
+--- 设置自选箱道具 ID；仅在 Construct 完成后立即刷新，未挂载时延迟到 Construct 统一刷新
 function WBP_PetSelectBox:SetBoxItemId(boxItemId)
-    self._boxItemId = tonumber(boxItemId) or PetWheelService.ITEM_BOX_SSR
+    local resolvedId = tonumber(boxItemId) or PetWheelService.ITEM_BOX_SSR
+    self._boxItemId = resolvedId
     self._selectedPetKey = nil
+    if not self._isConstructed then
+        ugcprint("【WBP_PetSelectBox+SetBoxItemId】延迟刷新: 尚未 Construct, BoxItemId=" .. tostring(resolvedId))
+        return
+    end
+    ugcprint("【WBP_PetSelectBox+SetBoxItemId】立即刷新: BoxItemId=" .. tostring(resolvedId))
     self:RefreshCandidates()
 end
 
 function WBP_PetSelectBox:Construct()
-    self._boxItemId = self._boxItemId or PetWheelService.ITEM_BOX_SSR
+    self._isConstructed = true
+    self._boxItemId = tonumber(self._boxItemId) or PetWheelService.ITEM_BOX_SSR
     self._selectedPetKey = nil
     self._submitted = false
     self._isClosing = false
     self._candidateKeys = {}
     self._wCache = {}
+    ugcprint("【WBP_PetSelectBox+Construct】入口: BoxItemId=" .. tostring(self._boxItemId) .. ", isConstructed=true")
 
     -- 规则：全屏/大弹窗打开期间保持原生和平 HUD 隐藏
     FullScreenHudGuard.Enter("WBP_PetSelectBox")
@@ -346,6 +359,8 @@ function WBP_PetSelectBox:OnCancelClicked()
 end
 
 function WBP_PetSelectBox:Destruct()
+    self._isConstructed = false
+    self._wCache = nil
     FullScreenHudGuard.Exit("WBP_PetSelectBox")
     UGCEventSystem:RemoveListener("Phase2StateSynced", self.RefreshCandidates, self)
     UGCEventSystem:RemoveListener("PetSelectBoxResult", self.OnSelectBoxResult, self)

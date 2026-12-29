@@ -118,6 +118,7 @@ local PreciseTapTouchMethod = 1 -- EButtonTouchMethod::PreciseTap，拖动时将
 ---@return nil 无返回值
 local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function PetChoice1:Construct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("PetChoice1", self) end)
     UIUtils.ApplyPetChoiceHeader(self)
     GuideTargets.Choice(self.AreaCareType or "Feed", self)
 	self:InitMotion()
@@ -565,6 +566,9 @@ function PetChoice1:LuaInit()
 end
 function PetChoice1:Close_OnClicked()
     if GuideTargets.Forced() then return end
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PetChoice1") end)
+    pcall(function() GuideTargets.CloseChoice(self) end)
+    pcall(function() UIMotionKit.Release(self) end)
     UGCGameSystem.SetMouseCursorShowState(false)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -741,6 +745,9 @@ function PetChoice1:Button_836_OnClicked()
                         ugcprint("【PetChoice1+Button_836_OnClicked】错误: EntryButtonWidget为空，自动完成后无法恢复入口按钮")
                     end
                 end
+                pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PetChoice1") end)
+                pcall(function() GuideTargets.CloseChoice(self) end)
+                pcall(function() UIMotionKit.Release(self) end)
                 UGCGameSystem.SetMouseCursorShowState(false)
                 UGCWidgetManagerSystem.HideWidget(self)
                 UGCWidgetManagerSystem.DestroyWidget(self)
@@ -773,10 +780,7 @@ function PetChoice1:TextBox_Text(ReturnValue)
     return "";
 end
 function PetChoice1:Button_112_OnReleased()
-    if GuideTargets.Forced() then return end
-    UGCWidgetManagerSystem.HideWidget(self)
-    UGCWidgetManagerSystem.DestroyWidget(self)
-	return nil;
+    return self:Close_OnClicked()
 end
 
 -- [Editor Generated Lua] function define End;
@@ -797,6 +801,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function PetChoice1:Destruct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PetChoice1") end)
     GuideTargets.CloseChoice(self)
 	UIMotionKit.Release(self)
 end

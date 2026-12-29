@@ -23,9 +23,12 @@ WorkAreaConfig.LEGACY_MAX_AREA_ID = "WorkingArea_10"
 
 -- 掉落道具名（仅用于日志 / 界面展示，ItemID 才是权威）
 WorkAreaConfig.ITEM_NAMES = {
+    [8310111] = "定魂锁碎片",
+    [8310112] = "神话洗练碎片",
+    [8320043] = "星魂微粒",
+    [8310110] = "转生晶石",
     [8320041] = "定魂锁碎片",
     [8320042] = "神话洗练碎片",
-    [8320043] = "星魂微粒",
     [8320045] = "转生晶石",
     [8310083] = "定魂锁成品",
     [8320020] = "幸运星砂",
@@ -33,8 +36,9 @@ WorkAreaConfig.ITEM_NAMES = {
 }
 
 -- 表 14 的 8320007、8320008 在本项目对应 PetEntryConfig 的 8310083、8310084。
+-- 8320041/8320042/8320045 已实体化为 8310111/8310112/8310110，走实体背包存储。
 WorkAreaConfig.SAND_ID = 8320020
-WorkAreaConfig.MATERIAL_IDS = { [8320041]=true, [8320042]=true, [8320043]=true, [8320045]=true }
+WorkAreaConfig.MATERIAL_IDS = { [8320043]=true }
 
 -- 离线结算和确认读档共用同一个账本位置，实体成品仍走背包。
 function WorkAreaConfig.GetWalletKey(id)
@@ -102,8 +106,8 @@ WorkAreaConfig.AREAS = {
         BaseExp = 7000,
         IsSupremeArea = false,
         Drops = {
-            Drop(8320041, 1, 15),
-            Drop(8320045, 1, 10),
+            Drop(8310111, 1, 15),
+            Drop(8310110, 1, 10),
         },
         Remark = "1转首站，承接老10区(25600)",
     },
@@ -121,8 +125,8 @@ WorkAreaConfig.AREAS = {
         BaseExp = 10500,
         IsSupremeArea = false,
         Drops = {
-            Drop(8320041, 1, 18),
-            Drop(8320045, 1, 14),
+            Drop(8310111, 1, 18),
+            Drop(8310110, 1, 14),
         },
         Remark = "2转核心产出区",
     },
@@ -140,8 +144,8 @@ WorkAreaConfig.AREAS = {
         BaseExp = 15600,
         IsSupremeArea = false,
         Drops = {
-            Drop(8320042, 1, 10),
-            Drop(8320045, 2, 12),
+            Drop(8310112, 1, 10),
+            Drop(8310110, 2, 12),
         },
         Remark = "开始产出神话洗练碎片",
     },
@@ -159,7 +163,7 @@ WorkAreaConfig.AREAS = {
         BaseExp = 23000,
         IsSupremeArea = false,
         Drops = {
-            Drop(8320042, 1, 13),
+            Drop(8310112, 1, 13),
             Drop(8320043, 1, 10),
         },
         Remark = "4转开启3号词条槽配套区",
@@ -178,7 +182,7 @@ WorkAreaConfig.AREAS = {
         BaseExp = 34000,
         IsSupremeArea = false,
         Drops = {
-            Drop(8320042, 1, 16),
+            Drop(8310112, 1, 16),
             Drop(8320043, 1, 14),
         },
         Remark = "5转里程碑核心区",
@@ -217,7 +221,7 @@ WorkAreaConfig.AREAS = {
         IsSupremeArea = false,
         Drops = {
             Drop(8310083, 1, 6),
-            Drop(8320042, 2, 14),
+            Drop(8310112, 2, 14),
         },
         Remark = "8转开启4号词条槽配套区",
     },
@@ -235,7 +239,7 @@ WorkAreaConfig.AREAS = {
         BaseExp = 104000,
         IsSupremeArea = false,
         Drops = {
-            Drop(8320042, 2, 18),
+            Drop(8310112, 2, 18),
             Drop(8320043, 3, 15),
         },
         Remark = "10转金焰里程碑核心区",
@@ -254,7 +258,7 @@ WorkAreaConfig.AREAS = {
         BaseExp = 148000,
         IsSupremeArea = false,
         Drops = {
-            Drop(8320042, 3, 18),
+            Drop(8310112, 3, 18),
             Drop(8320020, 2, 12),
         },
         Remark = "支持免费挂机产出轮盘星砂",

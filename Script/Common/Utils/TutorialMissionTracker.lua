@@ -114,8 +114,21 @@ function TutorialMissionTracker.SetGuideMode(active)
         if previousVisibility == nil then previousVisibility = Host:GetVisibility() end
         Host:SetVisibility(ESlateVisibility.Collapsed)
     elseif previousVisibility ~= nil then
+        local okGuard, guard = pcall(require, "Script.Common.UI.FullScreenHudGuard")
+        if okGuard and guard and guard.IsActive and guard.IsActive() then
+            if guard.DeferOpenShopRestore then
+                pcall(guard.DeferOpenShopRestore, previousVisibility)
+            end
+            previousVisibility = nil
+            return
+        end
         Host:SetVisibility(previousVisibility)
         previousVisibility = nil
+        if Host.SyncMenuHits then
+            pcall(Host.SyncMenuHits, Host)
+        elseif Host.RefreshMenuHits then
+            pcall(Host.RefreshMenuHits, Host)
+        end
     end
 end
 
@@ -215,9 +228,22 @@ local activeArea
 function TutorialMissionTracker.Focus(area)
     activeArea=area
     if choice and choice.area~=area then
-        local old=choice.widget
+        local old, oldArea = choice.widget, choice.area
         choice=nil
-        if IsWidgetValid(old) then old:RemoveFromParent() end
+        local released = false
+        pcall(function()
+            local guard = require("Script.Common.UI.FullScreenHudGuard")
+            if guard.ExitByOwner and guard.ExitByOwner(old) then
+                released = true
+            end
+            if not released and guard.Exit then
+                guard.Exit(oldArea == "Work" and "PetChoice" or "PetChoice1")
+            end
+        end)
+        pcall(function()
+            require("Script.Common.UI.UIMotionKit").Release(old)
+        end)
+        if IsWidgetValid(old) then pcall(function() old:RemoveFromParent() end) end
     end
 end
 

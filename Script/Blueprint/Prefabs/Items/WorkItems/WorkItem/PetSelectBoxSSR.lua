@@ -18,7 +18,7 @@ function PetSelectBoxSSR:UGC_OnStartUse()
         return
     end
     pcall(function()
-        UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", "ClientOpenPetSelectBox", 8320031)
+        UnrealNetwork.CallUnrealRPC(pc, pc, "FWDRPC_Call", "ClientOpenPetSelectBox", 8310106)
     end)
 end
 

@@ -6,6 +6,8 @@
 --Edit Below--
 
 local UGCMailboxCMPT = UGCGameSystem.UGCRequire("ExtendResource.Mail.OfficialPackage." .. "Script.Mail.CMPT.UGCMailboxComponent")
+local okHudGuard, FullScreenHudGuard = pcall(require, "Script.Common.UI.FullScreenHudGuard")
+local HUD_GUARD_TAG = "Mail_ItemGet"
 
 local Mail_ItemGet_UIBP = { bInitDoOnce = false }
 
@@ -52,6 +54,9 @@ function Mail_ItemGet_UIBP:OnConfirmClick()
     end
     -- 隐藏弹窗（复用widget，不销毁）
     self:SetVisibility(ESlateVisibility.Collapsed)
+    if okHudGuard and FullScreenHudGuard and FullScreenHudGuard.Exit then
+        pcall(FullScreenHudGuard.Exit, HUD_GUARD_TAG)
+    end
     ugcprint(string.format("[0622AAA] Mail_ItemGet_UIBP:OnConfirmClick hidden (Collapsed), self=%s", tostring(self)))
 end
 
@@ -59,6 +64,9 @@ function Mail_ItemGet_UIBP:Destruct()
     ugcprint(string.format("[0622AAA] Mail_ItemGet_UIBP:Destruct called! self=%s", tostring(self)))
     -- 标记正在销毁，异步回调中检查此标记
     self._bDestroying = true
+    if okHudGuard and FullScreenHudGuard and FullScreenHudGuard.Exit then
+        pcall(FullScreenHudGuard.Exit, HUD_GUARD_TAG)
+    end
     
     -- 解绑事件，用 RemoveAll() 确保清理干净
     if self.ItemList then
@@ -122,7 +130,10 @@ function Mail_ItemGet_UIBP:Popup(attachments)
         end)
     end
     
-    -- 关键修复：设置可见性，否则弹窗不会显示！
+    -- 关键修复：设置可见性，否则弹窗不会显示！同时接入全屏 HUD 守卫隐藏玩法名称/视检/聊天入口
+    if okHudGuard and FullScreenHudGuard and FullScreenHudGuard.Enter then
+        pcall(FullScreenHudGuard.Enter, HUD_GUARD_TAG)
+    end
     self:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
 end
 
@@ -137,7 +148,12 @@ function Mail_ItemGet_UIBP:OnUpdateItem(Item, Idx)
     end
 
     if Item.InitUI then
-        Item:InitUI(att.ItemID, att.Count or 1, true)
+        local overrideName = att.ItemName or att.Name
+        if not overrideName then
+            local data = self:_GetItemData(att.ItemID)
+            overrideName = data and data.ItemName or nil
+        end
+        Item:InitUI(att.ItemID, att.Count or 1, true, overrideName)
         if Item.Image_iconGet then
             Item.Image_iconGet:SetVisibility(ESlateVisibility.Collapsed)
         end

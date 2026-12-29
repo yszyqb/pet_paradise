@@ -315,7 +315,8 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
         if plan.SettledCount > 0 then
           settledPets = settledPets + 1
           if not hasPermanentPrivilege then
-            remainingOfflineHours = math.max(remainingOfflineHours - plan.UsedHours, 0)
+            local usedQ = math.floor((tonumber(plan.UsedHours) or 0) * 10000 + 0.5) / 10000
+            remainingOfflineHours = math.max(math.floor((remainingOfflineHours - usedQ) * 10000 + 0.5) / 10000, 0)
           end
         end
         if accPoolsForDrops and accPoolsForDrops.offlineDropUnlocked == true and (plan.SettledCount or 0) > 0 then
@@ -378,9 +379,15 @@ local function BuildOfflineOperationPayload(playerController, playerPawn, precis
       else
         target = BackpackArchiveHelper.PlanOfflineMaterial(payload, playerPawn, d.itemId, d.count)
       end
-      if not target then return nil, nil, "material_count_unavailable:" .. tostring(d.itemId) end
-      d.target = target -- 只在冻结副本写入，不提前发物
-      offlineDropsList[#offlineDropsList + 1] = d
+      if not target then
+        -- 背包尚未就绪时将该材料降级入 PendingRewardItems 补发队列，严禁阻断整轮离线金币与经验结算
+        local Phase2ArchiveHelper = require("Script.Common.Utils.Phase2ArchiveHelper")
+        Phase2ArchiveHelper.EnqueuePendingReward(payload, d.itemId, d.count, "OfflineTempleDrop")
+        ugcprint("【PlayerLogin+BuildOfflineOperationPayload】分支: 离线材料背包未就绪，已降级入待补发队列 itemId=" .. tostring(d.itemId) .. ", count=" .. tostring(d.count))
+      else
+        d.target = target -- 只在冻结副本写入，不提前发物
+        offlineDropsList[#offlineDropsList + 1] = d
+      end
     end
   end
   table.sort(offlineDropsList, function(a, b) return a.itemId < b.itemId end)
@@ -557,8 +564,34 @@ local function RunOfflineOperation(playerController, playerPawn, preciseExitTime
   local confirmed, advanceCode = ControllerExitGame.AdvanceArchiveOperation(playerController, operationID, token, nil)
   if not confirmed then
     NotifyOfflineWorkGoldTips(playerController, 0, 0, 0, 0, 0, false, true)
+    -- 有界异步定时器重试推进 SubmittedUnverified / write_not_visible，避免永久卡死零收益
+    local retryN = (tonumber(playerController._OfflineOpRetryCount) or 0)
+    if retryN < 10 and not playerController._OfflineOpRetryScheduled and UGCGameSystem and UGCGameSystem.SetTimer then
+      playerController._OfflineOpRetryCount = retryN + 1
+      playerController._OfflineOpRetryScheduled = true
+      pcall(function()
+        UGCGameSystem.SetTimer(playerController, function()
+          playerController._OfflineOpRetryScheduled = false
+          if playerController._ArchiveExitStarted == true then return end
+          local okR, doneR = pcall(PlayerLogin.Execute, { Player = playerPawn, IsArchiveReady = true, IsLoginRetry = true, PreciseExitTime = preciseExitTime })
+          if okR and doneR == true then
+            playerController._OfflineOpRetryCount = 0
+            pcall(function()
+              local PlayerGetMSCard = require("Script.gamemode.PlayerGetMSCard")
+              local pk = UGCGameSystem.GetPlayerKeyByPlayerController(playerController)
+              if pk and (tonumber(playerController._LoginRewardsStage) or 1) < 2 then
+                playerController._LoginRewardsStage = 2
+                PlayerGetMSCard.PlayerKey = pk
+                PlayerGetMSCard:Execute("ArchiveReady")
+              end
+            end)
+          end
+        end, 1.5, false)
+      end)
+    end
     return false, "processing:" .. tostring(advanceCode)
   end
+  playerController._OfflineOpRetryCount = 0
   if record.State == "Applied" then return true, "already_applied" end
   record.Projecting = true
   local called, applyOk, applyReason = pcall(ApplyOfflineOperationPlan, playerController, playerPawn, record.ApplyPlan, token, record.UID)
@@ -647,7 +680,12 @@ function PlayerLogin:Execute(...)
         end
       end
       if not isManualTest and not archiveTrusted then
-        -- 已知旧档坏读或未知空引导都不得进入清卡/发奖/属性结算；由读档层继续保护。
+        -- 区分新号空引导（无历史档无需离线结算，可放行阶段 2 以尽早落盘 BoostRefreshDate）与老档损坏
+        if playerController._ArchiveBootstrapUnverified == true then
+          ugcprint("【PlayerLogin+Execute】分支: 新号无历史档，跳过离线结算并放行后续阶段, UID=" .. tostring(loginUID))
+          playerController._OfflineIncomeLoginSettled = true
+          return true
+        end
         ugcprint("【PlayerLogin+Execute】分支: 本轮读档未取得可信来源，拒绝清卡/发奖/属性结算, UID=" .. tostring(loginUID) .. ", Loaded=" .. tostring(archiveLoaded))
         return false
       end

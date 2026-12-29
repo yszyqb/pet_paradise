@@ -32,7 +32,6 @@ local SignInEvent_Main_UIBP =
 } 
 
 function SignInEvent_Main_UIBP:Construct()
-    
     self:BindEvent();
     self:PreLoadUI();
 end
@@ -103,8 +102,12 @@ function SignInEvent_Main_UIBP:BindEvent()
 end
 
 function SignInEvent_Main_UIBP:Close()
-
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("SignInEvent") end)
     self:SetVisibility(ESlateVisibility.Collapsed);
+end
+
+function SignInEvent_Main_UIBP:Destruct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("SignInEvent") end)
 end
 
 function SignInEvent_Main_UIBP:HelpClick()
@@ -132,6 +135,7 @@ function SignInEvent_Main_UIBP:Refresh()
 
     if #self.ValidTabs == 0 then
         ugcprint("[SignInEvent_Main_UIBP:Refresh] No SignInEvent yet!");
+        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("SignInEvent") end)
         self:SetVisibility(ESlateVisibility.Collapsed);
     end
 

@@ -78,10 +78,17 @@ BackpackArchiveHelper.PersistItemIDs = {
     [8310062] = true, -- 扫荡卡（8310062/8310070/8310071 三条配置行 ItemName 均为"扫荡卡"，
     [8310070] = true, --   ItemHandlePath 均为 SDK.SDK_C，三个 ID 都必须兜底，否则收到旧 ID
     [8310071] = true, --   的扫荡卡仍会跨局丢失）
-    [8320013] = true, -- 轮盘单抽券（(2)期混合存储实体背包白名单）
-    [8320014] = true, -- 轮盘十连券（(2)期混合存储实体背包白名单）
-    [8320031] = true, -- SSR 新宠自选箱（(2)期混合存储实体背包白名单）
-    [8320032] = true, -- UR 至尊神兽自选箱（(2)期混合存储实体背包白名单）
+    [8320013] = true, -- 旧轮盘单抽券（向后兼容）
+    [8320014] = true, -- 旧轮盘十连券（向后兼容）
+    [8320031] = true, -- 旧 SSR 自选箱（向后兼容）
+    [8320032] = true, -- 旧 UR 自选箱（向后兼容）
+    [8310106] = true, -- SSR 新宠自选箱（权威实体 ID）
+    [8310107] = true, -- UR 至尊神兽自选箱（权威实体 ID）
+    [8310108] = true, -- 轮盘单抽券（权威实体 ID）
+    [8310109] = true, -- 轮盘十连券（权威实体 ID）
+    [8310110] = true, -- 转生晶石（权威实体 ID）
+    [8310111] = true, -- 定魂锁碎片（权威实体 ID）
+    [8310112] = true, -- 神话洗练碎片（权威实体 ID）
 }
 
 -- 新区成品进入实体背包，材料和幸运星砂由 Phase2ArchiveHelper 保存。
@@ -103,7 +110,7 @@ end
 
 -- 转生保级符和图鉴称号关联实物也按“存档目标 - 当前数量”恢复。
 -- 仅扩展背包恢复范围，不改变打工掉落表、离线奖励范围或虚拟晶石账本。
-local restoreItems = { [8310085] = true, [8310008] = true, [8320031] = true, [8320032] = true }
+local restoreItems = { [8310085] = true, [8310008] = true, [8320031] = true, [8320032] = true, [8310106] = true, [8310107] = true, [8310108] = true, [8310109] = true, [8310110] = true, [8310111] = true, [8310112] = true }
 for id in pairs(materials) do restoreItems[id] = true end
 -- 任务实物也按确认后的绝对目标补差，不能将虚拟钱包或碎片混入背包。
 for _,id in pairs(require("Script.Common.Utils.GrowthTaskConfig").PhysicalIds) do
@@ -112,7 +119,7 @@ for _,id in pairs(require("Script.Common.Utils.GrowthTaskConfig").PhysicalIds) d
 end
 BackpackArchiveHelper.PersistItemIDs[8310085] = true
 
-local debitItems = {[8310083]=true,[8310084]=true,[8310085]=true}
+local debitItems = {[8310083]=true,[8310084]=true,[8310085]=true,[8310110]=true,[8310111]=true,[8310112]=true}
 for id in pairs(debitItems) do
     BackpackArchiveHelper.PersistItemIDs[id] = true
     restoreItems[id] = true

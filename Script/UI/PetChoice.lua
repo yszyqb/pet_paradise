@@ -131,6 +131,7 @@ end
 
 local GuideTargets = require("Script.Common.Utils.TutorialMissionTracker")
 function PetChoice:Construct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("PetChoice", self) end)
     UIUtils.ApplyPetChoiceHeader(self)
     GuideTargets.Choice("Work", self)
     if GuideTargets.Forced() then
@@ -388,6 +389,9 @@ function PetChoice:LuaInit()
 end
 function PetChoice:Close_OnClicked()
     if GuideTargets.Forced() then return end
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PetChoice") end)
+    pcall(function() GuideTargets.CloseChoice(self) end)
+    pcall(function() UIMotionKit.Release(self) end)
     UGCGameSystem.SetMouseCursorShowState(false)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
@@ -565,10 +569,7 @@ function PetChoice:TextBox_Text(ReturnValue)
     return "";
 end
 function PetChoice:Button_112_OnReleased()
-    if GuideTargets.Forced() then return end
-    UGCWidgetManagerSystem.HideWidget(self)
-    UGCWidgetManagerSystem.DestroyWidget(self)
-	return nil;
+    return self:Close_OnClicked()
 end
 
 -- [Editor Generated Lua] function define End;
@@ -589,6 +590,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function PetChoice:Destruct()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("PetChoice") end)
     GuideTargets.CloseChoice(self)
 	UIMotionKit.Release(self)
 end

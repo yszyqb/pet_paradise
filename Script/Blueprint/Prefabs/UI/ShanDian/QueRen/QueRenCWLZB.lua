@@ -81,6 +81,7 @@ local function ReadOasisVoucherCount()
 end
 
 function QueRenCWLZB:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("QueRenCWLZB", self) end)
     --[[ output log disabled ]]
 	self:LuaInit();
 	self.Button_75.OnReleased:Add(self.Button_75_OnReleased, self);
@@ -305,6 +306,7 @@ end
 
 
 local function CloseSelf(self)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRenCWLZB") end)
 	--[[ output log disabled ]]
 	-- 用户自行关闭时回填父页引用，避免父页持有已销毁的确认页。
 	local parentPage = self._parentPage
@@ -324,6 +326,7 @@ end
 function QueRenCWLZB:CloseFromParent(reason)
 	self._requestSent = true -- 父页已关闭，本页不得再提交
 	self._parentPage = nil
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRenCWLZB") end)
 	ugcprint("【QueRenCWLZB+CloseFromParent】出口: 确认页随父页关闭, Reason=" .. tostring(reason))
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
@@ -472,5 +475,9 @@ end
 
 
 -- [Editor Generated Lua] function define End;
+
+function QueRenCWLZB:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRenCWLZB") end)
+end
 
 return QueRenCWLZB

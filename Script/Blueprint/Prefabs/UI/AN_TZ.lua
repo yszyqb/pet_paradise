@@ -239,6 +239,11 @@ SafeShowEntryButtonWidget(TargetEntryButtonWidget)
 else
 ugcprint("【AN_TZ+Button_73_OnClicked】错误: PlayerController为空，无法发送停止护理RPC，但仍尝试销毁停止按钮UI")
 end
+pcall(function()
+    local guard = require("Script.Common.UI.FullScreenHudGuard")
+    guard.Exit("PetChoice1")
+    guard.Exit("AreaPetChoice")
+end)
 UGCGameSystem.SetMouseCursorShowState(false)
 --[[ output log disabled ]]
 end)

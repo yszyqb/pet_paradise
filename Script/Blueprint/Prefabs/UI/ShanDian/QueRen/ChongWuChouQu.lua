@@ -38,6 +38,7 @@ end
 --- 点击关闭是否已启用（定时器完成后设为true）
 
 function ChongWuChouQu:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("ChongWuChouQu") end)
 	self:InitMotion()
     --[[ output log disabled ]]
 
@@ -304,6 +305,7 @@ function ChongWuChouQu:OnTimerComplete()
         ugcprint("【ChongWuChouQu+OnTimerComplete】数据: 无3D预览结束孵化序列, resumeOk=" .. tostring(resumeOk) .. ", resumeError=" .. tostring(resumeError))
     end
     --[[ output log disabled ]]
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ChongWuChouQu") end)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
     --[[ output log disabled ]]
@@ -337,6 +339,7 @@ function ChongWuChouQu:Image_241_OnMouseButtonDownEvent(MyGeometry, MouseEvent, 
     end
 
     --[[ output log disabled ]]
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ChongWuChouQu") end)
     UGCWidgetManagerSystem.HideWidget(self)
     UGCWidgetManagerSystem.DestroyWidget(self)
     --[[ output log disabled ]]
@@ -406,6 +409,7 @@ end
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 --- 异常/外部销毁（未移交结果预览）时，按自己的 EventID 完成当前队列事件；已移交 Preview 则不重复推进。
 function ChongWuChouQu:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ChongWuChouQu") end)
 	self._destroyed = true
 	UIMotionKit.Release(self)
     ClearOwnUICache("ChongWuChouQu", self)

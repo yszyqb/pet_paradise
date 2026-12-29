@@ -5,6 +5,11 @@ local Fulfill = require("Script.Common.ShopFulfillment")
 local Archive = require("Script.Common.Utils.Phase2ArchiveHelper")
 local Exit = require("Script.gamemode.ControllerExitGame")
 local Areas = require("Script.Common.Utils.WorkAreaSystem")
+local MAPPED_AUTO_DELIVERY = { -- 已配置 UGCObjectMapping 自动转实体的商品，不再重复调 GrantItemOrEnqueue 防买1给2
+    [9000127] = true, -- 1127 -> 8310083 定魂锁
+    [9000128] = true, -- 1128 -> 8310084 神话洗练石
+    [9000129] = true, -- 1129 -> 8310085 转生保级符
+}
 local products = {} -- 仅开放目录白名单
 for _,group in ipairs({Catalog.Gifts,Catalog.NewItems}) do
     for _,row in ipairs(group) do products[row.ProductID]=row end
@@ -59,7 +64,9 @@ function D.Handle(pc,pid,count)
         local plan={Items={}}
         local wheel=require("Script.Common.PetWheelService")
         -- 礼包和普通商品均按购买份数整件发放。未开启前不结算任何包内奖励。
-        if row.Delivery=="UniversalShard" then
+        if MAPPED_AUTO_DELIVERY[pid] then
+            ugcprint(tag.."商品已走 UGCObjectMapping 自动入包，跳过手动 GrantItemOrEnqueue ProductID="..pid)
+        elseif row.Delivery=="UniversalShard" then
             Archive.AddUniversalShard(state,count)
         else
             plan.Items[1]={itemId=assert(row.ItemID,"缺少实体物品编号"),count=1}
@@ -87,7 +94,7 @@ function D.Handle(pc,pid,count)
         pcall(function()
             UnrealNetwork.CallUnrealRPC(pc,pc,"FWDRPC_Call","ClientSyncPhase2State",wheel.BuildClientSyncPayload(pc))
             UnrealNetwork.CallUnrealRPC(pc,pc,"FWDRPC_Call","ClientStarShopOffer",0,D.Missing(pc)~=nil)
-            require("Script.Common.Utils.BackpackCapacityHelper").NotifyTip(pc,row.Name..(pending>0 and "已购买，背包不足部分待补发" or row.Rewards and "已到账，请在背包的礼包分类打开" or "已到账"))
+            require("Script.Common.Utils.BackpackCapacityHelper").NotifyTip(pc,row.Name..(pending>0 and "已购买，背包不足部分待补发" or row.Rewards and "已到账，可在背包礼包打开" or "已到账"))
         end)
     end)
     if not ok then

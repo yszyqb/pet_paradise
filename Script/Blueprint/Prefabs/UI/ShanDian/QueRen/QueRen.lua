@@ -327,6 +327,7 @@ function BuyMax.BindMaxButton(self)
 end
 
 function QueRen:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("QueRen") end)
 	self:InitMotion()
     --[[ output log disabled ]]
 	self:LuaInit();
@@ -344,6 +345,7 @@ end
 -- end
 
 -- function QueRen:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRen") end)
 
 -- end
 
@@ -464,6 +466,7 @@ function QueRen:MaxProductCount()
 end
 
 local function CloseSelf(self)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRen") end)
 	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
@@ -556,6 +559,7 @@ end
 
 --- 销毁时释放本界面动效句柄，避免控件销毁后 Tween 回调悬挂。
 function QueRen:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("QueRen") end)
 	UIMotionKit.Release(self)
 end
 

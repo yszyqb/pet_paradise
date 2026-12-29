@@ -66,7 +66,28 @@ local NATIVE_HUD_WIDGET_NAMES = {
 FullScreenHudGuard.NATIVE_HUD_WIDGET_NAMES = NATIVE_HUD_WIDGET_NAMES
 
 local _activeTags = {}
+local _tagOwners = {}
+local _tagSeenInViewport = {}
 local _hidOpenShopByGuard = false
+local _openShopRestoreVisibility = nil
+local _hiddenNativeExtras = {}
+local _layoutHideApplied = false
+local _cachedDynamicClasses = {}
+
+local MAIN_CONTROL_HIDE_NAMES = {
+    "ChatAndChatPanelCanvas",
+    "CanvasEnterSetting",
+    "CanvasPanel_BackpackPanel",
+}
+
+local SHOOTING_PANEL_HIDE_NAMES = {
+    "SwitchWeaponSlot_Mode2",
+    "SwitchWeaponSlot_Mode2_C_0",
+}
+
+local DYNAMIC_NATIVE_CLASSES = {
+    "/Game/BluePrints/ControlInput/SwitchWeaponSlot_Mode2.SwitchWeaponSlot_Mode2_C",
+}
 
 local function IsValidWidget(w)
     if not w then
@@ -79,6 +100,285 @@ local function IsValidWidget(w)
         end
     end
     return true
+end
+
+local function ForEachWidgetArray(list, fn)
+    if not list then
+        return
+    end
+    local okHasHelper, hasHelper = pcall(function()
+        return type(list.Num) == "function" and type(list.Get) == "function"
+    end)
+    if okHasHelper and hasHelper then
+        local okNum, num = pcall(function()
+            return list:Num()
+        end)
+        if okNum and type(num) == "number" and num > 0 then
+            for i = 1, num do
+                local okGet, item = pcall(function()
+                    return list:Get(i)
+                end)
+                if okGet and item then
+                    fn(item)
+                end
+            end
+        end
+        return
+    end
+    if type(list) == "table" then
+        for i = 1, #list do
+            local item = list[i]
+            if item then
+                fn(item)
+            end
+        end
+        return
+    end
+    local okLen, len = pcall(function()
+        return #list
+    end)
+    if okLen and type(len) == "number" and len > 0 then
+        for i = 1, len do
+            local okIdx, item = pcall(function()
+                return list[i]
+            end)
+            if okIdx and item then
+                fn(item)
+            end
+        end
+    end
+end
+
+local function SafeGetGlobal(key)
+    if type(_G) ~= "table" then
+        return nil
+    end
+    return rawget(_G, key)
+end
+
+local function IsTutorialGuideModeActive()
+    local ok, tracker = pcall(require, "Script.Common.Utils.TutorialMissionTracker")
+    if ok and tracker and tracker.Forced then
+        local forcedOk, isForced = pcall(tracker.Forced)
+        return forcedOk and isForced == true
+    end
+    return false
+end
+
+local function IsVisibilityHidden(vis)
+    if vis == 1 or vis == 2 then
+        return true
+    end
+    if ESlateVisibility then
+        if vis == ESlateVisibility.Collapsed or vis == ESlateVisibility.Hidden then
+            return true
+        end
+    end
+    if UE and UE.ESlateVisibility then
+        if vis == UE.ESlateVisibility.Collapsed or vis == UE.ESlateVisibility.Hidden then
+            return true
+        end
+    end
+    return false
+end
+
+local function RestoreOpenShopIfNeeded()
+    if not _hidOpenShopByGuard then
+        return
+    end
+    if IsTutorialGuideModeActive() then
+        _hidOpenShopByGuard = false
+        _openShopRestoreVisibility = nil
+        return
+    end
+    local openShop = SafeGetGlobal("_OpenShopWidget")
+    if IsValidWidget(openShop) and openShop.SetVisibility then
+        local vis = _openShopRestoreVisibility
+        if vis == nil or IsVisibilityHidden(vis) then
+            vis = ESlateVisibility and ESlateVisibility.SelfHitTestInvisible or (UE and UE.ESlateVisibility and UE.ESlateVisibility.SelfHitTestInvisible)
+        end
+        if vis ~= nil then
+            pcall(function() openShop:SetVisibility(vis) end)
+        end
+        if openShop.SyncMenuHits then
+            pcall(openShop.SyncMenuHits, openShop)
+        elseif openShop.RefreshMenuHits then
+            pcall(openShop.RefreshMenuHits, openShop)
+        end
+    end
+    _hidOpenShopByGuard = false
+    _openShopRestoreVisibility = nil
+end
+
+local function IsWidgetLayoutManagedCustomizePanel(w)
+    local ok, elemType = pcall(function()
+        return w.ElemType
+    end)
+    return ok and elemType ~= nil
+end
+
+local function CollapseNativeExtra(w)
+    if not IsValidWidget(w) then
+        return
+    end
+    -- 带 ElemType 的 UAECustomizePanel（如 Canvas_Speaker=36 / Canvas_Microphone=37）由 WidgetLayout 按 uint8 计数托管，
+    -- 脚本严禁手动介入 SetAdvancedCollapsed / HideWidget / SetVisibility，防止卸载布局时计数 0-1 下溢为 255 永久消失。
+    if IsWidgetLayoutManagedCustomizePanel(w) then
+        return
+    end
+    if _hiddenNativeExtras[w] == nil then
+        local prev = nil
+        pcall(function() prev = w:GetVisibility() end)
+        _hiddenNativeExtras[w] = prev
+    end
+    NativeHudHider.CollapseTemporary(w)
+end
+
+local function GetDynamicNativeClass(clsPath)
+    if _cachedDynamicClasses[clsPath] ~= nil then
+        return _cachedDynamicClasses[clsPath] or nil
+    end
+    local cls = nil
+    if UE and UE.LoadClass then
+        local ok, loaded = pcall(UE.LoadClass, clsPath)
+        if ok and loaded then
+            cls = loaded
+        end
+    end
+    _cachedDynamicClasses[clsPath] = cls or false
+    return cls
+end
+
+local function GetAllWidgetsOfClassCompat(cls)
+    if not cls then
+        return nil
+    end
+    if UGCWidgetUtility and UGCWidgetUtility.GetAllWidgetsOfClass then
+        local ok, list = pcall(UGCWidgetUtility.GetAllWidgetsOfClass, cls, false)
+        if ok and list then
+            return list
+        end
+    end
+    if UGCWidgetManagerSystem and UGCWidgetManagerSystem.GetAllWidgetsOfClass then
+        local ok, list = pcall(UGCWidgetManagerSystem.GetAllWidgetsOfClass, cls, false)
+        if ok and list then
+            return list
+        end
+    end
+    return nil
+end
+
+local function CollapseDeepAndDynamicNativeHud()
+    pcall(function()
+        local mc = nil
+        if UGCWidgetManagerSystem and UGCWidgetManagerSystem.GetMainControlUI then
+            mc = UGCWidgetManagerSystem.GetMainControlUI()
+        end
+        if not IsValidWidget(mc) and UGCWidgetManagerSystem and UGCWidgetManagerSystem.GetMainUI then
+            local mainUI = UGCWidgetManagerSystem.GetMainUI()
+            if IsValidWidget(mainUI) then
+                mc = NativeHudHider.FindChild(mainUI, "MainControlBaseUI")
+            end
+        end
+        if IsValidWidget(mc) then
+            for _, name in ipairs(MAIN_CONTROL_HIDE_NAMES) do
+                local child = NativeHudHider.FindChild(mc, name)
+                if child then
+                    CollapseNativeExtra(child)
+                end
+            end
+        end
+    end)
+    pcall(function()
+        if UGCWidgetManagerSystem and UGCWidgetManagerSystem.GetShootingUIPanel then
+            local shooting = UGCWidgetManagerSystem.GetShootingUIPanel()
+            if IsValidWidget(shooting) then
+                for _, name in ipairs(SHOOTING_PANEL_HIDE_NAMES) do
+                    local child = NativeHudHider.FindChild(shooting, name)
+                    if child then
+                        CollapseNativeExtra(child)
+                    end
+                end
+            end
+        end
+    end)
+    pcall(function()
+        for _, clsPath in ipairs(DYNAMIC_NATIVE_CLASSES) do
+            local cls = GetDynamicNativeClass(clsPath)
+            if cls then
+                local list = GetAllWidgetsOfClassCompat(cls)
+                ForEachWidgetArray(list, CollapseNativeExtra)
+            end
+        end
+    end)
+end
+
+local function RestoreDeepAndDynamicNativeHud()
+    for w, prevVis in pairs(_hiddenNativeExtras) do
+        if IsValidWidget(w) then
+            NativeHudHider.RestoreTemporary(w, prevVis)
+        end
+    end
+    _hiddenNativeExtras = {}
+end
+
+local function RestoreDefaultHudState(reasonTag)
+    _layoutHideApplied = false
+    local defaultPath = DEFAULT_LAYOUT_REL
+    if UGCGameSystem and UGCGameSystem.GetUGCResourcesFullPath then
+        local ok, p = pcall(UGCGameSystem.GetUGCResourcesFullPath, DEFAULT_LAYOUT_REL)
+        if ok and type(p) == "string" and p ~= "" then
+            defaultPath = p
+        end
+    end
+    WidgetLayoutHelper.ForceSetLayout(defaultPath, reasonTag or "FullScreenExit")
+    RestoreDeepAndDynamicNativeHud()
+    RestoreOpenShopIfNeeded()
+    ugcprint("【FullScreenHudGuard+RestoreDefaultHudState】已恢复默认布局与入口HUD, reason=" .. tostring(reasonTag))
+end
+
+local function PruneStaleTags(excludeKey)
+    local staleKeys = nil
+    for k in pairs(_activeTags) do
+        if k ~= excludeKey then
+            local owner = _tagOwners[k]
+            if owner ~= nil then
+                local isStale = false
+                if not IsValidWidget(owner) then
+                    isStale = true
+                elseif owner.IsInViewport then
+                    local okVp, inVp = pcall(function()
+                        return owner:IsInViewport()
+                    end)
+                    if okVp then
+                        if inVp == true then
+                            _tagSeenInViewport[k] = true
+                        elseif inVp == false and _tagSeenInViewport[k] == true then
+                            isStale = true
+                        end
+                    end
+                end
+                if isStale then
+                    if not staleKeys then
+                        staleKeys = {}
+                    end
+                    staleKeys[#staleKeys + 1] = k
+                end
+            end
+        end
+    end
+    if staleKeys then
+        for i = 1, #staleKeys do
+            local k = staleKeys[i]
+            _activeTags[k] = nil
+            _tagOwners[k] = nil
+            _tagSeenInViewport[k] = nil
+            ugcprint("【FullScreenHudGuard+PruneStaleTags】回收失效宿主锁, tag=" .. tostring(k))
+        end
+        if next(_activeTags) == nil and (_layoutHideApplied or _hidOpenShopByGuard or next(_hiddenNativeExtras) ~= nil) then
+            RestoreDefaultHudState("PruneStale")
+        end
+    end
 end
 
 local function CollapseLayoutRoot(layoutWidget)
@@ -95,6 +395,49 @@ local function CollapseLayoutRoot(layoutWidget)
     return count
 end
 
+local function ResolveFullHidePath()
+    local fullHidePath = FULL_HIDE_LAYOUT_REL
+    if UGCGameSystem and UGCGameSystem.GetUGCResourcesFullPath then
+        local ok, p = pcall(UGCGameSystem.GetUGCResourcesFullPath, FULL_HIDE_LAYOUT_REL)
+        if ok and type(p) == "string" and p ~= "" then
+            fullHidePath = p
+        end
+    end
+    return fullHidePath
+end
+
+local function ApplyFullScreenHide(reasonTag, forceLayout)
+    local layoutRoot = SafeGetGlobal("_UGCWidgetLayout")
+    if layoutRoot then
+        CollapseLayoutRoot(layoutRoot)
+    end
+    CollapseDeepAndDynamicNativeHud()
+    if forceLayout or not _layoutHideApplied then
+        local fullHidePath = ResolveFullHidePath()
+        local applied = WidgetLayoutHelper.ForceSetLayout(fullHidePath, "FullScreenEnter_" .. tostring(reasonTag))
+        _layoutHideApplied = (applied == true)
+    end
+    local openShop = SafeGetGlobal("_OpenShopWidget")
+    if IsValidWidget(openShop) and openShop.SetVisibility then
+        local curVis = nil
+        if openShop.GetVisibility then
+            local okVis, v = pcall(function() return openShop:GetVisibility() end)
+            if okVis then
+                curVis = v
+            end
+        end
+        if not IsTutorialGuideModeActive() and not IsVisibilityHidden(curVis) then
+            _openShopRestoreVisibility = curVis
+            _hidOpenShopByGuard = true
+        end
+        local vis = ESlateVisibility and ESlateVisibility.Collapsed or (UE and UE.ESlateVisibility and UE.ESlateVisibility.Collapsed)
+        if vis ~= nil then
+            pcall(function() openShop:SetVisibility(vis) end)
+        end
+    end
+    return _layoutHideApplied
+end
+
 --- 对指定布局实例收起全部原生 MainUI_* 控件（供 ShanDianZhuUI 复用）
 --- @param layoutWidget userdata|table|nil
 --- @return number collapsedCount
@@ -104,72 +447,96 @@ end
 
 --- 进入全屏 UI 时调用：切换全隐藏布局 + 暂隐底层 OpenShop + 收起残留原生 HUD
 --- @param tag string 唯一全屏界面标识（如 "WBP_PetWheel"）
-function FullScreenHudGuard.Enter(tag)
+--- @param ownerWidget userdata|table|nil 可选宿主控件，用于外部移除/销毁时自动回收锁
+function FullScreenHudGuard.Enter(tag, ownerWidget)
     local key = tostring(tag or "FullScreenUI")
+    PruneStaleTags(key)
     local wasEmpty = (next(_activeTags) == nil)
     _activeTags[key] = true
-
-    if wasEmpty then
-        local fullHidePath = FULL_HIDE_LAYOUT_REL
-        if UGCGameSystem and UGCGameSystem.GetUGCResourcesFullPath then
-            local ok, p = pcall(UGCGameSystem.GetUGCResourcesFullPath, FULL_HIDE_LAYOUT_REL)
-            if ok and type(p) == "string" and p ~= "" then
-                fullHidePath = p
+    if ownerWidget ~= nil then
+        _tagOwners[key] = ownerWidget
+        local seen = nil
+        if ownerWidget.IsInViewport then
+            local okVp, inVp = pcall(function()
+                return ownerWidget:IsInViewport()
+            end)
+            if okVp and inVp == true then
+                seen = true
             end
         end
-        WidgetLayoutHelper.ForceSetLayout(fullHidePath, "FullScreenEnter_" .. key)
-        if _G and _G._UGCWidgetLayout then
-            CollapseLayoutRoot(_G._UGCWidgetLayout)
-        end
-        local openShop = _G and _G._OpenShopWidget or nil
-        if IsValidWidget(openShop) and openShop.SetVisibility then
-            local vis = ESlateVisibility and ESlateVisibility.Collapsed or (UE and UE.ESlateVisibility and UE.ESlateVisibility.Collapsed)
-            if vis ~= nil then
-                local ok = pcall(function() openShop:SetVisibility(vis) end)
-                if ok then
-                    _hidOpenShopByGuard = true
-                end
-            end
-        end
-        ugcprint("【FullScreenHudGuard+Enter】已切换全隐藏布局并收起原生HUD, tag=" .. key)
+        _tagSeenInViewport[key] = seen
+    else
+        _tagOwners[key] = nil
+        _tagSeenInViewport[key] = nil
     end
+
+    local shouldForceLayout = wasEmpty or (not _layoutHideApplied)
+    local layoutApplied = ApplyFullScreenHide(key, shouldForceLayout)
+    ugcprint("【FullScreenHudGuard+Enter】已执行隐藏, tag=" .. key .. ", wasEmpty=" .. tostring(wasEmpty) .. ", layoutApplied=" .. tostring(layoutApplied))
+end
+
+--- 在 GameState 就绪等时机检查：若当前存在活跃全屏 UI，补齐隐藏布局与深层控件折叠
+--- @param reason string 调用来源
+--- @return boolean applied
+function FullScreenHudGuard.ReapplyIfActive(reason)
+    PruneStaleTags(nil)
+    if next(_activeTags) == nil then
+        return false
+    end
+    local applied = ApplyFullScreenHide(reason or "Reapply", true)
+    ugcprint("【FullScreenHudGuard+ReapplyIfActive】已补压隐藏, reason=" .. tostring(reason) .. ", layoutApplied=" .. tostring(applied))
+    return applied
 end
 
 --- 退出或销毁全屏 UI 时调用：当全部全屏界面关闭后恢复默认布局与 OpenShop
 --- @param tag string 唯一全屏界面标识
 function FullScreenHudGuard.Exit(tag)
     local key = tostring(tag or "FullScreenUI")
+    PruneStaleTags(key)
     if not _activeTags[key] then
         return
     end
     _activeTags[key] = nil
+    _tagOwners[key] = nil
+    _tagSeenInViewport[key] = nil
 
     if next(_activeTags) == nil then
-        local defaultPath = DEFAULT_LAYOUT_REL
-        if UGCGameSystem and UGCGameSystem.GetUGCResourcesFullPath then
-            local ok, p = pcall(UGCGameSystem.GetUGCResourcesFullPath, DEFAULT_LAYOUT_REL)
-            if ok and type(p) == "string" and p ~= "" then
-                defaultPath = p
-            end
+        RestoreDefaultHudState("FullScreenExit_" .. key)
+    end
+end
+
+--- 按宿主控件对象释放对应的全屏 HUD 锁
+--- @param ownerWidget userdata|table|nil 登记过的宿主控件
+--- @return boolean released 是否至少释放了一个 tag
+function FullScreenHudGuard.ExitByOwner(ownerWidget)
+    if ownerWidget == nil then
+        return false
+    end
+    local matched = {}
+    for k, owner in pairs(_tagOwners) do
+        if owner == ownerWidget then
+            matched[#matched + 1] = k
         end
-        WidgetLayoutHelper.ForceSetLayout(defaultPath, "FullScreenExit_" .. key)
-        if _hidOpenShopByGuard then
-            local openShop = _G and _G._OpenShopWidget or nil
-            if IsValidWidget(openShop) and openShop.SetVisibility then
-                local vis = ESlateVisibility and ESlateVisibility.SelfHitTestInvisible or (UE and UE.ESlateVisibility and UE.ESlateVisibility.SelfHitTestInvisible)
-                if vis ~= nil then
-                    pcall(function() openShop:SetVisibility(vis) end)
-                end
-            end
-            _hidOpenShopByGuard = false
-        end
-        ugcprint("【FullScreenHudGuard+Exit】已恢复默认布局与入口HUD, tag=" .. key)
+    end
+    for i = 1, #matched do
+        FullScreenHudGuard.Exit(matched[i])
+    end
+    return #matched > 0
+end
+
+--- 引导结束时若仍有全屏 UI 活跃，将主菜单恢复权移交给守卫，待全屏 UI 关闭后统一恢复
+--- @param preferredVisibility any 期望恢复的可见性
+function FullScreenHudGuard.DeferOpenShopRestore(preferredVisibility)
+    _hidOpenShopByGuard = true
+    if preferredVisibility ~= nil and not IsVisibilityHidden(preferredVisibility) then
+        _openShopRestoreVisibility = preferredVisibility
     end
 end
 
 --- 查询当前是否有活跃的全屏 UI 锁定原生 HUD（供测试与诊断）
 --- @return boolean
 function FullScreenHudGuard.IsActive()
+    PruneStaleTags(nil)
     return next(_activeTags) ~= nil
 end
 
@@ -191,10 +558,21 @@ function FullScreenHudGuard.ReturnToTask(page)
     if resume and not pcall(resume) then ugcprint('[TaskCenter] 返回任务页时回调异常') end
 end
 
+--- 供复用实例再次打开时幂等调用（防止重入漏藏原生 HUD）
+function FullScreenHudGuard.EnsureHidden(tag, ownerWidget)
+    FullScreenHudGuard.Enter(tag, ownerWidget)
+end
+
 --- 重置内部状态（仅离线单元测试使用）
 function FullScreenHudGuard._ResetForTest()
     _activeTags = {}
+    _tagOwners = {}
+    _tagSeenInViewport = {}
     _hidOpenShopByGuard = false
+    _openShopRestoreVisibility = nil
+    _hiddenNativeExtras = {}
+    _layoutHideApplied = false
+    _cachedDynamicClasses = {}
 end
 
 return FullScreenHudGuard

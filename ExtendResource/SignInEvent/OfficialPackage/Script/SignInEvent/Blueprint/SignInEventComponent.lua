@@ -201,6 +201,7 @@ end
 function SignInEventComponent:OpenUI()
     
     if self.MainUI ~= nil then
+        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("SignInEvent") end)
         self.MainUI:SetVisibility(ESlateVisibility.SelfHitTestInvisible);
         -- self.MainUI:RefreshContent();
         self.MainUI:Refresh();
@@ -215,6 +216,7 @@ end
 function SignInEventComponent:CloseUI()
 
     if self.MainUI ~= nil then
+        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("SignInEvent") end)
         self.MainUI:SetVisibility(ESlateVisibility.Collapsed);
         
         Timer.RemoveTimer(self.CheckEventDurationTimer);
@@ -230,6 +232,7 @@ function SignInEventComponent:RefreshMainUI(bForceOpen)
     end
 
     if bForceOpen == true then
+        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("SignInEvent") end)
         self.MainUI:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
     end
 

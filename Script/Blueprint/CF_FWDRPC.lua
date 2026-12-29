@@ -889,6 +889,11 @@ function CF_FWDRPC.ClientAreaCareStopped(self, careType)
         else
             --[[ output log disabled ]]
         end
+        pcall(function()
+            local guard = require("Script.Common.UI.FullScreenHudGuard")
+            guard.Exit("PetChoice1")
+            guard.Exit("AreaPetChoice")
+        end)
         UGCGameSystem.SetMouseCursorShowState(false)
         self.CurrentAreaStopButtonWidget = nil
         self.CurrentAreaEntryButtonWidget = nil
@@ -985,6 +990,12 @@ function CF_FWDRPC.ClientRestoreMovementAfterTutorialTeleport(self, wasInRide, w
         self.CurrentAreaEntryButtonWidget = nil
         self.CurrentAreaCareType = nil
         self.CurrentAreaRideType = nil
+        pcall(function()
+            local guard = require("Script.Common.UI.FullScreenHudGuard")
+            guard.Exit("PetChoice1")
+            guard.Exit("AreaPetChoice")
+            guard.Exit("PetChoice")
+        end)
     end)
     if not bOk then
         ugcprint("【CF_FWDRPC+ClientRestoreMovementAfterTutorialTeleport】错误: " .. tostring(ErrorMessage))
@@ -1225,9 +1236,13 @@ end
 ---@param remainingOfflineHours number 结算后剩余离线时长
 ---@param petCount number 本次处理的宠物数量
 ---@return nil 无返回值
-function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount)
+function CF_FWDRPC.C_ShowOfflineWorkGoldTips(self, totalGold, totalExp, totalSettledCount, remainingOfflineHours, petCount, isProcessing)
     local funcName = "C_ShowOfflineWorkGoldTips" -- 当前函数名
     local hasAuthority = self and self:HasAuthority() or false -- 当前控制器是否为服务端权威实例
+    if not hasAuthority and isProcessing == true then
+        TipsPopupHelper.Show(self, "离线收益结算中...", 2)
+        return
+    end
     local goldValue = math.floor(tonumber(totalGold) or 0) -- 归一化后的金币收益
     local expValue = math.floor(tonumber(totalExp) or 0) -- 归一化后的经验收益
     local settledValue = math.floor(tonumber(totalSettledCount) or 0) -- 归一化后的结算次数
@@ -3126,6 +3141,12 @@ function CF_FWDRPC.ClientSyncPhase2State(self, payload)
     self._Phase2State.SoulWallet = payload.SoulWallet or self._Phase2State.SoulWallet
     self._Phase2State.PetDexUnlocked = payload.PetDexUnlocked or self._Phase2State.PetDexUnlocked
     self._Phase2SyncSnapshot = payload
+    if type(payload.TicketCounts) == "table" then
+        self._ClientTicketCounts = {
+            single = math.max(0, math.floor(tonumber(payload.TicketCounts.single) or 0)),
+            ten = math.max(0, math.floor(tonumber(payload.TicketCounts.ten) or 0)),
+        }
+    end
     self._ClientPetMetaBySlot = type(payload.PetMetaBySlot) == "table" and payload.PetMetaBySlot or {}
     self._ClientOwnedPetKeys = type(payload.OwnedPetKeys) == "table" and payload.OwnedPetKeys or {}
     local prevLimits = type(self._ClientShopLimits) == "table" and self._ClientShopLimits or {}
@@ -3239,12 +3260,20 @@ function CF_FWDRPC.ClientOpenPetWheelFromBackpack(self)
     end
 end
 
---- 客户端：从背包使用 8320031/8320032 自选箱时关闭背包并弹出 WBP_PetSelectBox。
+--- 客户端：从背包使用 8310106/8310107 自选箱时关闭背包并弹出 WBP_PetSelectBox。
 function CF_FWDRPC.ClientOpenPetSelectBox(self, boxItemId)
-    if not self then return end
+    if not self then
+        ugcprint("【CF_FWDRPC+ClientOpenPetSelectBox】跳过: self 为空")
+        return
+    end
     local hasAuth = false
     pcall(function() hasAuth = self:HasAuthority() == true end)
-    if hasAuth then return end
+    if hasAuth then
+        ugcprint("【CF_FWDRPC+ClientOpenPetSelectBox】跳过: 服务端不打开 UI, HasAuthority=true")
+        return
+    end
+    local resolvedBoxId = tonumber(boxItemId) or 8310106
+    ugcprint("【CF_FWDRPC+ClientOpenPetSelectBox】入口: BoxItemId=" .. tostring(resolvedBoxId) .. ", raw=" .. tostring(boxItemId))
     pcall(function() UGCBackpackSystemV2.CloseBackpackPanel() end)
     local boxClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/Wheel/WBP_PetSelectBox.WBP_PetSelectBox_C"))
     if not boxClass then
@@ -3260,13 +3289,20 @@ function CF_FWDRPC.ClientOpenPetSelectBox(self, boxItemId)
         UIUtils.LoadedUIWidgets["WBP_PetSelectBox"] = nil
     end
     local widget = UserWidget.NewWidgetObjectBP(self, boxClass)
-    if widget then
-        UIUtils.LoadedUIWidgets["WBP_PetSelectBox"] = widget
-        if widget.SetBoxItemId then
-            widget:SetBoxItemId(tonumber(boxItemId) or 8320031)
-        end
-        widget:AddToViewport(1100)
+    if not widget then
+        ugcprint("【CF_FWDRPC+ClientOpenPetSelectBox】错误: NewWidgetObjectBP 返回空, BoxItemId=" .. tostring(resolvedBoxId))
+        return
     end
+    UIUtils.LoadedUIWidgets["WBP_PetSelectBox"] = widget
+    -- 先写入道具 ID（不触发子控件查找），再 AddToViewport 构建 WidgetTree 与执行 Construct
+    widget._boxItemId = resolvedBoxId
+    ugcprint("【CF_FWDRPC+ClientOpenPetSelectBox】挂载前: 已写入 _boxItemId=" .. tostring(resolvedBoxId) .. ", 准备 AddToViewport(1100)")
+    widget:AddToViewport(1100)
+    -- 兜底：若 Construct 已完成但 _boxItemId 未同步，再调用 SetBoxItemId
+    if widget._isConstructed and widget._boxItemId ~= resolvedBoxId and widget.SetBoxItemId then
+        widget:SetBoxItemId(resolvedBoxId)
+    end
+    ugcprint("【CF_FWDRPC+ClientOpenPetSelectBox】出口: BoxItemId=" .. tostring(resolvedBoxId) .. ", isConstructed=" .. tostring(widget._isConstructed))
 end
 
 --- 客户端：自选箱兑换结果通知。

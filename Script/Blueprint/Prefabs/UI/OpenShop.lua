@@ -212,6 +212,10 @@ local function BindMenuImages(owner)
                         and icon:GetIsEnabled() then item.action(owner) end
                 end
                 hit.OnClicked:Add(item.click, owner)
+                -- 已由透明 UButton 接管点击后解绑底层 Image 的 OnMouseButtonDownEvent，避免按下+抬手双触发
+                if icon.OnMouseButtonDownEvent and icon.OnMouseButtonDownEvent.Unbind then
+                    pcall(function() icon.OnMouseButtonDownEvent:Unbind() end)
+                end
                 hit:SetVisibility(icon:GetVisibility())
                 owner._MenuHits[name] = item
             end)
@@ -678,6 +682,31 @@ end
 function OpenShop:Construct()
 	self._systemDots = {}
 	_G._OpenShopWidget = self
+	-- 主界面就绪时立即确保默认原生 HUD 布局为 NewUGCWidgetLayoutBlueprint（避免被初始模板覆盖），并做一次 1s 复核。
+	pcall(function()
+		local guardOk, FullScreenHudGuard = pcall(require, "Script.Common.UI.FullScreenHudGuard")
+		local helperOk, WidgetLayoutHelper = pcall(require, "Script.Common.Utils.WidgetLayoutHelper")
+		if not (helperOk and WidgetLayoutHelper and WidgetLayoutHelper.EnsureDefaultLayout) then
+			return
+		end
+		if not (guardOk and FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive()) then
+			WidgetLayoutHelper.EnsureDefaultLayout("OpenShop:Construct")
+		end
+		if UGCGameSystem and UGCGameSystem.SetTimer then
+			UGCGameSystem.SetTimer(self, function()
+				if type(_G) ~= "table" or rawget(_G, "_OpenShopWidget") ~= self then
+					return
+				end
+				if UGCObjectUtility and UGCObjectUtility.IsObjectValid and not UGCObjectUtility.IsObjectValid(self) then
+					return
+				end
+				if guardOk and FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive() then
+					return
+				end
+				WidgetLayoutHelper.EnsureDefaultLayout("OpenShop:ConstructVerify")
+			end, 1.0, false)
+		end
+	end)
 	self:InitMotion()
 	--[[ output log disabled ]]
 	self._AvatarInitAttempt = 1 -- 当前头像初始化尝试次数，从首次立即尝试开始计数。
@@ -1887,8 +1916,8 @@ function OpenShop:RefreshPetWheelRedDot()
 			end
 		end
 		if not showDot and UGCBackpackSystemV2 and UGCBackpackSystemV2.GetItemCountV2 then
-			local ok1, c1 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8320013)
-			local ok2, c2 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8320014)
+			local ok1, c1 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8310108)
+			local ok2, c2 = pcall(UGCBackpackSystemV2.GetItemCountV2, pc, 8310109)
 			if (ok1 and (tonumber(c1) or 0) > 0) or (ok2 and (tonumber(c2) or 0) > 0) then
 				showDot = true
 			end

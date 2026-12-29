@@ -30,15 +30,14 @@ PetMasterConfig.Phase3ItemFallbackMap = {
         { itemId = 8310012, count = 1, name = "打工翻倍卡" },
         { itemId = 8310071, count = 6, name = "扫荡卡" },
     },
-    [8320007] = { -- 定魂锁 (15 币)
-        { itemId = 8310071, count = 1, name = "扫荡卡" },
-        { itemId = 8310077, count = 1, name = "花束" },
+    [8320007] = { -- 定魂锁 (已实体化 -> 8310083)
+        { itemId = 8310083, count = 1, name = "定魂锁" },
     },
-    [8320008] = { -- 神话洗练石 (50 币)
-        { itemId = 8310008, count = 1, name = "等级经验卡小" },
+    [8320008] = { -- 神话洗练石 (已实体化 -> 8310084)
+        { itemId = 8310084, count = 1, name = "神话洗练石" },
     },
-    [8320009] = { -- 转生保级符 (50 币)
-        { itemId = 8310008, count = 1, name = "等级经验卡小" },
+    [8320009] = { -- 转生保级符 (已实体化 -> 8310085)
+        { itemId = 8310085, count = 1, name = "转生保级符" },
     },
     [8320012] = { -- 魅力皇冠 (60 币)
         { itemId = 8310077, count = 10, name = "花束" },
@@ -768,6 +767,32 @@ function PetMasterConfig.GetStarGate(targetStar)
     return "level", PetMasterConfig.Phase2CompatConfig.StarLevelGates[star] or 1
 end
 
+--- 已实体化道具中文名称映射（用于 ResolveRewardItems 兜底返回准确道具名，避免退化为纯数字 ID）
+PetMasterConfig.EntityItemNames = {
+    [8310008] = "等级经验卡小",
+    [8310012] = "打工翻倍卡",
+    [8310013] = "完美打工卡",
+    [8310015] = "打工收益卡",
+    [8310071] = "扫荡卡",
+    [8310077] = "花束",
+    [8310083] = "定魂锁",
+    [8310084] = "神话洗练石",
+    [8310085] = "转生保级符",
+    [8310086] = "星辉直升丹",
+    [8310087] = "经验洪流卷轴",
+    [8310088] = "时空聚宝令",
+    [8310089] = "超级时空聚宝令",
+    [8310092] = "狂暴聚宝香炉",
+    [8310093] = "魅力皇冠",
+    [8310106] = "SSR新宠自选箱",
+    [8310107] = "UR至尊神兽自选箱",
+    [8310108] = "轮盘单抽券",
+    [8310109] = "轮盘十连券",
+    [8310110] = "转生晶石",
+    [8310111] = "定魂锁碎片",
+    [8310112] = "神话洗练碎片",
+}
+
 --- 解析（3）期道具在当前开关下的实际发放明细
 --- @param itemId number
 --- @param count number|nil
@@ -793,7 +818,7 @@ function PetMasterConfig.ResolveRewardItems(itemId, count)
         end
     end
     return {
-        { itemId = id, count = qty, name = tostring(id) },
+        { itemId = id, count = qty, name = PetMasterConfig.EntityItemNames[id] or tostring(id) },
     }
 end
 

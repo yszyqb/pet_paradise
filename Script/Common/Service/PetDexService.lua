@@ -21,11 +21,11 @@ PetDexService.BOND_REWARDS = {
         { kind = "gold", count = 100000, name = "金币" },
     },
     [2] = { -- 萌宠满园
-        { kind = "item", itemId = 8320007, count = 5, name = "定魂锁" },
-        { kind = "item", itemId = 8320009, count = 1, name = "转生保级符" },
+        { kind = "item", itemId = 8310083, count = 5, name = "定魂锁" },
+        { kind = "item", itemId = 8310085, count = 1, name = "转生保级符" },
     },
     [3] = { -- 祥瑞三灵
-        { kind = "item", itemId = 8320008, count = 2, name = "神话洗练石" },
+        { kind = "item", itemId = 8310084, count = 2, name = "神话洗练石" },
         { kind = "item", itemId = 8320012, count = 1, name = "魅力皇冠" },
     },
     [4] = { -- 山海奇缘
@@ -33,7 +33,7 @@ PetDexService.BOND_REWARDS = {
         { kind = "item", itemId = 8320003, count = 3, name = "时空聚宝令" },
     },
     [5] = { -- 星海新纪元
-        { kind = "item", itemId = 8320008, count = 5, name = "神话洗练石" },
+        { kind = "item", itemId = 8310084, count = 5, name = "神话洗练石" },
         { kind = "sand", count = 50, name = "幸运星砂" },
     },
     [6] = { -- 混沌至尊录
@@ -58,7 +58,7 @@ PetDexService.MILESTONE_REWARDS = {
         { kind = "sand", count = 10, name = "幸运星砂" },
     },
     [2] = {
-        { kind = "item", itemId = 8320007, count = 2, name = "定魂锁" },
+        { kind = "item", itemId = 8310083, count = 2, name = "定魂锁" },
     },
     [3] = {
         { kind = "item", itemId = 8320001, count = 1, name = "星辉直升丹" },
@@ -67,11 +67,11 @@ PetDexService.MILESTONE_REWARDS = {
         { kind = "item", itemId = 8320003, count = 1, name = "时空聚宝令" },
     },
     [5] = {
-        { kind = "item", itemId = 8320008, count = 2, name = "神话洗练石" },
+        { kind = "item", itemId = 8310084, count = 2, name = "神话洗练石" },
         { kind = "title", titleKey = "Dex_5", titleName = "图鉴达人" },
     },
     [6] = {
-        { kind = "item", itemId = 8320009, count = 2, name = "转生保级符" },
+        { kind = "item", itemId = 8310085, count = 2, name = "转生保级符" },
     },
     [7] = {
         { kind = "universal_shard", count = 15, name = "万能星魂碎片" },
@@ -80,10 +80,10 @@ PetDexService.MILESTONE_REWARDS = {
         { kind = "item", itemId = 8320003, count = 2, name = "时空聚宝令" },
     },
     [9] = {
-        { kind = "item", itemId = 8320008, count = 4, name = "神话洗练石" },
+        { kind = "item", itemId = 8310084, count = 4, name = "神话洗练石" },
     },
     [10] = {
-        { kind = "item", itemId = 8320031, count = 1, name = "SSR新宠自选箱" },
+        { kind = "item", itemId = 8310106, count = 1, name = "SSR新宠自选箱" },
         { kind = "title", titleKey = "Dex_10", titleName = "百兽宗师" },
     },
     [11] = {
@@ -93,19 +93,21 @@ PetDexService.MILESTONE_REWARDS = {
         { kind = "universal_shard", count = 30, name = "万能星魂碎片" },
     },
     [13] = {
-        { kind = "item", itemId = 8320008, count = 8, name = "神话洗练石" },
+        { kind = "item", itemId = 8310084, count = 8, name = "神话洗练石" },
     },
     [14] = {
         { kind = "item", itemId = 8320004, count = 2, name = "超级时空聚宝令" },
     },
     [15] = {
-        { kind = "item", itemId = 8320032, count = 1, name = "UR自选箱" },
+        { kind = "item", itemId = 8310107, count = 1, name = "UR自选箱" },
         { kind = "title", titleKey = "Dex_15", titleName = "万物造物主" },
     },
 }
 
 -- 预留（2）期道具 ID 到 UI 名称（仅用于映射与日志说明）
 local ENTITY_ITEM_NAMES = {
+    [8310106] = "SSR新宠自选箱",
+    [8310107] = "UR自选箱",
     [8320031] = "SSR新宠自选箱",
     [8320032] = "UR自选箱",
     [8310008] = "等级经验卡小",

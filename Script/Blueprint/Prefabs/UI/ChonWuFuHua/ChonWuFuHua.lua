@@ -138,6 +138,7 @@ function ChonWuFuHua:SetModelName(modelName)
 end
 
 function ChonWuFuHua:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("ChonWuFuHua") end)
 	self:LuaInit();
 	-- 说明：此处原先硬编码加载 'Asset/Pet3D/NewTextureRenderTarget2D'，但该资产在工程中并不存在，
 	-- 每次打开界面都会触发 LogStreaming/LogLinker/LogUObjectGlobals 三条报错，而 if RT then 恒不成立，
@@ -226,6 +227,7 @@ end
 
 ---UI关闭时销毁3D展示模型（直接调用，在客户端本地执行，与Create一致）
 function ChonWuFuHua:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ChonWuFuHua") end)
 	--[[ output log disabled ]]
 	local PlayerController = UGCGameSystem.GetLocalPlayerController()
 	if PlayerController then
@@ -293,6 +295,7 @@ function ChonWuFuHua:Image_126_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
 	local parentUI = UIUtils.LoadedUIWidgets["ChongWuChouQu"]
 	if parentUI then
 		--[[ output log disabled ]]
+		pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ChongWuChouQu") end)
 		UGCWidgetManagerSystem.HideWidget(parentUI)
 		UGCWidgetManagerSystem.DestroyWidget(parentUI)
 		if UIUtils.LoadedUIWidgets["ChongWuChouQu"] == parentUI then
@@ -305,6 +308,7 @@ function ChonWuFuHua:Image_126_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Re
     -- 幂等收尾：按钮关闭 + 随后 Destruct 只推进一次队列
     self:FinishHatch("ChonWuFuHuaClose")
 	--[[ output log disabled ]]
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ChonWuFuHua") end)
 	UGCWidgetManagerSystem.HideWidget(self)
 	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.DestroyWidget(self)
@@ -338,6 +342,7 @@ function ChonWuFuHua:Image_0_OnMouseButtonDownEvent(MyGeometry, MouseEvent, Retu
 		UIUtils.LoadedUIWidgets["ChonWuFuHua"] = nil
 	end
 	-- 隐藏并销毁自身UI
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("ChonWuFuHua") end)
 	UGCWidgetManagerSystem.HideWidget(self)
 	--[[ output log disabled ]]
 	UGCWidgetManagerSystem.DestroyWidget(self)

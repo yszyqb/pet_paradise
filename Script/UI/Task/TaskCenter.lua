@@ -749,9 +749,8 @@ local function openOld(self,s)
         return page:AddToViewport(1000)~=false
     end)
     if ok and result then
-        -- 释放全屏占用后恢复旧页使用的商店布局。
+        -- page 已在 AddToViewport 时通过 RenWu_1:Construct 调用 Guard.Enter("RenWu_1") 接管守卫，detach 不会误退锁
         detach(self)
-        if not Guard.IsActive() then Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath(SHOP)) end
         self:RemoveFromParent()
     else
         if page then pcall(function() page:RemoveFromParent() end) end

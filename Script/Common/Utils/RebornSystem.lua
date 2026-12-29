@@ -85,13 +85,8 @@ local function ChangeCrystal(owner, delta)
     return true, amount
 end
 
---- 读背包道具数量
+--- 读背包道具数量（转生晶石 8310110 与保级符 8310085 均已实体化走背包 V2）
 local function GetItemCount(owner, itemId)
-    if owner and itemId == RebornConfig.ITEM_CRYSTAL then
-        local known, count = ChangeCrystal(owner, 0)
-        if known then return count end
-        return nil
-    end
     if owner == nil or itemId == nil or UGCBackpackSystemV2 == nil then
         return 0
     end
@@ -393,14 +388,11 @@ local function CommitRebirth(pet, owner, oldLevel, newLevel, goldCost, crystalCo
     if not bill or not bill.archive or bill.balance < goldCost then return false, RebornConfig.ERR.GOLD end
     local oldCount = RebornSystem.GetRebornCount(pet)
     if oldCount >= targetCount then return false, RebornConfig.ERR.INTERNAL end
-    local crystalBefore
     if crystalCost > 0 then
-        local known, balance = ChangeCrystal(owner, 0)
-        if not known then return false, RebornConfig.ERR.INTERNAL end
+        local balance = GetItemCount(owner, RebornConfig.ITEM_CRYSTAL)
+        if balance == nil then return false, RebornConfig.ERR.INTERNAL end
         if balance < crystalCost then return false, RebornConfig.ERR.CRYSTAL end
-        crystalBefore = balance
     end
-    local crystalAfter = crystalBefore and crystalBefore - crystalCost
     local previous = ctx.previous
     local levelPlan = {
         Slot = previous.Slot, Level = newLevel, Experience = 0,
@@ -428,13 +420,6 @@ local function CommitRebirth(pet, owner, oldLevel, newLevel, goldCost, crystalCo
         local currentBill = GoldState(owner)
         if not currentBill or currentBill.uid ~= bill.uid or currentBill.raw ~= bill.raw
             or currentBill.previous ~= bill.previous then return false, "rebirth_gold_changed" end
-        if crystalBefore then
-            local key = tostring(RebornConfig.ITEM_CRYSTAL)
-            local wallet = payload.WorkMaterials
-            if type(wallet) ~= "table" or wallet[RebornConfig.ITEM_CRYSTAL] ~= nil
-                or tonumber(wallet[key]) ~= crystalBefore then return false, "rebirth_crystal_changed" end
-            wallet[key] = crystalAfter
-        end
 
         local extra = row.PetExtra or {}
         maxLevel = math.max(maxLevel, Num(extra[PetPersist.MAX_LEVEL_FIELD], 0))
@@ -464,21 +449,11 @@ local function CommitRebirth(pet, owner, oldLevel, newLevel, goldCost, crystalCo
             return false
         end
 
-        local crystalDelta
-        if crystalBefore then
-            local known, amount = ChangeCrystal(owner, 0)
-            if not known or (amount ~= crystalBefore and amount ~= crystalAfter) then return false end
-            crystalDelta = crystalAfter - amount
-        end
         if current.raw ~= goldAfter then
             if not WriteNumber(owner, RebornConfig.GOLD_ATTR, goldAfter)
                 or ReadNumber(owner, RebornConfig.GOLD_ATTR, nil) ~= goldAfter then return false end
         end
         if current.previous ~= residualAfter and not SetResidual(bill, residualAfter) then return false end
-        if crystalDelta and crystalDelta ~= 0 then
-            local changed, amount = ChangeCrystal(owner, crystalDelta)
-            if not changed or amount ~= crystalAfter then return false end
-        end
         if not ProjectReset(ctx, levelPlan) then return false end
         PetPersist.SetMaxLevel(pet, maxLevel)
         if PetPersist.GetMaxLevel(pet) < maxLevel then return false end
@@ -508,7 +483,9 @@ local function CommitRebirth(pet, owner, oldLevel, newLevel, goldCost, crystalCo
         end)
         if onApplied then onApplied(info) end
     end
-    local costs = keep and {[RebornConfig.ITEM_KEEP_LEVEL] = 1} or {}
+    local costs = {}
+    if keep then costs[RebornConfig.ITEM_KEEP_LEVEL] = 1 end
+    if crystalCost > 0 then costs[RebornConfig.ITEM_CRYSTAL] = crystalCost end
     local ok, reason = transactions.Run(ctx.pc, "Rebirth", operationID, costs, build, apply, ctx.token, applied)
     if ok then return true, nil, info end
     if reason == "Pending" then return false, RebornSystem.ERR_PENDING end
@@ -1219,7 +1196,7 @@ function RebornSystem.RegisterProgressionHook()
             goldMul = MultiplierByCount(count, "Gold"),
             expMul = MultiplierByCount(count, "Exp"),
             cpMul = MultiplierByCount(count, "CP"),
-            workTimeReduce = 0,
+            workTimeReduce = (count >= 16) and 0.3 or 0,
             rebirthCount = count,
         }
     end

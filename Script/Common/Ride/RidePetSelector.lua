@@ -123,6 +123,7 @@ end
 --- 关闭宠物选择 UI（客户端调用）
 function RidePetSelector.ClosePetChoiceUI()
     local Widget = _G._RidePetChoiceWidget
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("AreaPetChoice") end)
     if Widget then
         UGCGameSystem.SetMouseCursorShowState(false)
         UGCWidgetManagerSystem.HideWidget(Widget)

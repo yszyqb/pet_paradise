@@ -94,6 +94,7 @@ local Mail_BP = {
 
 
 function Mail_BP:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("Mail_BP") end)
 	-- 记录实例ID，用于追踪 Construct 调用次数
 	self._instance_id = tostring(self) .. "_" .. tostring(os.clock())
 	ugcprint("[0612Memory] Mail_BP Construct called! Address: " .. tostring(self) .. ", InstanceID: " .. self._instance_id)
@@ -223,6 +224,7 @@ function Mail_BP:Construct()
 end
 
 function Mail_BP:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("Mail_BP") end)
 	ugcprint(string.format("[0622AAA] Mail_BP:Destruct called! self=%s", tostring(self)))
 	-- 解绑 UGCMailboxComponent 组件委托
 	self:UnbindMailboxComponent()
@@ -994,6 +996,7 @@ end
 
 --- 关闭按钮点击事件 (序列1绑定的事件)
 function Mail_BP:OnClickClose()
+    pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("Mail_BP") end)
     -- 通过 Component 统一管理关闭，清理 mail_ui_ref 引用
     if self.MailboxComponent and UE.IsValid(self.MailboxComponent) then
         ugcprint("[Mail_BP:OnClickClose] 通过Component关闭UI")

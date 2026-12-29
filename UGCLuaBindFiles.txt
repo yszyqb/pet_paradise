@@ -224,11 +224,14 @@ Script/Blueprint/Prefabs/Items/WorkItems/ExpCard/LevelExperinceCard_Small.lua
 Script/Blueprint/Prefabs/Items/WorkItems/LevelOneHundredPack/ProMaxGMPack.lua
 Script/Blueprint/Prefabs/Items/WorkItems/TagItems/AllHealthCard.lua
 Script/Blueprint/Prefabs/Items/WorkItems/TagItems/Pet_First_Aid_Kit.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/MythStoneShard.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/NameCard.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/OasisPetVoucher.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/PetSelectBoxSSR.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/PetSelectBoxUR.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/RebornCrystal.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/SDK.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/SoulLockShard.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem1.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem11.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem12.lua
@@ -237,6 +240,9 @@ Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem3.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem4.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem5.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem6.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem7.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem8.lua
+Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/StarShopItem9.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WheelTicketSingle.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WheelTicketTen.lua
 Script/Blueprint/Prefabs/Items/WorkItems/WorkItem/WorkMult.lua

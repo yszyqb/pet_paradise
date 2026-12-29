@@ -1137,9 +1137,28 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
         ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: loadSuccess=" .. tostring(loadSuccess) .. ", trusted=" .. tostring(Controller._PlayerArchiveTrusted) .. ", bootstrapUnverified=" .. tostring(Controller._ArchiveBootstrapUnverified) .. ", cachedPreciseExitTime=" .. tostring(Controller._LoadedArchiveExitTime) .. ", Controller=" .. tostring(Controller) .. ", HasAuthority=" .. tostring(hasAuthority))
         -- 签到奖励1036→宠物：只在本轮完整读档成功、可信/缓存字段写回之后发放，避免先发宠再被失败分支清掉。
         -- 转换异常只报告，不影响已完成的读档结果。
+        -- 调整时序：先执行阶段 1 离线收益结算，再执行图鉴回填/圣殿核对/旧材料迁移，
+        -- 避免登录同帧先触发 UpdatePlayerArchive 设 _PetArchiveFence 挡死紧随其后的离线结算 OperationPrepare。
+        if loadSuccess and PlayerPawn then
+            local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一操作门禁与未决操作查询
+            local loginUID = UGCGameSystem.GetUIDByPlayerController(Controller) -- 登录奖励续接绑定的 UID
+            local rewardsStage = tonumber(Controller._LoginRewardsStage) or 1 -- 登录奖励续接游标：1离线 2月卡 3补偿 4教程 5完成
+            -- 阶段1：离线收益。只有 Execute 返回 true 且不存在未完成操作才推进；
+            if rewardsStage <= 1 then
+                local PlayerLogin = require("Script.gamemode.PlayerLogin") -- 读档完成后负责执行离线收益结算的模块
+                local settleOk, settleResultOrError = pcall(function()
+                    return PlayerLogin.Execute({ Player = PlayerPawn, IsArchiveReady = true, PreciseExitTime = archivedExitTimeForSettlement })
+                end)
+                local settleDone = settleOk and settleResultOrError == true
+                local operationPending = ControllerExitGame.HasUnresolvedArchiveOperation(loginUID)
+                if settleDone and not operationPending then
+                    Controller._LoginRewardsStage = 2
+                    rewardsStage = 2
+                end
+                ugcprint("【PetActorDic+LoadPlayerArchive】数据: 离线结算阶段, Ok=" .. tostring(settleOk) .. ", Result=" .. tostring(settleResultOrError) .. ", OperationPending=" .. tostring(operationPending) .. ", Stage=" .. tostring(Controller._LoginRewardsStage))
+            end
+        end
         if loadSuccess then
-            -- 先完成老档既有宠物的图鉴回填，避免后续补发签到 1036 / 第 7 天仓鼠时 SpawnPet 触发 RecordPetProgress -> TaskCenterServer.RecordEvent
-            -- 抢先初始化当天 TaskProgressV2 并锁死首次登录 Server.Backfill，导致老宠图鉴积分与等级漏计入 guide7d。
             local dexBackfillOk, dexBackfillErr = pcall(function()
                 local PetDexService = require("Script.Common.Service.PetDexService")
                 PetDexService.BackfillFromController(Controller, PlayerPawn)
@@ -1162,13 +1181,15 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
                 elseif hamsterGranted then
                     ugcprint("【PetActorDic+LoadPlayerArchive】关键数据: 签到第7天仓鼠自动补发完成, Reason=" .. tostring(hamsterReason))
                 end
+                -- 一次性幂等迁移旧存档 WorkMaterials 中的 8320041/8320042/8320045 到实体背包 8310111/8310112/8310110
+                pcall(function()
+                    require("Script.Common.Utils.Phase2ArchiveHelper").MigrateWorkMaterialsToBackpack(PlayerPawn, Controller)
+                end)
             end
-            -- （2）期宠物图鉴：在全部宠物恢复与补发完成后刷新「混沌至尊录」光环与客户端快照（老宠已于前置步骤回填）
             local dexOk, dexErr = pcall(function()
                 local PetDexService = require("Script.Common.Service.PetDexService")
                 PetDexService.RefreshChaosSupremeAura(Controller)
                 PetDexService.SyncToClient(Controller)
-                -- 若本次回填首次点亮了增加四维上限的羁绊（如牧场初遇 +10），同步刷新名下宠物四维上限
                 if Controller.PetDataArr then
                     for idx = 1, #Controller.PetDataArr do
                         local petActor = Controller.PetDataArr[idx]
@@ -1181,11 +1202,9 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             if not dexOk then
                 ugcprint("【PetActorDic+LoadPlayerArchive】错误: 图鉴老档回填与同步异常, Error=" .. tostring(dexErr))
             end
-            -- 任务登录必须在可信读档的 UID/会话令牌就绪且图鉴回填完成后登记，确保首次登录即可同步 dexLevel/dexPoints。
             if Controller._PlayerArchiveTrusted then
                 pcall(function() require("Script.Common.Utils.TaskCenterServer").Current(Controller) end)
             end
-            -- （2）期神宠圣殿与星魂：核对挂起账本、按需启动永恒保姆 5 秒巡检并同步星环与状态快照
             local templeLoadOk, templeLoadErr = pcall(function()
                 local PetTempleService = require("Script.Common.PetTempleService")
                 PetTempleService.OnPlayerArchiveLoaded(Controller)
@@ -1193,33 +1212,14 @@ function PetActorDic.LoadPlayerArchive(PlayerPawn, Controller, confirmedArchive)
             if not templeLoadOk then
                 ugcprint("【PetActorDic+LoadPlayerArchive】错误: 圣殿/星魂读档初始化异常, Error=" .. tostring(templeLoadErr))
             end
-            -- 在老档图鉴回填、圣殿初始化全部完成后统一下发客户端（2）期快照，确保老玩家首包即同步最新状态
             pcall(function()
                 local PetWheelService = require("Script.Common.PetWheelService")
                 local payload = PetWheelService.BuildClientSyncPayload(Controller)
                 UnrealNetwork.CallUnrealRPC(Controller, Controller, "FWDRPC_Call", "ClientSyncPhase2State", payload)
             end)
         end
-        --[[ output log disabled ]]
         if loadSuccess and PlayerPawn then
-            local ControllerExitGame = require("Script.gamemode.ControllerExitGame") -- 统一操作门禁与未决操作查询
-            local loginUID = UGCGameSystem.GetUIDByPlayerController(Controller) -- 登录奖励续接绑定的 UID
-            local rewardsStage = tonumber(Controller._LoginRewardsStage) or 1 -- 登录奖励续接游标：1离线 2月卡 3补偿 4教程 5完成
-            -- 阶段1：离线收益。只有 Execute 返回 true 且不存在未完成操作才推进；
-            -- 未确认/投影失败时保持阶段1，月卡/补偿/教程都不抢先执行，避免确认前副作用。
-            if rewardsStage <= 1 then
-                local PlayerLogin = require("Script.gamemode.PlayerLogin") -- 读档完成后负责执行离线收益结算的模块
-                local settleOk, settleResultOrError = pcall(function()
-                    return PlayerLogin.Execute({ Player = PlayerPawn, IsArchiveReady = true, PreciseExitTime = archivedExitTimeForSettlement })
-                end)
-                local settleDone = settleOk and settleResultOrError == true
-                local operationPending = ControllerExitGame.HasUnresolvedArchiveOperation(loginUID)
-                if settleDone and not operationPending then
-                    Controller._LoginRewardsStage = 2
-                    rewardsStage = 2
-                end
-                ugcprint("【PetActorDic+LoadPlayerArchive】数据: 离线结算阶段, Ok=" .. tostring(settleOk) .. ", Result=" .. tostring(settleResultOrError) .. ", OperationPending=" .. tostring(operationPending) .. ", Stage=" .. tostring(Controller._LoginRewardsStage))
-            end
+            local rewardsStage = tonumber(Controller._LoginRewardsStage) or 1
             -- 阶段2：月卡/季卡每日检测。Execute 明确 false 时停留本阶段等待下次登录重试；nil/true 视为完成。
             if rewardsStage == 2 then
                 local cardCheckOk, cardCheckResult = pcall(function()

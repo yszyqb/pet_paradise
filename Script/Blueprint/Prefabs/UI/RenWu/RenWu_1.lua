@@ -133,8 +133,7 @@ end
 function RenWu_1:Construct()
 	self:InitMotion()
 	-- 切换到商店主界面布局
-	local ShopLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C')
-	WidgetLayoutHelper.SetLayout(ShopLayoutPath)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("RenWu_1") end)
 	self.Button_54.OnClicked:Add(self.Button_54_OnClicked, self);
 	self.Button_98.OnClicked:Add(self.Button_98_OnClicked, self);
 	self:LuaInit();
@@ -565,9 +564,7 @@ end
 function RenWu_1:Button_54_OnClicked()
 	local unregisterOk = self:UnregisterTaskCountDelegates() -- 主动关闭界面前的委托解绑结果。
 	ugcprint("【RenWu_1+Button_54_OnReleased】关键数据: unregisterOk=" .. tostring(unregisterOk))
-	-- 恢复默认主界面布局
-	local DefaultLayoutPath = UGCGameSystem.GetUGCResourcesFullPath('Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C')
-	WidgetLayoutHelper.SetLayout(DefaultLayoutPath)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("RenWu_1") end)
 	UGCWidgetManagerSystem.HideWidget(self)
 	UGCWidgetManagerSystem.DestroyWidget(self)
 	return nil
@@ -576,6 +573,7 @@ end
 --- 销毁界面前移除每日任务计数回调。
 --- @return nil
 function RenWu_1:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("RenWu_1") end)
 	UIMotionKit.Release(self)
 	-- 作废尚未触发的提示卡定时器回调（飘落延迟 / 2.6s 收起），避免界面销毁后再操作控件。
 	self.ItemGetSerial = (self.ItemGetSerial or 0) + 1

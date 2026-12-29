@@ -22,8 +22,8 @@ local paid = { -- 仅复用已核对的 Shop 行与商品映射
     [9000011]={"CWJJB","宠物急救包",8}, [9000002]={"DGFBK","打工翻倍卡",15},
     [9000003]={"WMDGK","完美打工卡",39}, [9000007]={"EWSYK","打工收益卡",39},
     [9000050]={"HS","花束",36}, [9000051]={"SDK","扫荡卡",38},
-    [9000004]={"JYKX","等级经验卡·小",12}, [9000005]={"JYKZ","等级经验卡·中",12},
-    [9000006]={"JYKD","等级经验卡·大",12},
+    [9000004]={"JYKX","等级经验卡小",12}, [9000005]={"JYKZ","等级经验卡中",12},
+    [9000006]={"JYKD","等级经验卡大",12},
     [9000047]={"QLCWD","小青龙",32,1}, [9000048]={"BHCWD","白虎",33,2},
     [9000049]={"HLCWD","绯月",34,4},
     [9000054]={"WLCWD","啸月狼",49,16},
@@ -87,6 +87,7 @@ function Shop.LoadPage(pc, mode, owner, offerID, wantedQty, itemHint)
     if not pc or pc:HasAuthority() then return end
     local current = _G._ShanDianCWJB
     if current and UGCObjectUtility.IsObjectValid(current) and current._shopState then
+        pcall(function() FullScreenHudGuard.Enter("Shop") end)
         if mode == "offer" then
             Shop.Offer(current, offerID)
         elseif mode == "item" then
@@ -509,9 +510,9 @@ local function snapshot(self, item)
     return {block="暂不可购", label="暂不可购", hint="", desc=""}
 end
 
---- 还原详情图标名称。
+--- 还原详情图标名称（礼包优先用卡片大图 T_ShopG*，与列表及 UGCObject 保持 100% 一致）。
 local function icon(item)
-    return item.art or string.format("T_ShopIcon%02d", item.icon)
+    return item.card or item.art or string.format("T_ShopIcon%02d", item.icon)
 end
 
 --- 详情层显示期间禁用后层按钮。
@@ -700,7 +701,7 @@ local function dismiss(self)
     end
 end
 
---- 二次确认前重新验证显示的商品；任何变化都回到详情。
+--- 商城统一确认页提交（已合并原 QueRen/QueRenDJJB/QueRenCWJB/QueRenCWLZB 全部前置校验，不再弹出第二个自定义确认弹窗）。
 local function buy(self)
     local s = self._shopState -- 详情和确认页共同宿主
     local item, last = s.selected, s.last -- 用户刚确认的商品
@@ -714,31 +715,97 @@ local function buy(self)
     local count,current=quantity(self,item,q,wanted)
     if count<1 or count~=wanted or unit~=current then return "数量或价格变化，请重新确认" end
     local pc = checked(STExtraGameplayStatics.GetFirstPlayerController(self)) -- 当前购买人
-    if item.dialog then
+    local pawn = UGCGameSystem and UGCGameSystem.GetPlayerPawnByPlayerController and UGCGameSystem.GetPlayerPawnByPlayerController(pc) or nil
+    if not pawn and pc.K2_GetPawn then pcall(function() pawn = pc:K2_GetPawn() end) end
+    local tipHelper = require("Script.Common.Utils.BackpackCapacityHelper")
+    local key = icon(item) -- 统一商城图标
+    local iconPath = "/pet_paradise/Asset/UI/ShopFull/" .. key .. "." .. key
+
+    -- 1. 金币道具（原 QueRenDJJB）
+    if item.coin and not item.egg then
+        local totalPrice = unit * count
+        local curGold = pawn and (tonumber(UGCAttributeSystem.GetGameAttributeValue(pawn, "Gold")) or 0) or 0
+        if curGold < totalPrice then
+            tipHelper.NotifyTip(pc, "金币不足")
+            return "金币不足"
+        end
+        if not q.rowID or q.rowID <= 0 then return "物品ID无效" end
         modal(self, false)
-        s.popup=false
-        dismiss(self)
-        local path = "Asset/Blueprint/Prefabs/UI/ShanDian/QueRen/" .. item.dialog .. "." .. item.dialog .. "_C"
-        local cls = checked(UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(path))) -- 已有确认页
-        local dialog = checked(UserWidget.NewWidgetObjectBP(pc, cls)) -- 复用原限购、数量、支付与发放检查
-        s.dialog = dialog
-        local ok, err = pcall(function()
-            dialog:AddToViewport(2000)
-            if item.pet then dialog:LoadProductData(item.row, q.mode, self)
-            else dialog:LoadProductData(item.row) end
-            checked(dialog._productRowName == item.row and not dialog._loadFailed, "确认页商品载入失败")
-            if not item.pet and not item.egg then
-                BuyMax.RefreshCountDisplay(dialog,count)
-                checked(dialog._productCount==count,"确认页份数不同步")
-            end
-            if q.mode ~= "voucher" then
-                checked(tonumber(dialog._productPrice) == q.price, "确认页价格变化")
-                if item.id then checked(tonumber(dialog._productItemID) == item.id, "确认页商品编号变化") end
-            end
-        end)
-        if not ok then dismiss(self) error(err) end
-        return "转交确认页 " .. item.row .. " " .. q.mode
+        s.popup = false
+        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_BuyItemFromCoinShop", q.rowID, count, totalPrice)
+        return "直发金币道具购买 " .. tostring(item.row) .. " x" .. tostring(count)
     end
+
+    -- 2. 金币宠物蛋（原 QueRenCWJB）
+    if item.coin and item.egg then
+        local poolMap = { DJCWD = "DJCWD", ZJCWD = "ZJCWD", GJCWD = "GJCWD", CSCWD = "CSCWD", CWDDJ = "DJCWD", CWWDZJ = "ZJCWD", CWWDGJ = "GJCWD" }
+        local poolName = poolMap[item.row]
+        if not poolName then return "未知宠物蛋" end
+        modal(self, false)
+        s.popup = false
+        UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_BuyPetFromPool", poolName)
+        return "直发金币宠物蛋购买 " .. tostring(poolName)
+    end
+
+    -- 3. 绿洲币宠物（原 QueRenCWLZB，保留自选券优先路由与售罄复核）
+    if item.pet then
+        local voucherCount = nil
+        local okV, vCnt = pcall(UGCBackpackSystemV2.GetItemCountV2, pawn or pc, 8310078)
+        if okV and tonumber(vCnt) ~= nil then voucherCount = math.max(0, math.floor(tonumber(vCnt))) end
+        if voucherCount == nil then
+            tipHelper.NotifyTip(pc, "背包状态异常，请稍后重试")
+            return "自选券库存未知"
+        end
+        if q.mode == "voucher" then
+            if voucherCount <= 0 then
+                tipHelper.NotifyTip(pc, "没有可用的绿洲币宠物自选券，本次未提交")
+                detail(self, item)
+                return "自选券不足"
+            end
+            modal(self, false)
+            s.popup = false
+            UnrealNetwork.CallUnrealRPC(pc, pc, "KHDRPC_Call", "ServerRPC_ExchangeOasisPetWithVoucher", item.row)
+            return "直发自选券兑换 " .. tostring(item.row)
+        elseif voucherCount > 0 then
+            detail(self, item)
+            tipHelper.NotifyTip(pc, "检测到自选券，已切换为券兑换，请再次确认")
+            return "切换为券兑换确认"
+        end
+        if pawn then
+            local capOk, isFull = pcall(UGCBackpackSystemV2.IsCellCapacityFull, pawn)
+            if not capOk then
+                tipHelper.NotifyTip(pc, "背包状态异常，请稍后重试")
+                return "背包状态异常"
+            elseif isFull == true then
+                tipHelper.NotifyTip(pc, "背包已满，请先清理背包再购买")
+                return "背包已满"
+            end
+        end
+        modal(self, false)
+        s.popup = false
+        Commodity.Buy(item.id, iconPath, q.desc, 1, "ShopController")
+        return "直发绿洲币宠物购买 " .. tostring(item.id)
+    end
+
+    -- 4. 绿洲币老道具（原 QueRen，保留满包拦截）
+    if item.dialog == "QueRen" then
+        if pawn then
+            local capOk, isFull = pcall(UGCBackpackSystemV2.IsCellCapacityFull, pawn)
+            if not capOk then
+                tipHelper.NotifyTip(pc, "背包状态异常，请稍后重试")
+                return "背包状态异常"
+            elseif isFull == true then
+                tipHelper.NotifyTip(pc, "背包已满，请先清理背包再购买")
+                return "背包已满"
+            end
+        end
+        modal(self, false)
+        s.popup = false
+        Commodity.Buy(item.id, iconPath, q.desc, count, "ShopController")
+        return "直发绿洲币道具购买 " .. tostring(item.id)
+    end
+
+    -- 5. 月季卡 / 星夜直购礼包新品 / 轮盘券
     if item.pass and passes[item.id] then
         local blocked, tip = Capacity.CheckGrantBlocked(pc, item.id) -- 月季卡随附物品
         if blocked then Capacity.NotifyTip(pc, tip) return "背包容量不足或未知" end
@@ -751,8 +818,7 @@ local function buy(self)
     else
         s.itemBuyPendingPid = item.id
     end
-    local key = icon(item) -- 统一商城图标
-    Commodity.Buy(item.id, "/pet_paradise/Asset/UI/ShopFull/" .. key .. "." .. key, q.desc, count, "ShopController")
+    Commodity.Buy(item.id, iconPath, q.desc, count, "ShopController")
     return "转交官方二次确认 " .. item.id
 end
 
@@ -793,6 +859,7 @@ function Shop.Unbind(self)
     end
     self._shopState = nil
     if _G._ShanDianCWJB == self then _G._ShanDianCWJB = nil end
+    pcall(function() FullScreenHudGuard.Exit("Shop") end)
     guard(self, "Unbind", function()
         for _, name in ipairs({"PetEggPurchaseFlagsUpdated","OasisPetPurchaseFlagsUpdated","Phase2StateSynced"}) do
             Events:RemoveListener(name, sync, self)
@@ -827,9 +894,7 @@ function Shop.Close(self, reason)
         if self._shopState~=s then return end
         Shop.Unbind(self)
         guard(self,"Close",function()
-            if not (FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive()) then
-                Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/UI/NewUGCWidgetLayoutBlueprint.NewUGCWidgetLayoutBlueprint_C"))
-            end
+            pcall(function() FullScreenHudGuard.Exit("Shop") end)
             pcall(function()
                 if self.RemoveFromViewport then
                     self:RemoveFromViewport()
@@ -1033,9 +1098,7 @@ function Shop.Bind(self, voucherMode)
                 pcall(function() mgr.BuyProductResultDelegate:Add(s.onBuyProductResult, self) end)
             end
         end
-        if not (FullScreenHudGuard and FullScreenHudGuard.IsActive and FullScreenHudGuard.IsActive()) then
-            Layout.SetLayout(UGCGameSystem.GetUGCResourcesFullPath("Asset/Blueprint/Prefabs/UI/ShanDian/ShanDianZhuUI.ShanDianZhuUI_C"))
-        end
+        pcall(function() FullScreenHudGuard.Enter("Shop") end)
         return "入场券模式=" .. tostring(voucherMode)
     end)
     if not ok then Shop.Unbind(self) end

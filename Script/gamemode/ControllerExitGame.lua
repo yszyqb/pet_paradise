@@ -75,6 +75,12 @@ local function ArchiveValueEquals(actual, expected)
         return false
     end
     if expectedType ~= "table" then
+        if expectedType == "number" then
+            if actual ~= actual or expected ~= expected then
+                return false
+            end
+            return math.abs(actual - expected) <= 1e-4
+        end
         return actual == expected
     end
     for key, expectedChild in pairs(expected) do
@@ -626,6 +632,14 @@ function ControllerExitGame.ReadTrustedPlayerArchive(Controller, purpose, contex
     local fence = Controller._PetArchiveFence
     if readPurpose ~= "LoginLoad" and fence and (type(copy.ArchiveCommit) ~= "table"
         or copy.ArchiveCommit.BatchId ~= fence) then
+        -- 退出保存场景下刚提交过变更（如刚买离线倍增仪就立刻退出），远端读回滞后不得放弃退出存盘：
+        -- 使用内存中最新一次已成功提交的权威深副本作为退出合并基线。
+        if readPurpose == "ExitBuild" and type(Controller._LastCommittedArchive) == "table" then
+            local fallbackCopy = DeepCopyArchiveValue(Controller._LastCommittedArchive)
+            readContext.Detail = "exit_fallback_last_committed"
+            ugcprint("【ControllerExitGame+ReadTrustedPlayerArchive】分支: ExitBuild 命中 write_not_visible，改用最新已提交基线保底退出存档, Fence=" .. tostring(fence))
+            return fallbackCopy, "TrustedArchive", readContext
+        end
         readContext.Detail = "write_not_visible"
         return nil, "ReadUnavailable", readContext
     end
@@ -1541,6 +1555,7 @@ function ControllerExitGame.UpdatePlayerArchive(Controller, reason, mutator, str
         if saveApiResult == false then
             failureReason = "SavePlayerArchiveData明确返回false"
         else
+            Controller._LastCommittedArchive = DeepCopyArchiveValue(latestData)
             updateSucceeded = true
             failureReason = ""
         end
@@ -2374,6 +2389,7 @@ function ControllerExitGame.SaveAllPlayerArchive(Controller, PlayerPawn, Reason,
                     failureReason = "SavePlayerArchiveData明确返回false"
                     ugcprint("【ControllerExitGame+SaveAllPlayerArchive】分支: 最终存档接口明确返回false，判定提交失败")
                 else
+                    Controller._LastCommittedArchive = DeepCopyArchiveValue(PlayerData)
                     saveSucceeded = true
                     failureReason = ""
                     if saveApiResult == true then

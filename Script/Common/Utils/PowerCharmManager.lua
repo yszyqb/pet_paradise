@@ -33,7 +33,15 @@ local function PersistBoostNum(playerController, currentBoostNum)
         archiveData.PlayerAttributes = type(archiveData.PlayerAttributes) == "table" and archiveData.PlayerAttributes or {}
         archiveData.PlayerAttributes.BoostNum = normalizedBoostNum
         archiveData.PlayerAttributes.BoostLimit = boostLimit
-        ugcprint("【PowerCharmManager+PersistBoostNum】关键数据: UID=" .. tostring(playerUID) .. ", BoostNum=" .. tostring(normalizedBoostNum) .. ", BoostLimit=" .. tostring(boostLimit))
+        -- 同步写入本机时区刷新日期，避免新号首局/跳过阶段2时助力扣次后退出重进被判定为跨日重置回满
+        local nowSec = os.time()
+        local okTime, TimeUtils = pcall(require, "Script.Common.Utils.TimeUtils")
+        if okTime and TimeUtils and TimeUtils.GetCurrentTimeSec then
+            local okS, s = pcall(TimeUtils.GetCurrentTimeSec)
+            if okS and type(s) == "number" and s > 0 then nowSec = math.floor(s) end
+        end
+        archiveData.BoostRefreshDate = tostring(os.date("%Y-%m-%d", nowSec))
+        ugcprint("【PowerCharmManager+PersistBoostNum】关键数据: UID=" .. tostring(playerUID) .. ", BoostNum=" .. tostring(normalizedBoostNum) .. ", BoostLimit=" .. tostring(boostLimit) .. ", BoostRefreshDate=" .. tostring(archiveData.BoostRefreshDate))
         return true
     end)
     ugcprint("【PowerCharmManager+PersistBoostNum】出口: saveOk=" .. tostring(saveOk) .. ", saveReason=" .. tostring(saveReason) .. ", BoostNum=" .. tostring(normalizedBoostNum))

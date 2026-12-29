@@ -4,6 +4,7 @@ local AdoptUI = { bInitDoOnce = false }
 
 
 function AdoptUI:Construct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("AdoptUI") end)
 	self:LuaInit();
 end
 
@@ -43,6 +44,10 @@ end
 
 function AdoptUI:AdoptButton_OnClicked()
      
+end
+
+function AdoptUI:Destruct()
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Exit("AdoptUI") end)
 end
 
 return AdoptUI
