@@ -655,7 +655,7 @@ function UGCMailboxComponent:OpenMailUI()
         if self.mail_ui_ref.UpdateMailList then
             self.mail_ui_ref:UpdateMailList(sorted_list)
         end
-        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("Mail_BP") end)
+        pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("Mail_BP", self.mail_ui_ref) end)
         self.mail_ui_ref:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
         if self.mail_ui_ref.ShowUI then
             self.mail_ui_ref:ShowUI()

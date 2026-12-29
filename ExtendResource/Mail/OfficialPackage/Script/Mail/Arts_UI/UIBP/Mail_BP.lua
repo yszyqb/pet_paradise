@@ -94,7 +94,7 @@ local Mail_BP = {
 
 
 function Mail_BP:Construct()
-	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("Mail_BP") end)
+	pcall(function() require("Script.Common.UI.FullScreenHudGuard").Enter("Mail_BP", self) end)
 	-- 记录实例ID，用于追踪 Construct 调用次数
 	self._instance_id = tostring(self) .. "_" .. tostring(os.clock())
 	ugcprint("[0612Memory] Mail_BP Construct called! Address: " .. tostring(self) .. ", InstanceID: " .. self._instance_id)

@@ -625,6 +625,27 @@ FinishTutorialHandoff = function(controller, openReason)
     controller._NewPlayerTutorialHatchSuspendedPrompt = nil
     local hidden = HideTutorialPanelOnly(controller) -- 终态只隐藏面板，不先恢复布局
     local layoutRestored = RestoreGameplayWidgetLayout(controller) -- 直接恢复游玩布局
+    -- 兜底检查：若无活跃全屏守卫且 OpenShop 仍处于隐藏态，强制恢复可见并同步点击区。
+    pcall(function()
+        local guardOk, guard = pcall(require, "Script.Common.UI.FullScreenHudGuard")
+        if guardOk and guard and guard.IsActive and guard.IsActive() then
+            return
+        end
+        local openShop = type(_G) == "table" and rawget(_G, "_OpenShopWidget") or nil
+        if IsWidgetValid(openShop) and openShop.GetVisibility and openShop.SetVisibility then
+            local curVis = openShop:GetVisibility()
+            local isHidden = (curVis == 1 or curVis == 2)
+                or (ESlateVisibility and (curVis == ESlateVisibility.Collapsed or curVis == ESlateVisibility.Hidden))
+            if isHidden then
+                local restoreVis = (ESlateVisibility and ESlateVisibility.SelfHitTestInvisible) or 4
+                openShop:SetVisibility(restoreVis)
+                if openShop.SyncMenuHits then
+                    pcall(openShop.SyncMenuHits, openShop)
+                end
+                ugcprint("【NewPlayerTutorial+FinishTutorialHandoff】兜底恢复 OpenShop 可见性, prev=" .. tostring(curVis) .. ", new=" .. tostring(restoreVis))
+            end
+        end
+    end)
     ugcprint("【NewPlayerTutorial+" .. funcName .. "】分支: 恢复游玩布局, Hidden=" .. tostring(hidden) .. ", Layout=" .. tostring(layoutRestored) .. ", openReason=" .. tostring(openReason))
     return hidden and layoutRestored
 end

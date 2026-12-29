@@ -107,27 +107,70 @@ end
 --- @param host UUserWidget OpenShop 主界面实例
 --- @return boolean registered 是否完成登记
 local guideMode, previousVisibility = false, nil
+
+local function IsVisibilityHidden(vis)
+    if vis == 1 or vis == 2 then
+        return true
+    end
+    if ESlateVisibility then
+        if vis == ESlateVisibility.Collapsed or vis == ESlateVisibility.Hidden then
+            return true
+        end
+    end
+    if UE and UE.ESlateVisibility then
+        if vis == UE.ESlateVisibility.Collapsed or vis == UE.ESlateVisibility.Hidden then
+            return true
+        end
+    end
+    return false
+end
+
+local function GetDefaultHostVisibility()
+    if ESlateVisibility and ESlateVisibility.SelfHitTestInvisible ~= nil then
+        return ESlateVisibility.SelfHitTestInvisible
+    end
+    if UE and UE.ESlateVisibility and UE.ESlateVisibility.SelfHitTestInvisible ~= nil then
+        return UE.ESlateVisibility.SelfHitTestInvisible
+    end
+    return 4
+end
+
 function TutorialMissionTracker.SetGuideMode(active)
+    local wasGuideMode = guideMode
     guideMode = active == true
     if not IsWidgetValid(Host) then return end
     if guideMode then
-        if previousVisibility == nil then previousVisibility = Host:GetVisibility() end
-        Host:SetVisibility(ESlateVisibility.Collapsed)
-    elseif previousVisibility ~= nil then
-        local okGuard, guard = pcall(require, "Script.Common.UI.FullScreenHudGuard")
-        if okGuard and guard and guard.IsActive and guard.IsActive() then
-            if guard.DeferOpenShopRestore then
-                pcall(guard.DeferOpenShopRestore, previousVisibility)
+        -- 严禁将全屏守卫已设置的 Collapsed/Hidden 存作恢复目标，否则教程结束后会把主界面永久设回隐藏态。
+        if previousVisibility == nil or IsVisibilityHidden(previousVisibility) then
+            local curVis = Host.GetVisibility and Host:GetVisibility() or nil
+            if curVis ~= nil and not IsVisibilityHidden(curVis) then
+                previousVisibility = curVis
+            else
+                previousVisibility = GetDefaultHostVisibility()
             end
-            previousVisibility = nil
-            return
         end
-        Host:SetVisibility(previousVisibility)
-        previousVisibility = nil
-        if Host.SyncMenuHits then
-            pcall(Host.SyncMenuHits, Host)
-        elseif Host.RefreshMenuHits then
-            pcall(Host.RefreshMenuHits, Host)
+        Host:SetVisibility(ESlateVisibility.Collapsed)
+    else
+        local curVis = Host.GetVisibility and Host:GetVisibility() or nil
+        if wasGuideMode or previousVisibility ~= nil or IsVisibilityHidden(curVis) then
+            local targetVis = (previousVisibility ~= nil and not IsVisibilityHidden(previousVisibility))
+                and previousVisibility or GetDefaultHostVisibility()
+            local okGuard, guard = pcall(require, "Script.Common.UI.FullScreenHudGuard")
+            if okGuard and guard and guard.IsActive and guard.IsActive() then
+                if guard.DeferOpenShopRestore then
+                    pcall(guard.DeferOpenShopRestore, targetVis)
+                end
+                previousVisibility = nil
+                return
+            end
+            Host:SetVisibility(targetVis)
+            previousVisibility = nil
+            if Host.SyncMenuHits then
+                pcall(Host.SyncMenuHits, Host)
+            elseif Host.RefreshMenuHits then
+                pcall(Host.RefreshMenuHits, Host)
+            end
+            ugcprint("【TutorialMissionTracker+SetGuideMode】已恢复主界面可见性, targetVis=" .. tostring(targetVis))
         end
     end
 end

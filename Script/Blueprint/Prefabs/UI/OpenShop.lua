@@ -117,12 +117,12 @@ local MENU_DOT_SIZE, MENU_DOT_INSET = 21, 20
 local MENU_ROWS = {
     {"ChanKu", "BeiBao", "HelpBtn", "DiTu", "Shangcheng", "QianDao"},
     {"PaiHangBan", "Image_36", "Image_69", "RenWu", "Button_PetTemple", "Button_PetDex"},
-    {"Button_PetWheel", "Button_MenuPetPolish", "Button_MenuTitle", "Button_MenuPetEntry"},
+    {"Button_PetWheel", "Button_MenuPetPolish", "Button_MenuTitle", "Button_MenuPetEntry", "Button_23"},
 }
 local MENU_DOTS = {
     QianDao="Image_QianDaoRedDot", RenWu="Image_RenWuRedDot",
     Button_PetTemple="Image_PetTempleRedDot", Button_PetDex="Image_PetDexRedDot",
-    Button_PetWheel="Image_PetWheelRedDot",
+    Button_PetWheel="Image_PetWheelRedDot", Button_23="Image_MailUnreadDot",
 }
 local function PlaceMenuCell(owner, name, widget, row, col)
     local x, y = MENU_RIGHT - (col-1)*MENU_SIZE, MENU_TOP + (row-1)*MENU_SIZE
@@ -149,6 +149,10 @@ local function SyncMenuHits(owner)
         end
         hit:SetVisibility(visible and ESlateVisibility.Visible or ESlateVisibility.Collapsed)
     end
+end
+
+function OpenShop:SyncMenuHits()
+    return SyncMenuHits(self)
 end
 
 local function BindMenuPress(owner, item)
@@ -727,6 +731,7 @@ function OpenShop:Construct()
 	BindPetMenu(self, "Button_MenuPetPolish", self.OnMenuPetReborn, true)
 	if self.Button_23 and self.Button_23.OnClicked then
 		pcall(UIMotionKit.BindHudButton, self, self.Button_23)
+		self.Button_23.OnClicked:Remove(self.Button_23_OnClicked, self)
 		self.Button_23.OnClicked:Add(self.Button_23_OnClicked, self);
 	end
 	BindEntryClickByName(self, "Button_PetWheel", "_petWheelBound", self.OnPetWheelClicked)
@@ -888,6 +893,9 @@ function OpenShop:Destruct()
 	DailyTaskRedDot.Unregister(self) -- 解绑任务红点属性委托与重试定时器
 	SignInRedDot.Unregister(self) -- 解绑签到红点委托与定时器
 	self:UnbindMailRedDot() -- 解绑邮件红点委托，避免官方组件回调已销毁的界面
+	if self.Button_23 and self.Button_23.OnClicked then
+		pcall(function() self.Button_23.OnClicked:Remove(self.Button_23_OnClicked, self) end)
+	end
 	self:UnbindPetWheelRedDot() -- 解绑宠物轮盘红点监听
 	self:UnbindPetTempleRedDot()
 	self:UnbindTalentRedDot() -- 解绑神宠圣殿红点监听
@@ -895,6 +903,7 @@ function OpenShop:Destruct()
 	self._petWheelBound = false
 	self._petTempleBound = false
 	self._CollapseToggle = nil
+	self._mailRedDotWantShow = nil
 	self._renWuRedDotWantShow = nil
 	self._petTempleRedDotWantShow = nil
 	self._petDexRedDotWantShow = nil
@@ -919,6 +928,7 @@ function OpenShop:RefreshCollapseToggleRedDot()
 		or (self._petTempleRedDotWantShow == true)
 		or (self._petDexRedDotWantShow == true)
 		or (self._petWheelRedDotWantShow == true)
+		or (self._mailRedDotWantShow == true)
 	local show = (self.bMenuExpanded == false) and hasAny
 	pcall(function()
 		dot:SetVisibility(show and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
@@ -952,7 +962,7 @@ function OpenShop:SetMenuExpanded(bExpanded)
 		"Image_69", "Image_36", "RenWu", "PaiHangBan",
 		"Button_PetTemple", "Button_PetDex", "Button_PetWheel",
 		"Button_MenuPetEntry", "Button_MenuTitle", "Button_MenuPetPolish",
-		"GKBG",
+		"Button_23", "GKBG",
 	}
 	for _, WidgetName in ipairs(WidgetNames) do
 		local Widget = ResolveOpenShopWidget(self, WidgetName)
@@ -993,6 +1003,14 @@ function OpenShop:SetMenuExpanded(bExpanded)
 	self:RefreshPetTempleRedDot()
 	self:RefreshPetDexRedDot()
 	self:RefreshPetWheelRedDot()
+	if self._mailRedDotWantShow ~= nil then
+		self:ApplyMailRedDot(self._mailRedDotWantShow)
+	else
+		local mailDot = ResolveOpenShopWidget(self, "Image_MailUnreadDot")
+		if mailDot and IsMailDotObjectValid(mailDot) and not self.bMenuExpanded then
+			pcall(function() mailDot:SetVisibility(ESlateVisibility.Collapsed) end)
+		end
+	end
 	self:RefreshSystemDots()
 end
 
@@ -1666,44 +1684,9 @@ function OpenShop:OnGameEnd(GameResultData)
 	end
 	return nil
 end
-function OpenShop:Button_23_OnClicked()
-	-- 获取当前客户端的PlayerController
-	local playercontroller = UGCGameSystem.GetLocalPlayerController()
-	-- 加载UGCMailboxComponent类
-	local mailboxclass = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('ExtendResource/Mail/OfficialPackage/Asset/Mail/CMPT/UGCMailboxComponent.UGCMailboxComponent_C'))
-	-- 获取PlayerController中的UGCMailboxComponent，并执行打开邮箱主界面
-	local components = UGCActorComponentUtility.GetComponentsByClass(playercontroller, mailboxclass)
-	if #components == 0 then
-		ugcprint("错误：玩家控制器上没有找到 UGCMailboxComponent 组件")
-		return nil;
-	else
-		ugcprint("找到 UGCMailboxComponent 组件，数量: " .. tostring(#components))
-		local mailbox = components[1]
-		mailbox:OpenMailUI()
-	end
-	return nil;
-end
--- [Editor Generated Lua] function define End;
---- 动效初始化：面板入场缓动 + 交互反馈绑定。
---- 仅做展示层反馈：BindHudButton 仅追加按压反馈（Add）而非覆盖，不影响既有点击逻辑；
---- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
-function OpenShop:InitMotion()
-	UIMotionKit.PlayPanelOpen(self, self)
-	if self.Button_90 then
-		pcall(UIMotionKit.BindHudButton, self, self.Button_90)
-	end
-end
--- ============================================================================
--- 邮件入口红点（Button_23 右下角，控件名 Image_MailUnreadDot）
---- 项目规则（2026-12-01 用户指令）：按官方 GetClaimableMailIDs 的真实可领取集合判定红点——
---- 有附件、未读或已读、未过期即显示；纯未读无附件、已领取、已过期均隐藏。
---- 初值与 OnMailListUpdateDelegate 列表更新都重新查询同一组件，不读 show_red_dot/unclaimed_count，不轮询。
--- ============================================================================
-local MAIL_RED_DOT_WIDGET_NAME = "Image_MailUnreadDot" -- 邮箱入口右下角红点控件（由设计态补齐，运行时按名解析）
---- 获取官方 UGCMailboxComponent（与 WBP_EntryExample / Button_23_OnClicked 同一取用路径）。
----@return UObject|nil component 客户端邮箱组件
 local function GetMailboxComponent()
-	local ClientComponent = UGCMailboxComponent and UGCMailboxComponent._ClientInstance
+	local MailboxGlobal = type(_G) == "table" and rawget(_G, "UGCMailboxComponent") or nil
+	local ClientComponent = MailboxGlobal and MailboxGlobal._ClientInstance
 	if IsMailDotObjectValid(ClientComponent) then
 		return ClientComponent
 	end
@@ -1724,6 +1707,46 @@ local function GetMailboxComponent()
 	end
 	return nil
 end
+
+function OpenShop:Button_23_OnClicked()
+	if self._atlasRequest then self._atlasRequest.open = false end
+	-- 优先复用 GetMailboxComponent()，失败再回退 GetComponentsByClass
+	local mailbox = GetMailboxComponent()
+	if not mailbox then
+		local playercontroller = UGCGameSystem.GetLocalPlayerController()
+		if playercontroller then
+			local mailboxclass = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath('ExtendResource/Mail/OfficialPackage/Asset/Mail/CMPT/UGCMailboxComponent.UGCMailboxComponent_C'))
+			local components = mailboxclass and UGCActorComponentUtility.GetComponentsByClass(playercontroller, mailboxclass) or nil
+			if components and #components > 0 then
+				ugcprint("找到 UGCMailboxComponent 组件，数量: " .. tostring(#components))
+				mailbox = components[1]
+			end
+		end
+	end
+	if not mailbox then
+		ugcprint("错误：玩家控制器上没有找到 UGCMailboxComponent 组件")
+		return nil
+	end
+	mailbox:OpenMailUI()
+	return nil
+end
+-- [Editor Generated Lua] function define End;
+--- 动效初始化：面板入场缓动 + 交互反馈绑定。
+--- 仅做展示层反馈：BindHudButton 仅追加按压反馈（Add）而非覆盖，不影响既有点击逻辑；
+--- 面板入场只改渲染属性（缩放/透明度），不触碰任何业务数据。
+function OpenShop:InitMotion()
+	UIMotionKit.PlayPanelOpen(self, self)
+	if self.Button_90 then
+		pcall(UIMotionKit.BindHudButton, self, self.Button_90)
+	end
+end
+-- ============================================================================
+-- 邮件入口红点（Button_23 右下角，控件名 Image_MailUnreadDot）
+--- 项目规则（2026-12-01 用户指令）：按官方 GetClaimableMailIDs 的真实可领取集合判定红点——
+--- 有附件、未读或已读、未过期即显示；纯未读无附件、已领取、已过期均隐藏。
+--- 初值与 OnMailListUpdateDelegate 列表更新都重新查询同一组件，不读 show_red_dot/unclaimed_count，不轮询。
+-- ============================================================================
+local MAIL_RED_DOT_WIDGET_NAME = "Image_MailUnreadDot" -- 邮箱入口右下角红点控件（由设计态补齐，运行时按名解析）
 --- 读取组件当前真实可领取邮件：复用官方一键领取的 GetClaimableMailIDs（有附件、未读或已读、未过期）。
 --- 返回的 ids 是官方 Lua 表，这里只取 #ids，不复制集合也不自行遍历邮件。
 ---@param Component UObject UGCMailboxComponent 实例
@@ -1773,23 +1796,28 @@ end
 ---@return boolean applied 是否成功写入（控件缺失或写入异常时返回 false）
 ---@return string visibility 写后回读的控件可见性（仅用于日志；失败时返回 missing/error/unknown）
 function OpenShop:ApplyMailRedDot(ShowClaimable)
+	self._mailRedDotWantShow = (ShowClaimable == true)
 	local Dot = self:GetMailRedDotWidget()
 	if not Dot then
 		-- 控件由设计态补齐（合同唯一名 Image_MailUnreadDot）；缺失只跳过并留日志，不算成功，也不影响按钮点击。
 		ugcprint("【OpenShop+ApplyMailRedDot】警告: 未找到控件 " .. MAIL_RED_DOT_WIDGET_NAME .. "，跳过红点显示")
+		self:RefreshCollapseToggleRedDot()
 		return false, "missing"
 	end
-	local Visibility = ShowClaimable == true and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed
+	local ShouldShow = (self._mailRedDotWantShow == true) and (self.bMenuExpanded ~= false)
+	local Visibility = ShouldShow and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed
 	local Ok, ErrorMessage = pcall(function()
 		Dot:SetVisibility(Visibility)
 	end)
 	if not Ok then
 		ugcprint("【OpenShop+ApplyMailRedDot】错误: 设置红点可见性失败, Error=" .. tostring(ErrorMessage))
+		self:RefreshCollapseToggleRedDot()
 		return false, "error"
 	end
 	local ReadOk, Actual = pcall(function()
 		return Dot:GetVisibility()
 	end)
+	self:RefreshCollapseToggleRedDot()
 	return true, (ReadOk and tostring(Actual) or "unknown")
 end
 --- 官方邮件列表更新回调：列表变化（同步/领取/删除）后重新查询同一组件的真实可领取集合。
